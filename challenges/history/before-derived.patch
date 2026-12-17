@@ -156,6 +156,46 @@
      [(cover) (cover-report p)]
      [(path-summary) (transfer-report p)]
      [(branches) (branch-report p)]
+--- a/teaching/events.ss
++++ b/teaching/events.ss
+@@ -108,25 +108,17 @@
+       (let ([delta (if (zero? step) 's1 (term+ 's1 (term* step distance)))])
+         (term+ (term* bonus distance) (tsub value (list (cons 'd delta))))))
+-    (define (probe table)
+-      (if point? (list 'hash-get table key 0)
+-          (list (if (eq? op 'above) 'peak-above 'peak-below) table key)))
+     (define (select program table)
+-      `(let ((r ,(probe table)))
+-         (if (= r 0) ,(finish nil 'size)
+-             (let ((node (array-ref history (- r 1))))
+-               ,(if (eq? (cadar program) 'head)
+-                    `(let ((x (car node))) ,(finish hit '(- size r)))
+-                    (select (cdr program) '(cdr node)))))))
+-    ;; A single checked row stops at the first hit. If its answer ignores
+-    ;; the item, the only remaining use of history is its length.
+-    (if (and (null? (cdr rows)) (not (has-name? 'x hit)))
+-        (emit-client task `(cons ,initial 0)
+-          `(let ((rank (+ 1 (cdr state))))
+-             (cons (,store (car state) ,value rank) rank))
+-          `(let ((q s0) (size (cdr state)) (r ,(probe '(car state))))
+-             (if (= r 0) ,(finish nil 'size) ,(finish hit '(- size r)))))
+-        (emit-client task `(cons ,initial (make-array 0 0)) push
+-          `(let ((q s0) (history (cdr state)) (size (array-length history)))
+-             ,(select rows '(car state)))))))
++      (let* ([probe (if point? (list 'hash-get table key 0)
++                        (list (if (eq? op 'above) 'peak-above 'peak-below) table key))]
++             [action (cadar program)])
++        `(let ((r ,probe))
++           (if (= r 0) ,(finish nil 'size)
++               (let ((node (array-ref history (- r 1))))
++                 ,(if (eq? action 'head)
++                      `(let ((x (car node))) ,(finish hit '(- size r)))
++                      (select (cdr program) '(cdr node))))))))
++    (emit-client task `(cons ,initial (make-array 0 0)) push
++                 `(let ((q s0) (history (cdr state)) (size (array-length history)))
++                    ,(select rows '(car state))))))
+ (define (instantiate-events task lesson)
+   (let ([rows (cdr lesson)])
 --- a/teaching/compiler.ss
 +++ b/teaching/compiler.ss
 @@ -20,13 +20,8 @@

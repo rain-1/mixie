@@ -29,7 +29,7 @@
           [else t]))
   (walk term))
 (define before (read-many "challenges/tiers/before-refinement.scm"))
-(define after (read-many "challenges/tiers/baseline.scm"))
+(define after (read-many "challenges/tiers/before-event-history.scm"))
 (define opened
   (filter (lambda (t) (eq? 'declined (list-ref (assq (task-name t) before) 11))) all-tasks))
 (define sources (map task-source opened))

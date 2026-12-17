@@ -14,6 +14,7 @@
 | [Dominance](../../challenges/tiers/before-windows.scm) | 54 | 93 | 37 | 172 | **184** | 21 |
 | [Windows](../../challenges/tiers/before-lifetime.scm) | 55 | 95 | 38 | 176 | **188** | 17 |
 | [Lifetimes](../../challenges/tiers/before-refinement.scm) | 55 | 97 | 39 | 183 | **191** | 14 |
+| [Refinement](../../challenges/tiers/before-event-history.scm) | 55 | 97 | 42 | 186 | **194** | 8 |
 | [Current](../../challenges/tiers/baseline.scm) | 55 | 97 | 42 | 186 | **194** | 8 |
 
 The exercises and ratings are local. We designed analyses after studying misses. These numbers measure progress on a visible testbed. The [frozen transfer experiment](../../TRANSFER.md) addresses a different question.
@@ -22,14 +23,10 @@ The exercises and ratings are local. We designed analyses after studying misses.
 
 | Program | Previous outcome | Previous work | Current outcome | Current work | Current plan |
 | --- | --- | ---: | --- | ---: | --- |
-| [prefix-repairs](../../challenges/tiers/medium.scm#L44) | declined | — | growth-miss | 595,127 | refinement |
-| [merge-piles](../../challenges/tiers/hard.scm#L1) | declined | — | win | 86,116 | refinement |
-| [burst-chain](../../challenges/tiers/hard.scm#L11) | declined | — | win | 92,485 | refinement |
-| [palindrome-pieces](../../challenges/tiers/hard.scm#L23) | declined | — | win | 122,697 | refinement |
-| [longest-palindrome](../../challenges/arena/beyond.scm#L39) | declined | — | no-saving | 165,496 | refinement |
-| [four-sum](../../challenges/arena/open.scm#L2) | declined | — | no-saving | 351,760 | refinement |
+| [repeat-distance](../../challenges/arena/neighbors.scm#L38) | win | 32,483 | win | 27,673 | events |
+| [stock-span](../../challenges/arena/open.scm#L15) | no-saving | 23,349 | no-saving | 17,986 | events |
 
-[See the isolated test of the 14 previous declines and the self-application experiment](../../reports/refinement/REPORT.md). The search runs only after the older compiler and its saved lessons both decline.
+Both [event programs](../../TIERS.md#when-a-position-suffices) only need the position of the first hit. A counter replaces their history array. Stock span still costs more than the original scan.
 
 ## Largest reductions
 
@@ -68,7 +65,7 @@ The table groups programs by the plan the compiler actually chose. Each program 
 | translations | 10 | 9 | 1 | 0 | [two-of-each](../../challenges/arena/sums.scm#L20) (293.55×) |
 | indexed-view | 10 | 9 | 0 | 1 | [min-removals](../../challenges/arena/order.scm#L43) (37.00×) |
 | membership | 6 | 4 | 2 | 0 | [square-partner](../../challenges/arena/pairs.scm#L16) (6.12×) |
-| events | 5 | 4 | 1 | 0 | [threshold-jump](../../challenges/arena/neighbors.scm#L43) (3.98×) |
+| events | 5 | 4 | 1 | 0 | [repeat-distance](../../challenges/arena/neighbors.scm#L38) (4.45×) |
 | live-return | 4 | 4 | 0 | 0 | [product-except-self](../../challenges/tiers/medium.scm#L1) (8.15×) |
 | responses | 4 | 4 | 0 | 0 | [until-zero](../../challenges/tiers/easy.scm#L31) (8.99×) |
 | tree-modes | 3 | 3 | 0 | 0 | [tree-cameras](../../challenges/tiers/hard.scm#L60) (74.57×) |
@@ -103,7 +100,7 @@ The table groups programs by the plan the compiler actually chose. Each program 
 | [double-exists](../../challenges/arena/pairs.scm#L5) | easy | 48 | 485 | 12,412 | 0.04× | no-saving |
 | [wildcard-match](../../challenges/arena/grids.scm#L6) | hard | 8 | 1,104 | 11,542 | 0.10× | no-saving |
 | [balanced-scales](../../challenges/arena/sums.scm#L14) | medium | 10 | 3,211 | 30,956 | 0.10× | no-saving |
-| [stock-span](../../challenges/arena/open.scm#L15) | medium | 48 | 4,471 | 23,349 | 0.19× | no-saving |
+| [stock-span](../../challenges/arena/open.scm#L15) | medium | 48 | 4,471 | 17,986 | 0.25× | no-saving |
 | [binary-inversions](../../challenges/arena/scans.scm#L38) | easy | 64 | 3,162 | 8,384 | 0.38× | no-saving |
 | [sign-runs](../../challenges/arena/schedules.scm#L30) | easy | 48 | 4,356 | 10,540 | 0.41× | no-saving |
 | [longest-palindrome](../../challenges/arena/beyond.scm#L39) | medium | 24 | 72,582 | 165,496 | 0.44× | no-saving |

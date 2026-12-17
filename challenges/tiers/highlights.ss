@@ -22,6 +22,7 @@
           (list "Dominance" "before-windows" (score-snapshot "before-windows"))
           (list "Windows" "before-lifetime" (score-snapshot "before-lifetime"))
           (list "Lifetimes" "before-refinement" (score-snapshot "before-refinement"))
+          (list "Refinement" "before-event-history" (score-snapshot "before-event-history"))
           (list "Current" "baseline" rows)))
   (define last-run (caddr (cadr (reverse history))))
   (define ranked (list-sort (lambda (x y) (> (ratio x) (ratio y))) (filter won? rows)))
@@ -58,7 +59,7 @@
       (unless (equal? r was)
         (out "| ~a | ~a | ~a | ~a | ~a | ~a |~%" (source-link r) (status was) (cell (after was))
              (status r) (cell (after r)) (or (kind r) "—")))) rows last-run)
-  (out "~%[See the isolated test of the 14 previous declines and the self-application experiment](../../reports/refinement/REPORT.md). The search runs only after the older compiler and its saved lessons both decline.~%~%## Largest reductions~%~%")
+  (out "~%Both [event programs](../../TIERS.md#when-a-position-suffices) only need the position of the first hit. A counter replaces their history array. Stock span still costs more than the original scan.~%~%## Largest reductions~%~%")
   (out "Across all ~d programs, **~d** wins cut work by at least 10× and **~d** by at least 100×. Ratios divide original by generated work at the indicated shared size. We count guest-machine transitions and collection operations, excluding compilation and integer bit costs. The ratios describe these inputs and do not measure elapsed time.~%~%"
        (length rows) (length (filter (lambda (r) (>= (ratio r) 10)) ranked))
        (length (filter (lambda (r) (>= (ratio r) 100)) ranked)))

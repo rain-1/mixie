@@ -21,13 +21,13 @@ measure progress on visible examples.
 
 The [counterexample-guided search](REFINEMENT.md) generated six plans
 for the 14 programs left open by the [lifetime pass](LIFETIMES.md).
-It won on three Hard problems. All 214 other rows matched the
+It won on three Hard problems. At that stage the [other 214 rows](challenges/tiers/before-event-history.scm) matched the
 [191-win run](challenges/tiers/before-refinement.scm), including both
 growth streams. The [isolated report](reports/refinement/REPORT.md)
 compares the new schedules with caching every call, and applies the
 same search to its own Scheme selector.
 
-| Difficulty | Tasks | Previous wins with lessons | Current wins from compiler passes | Current wins with lessons |
+| Difficulty | Tasks | Wins with lessons before refinement | Current wins from compiler passes | Current wins with lessons |
 | --- | ---: | ---: | ---: | ---: |
 | Easy | 67 | 55 | 50 | **55** |
 | Medium | 108 | 97 | 95 | **97** |
@@ -36,7 +36,18 @@ same search to its own Scheme selector.
 
 Of 212 generated programs, 210 met the growth targets. Sixteen of
 those tied or lost on cost. Two missed a growth check and eight
-had no plan. [Compare all seven benchmark runs](reports/tiers/REPORT.md).
+had no plan. [Compare all eight benchmark runs](reports/tiers/REPORT.md).
+
+### When a position suffices
+
+The [event emitter](teaching/events.ss) records the matched item and the
+earlier index at each position. A checked first-match lesson can drop this
+history when the answer ignores the item. The map still supplies the rank
+and a counter gives the suffix length. Later matches need the earlier index.
+
+On the shared inputs this reduces repeat-distance from 32,483 to 27,673
+work units and stock-span from 23,349 to 17,986. The original stock-span
+scan still wins at 4,471. All other 218 rows match the [refinement run](challenges/tiers/before-event-history.scm).
 
 ## The new 60
 

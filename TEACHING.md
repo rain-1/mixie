@@ -165,6 +165,9 @@ The replay checks the [frozen sources](teaching/first/frozen.sha256) and
 the previous experiment's manifest. It reproduces the proposal trace,
 library, decisions, work counts and emitted programs. The separate timing
 and price-order measurements run with `chezscheme --script audit-teaching.ss`.
+That audit uses the current emitter. Its [first-match optimization](TIERS.md#when-a-position-suffices)
+reduces the work for stock span and repeat-distance. The tables above
+record the original teaching run.
 
 Try this in the lessons REPL. The first result is the rank-one observation
 projected from the second-greater program. The second is a list of distances.

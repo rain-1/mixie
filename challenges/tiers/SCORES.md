@@ -141,7 +141,7 @@ A star marks a plan from the saved library. Work counts use the same input and i
 | [sliding-max](../../challenges/arena/beyond.scm#L59) | beyond | linear | 64 | 7633 | 4495 | 1.70× | window-registers | win |
 | [shop-discounts](../../challenges/arena/neighbors.scm#L3) | neighbors | linear | 64 | 98682 | 15273 | 6.46× | frontier | win |
 | [level-changes](../../challenges/arena/neighbors.scm#L17) | neighbors | linear | 64 | 129242 | 15273 | 8.46× | frontier | win |
-| [repeat-distance](../../challenges/arena/neighbors.scm#L38) | neighbors | linear | 64 | 123194 | 32483 | 3.79× | events ★ | win |
+| [repeat-distance](../../challenges/arena/neighbors.scm#L38) | neighbors | linear | 64 | 123194 | 27673 | 4.45× | events ★ | win |
 | [sign-runs](../../challenges/arena/schedules.scm#L30) | schedules | linear | 48 | 4356 | 10540 | 0.41× | recursive-summary | no-saving |
 | [equal-sum-splits](../../challenges/arena/schedules.scm#L44) | schedules | linear | 48 | 45552 | 10949 | 4.16× | responses ★ | win |
 | [best-day-pair](../../challenges/arena/schedules.scm#L52) | schedules | linear | 48 | 43046 | 9168 | 4.70× | recursive-summary | win |
@@ -235,7 +235,7 @@ A star marks a plan from the saved library. Work counts use the same input and i
 | [reward-below](../../challenges/arena/combinations.scm#L58) | combinations | n-log-n | 48 | 154452 | 10467 | 14.76× | indexed-view | win |
 | [per-key-streak](../../challenges/arena/combinations.scm#L61) | combinations | linear | 48 | 130826 | 22836 | 5.73× | index | win |
 | [shortest-cover](../../challenges/arena/open.scm#L8) | open | linear | 48 | 20487 | 20068 | 1.02× | ordered-region | win |
-| [stock-span](../../challenges/arena/open.scm#L15) | open | linear | 48 | 4471 | 23349 | 0.19× | events ★ | no-saving |
+| [stock-span](../../challenges/arena/open.scm#L15) | open | linear | 48 | 4471 | 17986 | 0.25× | events ★ | no-saving |
 | [longest-zigzag](../../challenges/arena/open.scm#L28) | open | linear | 48 | 10644 | 8798 | 1.21× | tree-modes | win |
 | [subtree-means](../../challenges/arena/open.scm#L44) | open | linear | 48 | 120943 | 15432 | 7.84× | tree | win |
 | [max-window-sum](../../challenges/arena/open.scm#L54) | open | linear | 48 | 63152 | 4609 | 13.70× | rolling-fold | win |

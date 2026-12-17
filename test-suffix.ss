@@ -166,4 +166,26 @@
            (define (run xs) (if (null? xs) #f (or (look (cdr xs) (car xs)) (run (cdr xs)))))))
 (check! (derive-try (lambda () (discover-before-refinement nested-request))) #f 'old-nested)
 (compare nested-request 'refinement samples)
+
+;; A second match needs the earlier table even if the result ignores x.
+(load "teaching/compiler.ss")
+(let ([library (read-one "teaching/first/library.scm")])
+  (define (check-history src needed?)
+    (let ([code (cadr (apply-library src library))]
+          [ref (struct-original (struct-definitions src 1))])
+      (check! (has-name? 'array-push code) needed? src)
+      (for-each (lambda (xs)
+                  (check! (guest-result (guest-call code xs))
+                          (guest-result (guest-call ref xs)) src))
+                samples)))
+  (check-history (arena-source 'neighbors 'repeat-distance) #f)
+  (check-history (arena-source 'open 'stock-span) #f)
+  (check-history (arena-source 'neighbors 'threshold-jump) #t)
+  (check-history
+    '(begin
+       (define (seek xs k n)
+         (if (null? xs) 0
+             (if (< k (car xs)) (if (= n 1) 1 (seek (cdr xs) k 1)) (seek (cdr xs) k n))))
+       (define (twice xs) (if (null? xs) xs (cons (seek (cdr xs) (car xs) 2) (twice (cdr xs))))))
+    #t))
 (printf "~a total suffix optimization checks passed.~%" tests)

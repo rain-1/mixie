@@ -188,8 +188,9 @@ with their original identifiers, without problem records, scores or
 oracles. The [checker](refinement/check.ss) rejoins the decisions with
 their tasks, normalizes fresh temporary names, replays both selectors
 and runs the controls. The final command reruns all 220 programs,
-including the two growth streams for each new plan. It checks that all
-214 unchanged rows still match exactly. To inspect the bootstrap
+including the two growth streams for each new plan. It checks the 214 unchanged
+rows against the [refinement snapshot](challenges/tiers/before-event-history.scm)
+and separately checks the two [event cost changes](TIERS.md#when-a-position-suffices). To inspect the bootstrap
 interactively, start Chez Scheme in the repository root and run
 
 ```scheme
