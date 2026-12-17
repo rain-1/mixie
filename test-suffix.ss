@@ -139,6 +139,32 @@
          (define (scan xs)
            (if (null? xs) 0 (+ (scan (cdr xs)) (prefix xs 1)))))
  'moving-index signed-samples)
+
+;; Put the recursive call first. Chez can distinguish the operand order
+;; of min and max when the arguments tie at signed zero.
+(let ([cases (append signed-samples
+                     '((-1 -0.0) (-1 -0.0 -1 0) (-1 0 -1 -0.0)
+                       (2 5 1 3) (3 2 1) (1 3 1 3) (-3 -2 -1)))])
+  (for-each
+    (lambda (op empty)
+      (compare
+        `(begin
+           (define (seek xs k)
+             (if (null? xs) ,empty (if (< k (car xs)) (car xs) (seek (cdr xs) k))))
+           (define (best xs)
+             (if (null? xs) ,empty (,op (best (cdr xs)) (seek (cdr xs) (car xs))))))
+        'frontier cases))
+    '(+ min max) '(0 100 -100)))
+(check! (guard (ex [(discovery-miss? ex) 'rejected])
+          (discover-frontier
+            '(begin
+               (define (seek xs k)
+                 (if (null? xs) 0 (if (< k (car xs)) (car xs) (seek (cdr xs) k))))
+               (define (hits xs)
+                 (if (null? xs) xs (cons (hits (cdr xs)) (seek (cdr xs) (car xs)))))))
+          'compiled)
+        'rejected 'reversed-cons)
+
 (for-each
   (lambda (src)
     (check! (guard (ex [(discovery-miss? ex) 'rejected]) (discover src) 'compiled)

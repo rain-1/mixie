@@ -176,3 +176,44 @@
 -  (select-with-lessons src library (lambda (p) (list 'original (plan-program p))) values))
 +  (let ([old (attempt-rule (lambda () (discover src)))])
 +    (if old (list 'original (plan-program old)) (apply-library src library))))
+--- a/lisp/structural/forget.ss
++++ b/lisp/structural/forget.ss
+@@ -54,16 +54,10 @@
+             [(not (index-occurs? 'read live-step)) (list 'if #t live-step '(read next))]
+             [else live-step]))
+     (define query (append (list (car d) (list 'cdr xs) (list 'car xs)) (if distance? '(1) '())))
+-    (define recur (list (car main) (list 'cdr xs)))
+-    (define (fold? expr)
+-      (and (pair? expr)
+-           (case (car expr)
+-             [(cons) (equal? (cdr expr) (list query recur))]
+-             [(+ max min) (or (equal? (cdr expr) (list query recur))
+-                              (equal? (cdr expr) (list recur query)))]
+-             [else #f])))
+     (unless (and (pair? body) (= (length body) 4) (eq? (car body) 'if)
+-                 (equal? (cadr body) (list 'null? xs)) (fold? (cadddr body))
++                 (equal? (cadr body) (list 'null? xs)) (pair? (cadddr body))
++                 (memq (car (cadddr body)) '(+ max min cons))
++                 (equal? (cdr (cadddr body)) (list query (list (car main) (list 'cdr xs))))
+                  (if (eq? 'cons (car (cadddr body))) (eq? (caddr body) xs) (exact-real? (caddr body)))
+                  (pair? step) (eq? (car step) 'if) (equal? (cadddr step) '(read next))
+                  (not (index-occurs? 'read (caddr step))) (exact-real? empty))
+@@ -76,11 +70,6 @@
+ ;; State = (answer . (suffix-length . candidates)). Each candidate
+ ;; stores its value and suffix length, so its distance survives popping.
+ (define (frontier-program p)
+-  ;; Substitute for the two matched calls in source order, including on signed-zero ties.
+-  (define main (cadr (vector-ref p 1)))
+-  (define combine (cadddr (caddr main)))
+-  (define (operand call)
+-    (if (eq? (car call) (car main)) '(car s) 'result))
+   `(let ((accept (lambda (x) ,(vector-ref p 2))))
+      (lambda (input)
+        (car
+@@ -95,5 +84,5 @@
+                       (result (if (null? live) ,(vector-ref p 4)
+                                   (let ((value (car (car live))) (dist (- rank (cdr (car live)))))
+                                     ,(vector-ref p 5)))))
+-                  (cons (,(vector-ref p 6) ,@(map operand (cdr combine)))
++                  (cons (,(vector-ref p 6) result (car s))
+                         (cons rank (cons (cons wanted rank) live)))))) input)))))
