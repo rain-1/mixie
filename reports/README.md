@@ -8,6 +8,7 @@ generated program that missed a win. Each problem links to its source.
 | --- | --- | --- |
 | Which of the 220 programs got cheaper? | [All scores](../challenges/tiers/SCORES.md) and [raw work counts](../challenges/tiers/baseline.scm) | `make tiers-test` |
 | Can the search optimize itself? | [All 14 attempts, controls and selector costs](refinement/REPORT.md), [method](../REFINEMENT.md), [compiled search](refinement/self.scm) and [programs](refinement/verified.scm) | `make refinement-test` |
+| What does a cache address already tell us? | [Omitting redundant checks, six cost comparisons and a collision counterexample](refinement/ADDRESS.md) | `scheme --script refinement/test-address.ss` |
 | When can the compiler forget a value? | [Isolated results, controls and all seven changes](lifetime/REPORT.md), [method](../LIFETIMES.md) and [guest code](lifetime/plans.scm) | `make lifetime-test` |
 | Can a moving maximum lead to a monotone deque? | [Scaling, controls and all four new wins](windows/REPORT.md), [method](../WINDOWS.md) and [emitted code](windows/plans.scm) | `make windows-test` |
 | Can the compiler derive a monotone stack? | [Search results, controls and stress tests](dominance/REPORT.md) and [emitted code](dominance/plans.scm) | `make dominance-test` |
