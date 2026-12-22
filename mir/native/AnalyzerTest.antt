@@ -1,0 +1,76 @@
+-- Replay the self-image and client with the very table compiled into
+-- this ELF. These are calls in a canonical arena, before ELF relocation.
+use Build.Analyzer as A
+use Build.Client as C
+from Build.AnalyzerRuns use p, before, installed
+use Mixer.MIRReuse as Reuse
+from RattleDenotation.Operations use Invocation
+from RattleMemory.Memory use Memory
+from RattleLanguage.Value use Value
+from Build.Whole use main
+from Mixer.MIRTrial use Table
+use Mixer.MIRTwice as Twice
+use Mixer.MIRLink as L
+use Mixer.MIRWitness as W
+from Mixer.StageBytes use block
+from Mixer.StageLink use invoke
+from Mixer.FrameBudget use Budget
+from Mixer.Arena use num
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Program use enter
+from native.List use length
+from std.List use [], ◌∷◌
+from std.Path use refl, sym, ◌≡◌
+
+pub ready : Table A.output
+ready =
+    ((refl, refl, refl, refl, refl),
+    ((refl, refl, refl, refl, refl),
+    ((refl, refl, refl, refl, refl),
+    ((refl, refl, refl, refl, refl),
+    ((refl, refl, refl, refl, refl),
+    ((refl, refl, refl, refl, refl),
+    ((refl, refl, refl, refl, refl),
+    ((refl, refl, refl, refl, refl),
+    ((refl, refl, refl, refl, refl),
+    ((refl, refl, refl, refl, refl),
+    ((refl, refl, refl, refl, refl),
+    ((refl, refl, refl, refl, refl),
+    ((refl, refl, refl, refl, refl),
+    tt)))))))))))))
+
+pub budget : A.budget ≡ C.budget
+budget = refl
+
+pub checked : Twice.Pair A.output 24 A.budget A.returned C.supplied C.returned
+checked = Twice.verified A.output ready 24000 24 A.budget A.returned C.supplied C.returned
+    omega omega omega omega refl refl
+
+abbrev self : ℕ
+self = length A.returned
+
+abbrev client : ℕ
+client = length C.supplied
+
+-- Program p has a new entry at 13. The extension proof ensures calls
+-- within the two computations use the same definitions in that program.
+pub first : Budget p 24 (block (W.initial (0 ∷ A.returned)).bs)
+    (enter p (invoke 0 self A.budget)) (num checked.one.result) (block checked.one.out.bs)
+first = L.linked A.output p refl (L.appended A.output [ main ]) (invoke 0 self A.budget)
+    checked.one.exact.path
+
+pub second : Budget p 24 (block (Twice.supply checked.one.out 1 C.supplied).bs)
+    (enter p (invoke 0 client C.budget)) (num checked.two.result) (block checked.two.out.bs)
+second = L.linked A.output p refl (L.appended A.output [ main ]) (invoke 0 client C.budget)
+    checked.two.exact.path
+
+-- Direct calls keep their caller bound even with the Linux wrapper
+-- installed. A replay of the optimized program can be checked against
+-- the original on the very same memory, including statics.
+pub optimized : (i : Invocation) {n : ℕ} {m z : Memory} {a : Value} →
+    Budget before.program n m (enter before.program i) a z → Budget p n m (enter p i) a z
+optimized = Reuse.bounded before.program p refl installed
+
+pub original : (i : Invocation) (m : Memory) (a : Value) (z : Memory) →
+    Reuse.Runs p i m a z → Reuse.Runs before.program i m a z
+original = Reuse.returns p before.program refl (λ i. sym (installed i))

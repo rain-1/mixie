@@ -1,0 +1,66 @@
+-- The optimizer steps left by exactly the width used by the codec.
+-- This proof needs no constraints on unused cells or the operand value.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+from Mixer.FrameOps use Checked, check
+from Mixer.FrameArena use Arena, get
+from Mixer.FrameCopy use mask-at, load-at
+from Mixer.MIRBalance use Span
+from Mixer.ReflectCodec use operand
+from Mixer.StageBytes use Word
+from Mixer.StageRules use end
+from Mixer.Arena use num
+from Mixer.Words use make, word, imm
+from Prim.Native.Nat use ℕ, suc, ◌-◌, ◌≤◌
+from RattleIntegers.Integer use difference, pos, modulo
+from RattleLanguage.Syntax use Function, Statement, Operand, Body, copy, constant, seq, assign,
+    binary, eq, sub, wrapping, return, skip
+from native.Bool use leb, eqb
+from native.List use get_elem?
+from std.List use List, []
+from std.Bool use true
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev back : ℕ → Body
+back n = seq (assign 6 (binary (sub wrapping) word (copy 1) (imm n))) skip
+
+abbrev tail : Body
+tail = seq (return (copy 6)) skip
+
+abbrev pub code : Function
+code = make 2 (seq (mask-at 1) (seq (load-at 5)
+    (seq (assign 3 (binary eq word (copy 5) (imm 6)))
+    (seq (Statement.cond (copy 3) (back 2) (back 3)) tail))))
+
+minus : (i n k : ℕ) → Word i → suc n ≤ i → i - suc n ≡ k → U.Calc (sub wrapping) i (suc n) (num k)
+minus i n k size lo e =
+    let yes : leb (suc n) i ≡ true = grind_qf in
+    let eqn : difference i (suc n) ≡ pos k = rw (yes, e) refl in
+    let small : modulo (pos k) 18446744073709551616 ≡ k = omega in
+    let actual : modulo (difference i (suc n)) 18446744073709551616 ≡ k = rw eqn small in
+    rw (actual, U.decode k omega) refl
+
+mod _ (fs : List Function) (linked : get_elem? fs 6 ≡ some code) (m : Arena) (y : ℕ) (wy : Word y) where
+  pub prior : (a : Operand) (k i : ℕ) → i ≤ 16000 → Span m k (operand a []) i →
+      Checked fs 0 m 6 i y (λ z v. (z ≡ m) × (v ≡ k))
+  prior (copy j) k i hi span =
+      let len = span.1.1 in
+      let tag : get m i ≡ 6 = rw (← len) span.1.0 in
+      check (R.begin code i y linked refl refl refl refl refl omega wy
+      (R.mask i omega refl refl (R.fetch i omega refl refl refl
+      (R.decide (get m i) 6 (eqb (get m i) 6) (m.ok i omega) refl refl refl (U.equal _ _) refl
+        (λ _. R.calc i 2 (num k) word omega refl (U.typed k omega) refl refl
+            (minus i 1 k omega omega omega) refl
+            (R.pop {k = end} {r = tail} (R.finish k omega refl (refl, refl))))
+        (λ no. absurd grind_qf)))))
+  prior (constant ty x) k i hi span =
+      let len = span.1.1.1 in
+      let tag : get m i ≡ 7 = rw (← len) span.1.1.0 in
+      check (R.begin code i y linked refl refl refl refl refl omega wy
+      (R.mask i omega refl refl (R.fetch i omega refl refl refl
+      (R.decide (get m i) 6 (eqb (get m i) 6) (m.ok i omega) refl refl refl (U.equal _ _) refl
+        (λ yes. absurd grind_qf)
+        (λ _. R.calc i 3 (num k) word omega refl (U.typed k omega) refl refl
+            (minus i 2 k omega omega omega) refl
+            (R.pop {k = end} {r = tail} (R.finish k omega refl (refl, refl))))))))

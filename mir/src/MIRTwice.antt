@@ -1,0 +1,77 @@
+-- The second invocation overwrites just its input span. In particular
+-- it sees every stale frame, output word, counter and scratch cell.
+use Mixer.MIRWitness as W
+use Mixer.MIRExec as E
+use Mixer.ReflectMemory as M
+use Mixer.MIRProducer as P
+from Mixer.MIRTrial use Table, Trial, ran, refused
+from Mixer.FrameRules use Entry
+from Mixer.FrameArena use Arena, put, get, here, other
+from Mixer.StageBytes use Word
+from Mixer.StageMachine use wide
+from Mixer.StageScalar use bound
+from Mixer.ReflectCodec use Stream, both
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function
+from native.List use length
+from native.Bool use ltb-eq-true_iff
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, false, true, false≢true, ◌&&◌
+from std.Option use some
+from std.Path use refl, sym, subst, ◌≡◌, ◌∙◌
+
+abbrev pub supply : Arena → ℕ → Stream → Arena
+supply m i [] = m
+supply m i (x ∷ xs) = supply (put m i (wide x) (bound x)) (i + 1) xs
+
+pub outside : (m : Arena) (i : ℕ) (xs : Stream) (j : ℕ) →
+    (i ≤ j → j < i + length xs → ⊥) → get (supply m i xs) j ≡ get m j
+outside m i [] j h = refl
+outside m i (x ∷ xs) j h = outside (put m i (wide x) (bound x)) (i + 1) xs j (λ a b. h omega omega)
+    ∙ other m i (wide x) (bound x) j (λ e. h omega omega)
+
+loaded : (m : Arena) (i : ℕ) (xs : Stream) → M.fits xs ≡ true → M.Span (supply m i xs).mem i xs
+loaded m i [] _ = tt
+loaded m i (x ∷ xs) h =
+    let w : Word x = (ltb-eq-true_iff _ _).0 (both h).0 in
+    let a = put m i (wide x) (bound x) in
+    (outside a (i + 1) xs i (λ b _. absurd omega) ∙ here m i (wide x) (bound x) ∙
+      (let e : wide x ≡ x = omega in e), loaded a (i + 1) xs (both h).1)
+
+mod _ (fs : List Function) (abi : Table fs) (fuel d n : ℕ) (self xs ys : Stream)
+      (ws : Word (length self)) (wx : Word (length xs)) (wn : Word n) where
+  abbrev first : Arena
+  first = W.initial (0 ∷ self)
+
+  abbrev attempt : Trial (Entry fs d first 0 (length self) n) → Bool
+  attempt refused = false
+  attempt (ran z v w h) = W.confirms {fs = fs} {d = d} {m = first} 0 (length self) n (ran z v w h) self &&
+      W.confirms 0 (length xs) n (E.run fs abi fuel d (supply z 1 xs) 0 (length xs) n wx wn) ys
+
+  abbrev pub check : Bool
+  check = attempt (E.run fs abi fuel d first 0 (length self) n ws wn)
+
+pub record Pair (fs : List Function) (d n : ℕ) (self xs ys : Stream) : Type 1 where
+  pub one : P.analyzer fs d n self self
+  pub input : M.read (length xs) (supply one.out 1 xs).bs 1 ≡ some xs
+  pub two : P.Run fs (supply one.out 1 xs) (length xs) n d ys
+
+mod _ (fs : List Function) (abi : Table fs) (fuel d n : ℕ) (self xs ys : Stream)
+      (ws : Word (length self)) (wx : Word (length xs)) (wn : Word n) where
+  pub verified : length xs ≤ 16000 → M.fits xs ≡ true → check fs abi fuel d n self xs ys ws wx wn ≡ true →
+      Pair fs d n self xs ys
+  verified room fit = prove (E.run fs abi fuel d (W.initial (0 ∷ self)) 0 (length self) n ws wn)
+    where
+      prove : (t : Trial (Entry fs d (W.initial (0 ∷ self)) 0 (length self) n)) →
+          attempt fs abi fuel d n self xs ys ws wx wn t ≡ true → Pair fs d n self xs ys
+      prove refused h = absurd (false≢true h)
+      prove (ran z v w h) ok =
+          let a = W.located {fs = fs} {d = d} {m = W.initial (0 ∷ self)} 0 (length self) n
+                (ran z v w h) self (both ok).0 in
+          let b = P.execute fs (supply z 1 xs) (length xs) n abi fuel d wx wn ys (both ok).1 in
+          let l = supply a.out 1 xs in
+          record {
+            one = record { out = a.out; result = a.result; spec = a.spec.1;
+              exact = a.exact; machine = a.machine; safe = a.safe; only = a.only };
+            input = M.readback xs 1 l.mem l.bs omega l.ok l.at (loaded a.out 1 xs fit);
+            two = subst (λ u. P.Run fs (supply u 1 xs) (length xs) n d ys) (sym a.spec.0.0) b }

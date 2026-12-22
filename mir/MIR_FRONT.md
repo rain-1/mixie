@@ -100,5 +100,6 @@ This covers loops, calls and memory in the analyzer's own code.
 `make -C mir specialize` for normalization, executable import and checked
 export in the original local layout. The importer runs on its own
 MIR events and the analyzer's. AnTT still checks the full input records
-and generates the event stream. See the [proof boundaries](STACK.md)
-for the remaining importer, optimizer and native execution obligations.
+and generates the event stream. Run `make -C mir specialize-verify` to
+[check both recursive executions](EXECUTION.md) and derive the restored
+client from the optimizer's final memory.

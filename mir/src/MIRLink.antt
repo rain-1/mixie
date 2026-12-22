@@ -1,0 +1,68 @@
+-- Transfer successful recursive execution to a larger program. No
+-- assumption about the behavior of new entries or foreign code is needed.
+use Mixer.FrameBudget as B
+use Mixer.StageObserve as O
+from Mixer.Replay use Replay
+from Mixer.Words use link
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleDenotation.Operations use Invocation, call
+from RattleDenotation.Program use Program, enter, tree_for
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMachine.Thread use Computation
+from RattleMemory.Memory use Memory
+from RattleTrees.Proofs.Tree use root-node
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, some, none, none-ne-some
+from std.Path use refl, subst, ◌≡◌
+
+pub appended : (fs tail : List Function) (i : ℕ) (f : Function) →
+    get_elem? fs i ≡ some f → get_elem? (fs ++ tail) i ≡ some f
+appended [] _ _ f e = absurd (none-ne-some f e)
+appended (_ ∷ _) _ zero f e = e
+appended (_ ∷ fs) tail (suc i) f e = appended fs tail i f e
+
+-- Equality on returning calls suffices. This also handles two
+-- different implementations with pointwise equal invocation trees.
+mod _ (q p : Program) (same : p.declarations ≡ q.declarations)
+      (agreed : (i : Invocation) (m z : Memory) (a : Value) →
+        Replay q Value m (enter q i) a z → enter q i ≡ enter p i) where
+  pub transfer : {d : ℕ} {m z : Memory} {t : Computation} {a : Value} →
+      B.Budget q d m t a z → B.Budget p d m t a z
+  transfer (B.finish m a) = B.finish m a
+  transfer (B.tick h) = B.tick (transfer h)
+  transfer (B.frame k h) = B.frame k (transfer h)
+  transfer (B.access o c v k e quiet h) = B.access o c v k (rw same e) quiet (transfer h)
+  transfer (B.call {n} {m} {u} i v k h r) = B.call i v k
+      (subst (λ t. B.Budget p n m t v u) (agreed i _ _ _ (B.replay h)) (transfer h)) (transfer r)
+
+  pub carry : (i : Invocation) {d : ℕ} {m z : Memory} {a : Value} →
+      B.Budget q d m (enter q i) a z → B.Budget p d m (enter p i) a z
+  carry i {d} {m} {z} {a} h =
+      subst (λ t. B.Budget p d m t a z) (agreed i _ _ _ (B.replay h)) (transfer h)
+
+mod _ (fs : List Function) (p : Program) (same : p.declarations ≡ (link fs).declarations)
+      (extension : (i : ℕ) (f : Function) → get_elem? fs i ≡ some f → p.functions i ≡ some f) where
+  -- In the closed table a missing function reserves a frame then faults.
+  -- No successful replay can use one, even under arbitrarily nested calls.
+  missing : (i : Invocation) (n : ℕ) (m : Memory) (a : Value) (z : Memory) →
+      O.seen (link fs) n Value m (tree_for (link fs) none i) a z → ⊥
+  missing _ zero _ _ _ h = h
+  missing (call _ _ _) (suc zero) _ _ _ h = simp root-node at h
+  missing (call _ _ _) (suc (suc _)) _ _ _ h = simp root-node at h
+
+  agreed : (i : Invocation) (m z : Memory) (a : Value) →
+      Replay (link fs) Value m (enter (link fs) i) a z → enter (link fs) i ≡ enter p i
+  agreed (call name args ty) m z a h = choose (get_elem? fs name.id) refl h
+    where
+      choose : (f : Option Function) → get_elem? fs name.id ≡ f →
+          Replay (link fs) Value m (tree_for (link fs) f (call name args ty)) a z →
+          tree_for (link fs) f (call name args ty) ≡ enter p (call name args ty)
+      choose none _ r = absurd (missing (call name args ty) (suc (O.cost (link fs) r)) m a z
+          (O.expose (link fs) (suc (O.cost (link fs) r)) r omega))
+      choose (some f) e _ = rw (extension name.id f e, same) refl
+
+  pub linked : (i : Invocation) {d : ℕ} {m z : Memory} {a : Value} →
+      B.Budget (link fs) d m (enter (link fs) i) a z → B.Budget p d m (enter p i) a z
+  linked = carry (link fs) p same agreed

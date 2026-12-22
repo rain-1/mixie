@@ -123,6 +123,6 @@ canonical initialized memory block and the linked Words calling convention.
 a stable trial or rewind a changed one. It also composes the subtree
 scanner, emitter and clear routine to restore a body on exhaustion.
 The [full build](STACK.md) checks those links in the self-optimized
-table. Trial setup and the recursive walk still require proof. The frame
-contracts cover Rattle MIR execution. GCC and the native launch are
-separate concerns.
+table. The [recursive execution proof](EXECUTION.md) also checks trial
+setup and the walk for each certified run. A general bound on successful
+execution and the native launch proof remain open.

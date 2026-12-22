@@ -208,3 +208,14 @@ pub mod MIRRetry
 pub mod MIRSearch
 pub mod MIRBalance
 pub mod MIRSkip
+pub mod MIRTrial
+pub mod MIRDispatch
+pub mod MIRExec
+pub mod MIRWitness
+pub mod MIRProducer
+pub mod MIRLink
+pub mod MIRTwice
+pub mod MIRPush
+pub mod MIRPrior
+pub mod MIRInstalled
+pub mod MIRReuse

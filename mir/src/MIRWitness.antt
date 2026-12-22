@@ -1,0 +1,79 @@
+-- Eliminate a successful symbolic execution into the same machine
+-- theorem used by the hand-written frame proofs.
+from Mixer.FrameArena use Arena, get
+from Mixer.FrameRules use Entry, weaken
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from native.Bool use eqb, leb, ltb, eqb-eq-true_iff, leb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, true, false, false≢true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from Mixer.ReflectCodec use Stream, both
+use Mixer.FrameOps as O
+use Mixer.ReflectMemory as M
+use Mixer.StageBytes as B
+from Mixer.MIRTrial use At, Trial, ran, refused
+from RattleLanguage.Syntax use Function
+from std.Path use ◌≡◌
+
+abbrev pub initial : Stream → Arena
+initial xs = record { mem = M.initial xs; bs = B.contents (M.initial xs);
+    ok = M.words xs; at = B.initial (M.initial xs) }
+
+mod _ {fs : List Function} {d : ℕ} {m : Arena} {j x y : ℕ} where
+  abbrev pub success : Trial (Entry fs d m j x y) → Bool
+  success refused = false
+  success (ran _ _ _ _) = true
+
+  abbrev pub result : Trial (Entry fs d m j x y) → ℕ
+  result refused = 0
+  result (ran _ v _ _) = v
+
+  abbrev pub output : Trial (Entry fs d m j x y) → Arena
+  output refused = m
+  output (ran z _ _ _) = z
+
+  pub machine : (t : Trial (Entry fs d m j x y)) → success t ≡ true →
+      O.Checked fs d m j x y (At (output t) (result t))
+  machine refused e = absurd (false≢true e)
+  machine (ran z v w h) _ = O.check h
+
+-- Compare through the word view for speed. readback below states the
+-- conclusion on the Rattle bytes, including the cursor and exact length.
+
+abbrev matches : Arena → ℕ → Stream → Bool
+matches z i [] = eqb i 65536
+matches z i (x ∷ xs) = eqb (get z i) x && matches z (i + 1) xs
+
+cover : (z : Arena) (i : ℕ) (xs : Stream) → matches z i xs ≡ true →
+    (i + length xs ≡ 65536) × M.Span z.mem i xs
+cover z i [] h = (omega ((eqb-eq-true_iff _ _).0 h), tt)
+cover z i (x ∷ xs) h =
+    let w = cover z (i + 1) xs (both h).1 in
+    (omega (w.0), ((eqb-eq-true_iff _ _).0 (both h).0, w.1))
+
+pub record Written (xs : Stream) (z : Arena) (i : ℕ) : Type 0 where
+  pub low : 32768 ≤ i
+  pub high : i + length xs ≡ 65536
+  pub bytes : M.read (length xs) z.bs i ≡ some xs
+
+mod _ {fs : List Function} {d : ℕ} {m : Arena} (j x y : ℕ) where
+  abbrev pub confirms : Trial (Entry fs d m j x y) → Stream → Bool
+  confirms refused _ = false
+  confirms (ran z v _ _) xs = leb 32768 v && (ltb v 65536 && matches z v xs)
+
+  pub located : (t : Trial (Entry fs d m j x y)) (xs : Stream) →
+      confirms t xs ≡ true → O.Checked fs d m j x y (λ u w. At (output {j = j} {x = x} {y = y} t) (result {j = j} {x = x} {y = y} t) u w × Written xs u w)
+  located refused _ e = absurd (false≢true e)
+  located (ran z v w h) xs e =
+      let a = cover z v xs (both (both e).1).1 in
+      let p : Written xs z v = record {
+        low = (leb-eq-true_iff _ _).0 (both e).0; high = a.0;
+        bytes = M.readback xs v z.mem z.bs (omega (a.0)) z.ok z.at a.1 } in
+      O.check (weaken h (λ u r eq. (eq, rw (eq.0, eq.1) p)))
+
+  pub executed : (t : Trial (Entry fs d m j x y)) (xs : Stream) →
+      confirms t xs ≡ true → O.Checked fs d m j x y (Written xs)
+  executed t xs e = let a = located t xs e in record {
+      out = a.out; result = a.result; spec = a.spec.1; exact = a.exact;
+      machine = a.machine; safe = a.safe; only = a.only }

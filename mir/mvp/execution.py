@@ -1,0 +1,210 @@
+"""Re-execute generated importer and optimizer tables inside the AnTT kernels."""
+import argparse
+import json
+import os
+import re
+import subprocess
+import tempfile
+
+from compile import MIR, project
+from frontend import need
+
+LIMIT = "400000000000"
+ROOT = MIR.parent / "out/stack"
+COMMON = """use Mixer.MIRProducer as P
+use Mixer.MIRWitness as W
+use Mixer.MIRTrial as T
+use Mixer.MIRExec as E
+use Mixer.MIRInstalled as I
+use Mixer.MIRReuse as Reuse
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+use Mixer.MIRPush as Push
+use Mixer.MIRPrior as Prior
+from native.List use length, get_elem?
+from std.Option use some
+from std.List use ◌∷◌
+from std.Path use refl, ◌≡◌
+from std.Bool use true, false
+"""
+
+
+def generated(root, name):
+    text = (root / name / "src/Lib.antt").read_text()
+    return re.sub(r"(?m)^abbrev (raw|original|supplied|returned|budget) :", r"abbrev pub \1 :", text)
+
+
+def ready(module, count):
+    # Every tuple proves the entry signature, context and prologue conditions.
+    abi = "((refl, refl, refl, refl, refl), " * count + "tt" + ")" * count
+    slot, code = (6, "Prior") if count == 13 else (1, "Push")
+    return f"""
+pub abi-{module} : T.Table {module}.output
+abi-{module} = {abi}
+pub link-{module} : get_elem? {module}.output {slot} ≡ some {code}.code
+link-{module} = refl
+"""
+
+
+def importing(name, producer, client):
+    return f"""
+pub {name} : P.importer {producer}.output 24 {client}.original {client}.supplied
+{name} = P.execute {producer}.output (W.initial {client}.wire) (length {client}.wire) 0
+    abi-{producer} 24000 24 omega omega {client}.supplied refl
+"""
+
+
+def pipeline(front, engine, client):
+    return importing("read", front, client) + f"""
+pub optimize : P.analyzer {engine}.output 24 {client}.budget {client}.supplied {client}.returned
+optimize = P.execute {engine}.output (W.initial (0 ∷ {client}.supplied))
+    (length {client}.supplied) {client}.budget abi-{engine} 24000 24 omega omega {client}.returned refl
+
+pub checked : P.Pipeline {front}.output {engine}.output {client}.original 24 24
+    {client}.budget {client}.supplied {client}.returned
+checked = P.compose {front}.output {engine}.output {client}.original 24 24
+    {client}.budget {client}.supplied {client}.returned read optimize
+    {client}.admitted {client}.checked omega refl omega refl
+"""
+
+
+def regressions():
+    return """
+-- Refusal cannot establish an output, even one that the host supplied.
+pub shallow : W.confirms 0 (length Client.wire) 0
+    (E.run Importer.output abi-Importer 24000 0 (W.initial Client.wire) 0
+        (length Client.wire) 0 omega omega) Client.supplied ≡ false
+shallow = refl
+
+pub short : W.confirms 0 (length Client.supplied) Client.budget
+    (E.run Analyzer.output abi-Analyzer 1 24 (W.initial (0 ∷ Client.supplied)) 0
+        (length Client.supplied) Client.budget omega omega) Client.returned ≡ false
+short = refl
+
+pub corrupt : W.confirms 0 (length Client.supplied) Client.budget
+    (E.run Analyzer.output abi-Analyzer 24000 24 (W.initial (0 ∷ Client.supplied)) 0
+        (length Client.supplied) Client.budget omega omega) (99 ∷ Client.returned) ≡ false
+corrupt = refl
+"""
+
+
+def prepare(root, custom):
+    work = root / "execution"
+    work.mkdir(exist_ok=True)
+    lib = project(work, "MIR execution")
+    config = work / "antt-project.json"
+    cfg = json.loads(config.read_text())
+    cfg["name"] = "Execution"
+    config.write_text(json.dumps(cfg, indent=2))
+    modules = []
+    claims = []
+
+    def write(name, text):
+        (lib.parent / (name + ".antt")).write_text(text)
+        modules.append(name)
+
+    tables = {"Seed": "import", "Copy": "rebuilt", "Raw": "analyze",
+              "Analyzer": "analyzer", "Importer": "importer",
+              "Client": "client" if custom else "relocated"}
+    clients = ["Client"]
+    if not custom:
+        tables.update(Recursive="recursive", Operators="operators")
+        clients.extend(["Recursive", "Operators"])
+    for mod, name in tables.items():
+        write(mod, generated(root, name))
+
+    def proof(name, actors, client, body, conclusions):
+        imports = "".join(f"use Execution.{m} as {m}\n" for m in dict.fromkeys([*actors, client]))
+        signatures = "".join(ready(m, 13 if m in ("Analyzer", "Raw") else 6) for m in actors)
+        write(name, imports + COMMON + signatures + body)
+        claims.extend(f"Execution.{name}.{thm}" for thm in conclusions)
+
+    copy = """
+pub original : Copy.original ≡ Seed.output
+original = refl
+pub rebuilt : Copy.output ≡ Seed.output
+rebuilt = refl
+""" + importing("bootstrap", "Seed", "Copy") + importing("again", "Copy", "Copy")
+    proof("Bootstrap", ["Seed", "Copy"], "Copy", copy, ["original", "rebuilt", "bootstrap", "again"])
+    for client, front, engine in [("Analyzer", "Copy", "Raw"), ("Importer", "Copy", "Analyzer"),
+                                  *((c, "Importer", "Analyzer") for c in clients)]:
+        body = pipeline(front, engine, client)
+        if client == "Analyzer":
+            body += """
+pub self : Analyzer.original ≡ Raw.output
+self = refl
+"""
+        if client == "Importer":
+            body += """
+pub self : Importer.original ≡ Copy.output
+self = refl
+"""
+        conclusions = ["checked"]
+        if client in clients:
+            args = (f"{front}.output {engine}.output {client}.raw 24 24 {client}.budget "
+                    f"{client}.supplied {client}.returned checked {client}.output "
+                    f"{client}.mir-result {client}.layout")
+            body += f"""
+pub installed : (v : Value) (z : Memory) →
+    P.Returns {engine}.output (W.initial (0 ∷ {client}.supplied)) (length {client}.supplied)
+        {client}.budget v z → I.Restored {args} v z
+installed = I.installed {args}
+"""
+            conclusions.append("installed")
+        else:
+            body += f"""
+pub reuse : (v : Value) (z : Memory) →
+    P.Returns {engine}.output (W.initial (0 ∷ {client}.supplied)) (length {client}.supplied)
+        {client}.budget v z → Reuse.Reuse {client}.original (P.decode v z)
+reuse = Reuse.generated {front}.output {engine}.output {client}.original 24 24
+    {client}.budget {client}.supplied {client}.returned checked {client}.admitted {client}.checked
+"""
+            conclusions.extend(["self", "reuse"])
+        proof("Run" + client, [front, engine], client, body, conclusions)
+    proof("Repeat", ["Importer"], "Analyzer", importing("again", "Importer", "Analyzer"), ["again"])
+    if not custom:
+        proof("Fallback", ["Analyzer"], "Operators", """
+pub zero : P.analyzer Analyzer.output 24 0 Operators.supplied Operators.supplied
+zero = P.execute Analyzer.output (W.initial (0 ∷ Operators.supplied))
+    (length Operators.supplied) 0 abi-Analyzer 24000 24 omega omega Operators.supplied refl
+""", ["zero"])
+        proof("Negative", ["Importer", "Analyzer"], "Client", regressions(), ["short", "shallow", "corrupt"])
+    lib.write_text("".join(f"pub mod {m}\n" for m in modules))
+    return work, claims
+
+
+def verify(root, custom=False):
+    work, claims = prepare(root, custom)
+    with tempfile.TemporaryDirectory() as cache:
+        env = dict(os.environ, ANTT_CACHE_DIR=cache)
+        print(f"Checking recursive MIR execution in {work}", flush=True)
+        surface = subprocess.run(["antt", "check", "--step-limit", LIMIT, "-j", "2", "src"],
+                                 cwd=work, env=env, text=True, capture_output=True)
+        if surface.returncode:
+            raise RuntimeError((surface.stdout + surface.stderr)[:4000])
+        names = ["Mixer.MIRProducer.unique", "Mixer.MIRProducer.chain",
+                 "Mixer.MIRProducer.execute", "Mixer.MIRWitness.machine",
+                 "Mixer.MIRReuse.machine", "Mixer.MIRReuse.only",
+                 "Mixer.MIRPush.push", "Mixer.MIRPush.full", "Mixer.MIRPrior.prior",
+                 "Execution.RunClient.link-Importer", "Execution.RunClient.link-Analyzer", *claims]
+        show = [flag for name in names for flag in ("--show", name)]
+        command = ["antt-core", "--kernel", "both", "--allow-native-ext", "nat,char,string",
+                   "--step-limit", LIMIT, "-j", "2", *show, cache]
+        # Stream the printed terms. Require every requested dependency closure.
+        clean = []
+        with subprocess.Popen(command, stdout=subprocess.PIPE) as proc:
+            for line in proc.stdout:
+                if line.startswith(b"-- it rests on "):
+                    clean.append(line.rstrip().endswith(b"; axioms: none"))
+                elif line.startswith((b"kernel:", b"checked:", b"passed")):
+                    print(line.decode().strip(), flush=True)
+            need(proc.wait() == 0, "execution recheck failed")
+        need(clean == [True] * len(names), "missing execution theorem or axiom in dependency chain")
+    print(f"Both kernels checked {len(names)} execution conclusions without axioms.", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--custom", action="store_true")
+    args = parser.parse_args()
+    verify(ROOT / "custom" if args.custom else ROOT, args.custom)

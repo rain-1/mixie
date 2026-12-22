@@ -1,0 +1,93 @@
+-- An executable refinement for the recursive, single-arena MIR subset.
+-- The two bounds control derivation height and simultaneous callers.
+use Mixer.FrameRules as R
+use Mixer.MIRDispatch as D
+from Mixer.MIRTrial use Table, Step, Stack, cont, halt, then-do, repeat, Base, keep, Trial,
+    refused, ran, lift, enter, arg, option, test, dest
+from Mixer.FrameRules use Goal, Entry
+from Mixer.FrameArena use Arena, get, put
+from Mixer.StageBytes use Word
+from Mixer.Arena use num
+from Mixer.Emit use ctx
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleDenotation.Context use has_type
+from RattleDenotation.Expressions use Locals, update
+from RattleLanguage.Operators use binary_mode, binary_value
+from RattleLanguage.Syntax use Function, Ty, Statement, Body, copy, seq, function, skip, assign,
+    operand, binary, u64, load, store, further, deref, return, exit, block, loop
+from RattleLanguage.Value use bool, Value
+from native.Bool use eqb, ltb, ltb-eq-true_iff
+from native.List use get_elem?
+from std.Bool use true, false, not
+from std.List use List, [], ◌∷◌
+from std.Option use some, Option
+from std.Path use refl, ◌≡◌
+
+pub nonzero : (i : ℕ) → not (eqb 0 i) ≡ true → eqb 0 i ≡ false
+nonzero i h = grind_qf
+
+mod _ (fs : List Function) (abi : Table fs) where
+  mod _ (next : Step fs) (d : ℕ) (m : Arena) (ts : List Ty) (l : Locals) (base : Base l) where
+    abbrev resume : (k : Stack) → Trial (Goal fs d m ts skip l (cont ts k))
+    resume halt = refused
+    resume (then-do r k) = lift (next d m ts r l base k) (λ _ h. R.pop {k = cont ts k} {r = r} h)
+    resume (repeat b r k) = lift (next d m ts b l base (repeat b r k))
+        (λ _ h. R.next {b = b} {r = r} {k = cont ts k} h)
+
+    abbrev stop : (k : Stack) → Trial (Goal fs d m ts (seq (exit 1) skip) l (cont ts k))
+    stop (then-do skip (repeat b r k)) =
+        lift (next d m ts r l base k) (λ _ h. R.stop {b = b} {r = r} {k = cont ts k} h)
+    stop _ = refused
+
+    abbrev choose : (p q r : Body) (k : Stack) →
+        Trial (Goal fs d m ts (seq (Statement.cond (copy 3) p q) r) l (cont ts k))
+    choose p q r k = select (l 3) refl
+      where
+        select : (v : Option Value) → l 3 ≡ v →
+            Trial (Goal fs d m ts (seq (Statement.cond (copy 3) p q) r) l (cont ts k))
+        select (some (bool true)) e = lift (next d m ts p l base (then-do r k))
+            (λ _ h. R.yes {k = cont ts k} {r = r} e h)
+        select (some (bool false)) e = lift (next d m ts q l base (then-do r k))
+            (λ _ h. R.no {k = cont ts k} {r = r} e h)
+        select _ _ = refused
+
+  abbrev step : Step fs → Step fs
+  step next d m ts skip l base k = resume next d m ts l base k
+  step next d m ts (seq (exit (suc zero)) skip) l base k = stop next d m ts l base k
+  step next d m ts (seq (block (seq (loop b) skip)) r) l base k =
+      lift (next d m ts b l base (repeat b r k)) (λ _ h. R.start-loop {b = b} {r = r} h)
+  step next d m ts (seq (Statement.cond (copy (suc (suc (suc zero)))) p q) r) l base k =
+      choose next d m ts l base p q r k
+  step next d m ts (seq (return a) r) l base k =
+      arg l a λ x w h. ran m x w (R.finish x w h (refl, refl))
+  step next d m ts (seq (assign i (operand a)) r) l base k =
+      dest ts i λ dst. test (not (eqb 0 i)) λ nz. arg l a λ x w h.
+      lift (next d m ts r (update l i (num x)) (keep l i _ base (nonzero i nz)) k)
+         (λ _ g. R.move x w dst h g)
+  step next d m ts (seq (assign i (binary o (Ty.int u64) a b)) r) l base k =
+      option (get_elem? ts i) λ ty dst. test (not (eqb 0 i)) λ nz.
+      arg l a λ x w h. arg l b λ y _ e.
+      option (binary_value o (num x) (num y)) λ v op.
+      test (has_type ctx v ty) λ typed. D.ordinary (binary_mode o) v λ mode.
+      lift (next d m ts r (update l i v) (keep l i v base (nonzero i nz)) k)
+         (λ _ g. R.calc x y v ty w dst typed h e op mode g)
+  step next d m ts (seq (assign i (load (further (deref (copy zero) (Ty.int u64)) a))) r) l base k =
+      dest ts i λ dst. test (not (eqb 0 i)) λ nz. arg l a λ j _ h.
+      test (ltb j 65536) λ ok.
+      lift (next d m ts r (update l i (num (get m j))) (keep l i _ base (nonzero i nz)) k)
+         (λ _ g. R.fetch j ((ltb-eq-true_iff _ _).0 ok) dst base h g)
+  step next d m ts (seq (store (further (deref (copy zero) (Ty.int u64)) a) b) r) l base k =
+      arg l a λ j _ h. test (ltb j 65536) λ ok. arg l b λ x w e.
+      lift (next d (put m j x w) ts r l base k)
+         (λ _ g. R.write j x w ((ltb-eq-true_iff _ _).0 ok) base h e g)
+  step next d m ts (seq (Statement.call i (function j []) [ copy zero, a, b ]) r) l base k =
+      dest ts i λ dst. test (not (eqb 0 i)) λ nz. arg l a λ x w h. arg l b λ y u e.
+      D.call fs next m ts r l base k i j a b x y dst (nonzero i nz) h e abi d w u
+  step _ _ _ _ _ _ _ _ = refused
+
+  abbrev pub walk : ℕ → Step fs
+  walk zero = λ _ _ _ _ _ _ _. refused
+  walk (suc fuel) = step (walk fuel)
+
+  abbrev pub run : (fuel d : ℕ) (m : Arena) (i x y : ℕ) → Word x → Word y → Trial (Entry fs d m i x y)
+  run fuel = enter fs abi (walk fuel)

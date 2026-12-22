@@ -1,0 +1,111 @@
+-- Compose recursive machine executions through the producer ABI.
+-- Stream equality is measured on the returned Rattle block, even for
+-- a replay whose memory and return value are not known in advance.
+use Mixer.MIRExec as E
+use Mixer.MIRFront as F
+use Mixer.MIRWire as Wire
+use Mixer.AIProgram as AI
+use Mixer.MIRWitness as W
+use Mixer.FrameOps as O
+use Mixer.FrameBudget as B
+use Mixer.ReflectMemory as M
+from Mixer.FrameArena use Arena
+from Mixer.MIRTrial use Table
+from Mixer.ReflectCodec use Stream
+from Mixer.StageBytes use block, Word
+from Mixer.StageLink use invoke
+from Mixer.Words use Same, link
+from Mixer.Replay use Replay
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from RattleDenotation.Program use enter
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use Function, u64
+from RattleLanguage.Value use Value, int
+from RattleMachine.Machine use State, Steps
+from RattleMemory.Memory use Memory
+from native.List use length
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none, some-injective
+from std.Path use refl, sym, ◌≡◌, ◌∙◌
+
+abbrev pub extract : Value → Memory → Option Stream
+extract (int u64 (pos i)) (b ∷ []) = M.read (65536 - i) b.contents i
+extract _ _ = none
+
+abbrev pub Returns : List Function → Arena → ℕ → ℕ → Value → Memory → Type 1
+Returns fs m x y = Replay (link fs) Value (block m.bs) (enter (link fs) (invoke 0 x y))
+
+mod _ (fs : List Function) (m : Arena) (x y : ℕ) where
+  abbrev pub Run : ℕ → Stream → Type 1
+  Run d xs = O.Checked fs d m 0 x y (W.Written xs)
+
+  pub execute : (abi : Table fs) (fuel d : ℕ) (a : Word x) (b : Word y) (xs : Stream) →
+      W.confirms 0 x y (E.run fs abi fuel d m 0 x y a b) xs ≡ true → Run d xs
+  execute abi fuel d a b xs = W.executed 0 x y (E.run fs abi fuel d m 0 x y a b) xs
+
+  pub read : (d : ℕ) (xs : Stream) → Run d xs →
+      (v : Value) (z : Memory) → Returns fs m x y v z → extract v z ≡ some xs
+  read d xs h v z r =
+      let eq = h.only v z r in
+      let len : 65536 - h.result ≡ length xs = omega (h.spec.high) in
+      rw (eq.0, eq.1, len) h.spec.bytes
+
+  -- A different proof budget cannot certify a different result.
+  pub unique : (d e : ℕ) (xs ys : Stream) → Run d xs → Run e ys → xs ≡ ys
+  unique d e xs ys a b =
+      let r = B.replay a.exact.path in
+      some-injective xs ys (sym (read d xs a _ _ r) ∙ read e ys b _ _ r)
+
+abbrev pub importer : List Function → ℕ → List Function → Stream → Type 1
+importer fs d p xs = Run fs (W.initial (Wire.encode p)) (length (Wire.encode p)) 0 d xs
+
+abbrev pub analyzer : List Function → ℕ → ℕ → Stream → Stream → Type 1
+analyzer fs d n xs ys = Run fs (W.initial (0 ∷ xs)) (length xs) n d ys
+
+abbrev pub decode : Value → Memory → List Function
+decode v z = elim (extract v z) [ none ↦ [] | some xs ↦ AI.load xs ]
+
+-- The proof driver may propose inputs, but they must physically fit.
+pub input : (xs : Stream) → length xs ≤ 65536 → M.fits xs ≡ true →
+    M.read (length xs) (W.initial xs).bs 0 ≡ some xs
+input xs room fit = M.readback xs 0 (W.initial xs).mem (W.initial xs).bs omega (W.initial xs).ok (W.initial xs).at (M.loaded xs fit)
+
+mod _ (front engine : List Function) (df de n : ℕ) (p : List Function) (xs ys : Stream)
+      (first : importer front df p xs) (second : analyzer engine de n xs ys)
+      (admit : F.Admitted p xs) (valid : AI.Checked n xs ys) where
+  pub chain : (v : Value) (z : Memory) →
+      Returns front (W.initial (Wire.encode p)) (length (Wire.encode p)) 0 v z →
+      (w : Value) (u : Memory) → Returns engine (W.initial (0 ∷ xs)) (length xs) n w u →
+      (decode v z ≡ p) × (Same (decode v z) (decode w u)) ×
+      ((a b : State) → (Steps (link p) a b → Steps (link (decode w u)) a b) ×
+                       (Steps (link (decode w u)) a b → Steps (link p) a b))
+  chain v z r w u s =
+      let src : decode v z ≡ p =
+          rw (read front _ _ _ df xs first v z r) (F.roundtrip p xs admit) in
+      let dst : decode w u ≡ AI.load ys =
+          rw (read engine _ _ _ de ys second w u s) refl in
+      (src, rw (src, dst) (F.install p xs admit n ys valid), F.states p xs admit n ys valid _ (sym dst))
+
+-- Both stages provide nonempty executions. Invocations on any accepted
+-- table agree on the installed streams even if the replay takes more steps.
+pub record Pipeline (front engine p : List Function) (df de n : ℕ) (xs ys : Stream) : Type 1 where
+  pub wire-input : M.read (length (Wire.encode p)) (W.initial (Wire.encode p)).bs 0 ≡ some (Wire.encode p)
+  pub optimizer-input : M.read (length (0 ∷ xs)) (W.initial (0 ∷ xs)).bs 0 ≡ some (0 ∷ xs)
+  pub first : importer front df p xs
+  pub second : analyzer engine de n xs ys
+  pub all : (v : Value) (z : Memory) →
+      Returns front (W.initial (Wire.encode p)) (length (Wire.encode p)) 0 v z →
+      (w : Value) (u : Memory) → Returns engine (W.initial (0 ∷ xs)) (length xs) n w u →
+      (decode v z ≡ p) × (Same (decode v z) (decode w u)) ×
+      ((a b : State) → (Steps (link p) a b → Steps (link (decode w u)) a b) ×
+                       (Steps (link (decode w u)) a b → Steps (link p) a b))
+
+pub compose : (front engine p : List Function) (df de n : ℕ) (xs ys : Stream) →
+    importer front df p xs → analyzer engine de n xs ys →
+    F.Admitted p xs → AI.Checked n xs ys →
+    length (Wire.encode p) ≤ 30000 → M.fits (Wire.encode p) ≡ true →
+    length xs ≤ 16000 → M.fits xs ≡ true → Pipeline front engine p df de n xs ys
+compose front engine p df de n xs ys f g a c hi fit room words =
+    record { wire-input = input (Wire.encode p) omega fit; optimizer-input = input (0 ∷ xs) omega words;
+        first = f; second = g; all = chain front engine df de n p xs ys f g a c }

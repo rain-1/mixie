@@ -14,7 +14,8 @@ improvement to a fact the analyzer proved about itself.
 
 [Milestone A](REFLECT.md) is complete. [Milestone B](ABSTRACT.md) has a
 universal reference theorem and a Words implementation checked per
-installation. The universal implementation proof is open. We also ran
+installation. [Execution proofs](EXECUTION.md) cover successful runs.
+Proving success and agreement for every fitting input remains open. We also ran
 the fixed-configuration experiment from C. The independent tree-height
 conjecture below remains open.
 

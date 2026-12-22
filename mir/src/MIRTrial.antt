@@ -1,0 +1,105 @@
+-- Proof-producing execution. A successful answer identifies both the
+-- exact exit word and the entire final arena. Refusal proves nothing.
+use Mixer.FrameRules as R
+from Mixer.FrameRules use Goal, Entry, Post
+from Mixer.FrameArena use Arena
+from Mixer.StageBytes use Word
+from Mixer.StageAddress use pointer
+from Mixer.StageRules use Reads, start, end, more, K
+from Mixer.Arena use num, word
+from Mixer.Emit use ctx
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleDenotation.Denotation use context_of, can_start
+from RattleDenotation.Expressions use Locals, update, read
+from RattleDenotation.Tables use builds_tables
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use Function, local_types, Body, Operand, Ty, u64
+from RattleLanguage.Value use Value, int
+from native.Bool use eqb, ltb, ltb-eq-true_iff
+from native.List use get_elem?
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none, none-ne-some, some-injective
+from std.Path use refl, ◌≡◌
+
+abbrev pub At : Arena → ℕ → Post
+At z v u w = (u ≡ z) × (w ≡ v)
+
+pub data Trial (T : Post → Type 1) : Type 1 where
+  refused : Trial T
+  ran : (z : Arena) (v : ℕ) → Word v → T (At z v) → Trial T
+
+abbrev pub lift : {T U : Post → Type 1} → Trial T → ((P : Post) → T P → U P) → Trial U
+lift refused _ = refused
+lift (ran z v w h) f = ran z v w (f _ h)
+
+-- Dependent tests keep the equations used in each execution rule.
+mod _ {T : Post → Type 1} where
+  abbrev pub test : (b : Bool) → (b ≡ true → Trial T) → Trial T
+  test true f = f refl
+  test false _ = refused
+
+  abbrev pub option : {A : Type 0} (x : Option A) →
+      ((a : A) → x ≡ some a → Trial T) → Trial T
+  option none _ = refused
+  option (some a) f = f a refl
+
+  abbrev number : (v : Value) → ((n : ℕ) → Word n → v ≡ num n → Trial T) → Trial T
+  number (int u64 (pos n)) f = test (ltb n 18446744073709551616) λ h.
+      f n ((ltb-eq-true_iff _ _).0 h) refl
+  number _ _ = refused
+
+  abbrev pub arg : (l : Locals) (a : Operand) →
+      ((x : ℕ) → Word x → Reads l a x → Trial T) → Trial T
+  arg l a f = option (read ctx l a) λ v e. number v λ n w h. f n w (rw (e, h) refl)
+
+  abbrev pub dest : (ts : List Ty) (i : ℕ) → (get_elem? ts i ≡ some word → Trial T) → Trial T
+  dest ts i f = select (get_elem? ts i) refl
+    where
+      select : (a : Option Ty) → get_elem? ts i ≡ a → Trial T
+      select (some (Ty.int u64)) e = f e
+      select _ _ = refused
+
+abbrev pub Base : Locals → Type 0
+Base l = l 0 ≡ some (pointer 65536)
+
+pub keep : (l : Locals) (i : ℕ) (v : Value) → Base l → eqb 0 i ≡ false → Base (update l i v)
+keep l i v b h = rw h b
+
+-- ABI evidence for each generated function. Includes the checks performed
+-- by the upstream function prologue, independently of its body.
+abbrev pub Ready : Function → Type 0
+Ready f = (f.parameters ≡ [ Ty.raw_pointer, word, word ]) × (f.result ≡ word) ×
+    (context_of ctx.declarations f [] ≡ some ctx) × (can_start ctx f ≡ true) ×
+    (builds_tables f ≡ false)
+
+abbrev pub Table : List Function → Type 0
+Table [] = Unit
+Table (f ∷ fs) = Ready f × Table fs
+
+pub ready : (fs : List Function) → Table fs → (j : ℕ) (f : Function) →
+    get_elem? fs j ≡ some f → Ready f
+ready [] _ _ f e = absurd (none-ne-some f e)
+ready (g ∷ _) h zero f e = rw (← some-injective g f e) h.0
+ready (_ ∷ fs) h (suc j) f e = ready fs h.1 j f e
+
+pub data Stack : Type 0 where
+  halt : Stack
+  then-do : Body → Stack → Stack
+  repeat : Body → Body → Stack → Stack
+
+abbrev pub cont : List Ty → Stack → K
+cont ts halt = end
+cont ts (then-do r k) = more ts r (cont ts k)
+cont ts (repeat b r k) = R.cycle ts b r (cont ts k)
+
+abbrev pub Step : List Function → Type 1
+Step fs = (d : ℕ) (m : Arena) (ts : List Ty) (b : Body) (l : Locals) → Base l →
+    (k : Stack) → Trial (Goal fs d m ts b l (cont ts k))
+
+abbrev pub enter : (fs : List Function) → Table fs → Step fs →
+    (d : ℕ) (m : Arena) (j x y : ℕ) → Word x → Word y → Trial (Entry fs d m j x y)
+enter fs abi next d m j x y a b = option (get_elem? fs j) λ f e.
+    let h = ready fs abi j f e in
+    lift (next d m (local_types f) f.body (start x y) refl halt)
+      (λ _ g. R.begin f x y e h.0 h.1 h.2 h.3 h.4 a b g)

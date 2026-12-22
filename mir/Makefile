@@ -222,5 +222,12 @@ analyzer-native-test: stack-test
 	@test -d "$(RATTLE)/rattle/build/mounts" || bash "$(RATTLE)/rattle/bootstrap/mounts/generate.sh"
 	python3 -B native/analyzer.py
 
-analyzer-native-verify: analyzer-native-test
+analyzer-native-verify: analyzer-native-test execution-test
 	python3 -B native/recheck.py --analyzer
+
+.PHONY: execution-test specialize-verify
+execution-test: stack-test
+	python3 -B mvp/execution.py
+
+specialize-verify: specialize
+	python3 -B mvp/execution.py --custom

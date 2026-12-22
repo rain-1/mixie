@@ -37,5 +37,5 @@ def options(*, analyzer=False):
     args.root = "Observed" if args.packed else "Exit"
     if analyzer and args.analyzer:
         args.dest = MIR.parent / "out/analyzer-native"
-        args.root = "AnalyzerRuns"
+        args.root = "AnalyzerTest"
     return args

@@ -43,7 +43,7 @@ pub record Checked (fs : List Function) (n : ℕ) (m : Arena) (j d s : ℕ) (P :
       Replay (link fs) Value (B.block m.bs) (enter (link fs) (invoke j d s)) x w →
       (x ≡ num result) × (w ≡ B.block out.bs)
 
-check : {fs : List Function} {n : ℕ} {m : Arena} {j d s : ℕ} {P : Post} →
+pub check : {fs : List Function} {n : ℕ} {m : Arena} {j d s : ℕ} {P : Post} →
     Entry fs n m j d s P → Checked fs n m j d s P
 check {fs} {n} {m} {j} {d} {s} h = record {
     out = h.out; result = h.result; spec = h.spec; exact = h.proof;

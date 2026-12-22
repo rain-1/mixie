@@ -40,9 +40,9 @@ Read the first row as one optimization run. Read A, B and C as separate experime
 **Update since the chart.** The [executable importer and analyzer](../STACK.md)
 now bootstrap from MIR events and the optimized analyzer runs in a
 certified ELF. The one-bit solver has a universal semantic proof.
-The analyzer's copy, skip, retry and exhaustion proofs cover specific
-routines and suffixes. The full recursive walk and launch safety remain
-open. [AnalyzerRuns](../native/AnalyzerRuns.antt) transfers safety from
+The [recursive execution proofs](../EXECUTION.md) recover the installed
+program from both producers' actual memory for certified runs. General
+success bounds and launch safety remain open. [AnalyzerRuns](../native/AnalyzerRuns.antt) transfers safety from
 the original analyzer with the same Linux wrapper.
 
 Regenerate the diagram with `python3 mir/architecture/draw.py` from the repository root using Inkscape.

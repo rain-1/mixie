@@ -1,0 +1,76 @@
+-- Total proof for the importer's checked backwards push. The lower
+-- boundary is inclusive. A full buffer sets the error cell and leaves
+-- both the output and the cursor alone.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+from Mixer.Arena use num, index
+from Mixer.FrameArena use Arena, get, put, here, other
+from Mixer.FrameCopy use mask-at, load-at
+from Mixer.FrameOps use Checked, check
+from Mixer.MIREmit use dec, minus
+from Mixer.StageBytes use Word
+from Mixer.StageRules use end
+from Mixer.Words use make, word, imm
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, Body, Statement, assign, binary, le, bit_and, skip, seq, copy, store, return
+from native.Bool use leb
+from native.List use get_elem?
+from std.List use List
+from std.Option use some
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+abbrev slot : ℕ → Statement
+slot n = assign 4 (binary bit_and word (imm n) (imm 65535))
+
+abbrev store-body : Body
+store-body = seq (dec 5) (seq (mask-at 5) (seq (store (index 0 (copy 4)) (copy 1))
+    (seq (slot 30000) (seq (store (index 0 (copy 4)) (copy 5)) (seq (return (copy 5)) skip)))))
+
+abbrev pub code : Function
+code = make 1 (seq (slot 30000) (seq (load-at 5)
+    (seq (assign 3 (binary le word (copy 5) (imm 32768)))
+    (seq (Statement.cond (copy 3)
+      (seq (slot 30001) (seq (store (index 0 (copy 4)) (imm 1)) (seq (return (imm 0)) skip))) skip)
+    store-body))))
+
+pub record Pushed (m : Arena) (p x : ℕ) (z : Arena) (v : ℕ) : Type 0 where
+  pub returned : v ≡ p - 1
+  pub cursor : get z 30000 ≡ v
+  pub value : get z v ≡ x
+  pub untouched : (j : ℕ) → ¬ (j ≡ v) → ¬ (j ≡ 30000) → get z j ≡ get m j
+
+pub record Full (m z : Arena) (v : ℕ) : Type 0 where
+  pub failed : v ≡ 0
+  pub error : get z 30001 ≡ 1
+  pub untouched : (j : ℕ) → ¬ (j ≡ 30001) → get z j ≡ get m j
+
+mod _ (fs : List Function) (linked : get_elem? fs 1 ≡ some code)
+      (m : Arena) (x y : ℕ) (wx : Word x) (wy : Word y) where
+  pub push : 32768 < get m 30000 → get m 30000 ≤ 65536 →
+      Checked fs 0 m 1 x y (Pushed m (get m 30000) x)
+  push room cap =
+      let p = get m 30000 in
+      let u = put m (p - 1) x wx in
+      let w : Word (p - 1) = omega in
+      check (R.begin code x y linked refl refl refl refl refl wx wy
+       (R.mask 30000 omega refl refl (R.fetch 30000 omega refl refl refl
+       (R.decide p 32768 (leb p 32768) omega refl refl refl (U.below p 32768) refl
+         (λ full. absurd grind_qf) (λ _. R.pop {k = end} {r = store-body}
+       (R.calc p 1 (num (p - 1)) word omega refl (U.typed _ w) refl refl (minus p omega omega) refl
+       (R.mask (p - 1) omega refl refl (R.write (p - 1) x wx omega refl refl refl
+       (R.mask 30000 omega refl refl (R.write 30000 (p - 1) w omega refl refl refl
+       (R.finish (p - 1) w refl record { returned = refl; cursor = here u 30000 (p - 1) w;
+           value = other u 30000 (p - 1) w (p - 1) (λ e. absurd omega) ∙ here m (p - 1) x wx;
+           untouched = λ j a b. other u 30000 (p - 1) w j (λ e. b (sym e)) ∙
+               other m (p - 1) x wx j (λ e. a (sym e)) })))))))))))
+
+  pub full : get m 30000 ≤ 32768 → Checked fs 0 m 1 x y (Full m)
+  full low =
+      let p = get m 30000 in
+      check (R.begin code x y linked refl refl refl refl refl wx wy
+       (R.mask 30000 omega refl refl (R.fetch 30000 omega refl refl refl
+       (R.decide p 32768 (leb p 32768) omega refl refl refl (U.below p 32768) refl
+          (λ _. R.mask 30001 omega refl refl (R.write 30001 1 omega omega refl refl refl
+             (R.finish 0 omega refl record { failed = refl; error = here m 30001 1 omega;
+               untouched = λ j a. other m 30001 1 omega j (λ e. a (sym e)) })))
+          (λ e. absurd grind_qf)))))

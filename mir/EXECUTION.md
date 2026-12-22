@@ -1,0 +1,163 @@
+# Executing Mixie's recursive producers in the proof
+
+The [bootstrap](STACK.md) generates two recursive Rattle MIR tables. The
+importer has six functions and the optimizer has thirteen. An input and
+a proposed output alone establish no connection to either execution.
+[The proof driver](mvp/execution.py) now checks the execution itself,
+starting from the input arena and ending at the returned cursor.
+
+## Reproduce
+
+Use the [pinned Rattle tools](README.md#reproduce) and the Linux
+prerequisites in [STACK.md](STACK.md). Run from the repository root.
+
+```sh
+make -C mir verify
+make -C mir execution-test
+make -C mir specialize-verify SOURCE=mvp/abstract/recursive.mir BUDGET=3
+make -C mir analyzer-native-verify
+```
+
+The last target includes the execution suite. The first three commands
+can be run separately. The custom target performs the ordinary
+specialization first, then checks the producer executions. Only a
+successful second check certifies those executions. A large input can
+exceed the proof search bounds even when ordinary specialization succeeds.
+
+For the generated proofs, open `out/stack/execution/src/` or
+`out/stack/custom/execution/src/`. The rechecker uses a fresh cache,
+runs both AnTT kernels and checks the dependency lists of named
+conclusions. It enables the natural, character and string extensions.
+
+## Universal execution theorem
+
+[MIRExec.run](src/MIRExec.antt) is a proof-producing evaluator. It takes
+the actual function table F, evidence for the function prologues, a
+derivation height bound, a bound d on additional callers, an initialized
+arena m, a function ID and two u64 arguments. Its success result carries
+a proof of the complete final arena and return value.
+
+For any such inputs, [MIRWitness.machine](src/MIRWitness.antt) turns
+success into [FrameOps.Checked](src/FrameOps.antt). This provides three
+independent conclusions.
+
+1. A Rattle machine path reaches the returned value and memory, using
+   at most d + 1 callers including the initial continuation.
+2. Every reachable single-thread state satisfies the corresponding
+   [safety invariant](src/ReflectFlow.antt). The machine may still deny
+   a stack reservation.
+3. Every finite [replay](src/Replay.antt) of the invocation that returns
+   agrees on the value and complete final byte memory.
+
+The proof is structural in the evaluation bound. The executable part
+selects a path and [FrameRules](src/FrameRules.antt) supplies the
+upstream semantic rule at each step. The [continuation stack](src/MIRTrial.antt)
+distinguishes function return, branch continuation and loop back edge.
+[Call dispatch](src/MIRDispatch.antt) enters the callee with the same
+arena, reduces the caller allowance and resumes the caller with the
+callee's final memory and returned word. A store changes the next
+instruction's arena through a proved byte update.
+
+Supported operations include word moves, checked Rattle binary
+operations, Boolean branches on local 3, structured loops and exits,
+indexed loads and stores through pointer 0, direct calls and returns.
+Unsupported syntax, missing callees, invalid accesses, failed checks and
+exhausted proof bounds yield refusal. The examples use height 24,000 and
+24 additional callers. These are proof search settings, separate from
+the optimizer's loop trial budget.
+
+## What connects the two executions
+
+For a successful candidate, the checker compares every output cell,
+requires a nonempty suffix of the upper half of the 65,536-word arena
+and proves the corresponding read on Rattle memory. If v is the return
+word and z the final block, the observation is
+
+```text
+extract(v, z) = read(65536 - v, z.contents, v)
+```
+
+[MIRProducer.read](src/MIRProducer.antt) proves this observation for
+**every** returning replay. `unique` uses that result to prove that
+different execution bounds cannot certify different streams for the
+same call and starting memory.
+
+The `Pipeline` certificate contains both machine executions, the input
+byte reads and an implication about arbitrary returning replays of each.
+The importer starts at word 0. The optimizer starts at word 1 in a fresh
+arena containing exactly the recovered stream. Given the existing
+admission and pass-agreement proofs, the decoded importer output equals
+the canonical input table, and the decoded optimizer output preserves
+all outcomes and finite machine executions in both directions.
+[MIRInstalled](src/MIRInstalled.antt) restores local numbers on the
+actual decoded result and proves equality with the installation checked
+by the export step.
+
+| Generated module | What the kernels execute or check |
+|---|---|
+| Bootstrap | The seed importer processes its own table. Its rebuilt copy reproduces the same 1,713 words. |
+| RunAnalyzer | The copy imports the original analyzer. That analyzer transforms its own 2,717 words. |
+| RunImporter | The copy imports its own table and the rebuilt analyzer optimizes it. |
+| Repeat | The optimized importer still recovers the analyzer's exact input image. |
+| RunClient, RunRecursive, RunOperators | Both producers run on the relocated client, recursive client and 16-handler fixture. Each proof includes the restored output. |
+| Fallback | With zero loop trials the optimizer returns the complete original operator fixture, including its loop. |
+| Negative | Zero caller allowance, insufficient height and a corrupted expected result cannot certify the proposed outputs. |
+
+Two direct routine proofs complement replay. [MIRPush](src/MIRPush.antt)
+proves both success and full-buffer behavior for the importer writer.
+For a cursor in (32768, 65536] it changes only the cursor and new cell.
+At or below 32768 it sets the error cell and returns zero.
+[MIRPrior](src/MIRPrior.antt) proves that the optimizer backs up exactly
+two words for an encoded local and three for an immediate, preserving
+memory. The generated tables check the corresponding entries by equality.
+
+## Reusing the generated producers on arbitrary inputs
+
+The proofs for `RunAnalyzer` and `RunImporter` each yield a second
+universal result. Let F be the original producer and G the table decoded
+from a returning optimizer replay. For **every** later invocation i,
+initial memory m, value v, final memory z and caller allowance d,
+[MIRReuse.generated](src/MIRReuse.antt) proves both equivalences.
+
+```text
+Replay(F, m, enter(F, i), v, z)     ↔ Replay(G, m, enter(G, i), v, z)
+Budget(F, d, m, enter(F, i), v, z)  ↔ Budget(G, d, m, enter(G, i), v, z)
+```
+
+The proof uses equality of the entry trees at every invocation. It
+transports each recursive child and its continuation with the same
+intermediate memory. No height limit or new execution check is needed
+for this transfer. Given an execution certificate on F, `machine`
+constructs a path on G within the same caller bound. On every returning
+replay of G, `only` recovers the original result and the entire original
+final memory, including scratch cells. The equivalences also hold when
+neither version returns.
+
+## What this means for native verification
+
+[MIRTwice](src/MIRTwice.antt) verifies two calls sharing one arena.
+The second input overwrites only its own span in the first result.
+The second call sees the actual stale frames, counters and output.
+[AnalyzerTest](native/AnalyzerTest.antt) checks this for the self-image
+and the client compiled into the ELF.
+
+[MIRLink](src/MIRLink.antt) proves that successful recursive paths
+survive extending the function table while preserving its declarations
+and existing definitions. A call to an absent function in the closed
+table would fault, so no successful path can depend on one. The native
+project instantiates this proof for the backend program with its real
+wrapper and statics. The two paths are still at the canonical arena
+address and start directly at function 0. With the wrapper present,
+`AnalyzerTest.optimized` transfers an original bounded path to the
+optimized program, and `AnalyzerTest.original` maps each returning replay
+back. These two transfer lemmas allow arbitrary starting memory.
+
+**Proof boundary.** The execution theorem is universal for successful
+derivations. The checks construct those derivations for concrete
+programs. A proof that every fitting admitted input succeeds within
+derived bounds and implements the reference algorithm without a
+per-output check remains open. The next native proof must transport
+the paths to the loaded arena and account for the wrapper's initialization,
+comparisons and exits. [AnalyzerRuns](native/AnalyzerRuns.antt) still
+requires source launch safety. An observed Linux status of zero is a
+test, separate from that obligation.

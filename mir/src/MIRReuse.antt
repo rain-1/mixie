@@ -1,0 +1,85 @@
+-- Transport recursive producer runs across an optimization, in either
+-- direction. The client arena, arguments and stack allowance are arbitrary.
+use Mixer.AIProgram as A
+use Mixer.MIRFront as F
+from Mixer.MIRLink use carry
+use Mixer.MIRProducer as P
+use Mixer.FrameBudget as B
+use Mixer.Replay as R
+use Mixer.SoloSteps as S
+use Mixer.MIRWitness as W
+from Mixer.ReflectCodec use Stream
+from Mixer.Words use link
+from Mixer.Arena use num
+from Mixer.FrameArena use Arena
+from Mixer.StageBytes use block
+from Mixer.StageLink use invoke
+from Prim.Native.Nat use ℕ, suc
+from RattleDenotation.Operations use Invocation
+from RattleDenotation.Program use Program, enter
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMachine.Thread use Computation
+from RattleMemory.Memory use Memory
+from native.List use length
+from std.List use List, ◌∷◌
+from std.Path use refl, subst, sym, ◌≡◌
+
+abbrev pub Runs : Program → Invocation → Memory → Value → Memory → Type 1
+Runs p i m = R.Replay p Value m (enter p i)
+
+mod _ (p q : Program) (same : p.declarations ≡ q.declarations)
+      (eq : (i : Invocation) → enter p i ≡ enter q i) where
+  replay : {m z : Memory} {t : Computation} {a : Value} →
+      R.Replay p Value m t a z → R.Replay q Value m t a z
+  replay (R.finish m v) = R.finish m v
+  replay (R.tick h) = R.tick (replay h)
+  replay (R.frame r k h) = R.frame r k (replay h)
+  replay (R.access o c v k e h) = R.access o c v k (rw (← same) e) (replay h)
+  replay (R.call {m = m} {u} i v k h r) = R.call i v k
+      (subst (λ t. R.Replay q Value m t v u) (eq i) (replay h)) (replay r)
+
+  pub returns : (i : Invocation) (m : Memory) (a : Value) (z : Memory) →
+      Runs p i m a z → Runs q i m a z
+  returns i m a z h = subst (λ t. R.Replay q Value m t a z) (eq i) (replay h)
+
+  pub bounded : (i : Invocation) {n : ℕ} {m z : Memory} {a : Value} →
+      B.Budget p n m (enter p i) a z → B.Budget q n m (enter q i) a z
+  bounded = carry p q (sym same) (λ i _ _ _ _. eq i)
+
+pub record Reuse (fs gs : List Function) : Type 1 where
+  pub forward : (i : Invocation) (m : Memory) (a : Value) (z : Memory) →
+      Runs (link fs) i m a z → Runs (link gs) i m a z
+  pub backward : (i : Invocation) (m : Memory) (a : Value) (z : Memory) →
+      Runs (link gs) i m a z → Runs (link fs) i m a z
+  pub path : (i : Invocation) {n : ℕ} {m z : Memory} {a : Value} →
+      B.Budget (link fs) n m (enter (link fs) i) a z →
+      B.Budget (link gs) n m (enter (link gs) i) a z
+  pub reverse : (i : Invocation) {n : ℕ} {m z : Memory} {a : Value} →
+      B.Budget (link gs) n m (enter (link gs) i) a z →
+      B.Budget (link fs) n m (enter (link fs) i) a z
+
+-- Use a single certificate for the old producer to establish a machine
+-- execution and the unique output bytes of the new one on the same client.
+mod _ (fs gs : List Function) (h : Reuse fs gs) (m : Arena) (x y d : ℕ)
+      (xs : Stream) (run : P.Run fs m x y d xs) where
+  pub machine : S.Returned (link gs) (suc d) (block m.bs) (invoke 0 x y)
+      (num run.result) (block run.out.bs)
+  machine = S.run (invoke 0 x y) (h.path (invoke 0 x y) run.exact.path)
+
+  pub only : (v : Value) (z : Memory) → P.Returns gs m x y v z →
+      (v ≡ num run.result) × (z ≡ block run.out.bs)
+  only v z r = run.only v z (h.backward (invoke 0 x y) (block m.bs) v z r)
+
+mod _ (front engine fs : List Function) (df de n : ℕ) (xs ys : Stream)
+      (proof : P.Pipeline front engine fs df de n xs ys)
+      (admit : F.Admitted fs xs) (valid : A.Checked n xs ys) where
+  -- The new producer is decoded directly from the final Rattle memory.
+  pub generated : (v : Value) (z : Memory) →
+      P.Returns engine (W.initial (0 ∷ xs)) (length xs) n v z → Reuse fs (P.decode v z)
+  generated v z r =
+      let eq : (i : Invocation) → enter (link fs) i ≡ enter (link (P.decode v z)) i =
+          rw (P.read engine _ _ _ de ys proof.second v z r, ← F.roundtrip fs xs admit)
+             (A.entries n xs ys valid) in
+      record { forward = returns _ _ refl eq; backward = returns _ _ refl (λ i. sym (eq i));
+               path = bounded _ _ refl eq; reverse = bounded _ _ refl (λ i. sym (eq i)) }

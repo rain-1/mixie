@@ -180,7 +180,8 @@ self-application.
 
 [MIRSearch](src/MIRSearch.antt) now proves the full traversal with a
 one-bit loop solver. Generated installations check both solver outputs.
-The [execution proofs](STACK.md) cover copying, subtree boundaries,
-the loop decision, cursor rollback and the exhaustion suffix. The next
-proof connects the operand and transfer routines to the recursive walk
-with explicit space and visit bounds.
+The [direct proofs](STACK.md) cover copying, subtree boundaries, operand
+widths, the loop decision, cursor rollback and the exhaustion suffix.
+The [recursive execution theorem](EXECUTION.md) covers successful runs
+of the entire optimizer. Deriving success and agreement from input
+bounds alone remains open.

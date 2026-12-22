@@ -40,7 +40,10 @@ def main():
             names = ("Build.Checked.executable", "Build.AnalyzerRuns.runs",
                      "Build.AnalyzerRuns.replay", "Build.Analyzer.mir-correct",
                      "Build.Client.correct-layout", "Build.Analyzer.frame-contracts",
-                     "Build.Analyzer.fixed", "Build.Analyzer.one-bit")
+                     "Build.Analyzer.fixed", "Build.Analyzer.one-bit",
+                     "Build.AnalyzerTest.checked", "Build.AnalyzerTest.first",
+                     "Build.AnalyzerTest.second", "Build.AnalyzerTest.optimized",
+                     "Build.AnalyzerTest.original")
         if args.packed:
             # observed depends on normal_exit, including its entire closure.
             names = ("Build.EndToEnd.kernel", "Build.EndToEnd.generated",

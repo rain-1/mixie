@@ -27,12 +27,21 @@ subtree scan, frame operations and the decision and exhaustion suffixes.
 RattleMini compiles the returned analyzer. Safety transfers from its
 original table with the same wrapper. Run `make -C mir analyzer-native-verify`.
 
-**Next proofs.** Connect operand decoding, transfer, comparisons and
-branch splitting to the recursive walk. Compose the loop suffixes with
-the trial setup, quota and arena bounds. Keep checking individual
-installations as a regression. Prove the original launch safe and prove
-the native self-test's normal exit. The executable importer also needs
-a general execution theorem over admitted event streams.
+**[Recursive execution](EXECUTION.md) is verified for successful runs.**
+The kernels execute both producers, including their recursive calls and
+stores. The proofs recover the installed program from the final bytes
+and cover two calls sharing the native analyzer's arena before relocation.
+For arbitrary subsequent inputs, the rebuilt importer and optimizer
+preserve every returning replay and caller bound in both directions.
+The importer writer and optimizer operand step have direct proofs for
+all inputs satisfying their bounds.
+
+**Next proofs.** Derive space, visit and call bounds from admitted inputs
+and prove agreement without checking each proposed output. Start with
+the importer's event traversal, then the optimizer's transfer, branch
+and loop routines. For native execution, relocate the arena, account for
+statics and prove the wrapper's initialization, comparisons, launch
+safety and normal exit.
 
 **Milestones 1 through 3 are complete.** The [upstream proofs](UPSTREAM.md)
 cover all six functions. The [packed demonstration](PROJECTIONS.md)

@@ -1,0 +1,34 @@
+-- Read the installed client from a recursive optimizer replay. This
+-- closes the local-layout part of the proof on the actual final bytes.
+use Mixer.MIRLayout as L
+use Mixer.MIRProducer as P
+use Mixer.MIRWitness as W
+use Mixer.AIProgram as A
+from Mixer.ReflectCodec use Stream
+from Mixer.Words use Same, link
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMachine.Machine use State, Steps
+from RattleMemory.Memory use Memory
+from native.List use length
+from std.List use List, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+mod _ (front engine raw : List Function) (df de n : ℕ) (xs ys : Stream)
+      (proof : P.Pipeline front engine (L.lower raw) df de n xs ys)
+      (output : List Function) (decoded : A.load ys ≡ output) (layout : L.Check n raw output) where
+  pub record Restored (v : Value) (z : Memory) : Type 0 where
+    pub exact : L.restore raw (P.decode v z) ≡ L.restore raw output
+    pub behavior : Same raw (L.restore raw (P.decode v z))
+    pub states : (a b : State) →
+        (Steps (link raw) a b → Steps (link (L.restore raw (P.decode v z))) a b) ×
+        (Steps (link (L.restore raw (P.decode v z))) a b → Steps (link raw) a b)
+
+  pub installed : (v : Value) (z : Memory) →
+      P.Returns engine (W.initial (0 ∷ xs)) (length xs) n v z → Restored v z
+  installed v z r =
+      let h : P.decode v z ≡ output =
+          rw (P.read engine _ _ _ de ys proof.second v z r) decoded in
+      record { exact = rw h refl; behavior = rw h (L.correct n raw output layout);
+               states = rw h (L.runs n raw output layout) }

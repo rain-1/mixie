@@ -7,6 +7,9 @@ The project uses upstream Rattle MIR syntax and denotation. The
 optimize its own Rattle code. See the [roadmap](ROADMAP.md) for milestone
 status and the [original plan](PLAN.md) for earlier acceptance tests.
 
+* [Recursive execution proofs](EXECUTION.md) run both producers inside
+  the kernels and recover the installed program from Rattle memory.
+  Run `make -C mir execution-test` or `make -C mir specialize-verify`.
 * [Executable MIR importer and native analyzer](STACK.md) rebuilds the
   importer from its own MIR, optimizes the optimizer and checks the exact
   Linux ELF. Launch safety for this analyzer remains open.
@@ -139,7 +142,9 @@ make -C mir tools    # build antt and antt-core if needed
 make -C mir verify   # fresh cache, both kernels, then executable tests
 make -C mir specialize    # import MIR and export with original local numbering
 make -C mir stack-test    # rebuild the importer and optimize the analyzer
-make -C mir analyzer-native-verify  # also build and certify the analyzer ELF
+make -C mir execution-test # prove the importer and optimizer runs in both kernels
+make -C mir specialize-verify SOURCE=mvp/abstract/recursive.mir BUDGET=3
+make -C mir analyzer-native-verify  # include execution-test and certify the analyzer ELF
 make -C mir abstract-test # check self-application, loops and rejected mutations
 make -C mir abstract SOURCE=mvp/abstract/join.word BUDGET=3
 make -C mir reflect-test  # rebuild the inspector and evaluator from returned words

@@ -25,11 +25,15 @@ echo "$?"  # 0 on this build
 ```
 
 Use `make -C mir stack-test` to run just the importer, optimizer and
-client certificate suite. The native target includes that suite.
+client certificate suite. Use `make -C mir execution-test` to include
+the [recursive executions](EXECUTION.md) or replace `specialize` with
+`specialize-verify` to check them on a custom client. The latter runs
+after ordinary export, so check the command's status before relying
+on the execution proofs.
 `analyzer-native-test` stops after surface checking, byte comparison,
-a mutation test and execution. `analyzer-native-verify` also rechecks
-the complete generated project with both AnTT kernels. The generated
-projects live under `out/stack/<name>/src/Lib.antt` and
+a mutation test and execution. `analyzer-native-verify` includes
+`execution-test` and rechecks the generated native project with both kernels.
+The generated projects live under `out/stack/<name>/src/Lib.antt` and
 `out/analyzer-native/src/`.
 
 The custom input is a **trusted AnTT expression** of type
@@ -108,8 +112,11 @@ words and `imported` for all reconstructed MIR records. The regression
 suite corrupts each of the two streams and the exported table separately.
 
 The seed parser, host process and GCC execution are outside the proof.
-AnTT still performs admission and serialization. A universal execution
-proof of the six importer routines remains open.
+AnTT performs admission and serialization. [MIRPush](src/MIRPush.antt)
+proves successful writes and full-buffer behavior for every valid cursor.
+The [execution suite](EXECUTION.md) checks the six-function importer on
+each example, from event memory to the returned stream. A bound and
+correctness proof for every admissible event traversal remains open.
 
 ## 3. Prove the optimization and check its executable implementation
 
@@ -139,13 +146,18 @@ The executable implementation also has direct proofs for these regions.
 | [Frame operations](FRAMES.md), functions 3–5 | Clear, copy and join implement the abstract states and change bit. |
 | [Emitter](src/MIREmit.antt), function 1 | Copy the exact interval backwards, update the cursor and preserve unrelated words. |
 | [Balance](src/MIRBalance.antt) and [skip](src/MIRSkip.antt), function 2 | From one pending tree, consume exactly the encoded body including nested branches, loops, breaks and continuations. Return the lower boundary with memory unchanged. |
+| [Operand step](src/MIRPrior.antt), function 6 | Move back by the encoded width of a local or immediate, leaving memory untouched. |
 | [Retry](src/MIRRetry.antt), function 11 | After a successful walk, accept a stable header or restore the cursor and decrement the budget. The exhaustion suffix runs skip, emit and clear on the actual returned states. It restores the original body despite dirty speculative output, given intact input, saved suffix, cursor and enough room. |
 
 The generated link equations check the actual routines and both suffixes.
-The universal AnTT pass proof and the proof of the 13-function producer
-have different scopes. Setup, operand decoding, transfer, comparisons,
-branch splitting, the rest of the loop driver and recursive traversal
-still need a compositional execution proof with space and visit bounds.
+[The recursive execution theorem](EXECUTION.md) covers any successful
+derivation through the 13-function producer. For each installation the
+kernels construct that derivation and check the returned bytes against
+the pass. [MIRReuse](src/MIRReuse.antt) then transports returning
+executions of each rebuilt producer in both directions for every later
+input, preserving caller bounds and complete memory.
+Deriving success, space bounds and agreement with the pass
+from input conditions alone remains open.
 
 ## 4. Compile the self-optimized analyzer
 
@@ -168,13 +180,18 @@ The Linux run returned 0.
   original analyzer prefix with the optimized one preserves every
   invocation in the backend program, retaining the wrapper, foreign
   calls and statics. `replay` transports machine steps both ways.
+* [AnalyzerTest](native/AnalyzerTest.antt) proves two direct calls in
+  the backend program, retaining the first call's final memory outside
+  the new client input. The calls use the canonical arena address.
 * `safe` transfers launch safety from that original program. `runs`
   applies the backend theorem under that safety premise and Rattle's
   host and start conditions. [The rechecker](native/recheck.py) requires
-  empty axiom lists for all eight selected conclusions. Both kernels
+  empty axiom lists for all thirteen selected conclusions. Both kernels
   use the native natural, character and string extensions.
 
-**Remaining native obligation.** Prove launch safety and the allowed
+**Remaining native obligation.** Transport these calls to the loaded
+arena alongside the statics and prove the wrapper initializes and
+checks the right bytes. Prove launch safety and the allowed
 exit statuses of the original analyzer with this wrapper. The observed
 exit 0 is an execution test. The unconditional normal-exit results for
 the [arithmetic](NATIVE.md) and [packed](PACKED_NATIVE.md) examples
