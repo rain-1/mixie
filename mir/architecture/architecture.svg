@@ -1,0 +1,210 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2200" height="1650" viewBox="0 0 2200 1650">
+<title>Rattle Mixie — compiler architecture and proof boundaries</title>
+<defs><pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M25 0H0V25" fill="none" stroke="#1b3741" stroke-width="1"/></pattern></defs>
+<rect width="100%" height="100%" fill="#0b1c25"/><rect width="100%" height="100%" fill="url(#grid)"/>
+<rect x="28" y="28" width="2144" height="1594" fill="none" stroke="#436069" stroke-width="1.5"/>
+<path d="M17 28h22M28 17v22" stroke="#ecf1de" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<path d="M17 1622h22M28 1611v22" stroke="#ecf1de" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<path d="M2161 28h22M2172 17v22" stroke="#ecf1de" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<path d="M2161 1622h22M2172 1611v22" stroke="#ecf1de" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="62" y="76" font-family="DejaVu Sans Mono" font-size="18" font-weight="700" fill="#ffcb74">MIXIE   /   RATTLE     +     SYSTEMS ENGINEERING                                      DRAWING  03    •    FRAME PROOFS</text>
+<text xml:space="preserve" x="59" y="148" font-family="DejaVu Sans" font-size="58" font-weight="700" fill="#ecf1de">The compiler that reads its own code</text>
+<text xml:space="preserve" x="64" y="191" font-family="DejaVu Sans Mono" font-size="21" font-weight="400" fill="#a9bfc4">LANGUAGES   /   TRANSFORMATIONS   /   VERIFICATION LAWS</text>
+<rect x="1520" y="96" width="13" height="13" fill="#71f4c2" stroke="#71f4c2" stroke-width="1.5"/>
+<text xml:space="preserve" x="1545" y="112" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#71f4c2">M   MIXIE PROOF</text>
+<rect x="1835" y="96" width="13" height="13" fill="#83caff" stroke="#83caff" stroke-width="1.5"/>
+<text xml:space="preserve" x="1860" y="112" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#83caff">R   RATTLE FOUNDATION</text>
+<rect x="1520" y="145" width="13" height="13" fill="#ffcb74" stroke="#ffcb74" stroke-width="1.5"/>
+<text xml:space="preserve" x="1545" y="161" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#ffcb74">H   HOST TOOL / TEST</text>
+<rect x="1835" y="145" width="13" height="13" fill="#ff897a" stroke="#ff897a" stroke-width="1.5"/>
+<text xml:space="preserve" x="1860" y="161" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#ff897a">?   OPEN OBLIGATION</text>
+<path d="M62 217H2138" stroke="#436069" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="63" y="260" font-family="DejaVu Sans Mono" font-size="21" font-weight="700" fill="#ffcb74">01</text>
+<text xml:space="preserve" x="122" y="260" font-family="DejaVu Sans Mono" font-size="22" font-weight="700" fill="#ecf1de">SELF-APPLICATION   /   Follow the executable Words image from left to right</text>
+<rect x="60" y="300" width="384" height="177" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M60 300h384" stroke="#ffcb74" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="77" y="329" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#ffcb74">H 01    TEXT INPUT</text>
+<text xml:space="preserve" x="77" y="366" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">Words source</text>
+<text xml:space="preserve" x="77" y="399" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">analyze.word or client</text>
+<text xml:space="preserve" x="77" y="425" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Python parses .word text</text>
+<text xml:space="preserve" x="77" y="451" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">16 opcodes, u64 + memory</text>
+<path d="M444 389h40" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<path transform="translate(484 389) rotate(0)" d="M0 0L-14 -7V7Z" fill="#71f4c2"/>
+<rect x="484" y="300" width="384" height="177" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M484 300h384" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="501" y="329" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#71f4c2">M 02    REIFIED INPUT</text>
+<text xml:space="preserve" x="501" y="366" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">Module → word stream</text>
+<text xml:space="preserve" x="501" y="399" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Encode postfix syntax</text>
+<text xml:space="preserve" x="501" y="425" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Decode(encode P) = P</text>
+<text xml:space="preserve" x="501" y="451" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">for admitted modules</text>
+<path d="M868 389h40" stroke="#ffcb74" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<path transform="translate(908 389) rotate(0)" d="M0 0L-14 -7V7Z" fill="#ffcb74"/>
+<rect x="908" y="300" width="384" height="177" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M908 300h384" stroke="#ffcb74" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="925" y="329" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#ffcb74">H 03    NATIVE RUN</text>
+<text xml:space="preserve" x="925" y="366" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">Analyzer in Words</text>
+<text xml:space="preserve" x="925" y="399" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">13 functions read P</text>
+<text xml:space="preserve" x="925" y="425" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Propagate facts, retry loops</text>
+<text xml:space="preserve" x="925" y="451" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Emit candidate stream Q</text>
+<path d="M1292 389h40" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<path transform="translate(1332 389) rotate(0)" d="M0 0L-14 -7V7Z" fill="#71f4c2"/>
+<rect x="1332" y="300" width="384" height="177" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M1332 300h384" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="1349" y="329" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#71f4c2">M 04    PER-IMAGE CHECK</text>
+<text xml:space="preserve" x="1349" y="366" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">Decode and validate</text>
+<text xml:space="preserve" x="1349" y="399" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Compile Q to Rattle MIR</text>
+<text xml:space="preserve" x="1349" y="425" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Check against the reference</text>
+<text xml:space="preserve" x="1349" y="451" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">pass on compiled P</text>
+<path d="M1716 389h40" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<path transform="translate(1756 389) rotate(0)" d="M0 0L-14 -7V7Z" fill="#71f4c2"/>
+<rect x="1756" y="300" width="384" height="177" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M1756 300h384" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="1773" y="329" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#71f4c2">M 05    ACCEPTED TABLE</text>
+<text xml:space="preserve" x="1773" y="366" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">Optimized Rattle MIR</text>
+<text xml:space="preserve" x="1773" y="399" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Same effects for all inputs</text>
+<text xml:space="preserve" x="1773" y="425" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Calls, faults and memory</text>
+<text xml:space="preserve" x="1773" y="451" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Install only after checking</text>
+<path d="M1948 477V527H1100V478" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<path transform="translate(1100 478) rotate(-90)" d="M0 0L-14 -7V7Z" fill="#71f4c2"/>
+<rect x="1210" y="507" width="623" height="39" fill="#0b1c25" stroke="none" stroke-width="1.5"/>
+<text xml:space="preserve" x="1226" y="534" font-family="DejaVu Sans Mono" font-size="21" font-weight="700" fill="#71f4c2">Rebuild analyzer → run on its own image again</text>
+<text xml:space="preserve" x="63" y="532" font-family="DejaVu Sans Mono" font-size="19" font-weight="400" fill="#71f4c2">SELF TEST    51 → 50 branches    /    metrics off    2,717 → 2,689 words</text>
+<path d="M62 565H2138" stroke="#436069" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="63" y="604" font-family="DejaVu Sans Mono" font-size="21" font-weight="700" fill="#ffcb74">02</text>
+<text xml:space="preserve" x="122" y="604" font-family="DejaVu Sans Mono" font-size="22" font-weight="700" fill="#ecf1de">COMPILER ROUTES   /   Each row has its own entry point and proof boundary</text>
+<rect x="60" y="638" width="490" height="147" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M60 638h490" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="77" y="667" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#71f4c2">M  A1   TREE LANGUAGE</text>
+<text xml:space="preserve" x="77" y="704" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">Mixie specializes Mixie</text>
+<text xml:space="preserve" x="77" y="737" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">First-order tree specializer</text>
+<text xml:space="preserve" x="77" y="763" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Packed evaluator in mixie.word</text>
+<path d="M550 712h40" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<path transform="translate(590 712) rotate(0)" d="M0 0L-14 -7V7Z" fill="#71f4c2"/>
+<rect x="590" y="638" width="490" height="147" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M590 638h490" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="607" y="667" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#71f4c2">M  A2   THIRD PROJECTION</text>
+<text xml:space="preserve" x="607" y="704" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">Compiler generator</text>
+<text xml:space="preserve" x="607" y="737" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">mix(mix, mix) → generator</text>
+<text xml:space="preserve" x="607" y="763" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Packed result at handle 588</text>
+<path d="M1080 712h40" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<path transform="translate(1120 712) rotate(0)" d="M0 0L-14 -7V7Z" fill="#71f4c2"/>
+<rect x="1120" y="638" width="490" height="147" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M1120 638h490" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="1137" y="667" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#71f4c2">M  A3   SECOND PROJECTION</text>
+<text xml:space="preserve" x="1137" y="704" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">Generated compiler</text>
+<text xml:space="preserve" x="1137" y="737" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">generator(interpreter) → compiler</text>
+<text xml:space="preserve" x="1137" y="763" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Tiny tree language at handle 713</text>
+<path d="M1610 712h40" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<path transform="translate(1650 712) rotate(0)" d="M0 0L-14 -7V7Z" fill="#71f4c2"/>
+<rect x="1650" y="638" width="490" height="147" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M1650 638h490" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="1667" y="667" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#71f4c2">M  A4   FIRST PROJECTION</text>
+<text xml:space="preserve" x="1667" y="704" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">Residual tree programs</text>
+<text xml:space="preserve" x="1667" y="737" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">compiler(DUP) → x ↦ pair(x,x)</text>
+<text xml:space="preserve" x="1667" y="763" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">compiler(ID)  → x ↦ x</text>
+<rect x="60" y="813" width="490" height="147" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M60 813h490" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="77" y="842" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#71f4c2">M  B1   WORDS COMPILER</text>
+<text xml:space="preserve" x="77" y="879" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">Generated structural compiler</text>
+<text xml:space="preserve" x="77" y="912" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Specialize the MIR interpreter</text>
+<text xml:space="preserve" x="77" y="938" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">at a static Words module</text>
+<path d="M550 887h40" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<path transform="translate(590 887) rotate(0)" d="M0 0L-14 -7V7Z" fill="#71f4c2"/>
+<rect x="590" y="813" width="490" height="147" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M590 813h490" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="607" y="842" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#71f4c2">M  B2   RESIDUAL TABLE</text>
+<text xml:space="preserve" x="607" y="879" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">Dispatch-free Rattle MIR</text>
+<text xml:space="preserve" x="607" y="912" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Exact agreement with the MIR pass</text>
+<text xml:space="preserve" x="607" y="938" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Dynamic calls and loops remain</text>
+<path d="M1080 887h40" stroke="#ffcb74" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<path transform="translate(1120 887) rotate(0)" d="M0 0L-14 -7V7Z" fill="#ffcb74"/>
+<rect x="1120" y="813" width="490" height="147" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M1120 813h490" stroke="#ffcb74" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="1137" y="842" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#ffcb74">H  B3   ROUTINE NATIVE BUILD</text>
+<text xml:space="preserve" x="1137" y="879" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">Python → C → GCC</text>
+<text xml:space="preserve" x="1137" y="912" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Render the checked table as C</text>
+<text xml:space="preserve" x="1137" y="938" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Compile and link on Linux</text>
+<path d="M1610 887h40" stroke="#ffcb74" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<path transform="translate(1650 887) rotate(0)" d="M0 0L-14 -7V7Z" fill="#ffcb74"/>
+<rect x="1650" y="813" width="490" height="147" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M1650 813h490" stroke="#ffcb74" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="1667" y="842" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#ffcb74">H  B4   HOST EXECUTION</text>
+<text xml:space="preserve" x="1667" y="879" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">x86-64 binary or shared library</text>
+<text xml:space="preserve" x="1667" y="912" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Compare results and memory</text>
+<text xml:space="preserve" x="1667" y="938" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">GCC output has no machine proof</text>
+<rect x="60" y="988" width="490" height="147" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M60 988h490" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="77" y="1017" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#71f4c2">M  C1   CLOSED NATIVE EXAMPLE</text>
+<text xml:space="preserve" x="77" y="1054" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">Six evaluator functions</text>
+<text xml:space="preserve" x="77" y="1087" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Generated MIR + entry + arena</text>
+<text xml:space="preserve" x="77" y="1113" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Fixed packed tree input</text>
+<path d="M550 1062h40" stroke="#83caff" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<path transform="translate(590 1062) rotate(0)" d="M0 0L-14 -7V7Z" fill="#83caff"/>
+<rect x="590" y="988" width="490" height="147" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M590 988h490" stroke="#83caff" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="607" y="1017" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#83caff">R  C2   VERIFIED BACKEND</text>
+<text xml:space="preserve" x="607" y="1054" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">RattleMini</text>
+<text xml:space="preserve" x="607" y="1087" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Lower MIR to x86-64 and build ELF</text>
+<text xml:space="preserve" x="607" y="1113" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Backend theorem relates executions</text>
+<path d="M1080 1062h40" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<path transform="translate(1120 1062) rotate(0)" d="M0 0L-14 -7V7Z" fill="#71f4c2"/>
+<rect x="1120" y="988" width="490" height="147" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M1120 988h490" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="1137" y="1017" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#71f4c2">M  C3   ARTIFACT PROOF</text>
+<text xml:space="preserve" x="1137" y="1054" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">Literal Linux ELF</text>
+<text xml:space="preserve" x="1137" y="1087" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Link source safety and tree result</text>
+<text xml:space="preserve" x="1137" y="1113" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">to the exact modeled image</text>
+<path d="M1610 1062h40" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<path transform="translate(1650 1062) rotate(0)" d="M0 0L-14 -7V7Z" fill="#71f4c2"/>
+<rect x="1650" y="988" width="490" height="147" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M1650 988h490" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="1667" y="1017" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#71f4c2">M  C4   OBSERVATION</text>
+<text xml:space="preserve" x="1667" y="1054" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">Normal exit ⇒ code 11</text>
+<text xml:space="preserve" x="1667" y="1087" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Left child of the computed pair</text>
+<text xml:space="preserve" x="1667" y="1113" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Under modeled launch assumptions</text>
+<path d="M62 1163H2138" stroke="#436069" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="63" y="1203" font-family="DejaVu Sans Mono" font-size="21" font-weight="700" fill="#ffcb74">03</text>
+<text xml:space="preserve" x="122" y="1203" font-family="DejaVu Sans Mono" font-size="22" font-weight="700" fill="#ecf1de">PROOF DESK   /   AnTT definitions and proofs → core terms → both Rattle kernels</text>
+<rect x="60" y="1234" width="490" height="226" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M60 1234h490" stroke="#83caff" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="77" y="1263" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#83caff">R  /  UPSTREAM</text>
+<text xml:space="preserve" x="77" y="1300" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">Rattle semantics</text>
+<text xml:space="preserve" x="77" y="1333" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">MIR syntax, types and effect trees</text>
+<text xml:space="preserve" x="77" y="1359" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Byte memory, calls, machine steps</text>
+<text xml:space="preserve" x="77" y="1385" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Linux and x86-64 execution models</text>
+<text xml:space="preserve" x="77" y="1411" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">AnTT elaborator and two kernels</text>
+<text xml:space="preserve" x="77" y="1437" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Native nat, char, string extensions</text>
+<rect x="590" y="1234" width="490" height="226" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M590 1234h490" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="607" y="1263" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#71f4c2">M  /  REFERENCE LAW</text>
+<text xml:space="preserve" x="607" y="1300" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">Abstract interpretation</text>
+<text xml:space="preserve" x="607" y="1333" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Known facts hold on each path</text>
+<text xml:space="preserve" x="607" y="1359" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Join keeps common facts</text>
+<text xml:space="preserve" x="607" y="1385" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Accept H if entry ≤ H and back ≤ H</text>
+<text xml:space="preserve" x="607" y="1411" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Exhaustion keeps the original loop</text>
+<text xml:space="preserve" x="607" y="1437" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Optimization preserves effect trees</text>
+<rect x="1120" y="1234" width="490" height="226" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M1120 1234h490" stroke="#71f4c2" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="1137" y="1263" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#71f4c2">M  /  IMPLEMENTATION LAW</text>
+<text xml:space="preserve" x="1137" y="1300" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">128-word frames</text>
+<text xml:space="preserve" x="1137" y="1333" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Dense facts ⇔ AIState.Valid</text>
+<text xml:space="preserve" x="1137" y="1359" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">clear → reachable, no known facts</text>
+<text xml:space="preserve" x="1137" y="1385" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">clone → exact copy, source intact</text>
+<text xml:space="preserve" x="1137" y="1411" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">merge(X,Y) → join(X,Y)</text>
+<text xml:space="preserve" x="1137" y="1437" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Returns 0 exactly when Y ≤ X</text>
+<rect x="1650" y="1234" width="490" height="226" fill="#102732" stroke="#436069" stroke-width="1.5"/>
+<path d="M1650 1234h490" stroke="#ff897a" fill="none" stroke-width="3" stroke-dasharray="none"/>
+<text xml:space="preserve" x="1667" y="1263" font-family="DejaVu Sans Mono" font-size="17" font-weight="700" fill="#ff897a">?  /  REMAINING WORK</text>
+<text xml:space="preserve" x="1667" y="1300" font-family="DejaVu Sans" font-size="25" font-weight="700" fill="#ecf1de">Complete analyzer proof</text>
+<text xml:space="preserve" x="1667" y="1333" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Prove output cursor rollback</text>
+<text xml:space="preserve" x="1667" y="1359" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Prove recursive walk and bounds</text>
+<text xml:space="preserve" x="1667" y="1385" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Derive agreement for every input</text>
+<text xml:space="preserve" x="1667" y="1411" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Compile analyzer via RattleMini</text>
+<text xml:space="preserve" x="1667" y="1437" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">Connect its ELF to the optimizer</text>
+<text xml:space="preserve" x="64" y="1508" font-family="DejaVu Sans Mono" font-size="19" font-weight="700" fill="#ffcb74">RELATED CLIENTS</text>
+<text xml:space="preserve" x="290" y="1508" font-family="DejaVu Sans Mono" font-size="19" font-weight="400" fill="#ecf1de">Scheme list recursion → inferred summaries  /  named recurrence equations → checked DP schedules → Words loops</text>
+<text xml:space="preserve" x="64" y="1549" font-family="DejaVu Sans Mono" font-size="19" font-weight="700" fill="#ffcb74">CHECKER STUDY</text>
+<text xml:space="preserve" x="290" y="1549" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#ecf1de">Rust evaluator → rustc typed MIR → mode specialization → rebuilt antt-core   •   lockstep proof starts at exported control data</text>
+<text xml:space="preserve" x="64" y="1593" font-family="DejaVu Sans Mono" font-size="18" font-weight="700" fill="#ff897a">SCOPE</text>
+<text xml:space="preserve" x="290" y="1593" font-family="DejaVu Sans Mono" font-size="18" font-weight="400" fill="#a9bfc4">The 13-function analyzer still requires per-output validation. The verified ELF above runs the six-function evaluator.</text>
+</svg>
