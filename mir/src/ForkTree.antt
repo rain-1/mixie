@@ -1,0 +1,51 @@
+pub from Mixer.ForkSlice use cut, head
+-- Admission supplies local validity. These additional, computable
+-- conditions bound nesting and identify paths where no split folds.
+use Mixer.TransferCompare as C
+from Mixer.ForkSplit use tested
+from Mixer.TransferSpec use step
+from Mixer.AIState use Const, State, join, top
+from Mixer.StageProgram use Module
+from Mixer.Words use Code, op, end, leave, branch, while
+from Prim.Native.Nat use ℕ, suc, ◌+◌
+from native.Bool use leb
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none
+from std.Bool use Bool, true, false, false≢true, ◌&&◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub output : Code → State → State
+output (op t d a b f k) (some xs) = output k (step xs t d a b)
+output (branch _ _ _ x y k) (some xs) =
+    output k (join (output x (tested xs)) (output y (tested xs)))
+output end u = u
+output _ _ = none
+
+abbrev unknown : Option Const → Bool
+unknown none = true
+unknown _ = false
+
+abbrev pub fits : Code → State → ℕ → ℕ → Bool
+fits _ none _ _ = true
+fits end _ _ _ = true
+fits (op t d a b f k) (some xs) s n = fits k (step xs t d a b) s n
+fits (branch t a b x y k) (some xs) s (suc (suc n)) =
+    let u = tested xs in let r = s + 128 in
+    leb r 32512 && (unknown (C.fact xs t a b) &&
+     (fits x u r n && (fits y u r n && fits k (join (output x u) (output y u)) s (suc (suc n)))))
+fits _ _ _ _ = false
+
+abbrev pub tables : Module → ℕ → Bool
+tables [] _ = true
+tables ((_, c) ∷ ps) n = fits c top 16400 n && tables ps n
+
+pub dead : (c : Code) → output c none ≡ none
+dead end = refl
+dead leave = refl
+dead (op _ _ _ _ _ _) = refl
+dead (branch _ _ _ _ _ _) = refl
+dead (while _ _ _ _ _) = refl
+
+pub absent : (v : Option Const) → unknown v ≡ true → v ≡ none
+absent none _ = refl
+absent (some _) e = absurd (false≢true e)

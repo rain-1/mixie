@@ -123,6 +123,7 @@ capacities, then one word over each. Overflow and GCC behavior here are
 regression tests outside the universal success theorem.
 
 [Optimizer execution](OPTIMIZER_TOTAL.md) now extends the structural
-proof through both stages for straight-line clients. The importer itself
+proof through both stages for straight-line clients and
+[nested dynamic branches](BRANCHES.md). The importer itself
 contains branches and loops, so optimizing it still uses bounded replay.
 The [roadmap](ROADMAP.md) covers resource bounds and native launch safety.

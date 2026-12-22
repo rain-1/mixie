@@ -47,16 +47,21 @@ comparison contracts on all fitting admitted images. For straight-line
 bodies the proof also covers the entire pipeline from input alone.
 Run `make -C mir specialize-verify SOURCE=mvp/abstract/linear.mir BUDGET=16`.
 
+**[Recursive branching and repeated self-optimization](BRANCHES.md)
+are proved for the stated fragment.** A frame overwrite found in nested
+arms is fixed. The proof bounds depth, visits and output space on
+dynamic branches and derives both producer executions. Every positive
+generation of the counting optimizer at budget 3 has the same packed
+image and can process any eligible client.
+Run `make -C mir specialize-verify SOURCE=mvp/abstract/recursive.mir BUDGET=3`.
+
 **Next proofs for the [optimizer](mvp/analyze.word) and native wrapper**
 
-1. Bound frame depth, caller depth, peak output space and total visits
-   from the input and trial budget. Include speculative writes and
-   retries. [FrameLimit](mvp/abstract/FrameLimit.antt) proves that
-   126 nested unknown branches can exceed the frame guard even when
-   the input uses just 1,020 of 16,000 words.
-2. Extend the walk invariant through branch splitting. Prove both the
-   unknown case with two walks and a join and the known case with
-   suffix fusion or a dead continuation.
+1. Generalize the output invariant to variable-length streams. Prove
+   the known branch emits a comparison, skips the unused arm and
+   fuses the live continuation or drops a dead one.
+2. Bound simultaneous frames, caller depth, peak output space and
+   visits during loop trials. Include temporary writes before rollback.
 3. Compose loop trials, retry and exhaustion with recursive traversal.
    Derive agreement with the reference solver and successful execution
    for both optimizer tables under the resource bound.

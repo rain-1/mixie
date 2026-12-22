@@ -51,7 +51,7 @@ mod _ {fs : List Function} (table : Table fs) (s : ℕ) (base : Base s) where
       let part : Room o h.0 i p = record { low = mid; high = high; space = omega;
           cap = cap; cursor = room.cursor; clean = room.clean } in
       let y = step xs t d a b in let low = base.0 in
-      Walk.run table {o = o} {s = s} {xs = xs} (record { base = base; rep = state }) h.0 i p part t d a b f all.0 clean h.3 tag.1 l live
+      Walk.run table {o = o} {s = s} {xs = xs} (record { base = base; rep = state }) h.0 i p part 0 t d a b f all.0 clean h.3 tag.1 l live
         λ m progress u regs.
           let q = p - (i - h.0) in
           let more : Room m j h.0 q = record { low = lo; high = omega; space = omega; cap = omega;

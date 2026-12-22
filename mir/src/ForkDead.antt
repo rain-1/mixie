@@ -1,0 +1,101 @@
+-- A dead edge is copied verbatim even if it contains loops.
+use Mixer.AIAnalyze as A
+use Mixer.AIPlan as P
+use Mixer.TransferFacts as F
+from Mixer.ForkChoice use form
+from Mixer.ForkMatch use Good, Match
+from Mixer.TransferCode use advance
+from Mixer.AIState use Env, top
+from Mixer.StageWords use produce
+from Mixer.Words use Code, op, end, branch, while, word, imm, mask
+from Prim.Native.Nat use ℕ, suc, zero, ◌<◌, ◌≤◌
+from RattleLanguage.Syntax use Body, Statement, function, exit, Operand, BinaryOp, copy, assign, operand,
+    seq, skip, binary, block, loop, add, sub, mul, bit_and, bit_xor, shr, lt, le, eq, ne, wrapping
+from RattleLanguage.Options use bind
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+dead : (p q : Body) (f : Option (P.Run p)) (g : P.Run p → (xs : Env) → P.Plan (some xs) q) →
+    Good q none none (A.sequence f λ k. P.live (g k))
+dead p q none g = tt
+dead p q (some k) g = (refl, refl)
+
+mod _ (solver : A.Solver) (budget : ℕ) where
+  calc : (p : Body) (d : ℕ) (o : BinaryOp) (a b : Operand) →
+      Match solver budget (seq (assign d (binary o word a b)) p) none none
+  calc p d o a b = dead p _ (A.walk solver budget p) (λ k xs. P.write xs d (binary o word a b) refl k)
+
+  pub instruction : (k : Code) (d : ℕ) (a b : Operand) (f t : ℕ) → t < 16 →
+      (t ≡ 11 → k ≡ end) → Match solver budget (produce (op t d a b f k)) none none
+  instruction k d a b f zero _ stop =
+      dead (produce k) _ (A.walk solver budget (produce k)) (λ g xs. P.write xs d (operand a) refl g)
+  instruction k d a b f (suc zero) _ stop =
+      calc (produce k) d (add wrapping) a b
+  instruction k d a b f (suc (suc zero)) _ stop =
+      calc (produce k) d (sub wrapping) a b
+  instruction k d a b f (suc (suc (suc zero))) _ stop =
+      calc (produce k) d (mul wrapping) a b
+  instruction k d a b f (suc (suc (suc (suc zero)))) _ stop =
+      calc (advance 1 (produce (op 4 d a b f k))) 3 eq b (imm 0)
+  instruction k d a b f (suc (suc (suc (suc (suc zero))))) _ stop =
+      calc (produce k) d (bit_and) a b
+  instruction k d a b f (suc (suc (suc (suc (suc (suc zero)))))) _ stop =
+      calc (produce k) d (bit_xor) a b
+  instruction k d a b f (suc (suc (suc (suc (suc (suc (suc zero))))))) _ stop =
+      calc (produce k) d (shr wrapping) a b
+  instruction k d a b f (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ stop =
+      calc (advance 1 (produce (op 8 d a b f k))) 4 bit_and a (mask f)
+  instruction k d a b f (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) _ stop =
+      calc (advance 1 (produce (op 9 d a b f k))) 4 bit_and a (mask f)
+  instruction k d a b f (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) _ stop =
+      dead (produce k) _ (A.walk solver budget (produce k)) (λ g xs. P.invoke xs d (function f []) [ copy 0, a, b ] refl g)
+  instruction k d a b f (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) _ stop =
+      rw (stop refl) (refl, refl)
+  instruction k d a b f (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) _ stop =
+      calc (produce k) 3 lt a b
+  instruction k d a b f (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) _ stop =
+      calc (produce k) 3 le a b
+  instruction k d a b f (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) _ stop =
+      calc (produce k) 3 eq a b
+  instruction k d a b f (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) _ stop =
+      calc (produce k) 3 ne a b
+  instruction k d a b f (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc _)))))))))))))))) bad _ = absurd omega
+
+  pub fork : (x y k : Code) (a b : Operand) (t : ℕ) → 12 ≤ t → t < 16 →
+      Match solver budget (produce (branch t a b x y k)) none none
+  fork x y k a b t lo hi = rw (form a b x y k t lo hi) (calc (P.fork (copy 3) (produce x) (produce y) (produce k)) 3 (F.op t) a b)
+
+  repeat : (x p q : Body) (a : Option (P.Run x)) (b : Option (P.Run p))
+      (g : P.Run x → P.Run p → (xs : Env) → P.Plan (some xs) q) →
+      Good q none none (bind a λ u. A.sequence b λ k. P.live (g u k))
+  repeat x p q none _ g = tt
+  repeat x p q (some u) b g = dead p q b (g u)
+
+  cycle : (x p : Body) (a b : Operand) (o : BinaryOp) →
+      Match solver budget (seq (block (seq (loop (seq (assign 3 (binary o word a b))
+        (seq (Statement.cond (copy 3) x (seq (exit 1) skip)) skip))) skip)) p) none none
+  cycle x p a b o =
+      repeat x p _ (A.walk solver budget x) (A.walk solver budget p) (λ u k xs.
+        solver _ _ (P.live λ ys. P.write ys 3 (binary o word a b) refl
+           (P.live λ zs. P.dynamic zs (copy 3) (u _) (P.leave _) (P.empty _))) (k top) (some xs) budget)
+
+  pub loop-dead : (x k : Code) (a b : Operand) (t : ℕ) → 12 ≤ t → t < 16 →
+      Match solver budget (produce (while t a b x k)) none none
+  loop-dead x k a b zero lo hi = absurd omega
+  loop-dead x k a b (suc zero) lo hi = absurd omega
+  loop-dead x k a b (suc (suc zero)) lo hi = absurd omega
+  loop-dead x k a b (suc (suc (suc zero))) lo hi = absurd omega
+  loop-dead x k a b (suc (suc (suc (suc zero)))) lo hi = absurd omega
+  loop-dead x k a b (suc (suc (suc (suc (suc zero))))) lo hi = absurd omega
+  loop-dead x k a b (suc (suc (suc (suc (suc (suc zero)))))) lo hi = absurd omega
+  loop-dead x k a b (suc (suc (suc (suc (suc (suc (suc zero))))))) lo hi = absurd omega
+  loop-dead x k a b (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) lo hi = absurd omega
+  loop-dead x k a b (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) lo hi = absurd omega
+  loop-dead x k a b (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) lo hi = absurd omega
+  loop-dead x k a b (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) lo hi = absurd omega
+  loop-dead x k a b (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) lo hi = cycle (produce x) (produce k) a b lt
+  loop-dead x k a b (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) lo hi = cycle (produce x) (produce k) a b le
+  loop-dead x k a b (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) lo hi = cycle (produce x) (produce k) a b eq
+  loop-dead x k a b (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) lo hi = cycle (produce x) (produce k) a b ne
+  loop-dead x k a b (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc _)))))))))))))))) lo hi = absurd omega

@@ -63,3 +63,58 @@ def exercise(directory):
                     dst[1:64] = [int(item in common) for item in range(1, 64)]
                     check(5, d, s, dst, int(len(common) != len(left)))
     return count
+
+
+def branches(fn, words):
+    """Vary the assignments in nested.word and reuse a deliberately dirty arena."""
+    # The first branch tag in postfix order ends the final test of k.
+    # Replace the tree that sets k. Check our encoding against the real fixture.
+    suffix = words[:words.index(1) + 1]
+
+    def assign(k):
+        return [0, 8, 13, 8, 8 + k, 7, 8, 8, 7, 8, 3]
+
+    def split(left, right, arg=1):
+        return [0] + right + left + [22, 8 + arg, 6, 8, 8, 7, 1]
+
+    def program(tree):
+        return suffix + tree[1:] + words[-2:]
+
+    original = split(assign(8), split(assign(7), assign(7), 2))
+    need(program(original) == words, "nested fixture encoding changed")
+    mem = Arena()
+    ct.memset(mem, 0xA5, ct.sizeof(mem))
+    count = 0
+
+    def check(tree, fold=False, overflow=False):
+        nonlocal count
+        image = program(tree)
+        mem[1:1 + len(image)] = image
+        start = fn(mem, len(image), 3)
+        count += 1
+        need(mem[1:1 + len(image)] == image, f"split case {count} damaged input")
+        if overflow:
+            need(start == 0 and mem[16387] == 1, "missing frame overflow")
+            return
+        need(32768 <= start < 65536 and mem[16387] == 0, f"split case {count} failed")
+        result = mem[start:]
+        if fold:
+            need(result.count(1) == image.count(1) - 1, "lost a common fact across arms")
+        else:
+            need(result == image, f"split case {count} retained a stale fact")
+
+    def balanced(depth, mask):
+        if not depth:
+            return assign(7 + (mask & 1))
+        half = 1 << (depth - 1)
+        return split(balanced(depth - 1, mask), balanced(depth - 1, mask >> half))
+
+    # Only two of the 256 assignments give all eight leaves the same value.
+    for mask in range(256):
+        check(balanced(3, mask), fold=mask in (0, 255))
+    for side in range(2):
+        tree = assign(8)
+        for depth in range(1, 127):
+            tree = split(tree, assign(7)) if (depth + side) % 2 else split(assign(7), tree)
+            check(tree, overflow=depth == 126)
+    return count

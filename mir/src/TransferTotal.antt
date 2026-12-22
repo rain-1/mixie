@@ -25,7 +25,7 @@ abbrev pub predicate : ℕ → Operand → Operand → Stream
 predicate t a b = field t ∷ operand a (operand b [])
 
 mod _ {o : Arena} {j i : ℕ} where
-  split : (a : Operand) (s : Stream) → Span o j (operand a s) i →
+  pub split : (a : Operand) (s : Stream) → Span o j (operand a s) i →
       (k : ℕ) × (j < k) × Span o j (operand a []) k × Span o k s i
   split (copy _) s h = (suc (suc j), omega, (h.0, (h.1.0, refl)), h.1.1)
   split (constant _ _) s h = (suc (suc (suc j)), omega, (h.0, (h.1.0, (h.1.1.0, refl))), h.1.1.1)

@@ -1,0 +1,99 @@
+use Mixer.StageScalar as U
+-- Both recursive calls start in the same abstract state. After
+-- rotation, the first answer is protected even when the second arm
+-- recurses. The join order is exactly AIState.join trueArm falseArm.
+use Mixer.FrameRules as R
+use Mixer.FrameOps as O
+use Mixer.FrameJoin as J
+use Mixer.TransferReference as Ref
+use Mixer.ForkFlow as F
+from Mixer.ForkSwap use rotate
+from Mixer.ForkCode use dynamic, ts, tail, depth, one
+from Mixer.TransferCode use advance
+from Mixer.TransferCalls use lift
+from Mixer.TransferLoop use Room
+from Mixer.TransferFrame use Base
+from Mixer.TransferImage use Intact
+from Mixer.StageRules use Reads, end, more
+from Mixer.StageAddress use pointer
+from Mixer.FrameArena use Arena, get, reverse, forward
+from Mixer.FrameRep use Rep
+from Mixer.AIState use State, join, below
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, copy
+from RattleDenotation.Expressions use Locals
+from native.Bool use eqb
+from std.List use List
+from std.Bool use Bool, cond, true, false
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev pub Child : List Function → ℕ → Arena → ℕ → ℕ → ℕ → State → State → Type 1
+Child fs n o s j i u x =
+    (m : Arena) (p : ℕ) → Intact o m → Room m j i p → i - j ≤ get m 16390 →
+    Rep m s u → R.Entry fs (depth n) m 12 i s (F.Done m s j i p (i - j) x)
+
+bit : (b : Bool) → cond b 0 1 ≤ 1
+bit true = omega
+bit false = omega
+
+mod _ {fs : List Function} (ops : O.Verified fs) (n : ℕ)
+      (o : Arena) (s j k h i p : ℕ) (base : Base s) (child : Base (s + 128))
+      (lo : j < k) (mid : k < h) (high : h < i) (room : Room o j i p)
+      (quota : h - j ≤ get o 16390) (u x y : State)
+      (first : Child fs n o (s + 128) k h u x) (second : Child fs n o (s + 128) j k u y) where
+
+  abbrev Result : R.Post
+  Result = F.Done o s j i p (h - j) (join x y)
+
+
+  right : (m : Arena) → F.Flow o m s k i p (h - k) → Rep m s x → Rep m (s + 128) u → Ref.Clean x →
+      (l : Locals) → l 0 ≡ some (pointer 65536) → Reads l (copy 2) s →
+      Reads l (copy 11) (s + 128) → Reads l (copy 12) k →
+      R.Goal fs (suc (depth n)) m ts (advance 9 dynamic) l (more ts tail end) Result
+  right m f saved input clean l ptr src dst at =
+      let hi = room.high in let space = room.space in let cap = room.cap in let limit = child.1 in
+      let q = p - (i - k) in
+      let b = second m q f.tape (record { low = lo; high = omega; space = omega; cap = omega;
+          cursor = f.cursor; clean = f.error }) (omega (f.quota)) input in
+      let keep = F.protect {m = m} {s = s} {u = x} base b.spec.flow saved in
+      let c = ops.merge b.out s (s + 128) omega omega (forward _ _ omega) x y keep b.spec.state in
+      let z : R.Entry fs (depth n) b.out 5 s (s + 128) (J.Joined s (s + 128) b.out x y) =
+          one (suc (suc n)) (record { out = c.out; result = c.result; spec = c.spec; proof = c.exact }) in
+      let done : F.Flow o b.out s j i p (h - j) =
+          F.combine {k = k} room lo omega omega f b.spec.flow omega in
+      let changed = z.spec.result in
+      R.invoke k (s + 128) refl ptr at dst b (rw b.spec.index omega)
+       (R.invoke s (s + 128) refl ptr src dst z (omega (bit (below y x)))
+        (R.finish j omega (rw b.spec.index refl) (record { index = refl; state = z.spec.state;
+            clean = Ref.join x y clean b.spec.clean;
+            flow = F.after base room done (λ v a. z.spec.outside v (λ g w. a g omega)) })))
+
+  pub run : (m : Arena) → F.Flow o m s h i p 0 → Rep m s u →
+      (l : Locals) → l 0 ≡ some (pointer 65536) → Reads l (copy 2) s → Reads l (copy 8) h →
+      R.Goal fs (suc (depth n)) m ts (advance 1 dynamic) l (more ts tail end) Result
+  run m f input l ptr src at =
+      let hi = room.high in let space = room.space in let cap = room.cap in let limit = child.1 in
+      let init = ops.clone m (s + 128) s omega omega (reverse _ _ omega) u input in
+      let a = lift {fs = fs} {o = m} {p = 4} {q = s + 128} {r = s} {P = O.Copy (s + 128) s m u} (depth n)
+          (record { out = init.out; result = init.result; spec = init.spec; proof = init.exact }) in
+      let start : Room o h i p = record { low = high; high = hi; space = omega; cap = cap;
+          cursor = room.cursor; clean = room.clean } in
+      let g = F.after base start f (λ v away. a.spec.outside v (λ r w. away omega omega)) in
+      let q = p - (i - h) in
+      let b = first a.out q g.tape (record { low = mid; high = omega; space = omega; cap = omega;
+          cursor = g.cursor; clean = g.error }) (omega (g.quota)) a.spec.state in
+      let keep = F.protect {m = m} {s = s} {u = u} base b.spec.flow a.spec.right in
+      let part : Room o k i p = record { low = omega; high = hi; space = omega; cap = cap;
+          cursor = room.cursor; clean = room.clean } in
+      let done : F.Flow o b.out s k i p (h - k) = F.combine {k = h} part mid high omega g b.spec.flow omega in
+      R.plus s 128 omega omega refl src refl
+       (R.invoke (s + 128) s refl ptr refl src a (rw a.spec.result omega)
+        (R.invoke h (s + 128) refl ptr at refl b (rw b.spec.index omega)
+         (R.decide k 0 (eqb k 0) omega refl (rw b.spec.index refl) refl
+           (U.equal _ _) refl
+           (λ e. absurd grind_qf) (λ _. R.pop {r = advance 6 dynamic}
+            (rotate ops s child (depth n) u x keep b.spec.state ptr src refl
+              (λ z left fresh same v addr frame other e.
+                right z (F.after base part done same) left fresh b.spec.clean v addr frame other
+                  (rw (e, b.spec.index) refl)))))))

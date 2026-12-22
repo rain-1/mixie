@@ -1,0 +1,80 @@
+-- From the original self-input through any number of fresh-arena
+-- repetitions, then a previously unseen admitted client.
+use Execution.Copy as Copy
+use Execution.Raw as Raw
+use Execution.Analyzer as Analyzer
+use Execution.RunAnalyzer as First
+use Execution.Forks as Forks
+use Mixer.MIRReuse as R
+use Mixer.FrameBudget as B
+from Mixer.StageBytes use block
+from Mixer.Arena use num
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+use Mixer.MIRGenerations as G
+use Mixer.MIRProducer as P
+use Mixer.MIRWitness as W
+use Mixer.MIRFront as Front
+use Mixer.MIRWire as Wire
+use Mixer.ImportTable as Seed
+use Mixer.ImportTotal as Import
+use Mixer.ReflectMemory as M
+use Mixer.ForkTree as Tree
+from Execution.RunImporter use abi-Analyzer
+from Mixer.ForkCode use depth
+from Mixer.ReflectCodec use Stream
+from Prim.Native.Nat use ℕ, suc, ◌≤◌
+from RattleLanguage.Syntax use Function
+from native.List use length
+from std.List use List, ◌∷◌
+from std.Bool use true
+from std.Option use some
+from std.Path use refl, subst, ◌≡◌, ◌∙◌
+
+abbrev pub Generation : ℕ → List Function → Stream → Type 1
+Generation = G.Generation Raw.output Analyzer.supplied Analyzer.budget
+
+-- The starting pair is recovered from any returning importer replay.
+pub initial : (v : Value) (z : Memory) →
+    P.Returns Copy.output (W.initial Analyzer.wire) (length Analyzer.wire) 0 v z →
+    (P.extract v z ≡ some Analyzer.supplied) × Generation 0 (P.decode v z) Analyzer.supplied
+initial v z path =
+    let read = P.read Copy.output _ _ _ (Import.depth Analyzer.original) Analyzer.supplied
+        First.checked.first v z path in
+    let eq : P.decode v z ≡ Raw.output =
+        rw read (Front.roundtrip Analyzer.original Analyzer.supplied Analyzer.admitted ∙ First.self) in
+    (read, rw eq G.start)
+
+pub again : P.analyzer Analyzer.output 24 Analyzer.budget Analyzer.returned Analyzer.returned
+again = P.execute Analyzer.output (W.initial (0 ∷ Analyzer.returned))
+    (length Analyzer.returned) Analyzer.budget abi-Analyzer 24000 24 omega omega Analyzer.returned refl
+
+pub exists : (n : ℕ) → Generation (suc n) Analyzer.output Analyzer.returned
+exists = G.exists Raw.output Analyzer.supplied Analyzer.budget Analyzer.output Analyzer.returned
+    24 Analyzer.mir-result First.optimize again
+
+pub stable : (n : ℕ) (fs : List Function) (ys : Stream) → Generation (suc n) fs ys →
+    (fs ≡ Analyzer.output) × (ys ≡ Analyzer.returned)
+stable = G.stable Raw.output Analyzer.supplied Analyzer.budget Analyzer.output Analyzer.returned
+    24 Analyzer.mir-result First.optimize again
+
+pub client : (n : ℕ) (fs : List Function) (ys : Stream) → Generation (suc n) fs ys →
+    (p : List Function) (xs : Stream) (h : Front.Admitted p xs) →
+    (d : ℕ) → Tree.tables h.program d ≡ true →
+    Import.count p ≤ 30000 → M.fits (Wire.encode p) ≡ true →
+    length xs ≤ 16000 → M.fits xs ≡ true → (b : ℕ) → b ≤ 16 →
+    P.Pipeline Seed.table fs p (Import.depth p) (suc (depth d)) b xs xs
+client n fs ys g p xs h d fit size words hi image b bound =
+    rw (stable n fs ys g).0 (Forks.generated p xs h d fit size words hi image b bound)
+
+-- On arbitrary later invocations this transports a replay or a caller-
+-- bounded path in either direction, including for clients with loops.
+pub reuse : (n : ℕ) (fs : List Function) (ys : Stream) → Generation (suc n) fs ys →
+    R.Reuse Raw.output fs
+reuse n fs ys g =
+    let path = B.replay First.optimize.exact.path in
+    let eq : P.decode (num First.optimize.result) (block First.optimize.out.bs) ≡ Analyzer.output =
+        rw (P.read Raw.output (W.initial (0 ∷ Analyzer.supplied)) (length Analyzer.supplied)
+            Analyzer.budget 24 Analyzer.returned First.optimize _ _ path) Analyzer.mir-result in
+    let rel = subst (R.Reuse Analyzer.original) eq (First.reuse _ _ path) in
+    rw ((stable n fs ys g).0, ← First.self) rel

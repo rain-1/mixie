@@ -45,8 +45,12 @@ program from both producers' actual memory for certified runs.
 [Universal import](../IMPORT_TOTAL.md) proves successful reconstruction
 for every fitting admitted input, even with the optimized importer.
 [Optimizer execution](../OPTIMIZER_TOTAL.md) covers every instruction
-transfer and complete straight-line clients. Bounds for recursive control
-flow and native launch safety remain open.
+transfer and complete straight-line clients. [Recursive branches](../BRANCHES.md)
+extends this to nested dynamic tests and proves stability across
+optimizer generations. The chart predates the sibling frame fix.
+The current self-test has 2,743 input words and 2,715 output words
+with metrics disabled. General execution for known tests and live
+loops and native launch safety remain open.
 [AnalyzerRuns](../native/AnalyzerRuns.antt) transfers safety from
 the original analyzer with the same Linux wrapper.
 

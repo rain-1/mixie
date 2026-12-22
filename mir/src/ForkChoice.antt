@@ -1,0 +1,135 @@
+-- A packed false arm never starts with a bare remainder. Therefore
+-- the ordinary branch equation applies, even for the modulo macro.
+use Mixer.AIAnalyze as A
+use Mixer.AIPlan as P
+use Mixer.TransferCompare as C
+use Mixer.TransferFacts as F
+from Mixer.ForkMatch use Good, Match, calc
+from Mixer.TransferFrame use erased
+from Mixer.AIState use Env, State, join, set, find
+from Mixer.AITransfer use reads
+from Mixer.AIState use Const, Valid, Agrees
+from RattleDenotation.Expressions use Locals, read
+from RattleDenotation.Context use Context
+from Mixer.StageWords use produce, Supported
+from Mixer.Words use Code, op, end, leave, branch, while, word
+from Prim.Native.Nat use ℕ, zero, suc, ◌<◌, ◌≤◌
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use Body, Operand, copy, seq, assign, binary
+from std.Option use Option, some, none, none-ne-some
+from std.Bool use false≢true
+from std.Path use refl, sym, subst, ◌≡◌
+
+abbrev fork : Body → Body → Body → Body
+fork = P.fork (copy 3)
+
+abbrev arms : (x y p : Body) → Option (P.Run x) → Option (P.Run y) → Option (P.Run p) →
+    Option (P.Run (fork x y p))
+arms x y p a b c =
+    bind a λ u. bind b λ v. A.sequence c λ k. P.live λ xs. P.branch xs (copy 3) u v k
+
+mod _ (x y p : Body) (xs : Env) (l : P.Run x) (r : P.Run y) (k : P.Run p) (z : State) where
+  choice : (v : Option Const) → v ≡ none →
+      (h : (c : Context) (m : Locals) → Valid (some xs) m → Agrees v (read c m (copy 3))) →
+      (l (some xs)).code ≡ x → (r (some xs)).code ≡ y →
+      Good p (join (l (some xs)).out (r (some xs)).out) z (some k) →
+      let plan = P.choose xs (copy 3) (l _) (r _) v h k in
+      (plan.code ≡ fork x y p) × (plan.out ≡ z)
+  choice none _ _ a b t = ((λ i. fork (a i) (b i) (t.0 i)), t.1)
+  choice (some c) bad _ _ _ _ = absurd (none-ne-some c (sym bad))
+
+mod _ (solver : A.Solver) (budget : ℕ) (x p : Body) where
+  abbrev Ordinary : Body → Type 0
+  Ordinary y = A.walk solver budget (fork x y p) ≡
+      arms x y p (A.walk solver budget x) (A.walk solver budget y) (A.walk solver budget p)
+
+  normal : (y : Code) → Supported y → Ordinary (produce y)
+  normal end _ = refl
+  normal leave _ = refl
+  normal (while _ _ _ _ _) _ = refl
+  normal (op zero _ _ _ _ _) _ = refl
+  normal (op (suc zero) _ _ _ _ _) _ = refl
+  normal (op (suc (suc zero)) _ _ _ _ _) _ = refl
+  normal (op (suc (suc (suc zero))) _ _ _ _ _) _ = refl
+  normal (op (suc (suc (suc (suc zero)))) _ _ _ _ _) _ = refl
+  normal (op (suc (suc (suc (suc (suc zero))))) _ _ _ _ _) _ = refl
+  normal (op (suc (suc (suc (suc (suc (suc zero)))))) _ _ _ _ _) _ = refl
+  normal (op (suc (suc (suc (suc (suc (suc (suc zero))))))) _ _ _ _ _) _ = refl
+  normal (op (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ _ _ _ _) _ = refl
+  normal (op (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) _ _ _ _ _) _ = refl
+  normal (op (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) _ _ _ _ _) _ = refl
+  normal (op (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) _ _ _ _ _) _ = refl
+  normal (op (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) _ _ _ _ _) _ = refl
+  normal (op (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) _ _ _ _ _) _ = refl
+  normal (op (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) _ _ _ _ _) _ = refl
+  normal (op (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) _ _ _ _ _) _ = refl
+  normal (op (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc _)))))))))))))))) _ _ _ _ _) bad = absurd (false≢true bad.0)
+  normal (branch zero _ _ _ _ _) _ = refl
+  normal (branch (suc zero) _ _ _ _ _) _ = refl
+  normal (branch (suc (suc zero)) _ _ _ _ _) _ = refl
+  normal (branch (suc (suc (suc zero))) _ _ _ _ _) _ = refl
+  normal (branch (suc (suc (suc (suc zero)))) _ _ _ _ _) _ = refl
+  normal (branch (suc (suc (suc (suc (suc zero))))) _ _ _ _ _) _ = refl
+  normal (branch (suc (suc (suc (suc (suc (suc zero)))))) _ _ _ _ _) _ = refl
+  normal (branch (suc (suc (suc (suc (suc (suc (suc zero))))))) _ _ _ _ _) _ = refl
+  normal (branch (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ _ _ _ _) _ = refl
+  normal (branch (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) _ _ _ _ _) _ = refl
+  normal (branch (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) _ _ _ _ _) _ = refl
+  normal (branch (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) _ _ _ _ _) _ = refl
+  normal (branch (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) _ _ _ _ _) _ = refl
+  normal (branch (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) _ _ _ _ _) _ = refl
+  normal (branch (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) _ _ _ _ _) _ = refl
+  normal (branch (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) _ _ _ _ _) _ = refl
+  normal (branch (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc _)))))))))))))))) _ _ _ _ _) bad = absurd (false≢true bad.0)
+
+  pub combine : (y : Code) → Supported y → (xs : Env) → find xs 3 ≡ none →
+      (u v z : State) → Match solver budget x (some xs) u → Match solver budget (produce y) (some xs) v →
+      Match solver budget p (join u v) z → Match solver budget (fork x (produce y) p) (some xs) z
+  combine y ok xs flag u v z a b c =
+      subst (Good (fork x (produce y) p) (some xs) z) (sym (normal y ok))
+        (go (produce y) (A.walk solver budget x) (A.walk solver budget (produce y))
+          (A.walk solver budget p) a b c)
+    where
+      go : (q : Body) (l : Option (P.Run x)) (r : Option (P.Run q)) (k : Option (P.Run p)) →
+          Good x (some xs) u l → Good q (some xs) v r → Good p (join u v) z k →
+          Good (fork x q p) (some xs) z (arms x q p l r k)
+      go q none _ _ _ _ _ = tt
+      go q (some _) none _ _ _ _ = tt
+      go q (some _) (some _) none _ _ _ = tt
+      go q (some l) (some r) (some k) left right rest =
+          let t = join (l (some xs)).out (r (some xs)).out in
+          let tail : Good p t z (some k) = rw (left.1, right.1) rest in
+          choice x q p xs l r k z _ flag (λ c m. reads xs c m (copy 3)) left.0 right.0 tail
+
+mod _ (a b : Operand) (x y k : Code) where
+  pub form : (t : ℕ) → 12 ≤ t → t < 16 →
+      produce (branch t a b x y k) ≡
+      seq (assign 3 (binary (F.op t) word a b)) (fork (produce x) (produce y) (produce k))
+  form zero lo hi = absurd omega
+  form (suc zero) lo hi = absurd omega
+  form (suc (suc zero)) lo hi = absurd omega
+  form (suc (suc (suc zero))) lo hi = absurd omega
+  form (suc (suc (suc (suc zero)))) lo hi = absurd omega
+  form (suc (suc (suc (suc (suc zero))))) lo hi = absurd omega
+  form (suc (suc (suc (suc (suc (suc zero)))))) lo hi = absurd omega
+  form (suc (suc (suc (suc (suc (suc (suc zero))))))) lo hi = absurd omega
+  form (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) lo hi = absurd omega
+  form (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) lo hi = absurd omega
+  form (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) lo hi = absurd omega
+  form (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) lo hi = absurd omega
+  form (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) lo hi = refl
+  form (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) lo hi = refl
+  form (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) lo hi = refl
+  form (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) lo hi = refl
+  form (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc _)))))))))))))))) lo hi = absurd omega
+
+  pub branch-match : (solver : A.Solver) (budget : ℕ) (xs : Env) (t : ℕ) → 12 ≤ t → t < 16 →
+      C.fact xs t a b ≡ none → Supported y → (u v z : State) →
+      Match solver budget (produce x) (some (set xs 3 none)) u →
+      Match solver budget (produce y) (some (set xs 3 none)) v →
+      Match solver budget (produce k) (join u v) z →
+      Match solver budget (produce (branch t a b x y k)) (some xs) z
+  branch-match solver budget xs t lo hi flag ok u v z l r h =
+      rw (form t lo hi) (calc solver budget (fork (produce x) (produce y) (produce k)) xs z 3 (F.op t) a b
+        (rw flag (combine solver budget (produce x) (produce k) y ok (set xs 3 none)
+            (erased 3 xs) u v z l r h)))

@@ -68,14 +68,16 @@ structural = Total.import-all {client}.original {client}.source {client}.recogni
 """
 
 
-def pipeline(front, engine, client, straight):
-    if straight:
+def pipeline(front, engine, client, method):
+    if method is not None:
+        module, structural_depth = method
+        shape = f"{client}.straight" if module == "Linear" else f"{structural_depth - 4} {client}.forks"
         return f"""
-pub checked : P.Pipeline {front}.output {engine}.output {client}.original (Total.depth {client}.original) 4
+pub checked : P.Pipeline {front}.output {engine}.output {client}.original (Total.depth {client}.original) {structural_depth}
     {client}.budget {client}.supplied {client}.returned
-checked = Linear.generated {client}.original {client}.supplied
+checked = {module}.generated {client}.original {client}.supplied
     (record {{ program = {client}.source; parsed = {client}.recognized; valid = {client}.accepted;
-      fed = {client}.fed; exact = {client}.reconstructed }}) {client}.straight
+      fed = {client}.fed; exact = {client}.reconstructed }}) {shape}
     omega refl omega refl {client}.budget omega
 """
     return f"""
@@ -131,21 +133,30 @@ def prepare(root, custom):
               "Client": "client" if custom else "relocated"}
     clients = ["Client"]
     if not custom:
-        tables.update(Recursive="recursive", Operators="operators", Straight="linear")
-        clients.extend(["Recursive", "Operators", "Straight"])
-    straight = set()
+        tables.update(Recursive="recursive", Operators="operators", Straight="linear", Nested="nested")
+        clients.extend(["Recursive", "Operators", "Straight", "Nested"])
+    # A dead loop can need Forks with zero extra splits, giving
+    # the same caller bound as Linear. Keep the witness kind explicit.
+    methods = {}
     for mod, name in tables.items():
         source = generated(root, name)
         if mod in clients and "pub straight : Main.Linear source" in source:
-            straight.add(mod)
+            methods[mod] = ("Linear", 4)
+        elif mod in clients:
+            match = re.search(r"^pub forks : Tree.tables source (\d+) ≡ true$", source, re.M)
+            if match:
+                methods[mod] = ("Forks", 4 + int(match[1]))
         write(mod, source)
     if not custom:
-        need("Straight" in straight, "linear client lost the structural optimizer proof")
+        need(methods.get("Straight") == ("Linear", 4), "linear client lost the structural optimizer proof")
+        need(methods.get("Nested") == ("Forks", 10) and methods.get("Recursive") == ("Forks", 6),
+             "nested or recursive client lost the structural branch proof")
 
     def proof(name, actors, client, body, conclusions):
         imports = "".join(f"use Execution.{m} as {m}\n" for m in dict.fromkeys([*actors, client]))
-        if client in straight:
-            imports += "use Execution.Linear as Linear\n"
+        if client in methods:
+            proof_module, _ = methods[client]
+            imports += f"use Execution.{proof_module} as {proof_module}\n"
         signatures = "".join(ready(m, 13 if m in ("Analyzer", "Raw") else 6) for m in actors)
         write(name, imports + COMMON + signatures + body)
         claims.extend(f"Execution.{name}.{thm}" for thm in conclusions)
@@ -161,7 +172,7 @@ rebuilt = refl
     proof("Bootstrap", ["Seed", "Copy"], "Copy", copy, ["table", "original", "rebuilt", "bootstrap", "again", "structural"])
     for client, front, engine in [("Analyzer", "Copy", "Raw"), ("Importer", "Copy", "Analyzer"),
                                   *((c, "Importer", "Analyzer") for c in clients)]:
-        body = pipeline(front, engine, client, client in straight) + structural(client)
+        body = pipeline(front, engine, client, methods.get(client)) + structural(client)
         if client == "Analyzer":
             body += """
 pub self : Analyzer.original ≡ Raw.output
@@ -179,7 +190,7 @@ self = refl
             body += importing("read", front, client)
             conclusions.append("read")
         if client in clients:
-            depth = 4 if client in straight else 24
+            depth = methods[client][1] if client in methods else 24
             args = (f"{front}.output {engine}.output {client}.raw (Total.depth {client}.original) {depth} {client}.budget "
                     f"{client}.supplied {client}.returned checked {client}.output "
                     f"{client}.mir-result {client}.layout")
@@ -221,10 +232,15 @@ generated =
     write("Linear", (MIR / "mvp/abstract/Linear.antt").read_text())
     claims.extend("Execution.Linear." + thm for thm in
                   ("raw", "optimized", "original", "generated", "complete", "replay"))
+    write("Forks", (MIR / "mvp/abstract/Forks.antt").read_text())
+    claims.extend("Execution.Forks." + thm for thm in ("raw", "optimized", "original", "generated"))
+    write("Generations", (MIR / "mvp/abstract/Generations.antt").read_text())
+    claims.extend("Execution.Generations." + thm for thm in ("initial", "again", "exists", "stable", "client", "reuse"))
     if not custom:
         write("FrameLimit", (MIR / "mvp/abstract/FrameLimit.antt").read_text())
         claims.extend("Execution.FrameLimit." + thm for thm in
-                      ("last", "admitted", "size", "fits", "completed", "error", "refused", "impossible"))
+                      ("last", "too-shallow", "too-deep", "admitted", "size", "fits",
+                       "completed", "error", "refused", "impossible"))
         write("Deep", (MIR / "mvp/abstract/Deep.antt").read_text())
         claims.extend("Execution.Deep." + thm for thm in ("total", "too-shallow", "replay"))
         proof("Fallback", ["Analyzer"], "Operators", """
@@ -257,6 +273,11 @@ def verify(root, custom=False):
                  "Mixer.TransferWalk.run", "Mixer.TransferBlock.run", "Mixer.TransferEntry.run",
                  "Mixer.TransferIdentity.table", "Mixer.TransferProgram.agrees",
                  "Mixer.TransferProgram.optimize", "Mixer.TransferProgram.pipeline",
+                 "Mixer.ForkSwap.rotate", "Mixer.ForkArms.run", "Mixer.ForkSplit.run",
+                 "Mixer.ForkWalk.run", "Mixer.ForkBlock.loop", "Mixer.ForkBegin.run",
+                 "Mixer.MIRGenerations.exists", "Mixer.MIRGenerations.stable",
+                 "Mixer.ForkIdentity.matches", "Mixer.ForkProgram.agrees",
+                 "Mixer.ForkProgram.optimize", "Mixer.ForkProgram.pipeline",
                  "Mixer.MIRProducer.execute", "Mixer.MIRWitness.machine",
                  "Mixer.MIRReuse.machine", "Mixer.MIRReuse.only",
                  "Mixer.MIRPush.push", "Mixer.MIRPush.full", "Mixer.MIRPrior.prior",

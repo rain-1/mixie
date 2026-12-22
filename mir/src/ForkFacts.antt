@@ -1,0 +1,42 @@
+-- The sparse environments used by the source-only test have unique
+-- in-range bindings and no fact for the address scratch local.
+use Mixer.AIState as S
+use Mixer.TransferFrame as Frame
+use Mixer.TransferReference as Ref
+use Mixer.TransferCompare as C
+use Mixer.FrameFacts as Facts
+from Mixer.TransferSpec use step, Dest, guard, value
+from Mixer.AIState use Const, State, Env, set
+from Mixer.AITransfer use known
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Operand
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, true, false
+from std.Option use Option, some, none
+
+abbrev pub Valid : State → Type 0
+Valid none = Unit
+Valid (some xs) = Facts.Well xs × Ref.Clean (some xs)
+
+pub join : (x y : State) → Valid x → Valid y → Valid (S.join x y)
+join none _ _ b = b
+join (some _) none a _ = a
+join (some xs) (some ys) a b = (Facts.joined xs ys a.0, Ref.join (some xs) (some ys) a.1 b.1)
+
+select : (b : Bool) (x y : State) → Valid x → Valid y → Valid (cond b x y)
+select true _ _ a _ = a
+select false _ _ _ a = a
+
+mod _ (xs : Env) (v : Valid (some xs)) where
+  pub flag : (x : Option Const) → Valid (some (set xs 3 x))
+  flag x = (Frame.well 3 xs v.0 omega omega x, Ref.change xs v.1 3 (λ e. absurd omega) x)
+
+  pub advance : (t d : ℕ) → Dest d → (a b : Operand) → Valid (step xs t d a b)
+  advance t d dst a b =
+      let h = guard (known xs b) in let f = set xs 3 h in
+      let x = value t (known xs a) (known xs b) in
+      select (eqb t 11) none _ tt (select (eqb t 9) _ _ v
+       (select (leb 12 t) _ _ (flag (C.fact xs t a b))
+        (select (eqb t 4) _ _
+         (Frame.well d f (flag h).0 dst.low dst.high none, Ref.change f (flag h).1 d dst.scratch none)
+         (Frame.well d xs v.0 dst.low dst.high x, Ref.change xs v.1 d dst.scratch x))))

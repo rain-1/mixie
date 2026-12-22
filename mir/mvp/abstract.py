@@ -148,6 +148,7 @@ def examples():
     def read(name):
         return (HERE / "abstract" / (name + ".word")).read_text()
     join, loop = read("join"), read("loop")
+    yield "nested", read("nested"), 3, 3, [(0, 0, 2), (0, 1, 2), (1, 0, 1), (1, 1, 1)]
     yield "agree", join, 3, 1, [(0, 5, 6), (9, 5, 6)]
     yield "disagree", join.replace("else:\n        k = 7", "else:\n        k = 8"), 3, 2, [(0, 5, 6), (9, 5, 104)]
     yield "changing", loop, 3, 1, [(0, 2, 2), (1, 2, 3), (3, 2, 23)]
@@ -261,8 +262,11 @@ def main():
             need(optimize(silent, words, fuel) == (after, 0, misses), f"{name}: profiling affected result")
             need(after.count(1) == branches, f"{name}: unexpected residual branch count")
             need(misses == int(name in ("zero", "exhausted")), f"{name}: incorrect exhaustion")
-            if name in ("changing", "exhausted", "zero", "disagree"):
+            if name in ("changing", "exhausted", "zero", "disagree", "nested"):
                 need(after == words, f"{name}: unexpected rewrite")
+            if name == "nested":
+                checks = sum(frame_tests.branches(fn, words) for fn in (seed, engine, silent))
+                log(f"Nested branches passed {checks} dirty-arena tests across three analyzers.")
             if name == "changing":
                 need(rounds >= 2, "loop never reconsidered the back edge")
             client = verify_image(name, text, fuel, after, env)

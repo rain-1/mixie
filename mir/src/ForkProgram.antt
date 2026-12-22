@@ -1,0 +1,77 @@
+use Mixer.ForkIdentity as Identity
+use Mixer.AIAnalyze as Analyze
+use Mixer.AIProgram as AI
+use Mixer.MIRFront as Front
+use Mixer.MIRWire as Wire
+use Mixer.ImportTable as Seed
+use Mixer.ImportTotal as Import
+-- Execute function zero of either table. Only source analysis, size
+-- and representation checks are premises. No proposed output or replay.
+use Mixer.TransferEntry as E
+use Mixer.TransferAdmission as A
+use Mixer.TransferImage as I
+use Mixer.TransferWork as Work
+use Mixer.TransferProgram as Run
+use Mixer.ForkTree as T
+use Mixer.ForkBlock as Block
+use Mixer.ForkBegin as Begin
+use Mixer.MIRProducer as P
+use Mixer.MIRWitness as W
+use Mixer.ReflectCheck as Check
+use Mixer.ReflectMemory as M
+from Mixer.ForkCode use depth, Linked
+from Mixer.TransferMain use start, Layout, layout
+from Mixer.FrameArena use Arena
+from Mixer.AIState use top
+from Mixer.StageProgram use Module
+from Mixer.ReflectCodec use encode, emit, both, Stream
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌≤◌
+from RattleLanguage.Syntax use Function
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Bool use true
+from std.Path use refl, ◌≡◌
+
+mod _ (fs : List Function) (link : Linked fs) (d : ℕ) where
+  blocks : (o : Arena) (n : ℕ) (ps : Module) → T.tables ps d ≡ true → A.All fs ps →
+      E.Walks link.core o n (depth d) ps
+  blocks o n [] _ _ = tt
+  blocks o n ((r, c) ∷ ps) ready all = (here, blocks o n ps (both ready).1 all.1)
+    where
+      here : E.Walk link.core o n (depth d) c
+      here z j k lo b room tape state =
+          let p = start n + k in let hi = room.high in
+          let run = Begin.run link.core.walk 16400 (omega, omega) d c top (T.output c top)
+              (Block.loop link c 16400 d top (omega, omega) (both ready).0 all.0 refl)
+              z j k p room (I.reuse o z b.tape (emit c []) j k hi tape) (omega (b.quota)) state in
+          let f = run.spec.flow in
+          let done = Work.advance o z run.out n k j lo b f.cursor f.tape f.copied f.saved
+              f.error (omega (f.quota, b.quota)) in
+          record { out = run.out; result = run.result; spec = (run.spec.index, done); proof = run.proof }
+
+  pub optimize : (ps : Module) → Check.valid ps ≡ true → T.tables ps d ≡ true →
+      length (encode ps) ≤ 16000 → M.fits (encode ps) ≡ true → (budget : ℕ) → budget ≤ 16 →
+      P.analyzer fs (suc (depth d)) budget (encode ps) (encode ps)
+  optimize ps valid ready hi fit budget bound =
+      let xs = encode ps in let n = length xs in let o = W.initial (0 ∷ xs) in
+      let input = (M.loaded (0 ∷ xs) fit).1 in
+      let h = layout o n ps [] (I.loaded o xs 0 n omega input) in
+      let sites : Layout o ps n = rw (← h.2) h.1 in
+      let calls = blocks o n ps ready (A.admitted fs link.core.walk.transfer ps valid) in
+      Run.readback fs (suc (depth d)) xs budget fit
+        (E.execute link.core o n (depth d) ps calls sites hi budget bound)
+
+  pub agrees : (ps : Module) → Check.valid ps ≡ true → T.tables ps d ≡ true →
+      (b : ℕ) → AI.Checked b (encode ps) (encode ps)
+  agrees ps valid ready b = record {
+      before = ps; after = ps; source = Check.complete ps valid; result = Check.complete ps valid;
+      matches = Identity.matches Analyze.reference b d ps valid ready }
+
+  pub pipeline : (p : List Function) (xs : Stream) (h : Front.Admitted p xs) →
+      T.tables h.program d ≡ true → Import.count p ≤ 30000 → M.fits (Wire.encode p) ≡ true →
+      length xs ≤ 16000 → M.fits xs ≡ true → (budget : ℕ) → budget ≤ 16 →
+      P.Pipeline Seed.table fs p (Import.depth p) (suc (depth d)) budget xs xs
+  pipeline p xs h ready size words hi fit budget bound =
+      Import.pipeline fs p (suc (depth d)) budget xs xs h
+        (rw h.fed (optimize h.program h.valid ready (rw (← h.fed) hi) (rw (← h.fed) fit) budget bound))
+        (rw h.fed (agrees h.program h.valid ready budget)) size words hi fit

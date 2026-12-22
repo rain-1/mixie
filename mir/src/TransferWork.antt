@@ -29,7 +29,7 @@ mod _ (o m z : Arena) (n i j : ℕ) (lo : j < i) (h : Work o m n i)
           copied (i - suc u) omega ∙ ap (get m) omega ∙ h.tape (suc u) omega
       split false e = saved _ grind_qf ∙ h.copied u grind_qf b
 
-  advance : Work o z n j
+  pub advance : Work o z n j
   advance = record { small = h.small; high = omega (h.high); tape = λ u b. kept u b ∙ h.tape u b;
       cursor = cursor ∙ omega; error = error; quota = quota; copied = copy }
 

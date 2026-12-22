@@ -1,0 +1,108 @@
+-- The independent proof-producing traversal keeps exactly the
+-- admitted dynamic-branch fragment, for either loop solver.
+use Mixer.AIAnalyze as A
+use Mixer.AIPlan as P
+use Mixer.AIProgram as AI
+use Mixer.ReflectCheck as C
+use Mixer.ForkTree as T
+use Mixer.ForkFacts as V
+use Mixer.ForkMatch as M
+use Mixer.ForkChoice as Choice
+use Mixer.ForkDead as Dead
+use Mixer.StageProgram as S
+from Mixer.ForkSplit use tested
+from Mixer.TransferAdmission use dest
+from Mixer.ImportAdmission use operands
+from Mixer.TransferSpec use step
+from Mixer.AIState use State, join, top
+from Mixer.ReflectCodec use both, domain
+from Mixer.StageWords use produce, Supported
+from Mixer.Words use Code, op, end, leave, branch, while, make
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌
+from RattleLanguage.Syntax use Operand, Body
+from native.Bool use leb, ltb
+from native.List use length
+from std.List use [], ◌∷◌, map
+from std.Option use Option, some, none
+from std.Bool use Bool, true, false, false≢true, ◌&&◌
+from std.Path use refl, subst, ◌≡◌
+
+closed : (c : Code) → C.terminates-block c ≡ true → c ≡ end
+closed end _ = refl
+closed leave bad = absurd (false≢true bad)
+closed (op _ _ _ _ _ _) bad = absurd (false≢true bad)
+closed (branch _ _ _ _ _ _) bad = absurd (false≢true bad)
+closed (while _ _ _ _ _) bad = absurd (false≢true bad)
+
+mod _ (solver : A.Solver) (budget : ℕ) where
+  abbrev Agrees : Code → State → Type 0
+  Agrees c u = V.Valid (T.output c u) × M.Match solver budget (produce c) u (T.output c u)
+
+  mod _ (size r : ℕ) (small : r ≤ 59) (inside : Bool) where
+    last : (k : Code) (d f : ℕ) (a b : Operand) (l : C.Live) →
+        C.check size r (op 11 d a b f k) l inside ≡ true → k ≡ end
+    last k d f a b l ok = closed k (both ok).1
+
+    pub body : (c : Code) (l : C.Live) → C.check size r c l inside ≡ true → Supported c →
+        (u : State) → V.Valid u → (s n : ℕ) → T.fits c u s n ≡ true → Agrees c u
+    body end _ _ _ u h _ _ _ = (h, (refl, refl))
+    body leave _ _ _ none _ _ _ _ = (tt, (refl, refl))
+    body leave _ _ _ (some _) _ _ _ bad = absurd (false≢true bad)
+    body (while t a b x k) _ ok _ none _ _ _ _ =
+        let test : C.test t ≡ true = (both (both (both (both ok).0).0).0).0 in
+        (tt, Dead.loop-dead solver budget x k a b t grind_qf grind_qf)
+    body (while _ _ _ _ _) _ _ _ (some _) _ _ _ bad = absurd (false≢true bad)
+    body (op t d a b f k) l ok _ none _ _ _ _ =
+        let legal = (operands size r t d f a b k l inside ok).0 in
+        (tt, Dead.instruction solver budget k d a b f t grind_qf
+            (λ e. last k d f a b l (subst (λ tag. C.check size r (op tag d a b f k) l inside ≡ true) e ok)))
+    body (op t d a b f k) l ok sup (some xs) valid s n fits =
+        let w = operands size r t d f a b k l inside ok in let legal = w.0 in
+        let v = V.advance xs valid t d (dest r d small w.1) a b in
+        let tail = body k (C.updated l t d) w.5 sup.1 (step xs t d a b) v s n fits in
+        let stop : t ≡ 11 → k ≡ end = λ e. last k d f a b l (subst (λ tag. C.check size r (op tag d a b f k) l inside ≡ true) e ok) in
+        (tail.0, M.handler solver budget k xs valid (T.output k (step xs t d a b)) d a b f t
+          grind_qf stop (λ e. rw (e, stop e) refl) tail.1)
+    body (branch t a b x y k) _ ok _ none _ _ _ _ =
+        let test : C.test t ≡ true = (both (both (both (both (both ok).0).0).0).0).0 in
+        (tt, Dead.fork solver budget x y k a b t grind_qf grind_qf)
+    body (branch _ _ _ _ _ _) _ _ _ (some _) _ _ zero bad = absurd (false≢true bad)
+    body (branch _ _ _ _ _ _) _ _ _ (some _) _ _ (suc zero) bad = absurd (false≢true bad)
+    body (branch t a b x y k) l ok sup (some xs) valid s (suc (suc n)) fits =
+        let test : C.test t ≡ true = (both (both (both (both (both ok).0).0).0).0).0 in
+        let rules = both (both ok).0 in let cond = both (both fits).1 in
+        let branches = both cond.1 in let right = both branches.1 in
+        let u = tested xs in let safe = V.flag xs valid none in
+        let first = body x l (both rules.0).1 sup.1.0 u safe (s + 128) n branches.0 in
+        let second = body y l rules.1 sup.1.1.0 u safe (s + 128) n right.0 in
+        let e = join (T.output x u) (T.output y u) in
+        let more = body k (λ i. C.after x l i && C.after y l i) (both ok).1 sup.1.1.1 e
+            (V.join (T.output x u) (T.output y u) first.0 second.0) s (suc (suc n)) right.1 in
+        (more.0, Choice.branch-match a b x y k solver budget xs t grind_qf grind_qf
+           (T.absent _ cond.0) sup.1.1.0 (T.output x u) (T.output y u) (T.output k e)
+           first.1 second.1 more.1)
+
+  fixed : (p : Body) (z : State) → M.Match solver budget p top z → A.build solver budget p ≡ p
+  fixed p z h = select (A.walk solver budget p) h
+    where
+      select : (f : Option (P.Run p)) → M.Good p top z f →
+          elim f [ none ↦ p | some g ↦ (g top).code ] ≡ p
+      select none _ = refl
+      select (some g) proof = proof.0
+
+  pub table : (size d : ℕ) (ps : S.Module) → C.functions size ps ≡ true →
+      S.accepts ps ≡ true → T.tables ps d ≡ true →
+      map (AI.apply solver budget) (S.compiled ps) ≡ S.compiled ps
+  table _ _ [] _ _ _ = refl
+  table size d ((r, c) ∷ ps) ok sup fits =
+      let w = both ok in let h = both w.0 in let bound : leb r 59 ≡ true = (both h.0).0 in
+      let g = both sup in let u = both fits in
+      let a = body size r grind_qf false c C.parameter h.1 (S.valid c g.0) top (tt, refl) 16400 d u.0 in
+      λ i. make r (fixed (produce c) (T.output c top) a.1 i) ∷ table size d ps w.1 g.1 u.1 i
+
+  pub matches : (d : ℕ) (ps : S.Module) → C.valid ps ≡ true → T.tables ps d ≡ true →
+      map (AI.apply solver budget) (S.compiled ps) ≡ S.compiled ps
+  matches d ps ok fits =
+      let w = both {x = domain ps} ok in
+      let g = both {x = S.accepts ps} w.1 in
+      table (length ps) d ps (both {x = ltb 0 (length ps)} g.1).1 g.0 fits

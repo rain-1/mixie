@@ -2,6 +2,9 @@
 -- unknown true arm needs a new frame at s + 128. Depth 125 reaches
 -- 32400. Depth 126 attempts 32528, beyond walk's 32512 guard.
 use Mixer.FrameBudget as B
+use Execution.Forks as Forks
+use Mixer.ForkTree as Tree
+use Mixer.ForkProgram as Program
 use Mixer.ReflectMemory as M
 use Mixer.MIRWire as Wire
 use Mixer.MIRTrial as T
@@ -24,7 +27,7 @@ from RattleIntegers.Integer use pos
 from RattleMemory.Memory use Memory
 from native.List use length
 from std.List use [], ◌∷◌
-from std.Bool use true
+from std.Bool use true, false
 from std.Path use refl, ap, ◌≡◌, ◌∙◌
 
 abbrev deep : ℕ → Code
@@ -37,9 +40,16 @@ program n = [ (0, branch 12 (copy 1) (copy 2) (deep n) end (op 11 1 (copy 1) (im
 abbrev within : C.Stream
 within = C.encode (program 124)
 
-pub last : P.analyzer Analyzer.output 270 3 within within
-last = P.execute Analyzer.output (W.initial (0 ∷ within)) (length within) 3 abi-Analyzer 50000 270
-    omega omega within refl
+-- The positive boundary follows from the structural theorem. The
+-- caller and frame checks are independent of replay search.
+pub last : P.analyzer Analyzer.output 254 3 within within
+last = Program.optimize Analyzer.output Forks.optimized 250 (program 124) refl refl omega refl 3 omega
+
+pub too-shallow : Tree.tables (program 124) 249 ≡ false
+too-shallow = refl
+
+pub too-deep : Tree.tables (program 125) 270 ≡ false
+too-deep = refl
 
 abbrev ps : S.Module
 ps = program 125

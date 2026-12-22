@@ -1,3 +1,4 @@
+from Mixer.StageLink use Tree
 -- Shared call rules for prior and read_arg. The second operand is read
 -- on the memory returned by the first, with the original frame intact.
 use Mixer.FrameRules as R
@@ -13,11 +14,13 @@ from Mixer.StageRules use Reads, K
 from Mixer.StageAddress use pointer
 from Mixer.Arena use num, index
 from Mixer.Words use word, imm
-from Prim.Native.Nat use ℕ, suc, zero, ◌<◌
+from Prim.Native.Nat use ℕ, suc, zero, ◌<◌, ◌≤◌
 from RattleLanguage.Syntax use Function, Operand, copy, constant, Body, Ty, seq, call, function, assign, Rvalue
 from RattleDenotation.Expressions use Locals, update
 from native.List use get_elem?
 from std.List use List, [], ◌∷◌
+from Mixer.MIRBalance use Span
+from Mixer.ReflectCodec use operand
 from std.Option use some
 from std.Path use refl, ◌≡◌
 
@@ -38,17 +41,23 @@ mod _ {fs : List Function} {o : Arena} {p q r : ℕ} {P : R.Post} where
 
 mod _ {fs : List Function} (link : Linked fs) {o : Arena} {ts : List Ty} {l : Locals} {k : K}
       {r : Body} {u : Operand} {d n : ℕ} {P : R.Post} where
+  pub offset : (a : Operand) (j i : ℕ) → j < i → i ≤ 16000 → Span o j (operand a []) i →
+      get_elem? ts d ≡ some word → l 0 ≡ some (pointer 65536) → Reads l u i →
+      R.Goal fs (suc n) o ts r (update l d (num j)) k P →
+      R.Goal fs (suc n) o ts (seq (call d (function 6 []) [ copy 0, u, imm 0 ]) r) l k P
+  offset a j i lo hi span dst base src cont =
+      let b = Prior.prior fs link.prior o 0 omega a j i hi span in
+      let g : R.Entry fs 0 o 6 i 0 (λ z v. (z ≡ o) × (v ≡ j)) =
+          record { out = b.out; result = b.result; spec = b.spec; proof = b.exact } in
+      let child = lift {p = 6} {q = i} {r = 0} n g in
+      R.invoke i 0 dst base src refl child (rw child.spec.1 (omega))
+        (rw (child.spec.0, child.spec.1) cont)
+
   pub prior : (a : Operand) (j i : ℕ) → Arg o a j i →
       get_elem? ts d ≡ some word → l 0 ≡ some (pointer 65536) → Reads l u i →
       R.Goal fs (suc n) o ts r (update l d (num j)) k P →
       R.Goal fs (suc n) o ts (seq (call d (function 6 []) [ copy 0, u, imm 0 ]) r) l k P
-  prior a j i h dst base src cont =
-      let b = Prior.prior fs link.prior o 0 omega a j i h.hi h.span in
-      let g : R.Entry fs 0 o 6 i 0 (λ z v. (z ≡ o) × (v ≡ j)) =
-          record { out = b.out; result = b.result; spec = b.spec; proof = b.exact } in
-      let child = lift {p = 6} {q = i} {r = 0} n g in
-      R.invoke i 0 dst base src refl child (rw child.spec.1 (omega (before a h, h.hi)))
-        (rw (child.spec.0, child.spec.1) cont)
+  prior a j i h = offset a j i (before a h) h.hi h.span
 
   pub load : {s : ℕ} {xs : Env} (input : Input o s xs) (a : Operand) (j i : ℕ) → Arg o a j i →
       {m : Arena} {f : ℕ} → Acc o f m →
@@ -68,3 +77,23 @@ mod _ {fs : List Function} {d : ℕ} {m : Arena} {P : R.Post}
       R.Goal fs d m ts r (update l i (num v)) k P →
       R.Goal fs d m ts (seq (assign i (Rvalue.load (index 0 a))) r) l k P
   fetch j v hi dst base src eq g = R.fetch j hi dst base src (rw eq g)
+
+abbrev pub depth : ℕ → ℕ
+depth n = suc (suc (suc n))
+
+mod _ {fs : List Function} {o : Arena} {P : R.Post} {t : Tree} where
+  pub up : {d : ℕ} → R.Run fs d o t P → R.Run fs (suc d) o t P
+  up a = record { out = a.out; result = a.result; spec = a.spec; proof = record {
+      path = B.extra a.proof.path; only = a.proof.only; flow = a.proof.flow } }
+
+  pub one : (n : ℕ) → R.Run fs 1 o t P → R.Run fs (suc n) o t P
+  one zero a = a
+  one (suc n) a = up (one n a)
+
+  pub two : (n : ℕ) → R.Run fs 2 o t P → R.Run fs (suc (suc n)) o t P
+  two zero a = a
+  two (suc n) a = up (two n a)
+
+  pub three : (n : ℕ) → R.Run fs 3 o t P → R.Run fs (depth n) o t P
+  three zero a = a
+  three (suc n) a = up (three n a)

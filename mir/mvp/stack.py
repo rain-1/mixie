@@ -117,7 +117,7 @@ def run(root, env, source, fuel):
         dest = root / name
         fn = ai.build(dest, text, env, **kwargs)
         projects.append(dest)
-        if name not in ("import", "analyze", "ops-seed"):
+        if name not in ("import", "analyze", "ops-seed", "nested-seed"):
             names.extend(bootstrap.proof_names(dest, ["sent", "fed", "imported", "restored"]))
         return fn
 
@@ -142,7 +142,6 @@ def run(root, env, source, fuel):
         return text, result, wire
 
     def optimize(name, fn, text, image, budget, analyzer=False):
-        result, rounds, misses = ai.optimize(fn, image, budget)
         # Tags 1, 2 and 4 are branch, break and loop. Only tag 5 ends
         # a function. The kernel checks the proposed shape on the source.
         if not any(t in image for t in (1, 2, 4)):
@@ -151,6 +150,18 @@ def run(root, env, source, fuel):
             text = "use Mixer.TransferMain as Main\n" + text
             text += f"\npub straight : Main.Linear source\nstraight = {witness}\n"
             print(f"{name}: straight-line execution theorem applies", flush=True)
+        elif name not in ("importer", "analyzer"):
+            # Two callers per nested split. The frame guard permits
+            # at most 125 levels. Compute eligibility from the source
+            # alone before invoking the optimizer.
+            extra = 2 * min(image.count(1), 125)
+            text = "use Mixer.ForkTree as Tree\nfrom std.Bool use Bool\n" + text
+            text += f"\nabbrev recursive-fit : Bool\nrecursive-fit = Tree.tables source {extra}\n"
+            probe = reflect.prepare(root / (name + "-fit"), text, env)
+            if reflect.normal(probe, "recursive-fit", env).strip() == "true":
+                text += f"\npub forks : Tree.tables source {extra} ≡ true\nforks = refl\n"
+                print(f"{name}: structural branch theorem applies", flush=True)
+        result, rounds, misses = ai.optimize(fn, image, budget)
         text += f"abbrev budget : ℕ\nbudget = {budget}\n" + reflect.returned(result)
         built = compile_table(name, text, mir=True, fixed=analyzer, analyzer=analyzer)
         dest = root / name
@@ -185,6 +196,7 @@ def run(root, env, source, fuel):
         for producer in (importer, rebuilt, optimized):
             import_limits(producer)
         print("All three importers passed both capacity and overflow tests.", flush=True)
+        _, _, cases["nested"] = seed("nested-seed", HERE / "abstract/nested.word")
         _, ops, cases["operators"] = seed("ops-seed", HERE / "abstract/operators.word")
     outputs = {}
     for name, expr in cases.items():
@@ -227,7 +239,7 @@ if __name__ == "__main__":
         need(source.strip(), "empty client")
     root = ROOT / "custom" if args.source else ROOT
     root.mkdir(exist_ok=True, parents=True)
-    for name in (["client"] if args.source else ["recursive", "relocated", "operators", "linear"]):
+    for name in (["client"] if args.source else ["recursive", "relocated", "operators", "linear", "nested"]):
         (root / name / "optimized.mir").unlink(missing_ok=True)
     with tempfile.TemporaryDirectory() as cache:
         os.environ["ANTT_CACHE_DIR"] = cache

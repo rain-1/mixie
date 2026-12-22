@@ -1,0 +1,58 @@
+-- Self-application closed under arbitrarily many generations. Each
+-- successor starts on a fresh arena loaded from its parent's actual
+-- output and runs exactly the table decoded from those bytes.
+use Mixer.MIRProducer as P
+use Mixer.MIRWitness as W
+use Mixer.AIProgram as AI
+use Mixer.FrameBudget as B
+from Mixer.ReflectCodec use Stream
+from Mixer.StageBytes use block
+from Mixer.Arena use num
+from Prim.Native.Nat use ℕ, suc, zero
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from native.List use length
+from std.List use List, ◌∷◌
+from std.Option use some, some-injective
+from std.Path use sym, ◌≡◌, ◌∙◌
+
+mod _ (seed : List Function) (source : Stream) (budget : ℕ) where
+  pub data Generation : ℕ → List Function → Stream → Type 1 where
+    start : Generation 0 seed source
+    next : {n : ℕ} {fs : List Function} {xs : Stream} → Generation n fs xs →
+        (v : Value) (z : Memory) → P.Returns fs (W.initial (0 ∷ xs)) (length xs) budget v z →
+        (ys : Stream) → P.extract v z ≡ some ys → Generation (suc n) (P.decode v z) ys
+
+  mod _ (target : List Function) (image : Stream) (d : ℕ)
+        (load : AI.load image ≡ target)
+        (first : P.analyzer seed d budget source image)
+        (again : P.analyzer target d budget image image) where
+    -- Every possible finite returning history gives the same table
+    -- and the same exact words, including the first self-optimization.
+    pub stable : (n : ℕ) (fs : List Function) (xs : Stream) → Generation (suc n) fs xs →
+        (fs ≡ target) × (xs ≡ image)
+    stable zero _ ys (next start v z path _ read) =
+        let h = P.read seed _ _ _ d image first v z path in
+        (rw h load, some-injective ys image (sym read ∙ h))
+    stable (suc n) _ ys (next {fs = fs} {xs = xs} earlier v z path _ read) =
+        let a = stable n fs xs earlier in
+        let run : P.analyzer fs d budget xs image = rw (a.0, a.1) again in
+        let h = P.read fs _ _ _ d image run v z path in
+        (rw h load, some-injective ys image (sym read ∙ h))
+
+    -- Construct an actual history at each length. These are replay
+    -- witnesses obtained from the two bounded machine paths.
+    pub exists : (n : ℕ) → Generation (suc n) target image
+    exists zero =
+        let v = num first.result in let z = block first.out.bs in
+        let path = B.replay first.exact.path in
+        let h = P.read seed _ _ _ d image first v z path in
+        let eq : P.decode v z ≡ target = rw h load in
+        rw (← eq) (next start v z path image h)
+    exists (suc n) =
+        let v = num again.result in let z = block again.out.bs in
+        let path = B.replay again.exact.path in
+        let h = P.read target _ _ _ d image again v z path in
+        let eq : P.decode v z ≡ target = rw h load in
+        rw (← eq) (next (exists n) v z path image h)

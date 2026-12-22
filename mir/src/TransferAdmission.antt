@@ -20,7 +20,7 @@ from std.Path use refl, ◌≡◌
 abbrev Live : C.Live → Type 0
 Live l = (i : ℕ) → l i ≡ true → Dest i
 
-dest : (r d : ℕ) → r ≤ 59 → Dst r d ≡ true → Dest d
+pub dest : (r d : ℕ) → r ≤ 59 → Dst r d ≡ true → Dest d
 dest r d size h = record { low = grind_qf; high = grind_qf;
     ordinary = λ e. absurd grind_qf; scratch = λ e. absurd grind_qf }
 

@@ -18,7 +18,10 @@ installation. [Execution proofs](EXECUTION.md) cover successful runs.
 [Universal import](IMPORT_TOTAL.md) proves success and agreement for
 every fitting admitted input. [Optimizer proofs](OPTIMIZER_TOTAL.md)
 cover all instruction transfers and complete straight-line tables.
-Recursive control flow still needs resource bounds. We also ran
+[Recursive branches](BRANCHES.md) covers nested dynamic tests and
+stability across all positive generations of the counting optimizer
+at budget 3. Known tests and live loops still need general resource
+bounds and execution proofs. We also ran
 the fixed-configuration experiment from C. The independent tree-height
 conjecture below remains open.
 

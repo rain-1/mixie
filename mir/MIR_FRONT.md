@@ -91,7 +91,7 @@ initialization, return type, guard and statement kind.
 ## Self-application and next work
 
 The seed still boots from `analyze.word`. The driver extracts its 13
-emitted MIR records, imports them independently, checks that the 2,717
+emitted MIR records, imports them independently, checks that the 2,743
 recovered words match the seed image and runs the analyzer on those
 words. The `self` project proves the result against the imported table.
 This covers loops, calls and memory in the analyzer's own code.

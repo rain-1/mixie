@@ -1,4 +1,5 @@
--- Entry point and per-function invariant for linear modules.
+-- Entry point and per-function invariant for modules with a size-preserving walk.
+use Mixer.ForkSlice as Slice
 use Mixer.FrameRules as R
 use Mixer.FrameOps as O
 use Mixer.TransferLoop as Loop
@@ -64,12 +65,12 @@ Layout o [] i = i ≡ 0
 Layout o ((_, c) ∷ ps) i = (j : ℕ) × (k : ℕ) × Layout o ps j × (j < k) ×
     Span o j (emit c []) k × (k + 2 ≡ i)
 
-pub layout : (o : Arena) (n : ℕ) (ps : Module) → Linear ps → (s : Stream) → Span o 0 (pack ps s) n →
+pub layout : (o : Arena) (n : ℕ) (ps : Module) → (s : Stream) → Span o 0 (pack ps s) n →
     (i : ℕ) × Layout o ps i × Span o i s n
-layout o n [] _ s h = (0, refl, h)
-layout o n ((r, c) ∷ ps) lin s h =
-    let v = layout o n ps lin.1 (emit c (field r ∷ 5 ∷ s)) h in
-    let u = L.cut o n c lin.0 (field r ∷ 5 ∷ s) v.0 v.2 in
+layout o n [] s h = (0, refl, h)
+layout o n ((r, c) ∷ ps) s h =
+    let v = layout o n ps (emit c (field r ∷ 5 ∷ s)) h in
+    let u = Slice.cut o n c (field r ∷ 5 ∷ s) v.0 v.2 in
     (suc (suc u.0), (v.0, u.0, v.1, u.1, u.2, omega), u.3.1.1)
 
 abbrev pub start : ℕ → ℕ

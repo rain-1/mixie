@@ -1,0 +1,13 @@
+def main(x, y):
+    if x == 0:
+        k = 8
+    else:
+        if y == 0:
+            k = 7
+        else:
+            k = 7
+    if k == 7:
+        result = 1
+    else:
+        result = 2
+    return result

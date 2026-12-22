@@ -1,0 +1,57 @@
+-- Rotate two represented frames with three genuine calls to clone.
+-- The temporary lives only across these calls, never across walk.
+use Mixer.FrameOps as O
+use Mixer.FrameRules as R
+from Mixer.ForkCode use ts
+from Mixer.ForkFlow use Stays
+from Mixer.TransferCalls use lift
+from Mixer.TransferFrame use Base
+from Mixer.StageRules use Reads, K
+from Mixer.StageAddress use pointer
+from Mixer.FrameArena use Arena, forward, reverse
+from Mixer.FrameRep use Rep, transport
+from Mixer.AIState use State
+from Mixer.Words use imm
+from Prim.Native.Nat use ℕ, ◌+◌, suc
+from RattleLanguage.Syntax use Function, copy, Body, seq, call, function
+from RattleDenotation.Expressions use Locals
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+abbrev pub swap : Body → Body
+swap r =
+    seq (call 10 (function 4 []) [ copy 0, imm 32640, copy 2 ])
+   (seq (call 10 (function 4 []) [ copy 0, copy 2, copy 11 ])
+   (seq (call 10 (function 4 []) [ copy 0, copy 11, imm 32640 ]) r))
+
+mod _ {fs : List Function} (ops : O.Verified fs) (s : ℕ) (child : Base (s + 128))
+      (n : ℕ) {m : Arena} {P : R.Post} {k : K} {l : Locals} {r : Body} where
+  pub rotate : (x y : State) → Rep m s x → Rep m (s + 128) y →
+      l 0 ≡ some (pointer 65536) → Reads l (copy 2) s → Reads l (copy 11) (s + 128) →
+      ((z : Arena) → Rep z s y → Rep z (s + 128) x → Stays m z s →
+       (u : Locals) → u 0 ≡ some (pointer 65536) → Reads u (copy 2) s →
+       Reads u (copy 11) (s + 128) → u 12 ≡ l 12 →
+       R.Goal fs (suc n) z ts r u k P) → R.Goal fs (suc n) m ts (swap r) l k P
+  rotate x y first second ptr src dst cont =
+      let hi = child.1 in
+      let a = ops.clone m 32640 s omega omega (reverse _ _ omega) x first in
+      let save = lift {fs = fs} {o = m} {p = 4} {q = 32640} {r = s} {P = O.Copy 32640 s m x} n
+          (record { out = a.out; result = a.result; spec = a.spec; proof = a.exact }) in
+      let other = transport m save.out (s + 128) (s + 128) y
+          (λ i h. save.spec.outside _ (λ g b. absurd omega)) second in
+      let b = ops.clone save.out s (s + 128) omega omega (forward _ _ omega) y other in
+      let push = lift {fs = fs} {o = save.out} {p = 4} {q = s} {r = s + 128} {P = O.Copy s (s + 128) save.out y} n
+          (record { out = b.out; result = b.result; spec = b.spec; proof = b.exact }) in
+      let old = transport save.out push.out 32640 32640 x (λ i h. push.spec.outside _ (λ g w. absurd omega)) save.spec.state in
+      let c = ops.clone push.out (s + 128) 32640 omega omega (forward _ _ omega) x old in
+      let pop = lift {fs = fs} {o = push.out} {p = 4} {q = s + 128} {r = 32640} {P = O.Copy (s + 128) 32640 push.out x} n
+          (record { out = c.out; result = c.result; spec = c.spec; proof = c.exact }) in
+      let left = transport push.out pop.out s s y (λ i h. pop.spec.outside _ (λ g w. absurd omega)) push.spec.state in
+      let same : Stays m pop.out s = λ j away.
+          pop.spec.outside j (λ g w. away omega omega) ∙ push.spec.outside j (λ g w. away omega omega) ∙
+          save.spec.outside j (λ g w. away omega omega) in
+      R.invoke 32640 s refl ptr refl src save (rw save.spec.result omega)
+       (R.invoke s (s + 128) refl ptr src dst push (rw push.spec.result omega)
+        (R.invoke (s + 128) 32640 refl ptr dst refl pop (rw pop.spec.result omega)
+         (cont pop.out left pop.spec.state same _ ptr src dst refl)))

@@ -1,0 +1,70 @@
+-- Decompose arbitrary postfix trees into contiguous memory intervals.
+from Mixer.FrameArena use Arena, get
+from Mixer.MIRBalance use Span
+from Mixer.ReflectCodec use emit, operand, field, Stream
+from Mixer.Words use Code, op, end, leave, branch, while
+from Prim.Native.Nat use ℕ, suc, ◌<◌
+from RattleLanguage.Syntax use Operand, copy, constant
+from std.List use [], ◌∷◌
+from std.Path use refl, ap, sym, subst, ◌≡◌, ◌∙◌
+
+abbrev append : Stream → Stream → Stream
+append [] s = s
+append (x ∷ xs) s = x ∷ append xs s
+
+pair : (a b : Operand) (s t : Stream) →
+    append (operand a (operand b s)) t ≡ operand a (operand b (append s t))
+pair (copy _) (copy _) _ _ = refl
+pair (copy _) (constant _ _) _ _ = refl
+pair (constant _ _) (copy _) _ _ = refl
+pair (constant _ _) (constant _ _) _ _ = refl
+
+flatten : (c : Code) (s t : Stream) → append (emit c s) t ≡ emit c (append s t)
+flatten end _ _ = refl
+flatten leave _ _ = refl
+flatten (op n d a b f k) s t =
+    let h = field n ∷ field d ∷ operand a (operand b (field f ∷ 3 ∷ s)) in
+    flatten k h t ∙ ap (λ r. emit k (field n ∷ field d ∷ r)) (pair a b (field f ∷ 3 ∷ s) t)
+flatten (branch n a b x y k) s t =
+    let h = field n ∷ operand a (operand b (1 ∷ s)) in
+    flatten k (emit y (emit x h)) t ∙ ap (emit k) (flatten y (emit x h) t ∙
+      ap (emit y) (flatten x h t ∙ ap (λ r. emit x (field n ∷ r)) (pair a b (1 ∷ s) t)))
+flatten (while n a b x k) s t =
+    let h = field n ∷ operand a (operand b (4 ∷ s)) in
+    flatten k (emit x h) t ∙ ap (emit k) (flatten x h t ∙
+      ap (λ r. emit x (field n ∷ r)) (pair a b (4 ∷ s) t))
+
+mod _ (m : Arena) where
+  size : (xs : Stream) (j i : ℕ) → Span m j xs i → j < suc i
+  size [] j i h = omega
+  size (_ ∷ xs) j i h = omega (size xs (suc j) i h.1)
+
+  nonempty : (c : Code) (s : Stream) (j i : ℕ) → Span m j (emit c s) i → j < i
+  nonempty end s j i h = omega (size s (suc j) i h.1)
+  nonempty leave s j i h = omega (size s (suc j) i h.1)
+  nonempty (op n d a b f k) s j i h = nonempty k (field n ∷ field d ∷ operand a (operand b (field f ∷ 3 ∷ s))) j i h
+  nonempty (branch n a b x y k) s j i h = nonempty k (emit y (emit x (field n ∷ operand a (operand b (1 ∷ s))))) j i h
+  nonempty (while n a b x k) s j i h = nonempty k (emit x (field n ∷ operand a (operand b (4 ∷ s)))) j i h
+
+mod _ (m : Arena) (i : ℕ) where
+  take : (xs s : Stream) (j : ℕ) → Span m j (append xs s) i →
+      (k : ℕ) × (j < suc k) × Span m j xs k × Span m k s i
+  take [] _ j h = (j, omega, refl, h)
+  take (_ ∷ xs) s j h =
+      let u = take xs s (suc j) h.1 in (u.0, omega (u.1), (h.0, u.2), u.3)
+
+
+  pub cut : (c : Code) (s : Stream) (j : ℕ) → Span m j (emit c s) i →
+      (k : ℕ) × (j < k) × Span m j (emit c []) k × Span m k s i
+  cut c s j h =
+      let u = take (emit c []) s j (subst (λ t. Span m j t i) (sym (flatten c [] s)) h) in
+      (u.0, nonempty m c [] j u.0 u.2, u.2, u.3)
+
+pub head : (m : Arena) (j i t : ℕ) (a b : Operand) →
+    Span m j (field t ∷ operand a (operand b (1 ∷ []))) i →
+    (h : ℕ) × (j < h) × (suc h ≡ i) × (get m i ≡ 1) × Span m j (field t ∷ operand a (operand b [])) h
+head m j i t a b s =
+    let u = take m i (field t ∷ operand a (operand b [])) (1 ∷ []) j
+        (subst (λ xs. Span m j xs i) (sym (ap (λ r. field t ∷ r) (pair a b [] (1 ∷ [])))) s) in
+    (u.0, omega (size m (operand a (operand b [])) (suc j) u.0 u.2.1),
+      u.3.1, rw (← u.3.1) u.3.0, u.2)

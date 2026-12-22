@@ -1,3 +1,4 @@
+use Mixer.FrameOps as O
 -- Complete execution from canonical packed input for every admitted
 -- linear table. The output follows from the run, with no candidate.
 use Mixer.TransferEntry as E
@@ -34,6 +35,21 @@ mod _ (o z : Arena) (n : ℕ) (h : Work o z n 0) where
       let b : suc j + 1 ≡ suc (suc j) = omega in
       (h.copied j omega omega ∙ tape.0, rw a (copied xs (suc j) omega (rw (← b) tape.1)))
 
+pub readback : (fs : List Function) (d : ℕ) (xs : Stream) (budget : ℕ) → M.fits xs ≡ true →
+    let o = W.initial (0 ∷ xs) in let n = length xs in
+    O.Checked fs d o 0 n budget (E.Done o n) → P.analyzer fs d budget xs xs
+readback fs d xs budget fit run =
+      let n = length xs in let o = W.initial (0 ∷ xs) in
+      let input = (M.loaded (0 ∷ xs) fit).1 in
+      let z = run.out in
+      let suffix = copied o z n run.spec.1 xs 0 omega input in
+      let bytes = M.readback xs (start n) z.mem z.bs omega z.ok z.at
+          (rw (let e : start n ≡ start n + 0 = omega in e) suffix) in
+      let post : W.Written xs z run.result = record {
+          low = omega (run.spec.0); high = omega (run.spec.0); bytes = rw run.spec.0 bytes } in
+      record { out = z; result = run.result; spec = post; exact = run.exact;
+        machine = run.machine; safe = run.safe; only = run.only }
+
 pub agrees : (ps : Module) → Check.valid ps ≡ true → Linear ps → (budget : ℕ) →
     AI.Checked budget (encode ps) (encode ps)
 agrees ps ok lin budget =
@@ -48,17 +64,10 @@ mod _ (fs : List Function) (table : Table fs) where
   optimize ps valid lin hi fit budget bound =
       let xs = encode ps in let n = length xs in let o = W.initial (0 ∷ xs) in
       let input = (M.loaded (0 ∷ xs) fit).1 in
-      let h = layout o n ps lin [] (I.loaded o xs 0 n omega input) in
+      let h = layout o n ps [] (I.loaded o xs 0 n omega input) in
       let sites : Layout o ps n = rw (← h.2) h.1 in
       let run = E.run table o n ps lin (A.admitted fs table.walk.transfer ps valid) sites hi budget bound in
-      let z = run.out in
-      let suffix = copied o z n run.spec.1 xs 0 omega input in
-      let bytes = M.readback xs (start n) z.mem z.bs omega z.ok z.at
-          (rw (let e : start n ≡ start n + 0 = omega in e) suffix) in
-      let post : W.Written xs z run.result = record {
-          low = omega (run.spec.0); high = omega (run.spec.0); bytes = rw run.spec.0 bytes } in
-      record { out = z; result = run.result; spec = post; exact = run.exact;
-        machine = run.machine; safe = run.safe; only = run.only }
+      readback fs 4 xs budget fit run
 
   pub pipeline : (p : List Function) (xs : Stream) (h : F.Admitted p xs) →
       Linear h.program → Import.count p ≤ 30000 → M.fits (Wire.encode p) ≡ true →

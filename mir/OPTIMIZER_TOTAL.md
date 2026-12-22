@@ -15,7 +15,10 @@ optimizing the optimizer.
   executions from an admitted MIR table. No client-specific search,
   proposed output or evidence of prior success is required.
 
-The distinction matters. An admitted image of just **1,020 words**
+[Recursive branches](BRANCHES.md) extends the second theorem to nested
+dynamic tests and every positive self-optimization generation at budget 3.
+
+An admitted image of just **1,020 words**
 makes the current optimizer return zero. The [counterexample](#where-size-stops-being-enough)
 also checks that the image and the source event stream fit their buffers.
 
@@ -128,7 +131,8 @@ At zero, byte readback supplies the installed stream.
 
 [FrameLimit](mvp/abstract/FrameLimit.antt) nests a comparison of the
 two unknown arguments in the true arm of the preceding comparison.
-At budget 3, 125 levels succeed. At 126 levels the next frame base is
+At budget 3, 125 levels succeed by the structural branch theorem
+with 254 additional callers. At 126 levels the next frame base is
 `16400 + 126 × 128 = 32528`, beyond the guard at 32512. The kernels
 check admission, both input bounds, actual completion, error word
 16387 equal to one, and return zero on **every** returning replay.
@@ -136,14 +140,13 @@ check admission, both input bounds, actual completion, error word
 bound and output. The 50,000-step search setting and 270 additional
 callers construct the example only.
 
-The next proof needs a resource condition on the input and trial budget.
-It must bound simultaneous frames, peak temporary output before rollback,
-the shared 65,536 visits and caller depth. For function 10, prove the
-unknown case using clone and merge, then the known case using arm
-selection and continuation fusion. For function 11, account for every
-speculative body walk before applying the [retry and exhaustion proofs](src/MIRRetry.antt).
+[The branch invariant](BRANCHES.md) now bounds simultaneous frames,
+output, visits and callers for nested unknown tests. A known test
+requires a variable-length output proof for arm selection and
+continuation fusion. For function 11, account for speculative writes
+and every body walk before applying the [retry and exhaustion proofs](src/MIRRetry.antt).
 The optimizer and importer themselves contain control flow. Their
-self-application runs still use [bounded execution proofs](EXECUTION.md).
+initial self-application runs use [bounded execution proofs](EXECUTION.md).
 Native relocation, wrapper initialization and launch safety are separate.
 
 ## Reproduce

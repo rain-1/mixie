@@ -1,0 +1,43 @@
+-- Complete function 10, shared by both generated tables.
+pub from Mixer.TransferCalls use depth, one, three
+from Mixer.StageWords use produce
+from Mixer.TransferMain use Table
+from Mixer.TransferCode use advance, left
+from Mixer.Words use make, op, imm, end, branch
+from RattleLanguage.Syntax use Function, local_types, Ty, Body, copy
+from native.List use get_elem?
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub split : Function
+split = make 14 (produce (op 2 5 (copy 1) (imm 1) 0 (op 10 6 (copy 5) (imm 0) 6 (op 10 7 (copy 6) (imm 0)
+    6 (op 2 8 (copy 7) (imm 1) 0 (op 10 9 (copy 5) (copy 2) 9 (branch 14 (copy 9) (imm 0) (op 10 10 (copy
+    1) (copy 8) 1 (op 1 11 (copy 2) (imm 128) 0 (op 10 10 (copy 11) (copy 2) 4 (op 10 12 (copy 8) (copy
+    11) 12 (branch 14 (copy 12) (imm 0) (op 11 1 (imm 0) (imm 0) 0 end) end (op 10 10 (imm 32640) (copy
+    2) 4 (op 10 10 (copy 2) (copy 11) 4 (op 10 10 (copy 11) (imm 32640) 4 (op 10 13 (copy 12) (copy 11)
+    12 (op 10 10 (copy 2) (copy 11) 5 (op 11 1 (copy 13) (imm 0) 0 end))))))))))) end (op 8 14 (imm
+    16384) (imm 0) 1 (op 2 14 (copy 14) (imm 1) 0 (op 9 1 (copy 14) (imm 3) 1 (op 2 14 (copy 14) (imm 1)
+    0 (op 9 1 (copy 14) (imm 8) 1 (op 9 1 (imm 16384) (copy 14) 1 (op 10 14 (copy 5) (copy 7) 1 (op 2 14
+    (copy 14) (imm 1) 0 (op 9 1 (copy 14) (imm 9) 1 (op 2 14 (copy 14) (imm 1) 0 (op 8 15 (copy 7) (imm
+    0) 1 (op 9 1 (copy 14) (copy 15) 1 (op 9 1 (imm 16384) (copy 14) 1 (branch 14 (copy 9) (imm 1) (op 10
+    12 (copy 8) (copy 2) 12 (branch 14 (copy 12) (imm 0) (op 11 1 (imm 0) (imm 0) 0 end) end (op 10 13
+    (copy 12) (imm 1) 2 end))) (op 10 12 (copy 8) (imm 1) 2 (op 10 13 (copy 12) (copy 2) 12 end)) (op 8
+    16 (copy 2) (imm 0) 1 (branch 14 (copy 16) (imm 0) (op 1 17 (copy 13) (imm 32768) 0 (op 11 1 (copy
+    17) (imm 0) 0 end)) end (op 8 14 (imm 16384) (imm 0) 1 (op 8 18 (copy 14) (imm 0) 1 (branch 15 (copy
+    18) (imm 0) (op 9 1 (imm 16387) (imm 1) 1 (op 11 1 (imm 0) (imm 0) 0 end)) end (op 1 14 (copy 14)
+    (imm 1) 0 (op 9 1 (imm 16384) (copy 14) 1 (op 11 1 (copy 13) (imm 0) 0
+    end)))))))))))))))))))))))))))))
+
+abbrev pub ts : List Ty
+ts = local_types split
+
+abbrev pub dynamic : Body
+dynamic = left (advance 6 split.body)
+
+abbrev pub tail : Body
+tail = advance 7 split.body
+
+pub record Linked (fs : List Function) : Type 1 where
+  pub core : Table fs
+  pub code : get_elem? fs 10 ≡ some split

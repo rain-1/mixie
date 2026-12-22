@@ -44,9 +44,12 @@ For straight-line clients, [TransferProgram.pipeline](src/TransferProgram.antt)
 also constructs the optimizer execution by induction. The driver
 proposes a witness that every body consists of operations and an end.
 AnTT checks that witness against the source. This path needs four
-additional optimizer callers and no search for the client. For packed
-branches, loops or breaks, the driver uses `ImportTotal.pipeline`
-with bounded search for the optimizer execution.
+additional optimizer callers and no search for the client. For nested
+dynamic tests the driver proposes a source and resource check for
+[ForkProgram.pipeline](src/ForkProgram.antt). Each nested arm adds two
+callers. [The proof guide](BRANCHES.md) explains the exact conditions.
+For other clients, including live loops and foldable predicates, the
+driver uses `ImportTotal.pipeline` with bounded optimizer search.
 
 ### Proof-producing search
 
@@ -115,7 +118,7 @@ by the export step.
 | Generated module | What the kernels execute or check |
 |---|---|
 | Bootstrap | The seed and rebuilt tables equal the full table used by the structural proof. Both reproduce the same 1,713 words. |
-| RunAnalyzer | The copy imports the original analyzer. That analyzer transforms its own 2,717 words. |
+| RunAnalyzer | The copy imports the original analyzer. That analyzer transforms its own 2,743 words. |
 | RunImporter | The copy imports its own table and the rebuilt analyzer optimizes it. `generated` transfers successful import to that returned table for all fitting admitted inputs. |
 | Repeat | The optimized importer still recovers the analyzer's exact input image. |
 | RunClient, RunRecursive, RunOperators | Both producers run on the relocated client, recursive client and 16-handler fixture. Each proof includes the restored output. |
@@ -123,7 +126,10 @@ by the export step.
 | RunStraight | A two-function MIR client with a call and a store must use the structural proof through installation. |
 | TransferSites | Both optimizer tables implement all instruction and predicate contracts. A chain checks wrapping, comparison, loss of facts and return in the actual frame. |
 | Linear | Both entry points satisfy the [straight-line theorem](OPTIMIZER_TOTAL.md). A two-function instance also succeeds by independent replay. |
-| FrameLimit | At budget 3, 125 nested unknown branches succeed. At 126 the optimizer returns zero despite fitting both input buffers. |
+| Forks | The split body in both tables satisfies the [recursive branch theorem](BRANCHES.md). |
+| RunNested, RunRecursive | The nested join regression and recursive client use the structural theorem through installation. |
+| Generations | Actual self-application reaches the same table and packed words at every positive generation. Each inherits the branch theorem. |
+| FrameLimit | The structural proof covers 125 levels with 254 additional callers. At 126 the optimizer returns zero despite fitting both input buffers. |
 | Deep | A 14-level conditional succeeds structurally and by replay with 40 additional callers. Search with 24 refuses. |
 | Negative | Zero caller allowance, insufficient height and a corrupted expected result cannot certify the proposed outputs. |
 
@@ -177,9 +183,10 @@ optimized program, and `AnalyzerTest.original` maps each returning replay
 back. These two transfer lemmas allow arbitrary starting memory.
 
 **Proof boundary.** Successful import follows for every fitting admitted
-table. The optimizer has [universal transfer and complete straight-line
-execution](OPTIMIZER_TOTAL.md). Branch and loop traversal still need a
-resource bound and a proof of agreement. The next native proof must transport
+table. The optimizer has [universal transfer](OPTIMIZER_TOTAL.md) and
+complete execution for [straight-line and eligible branching programs](BRANCHES.md).
+Live loops and known branches still need general proofs of resource
+sufficiency and agreement. The next native proof must transport
 the paths to the loaded arena and account for the wrapper's initialization,
 comparisons and exits. [AnalyzerRuns](native/AnalyzerRuns.antt) still
 requires source launch safety. An observed Linux status of zero is a

@@ -51,9 +51,9 @@ emitted o m z s j i p v u (low, high) room h clean w =
 
 mod _ {fs : List Function} (table : Table fs) {o : Arena} {s : ℕ} {xs : Env} (input : Input o s xs)
       (j i p : ℕ) (room : Room o j i p) {P : R.Post} where
-  resume : (z : Arena) → get z 16387 ≡ 0 → (l : Locals) → Live l s j →
-      ((u : Locals) → Live u s j → R.Goal fs 3 z ts body u cycle P) →
-      R.Goal fs 3 z ts check l next P
+  pub resume : {n : ℕ} → (z : Arena) → get z 16387 ≡ 0 → (l : Locals) → Live l s j →
+      ((u : Locals) → Live u s j → R.Goal fs n z ts body u cycle P) →
+      R.Goal fs n z ts check l next P
   resume z ok l live cont =
       R.mask 16387 omega refl refl (Call.fetch 16387 0 omega refl live.0 refl ok
       (R.decide 0 0 false omega refl refl refl refl refl
@@ -61,30 +61,30 @@ mod _ {fs : List Function} (table : Table fs) {o : Arena} {s : ℕ} {xs : Env} (
          (R.pop {k = cycle} {r = skip} (R.next {b = body} {r = tail} {k = end}
            (cont _ (live.0, live.1, live.2)))))))
 
-  pub run : (t d : ℕ) (a b : Operand) (f : ℕ) → T.Transfer fs t d a b f →
+  pub run : (n : ℕ) → (t d : ℕ) (a b : Operand) (f : ℕ) → T.Transfer fs t d a b f →
       Ref.Clean (some xs) → Span o j (T.instruction t d a b f) i → get o i ≡ 3 →
       (l : Locals) → Live l s i →
       ((z : Arena) → Advanced o s j i p (step xs t d a b) z →
-        (u : Locals) → Live u s j → R.Goal fs 3 z ts body u cycle P) →
-      R.Goal fs 3 o ts body l cycle P
-  run t d a b f transfer clean span tag l live cont =
+        (u : Locals) → Live u s j → R.Goal fs (Call.depth n) z ts body u cycle P) →
+      R.Goal fs (Call.depth n) o ts body l cycle P
+  run n t d a b f transfer clean span tag l live cont =
       let low = input.base.0 in let high = input.base.1 in let lo = room.low in let hi = room.high in
       let action = transfer o s j i xs input clean hi span in let r = action.run in
-      let child : R.Entry fs 2 o 8 i s (Post o s (suc j) (step xs t d a b)) =
-          record { out = r.out; result = r.result; spec = r.spec; proof = r.exact } in
-      let cursor = r.spec.1.1 16384 (λ e. absurd omega) (λ a b. absurd omega) ∙ room.cursor in
-      let emit = Emit.emit fs j table.emit r.out i omega hi (rw cursor room.space) (rw cursor room.cap) in
-      let copy = Call.lift {p = 1} {q = i} {r = j} 2 emit in
-      let effect = emitted o r.out copy.out s j i p copy.result (step xs t d a b) input.base room
-            r.spec.1 action.clean (rw (← cursor) copy.spec) in
+      let child : R.Entry fs (suc (suc n)) o 8 i s (Post o s (suc j) (step xs t d a b)) =
+          Call.two n (record { out = r.out; result = r.result; spec = r.spec; proof = r.exact }) in
+      let cursor = child.spec.1.1 16384 (λ e. absurd omega) (λ a b. absurd omega) ∙ room.cursor in
+      let emit = Emit.emit fs j table.emit child.out i omega hi (rw cursor room.space) (rw cursor room.cap) in
+      let copy = Call.lift {p = 1} {q = i} {r = j} (suc (suc n)) emit in
+      let effect = emitted o child.out copy.out s j i p copy.result (step xs t d a b) input.base room
+            child.spec.1 action.clean (rw (← cursor) copy.spec) in
       R.decide 0 i (ltb 0 i) omega refl refl live.1 (U.less _ _) refl
         (λ _. R.mask s omega refl live.2 (Call.fetch s 1 omega refl live.0 refl input.rep.0
          (R.decide 1 0 false omega refl refl refl refl refl
           (λ e. absurd grind_qf) (λ _. R.pop {k = next} {r = advance 4 cases}
           (R.mask i omega refl live.1 (Call.fetch i 3 omega refl live.0 refl tag
           (R.decide 3 3 true omega refl refl refl refl refl
-            (λ _. R.invoke i s refl live.0 live.1 live.2 child (rw r.spec.0 omega)
-             (R.calc (suc j) 1 (num j) word omega refl (U.typed j omega) (rw r.spec.0 refl) refl
+            (λ _. R.invoke i s refl live.0 live.1 live.2 child (rw child.spec.0 omega)
+             (R.calc (suc j) 1 (num j) word omega refl (U.typed j omega) (rw child.spec.0 refl) refl
                (minus (suc j) 0 j omega omega omega) refl
              (R.invoke i j refl live.0 live.1 refl copy (rw copy.spec.result omega)
              (R.move j omega refl refl

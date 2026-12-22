@@ -1,0 +1,37 @@
+-- Equality links the entire corrected split in both 13-function
+-- tables. Neither instantiation assumes a trace or candidate result.
+use Execution.Raw as Raw
+use Execution.Analyzer as Analyzer
+use Execution.Linear as Linear
+use Mixer.ForkCode as Code
+use Mixer.ForkTree as Tree
+use Mixer.ForkProgram as Program
+use Mixer.MIRFront as Front
+use Mixer.MIRWire as Wire
+use Mixer.MIRProducer as P
+use Mixer.ImportTable as Seed
+use Mixer.ImportTotal as Import
+use Mixer.ReflectCodec as C
+use Mixer.ReflectMemory as M
+from Prim.Native.Nat use ℕ, suc, ◌≤◌
+from RattleLanguage.Syntax use Function
+from native.List use length
+from std.List use List
+from std.Bool use true
+from std.Path use refl, ◌≡◌
+
+pub raw : Code.Linked Raw.output
+raw = record { core = Linear.raw; code = refl }
+
+pub optimized : Code.Linked Analyzer.output
+optimized = record { core = Linear.optimized; code = refl }
+
+mod _ (p : List Function) (xs : C.Stream) (h : Front.Admitted p xs)
+      (d : ℕ) (fits : Tree.tables h.program d ≡ true)
+      (size : Import.count p ≤ 30000) (words : M.fits (Wire.encode p) ≡ true)
+      (hi : length xs ≤ 16000) (image : M.fits xs ≡ true) (b : ℕ) (budget : b ≤ 16) where
+  pub original : P.Pipeline Seed.table Raw.output p (Import.depth p) (suc (Code.depth d)) b xs xs
+  original = Program.pipeline Raw.output raw d p xs h fits size words hi image b budget
+
+  pub generated : P.Pipeline Seed.table Analyzer.output p (Import.depth p) (suc (Code.depth d)) b xs xs
+  generated = Program.pipeline Analyzer.output optimized d p xs h fits size words hi image b budget

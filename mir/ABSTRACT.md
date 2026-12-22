@@ -149,14 +149,16 @@ be eliminated only if the fact survives the back edge.
 
 | Configuration | Encoded words | Binary branches | Observed result |
 | --- | ---: | ---: | --- |
-| Collect round counts | 2,717 → 2,717 | 51 → 50 | Keeps counter updates, reports 11 trials on itself |
-| Disable round counts | 2,717 → 2,689 | 51 → 50 | Omits the counter updates and returns the same client images |
+| Collect round counts | 2,743 → 2,743 | 51 → 50 | Keeps counter updates, reports 11 trials on itself |
+| Disable round counts | 2,743 → 2,715 | 51 → 50 | Omits the counter updates and returns the same client images |
 
 These are separate input programs with separate proofs. Each generated
 `fixed` theorem checks that a second reference pass gives the same MIR
 table at budget 3. The rebuilt counting analyzer also processed its
-returned image and reproduced the exact bytes. This is configuration
-specialization. No wall-clock speedup is claimed.
+returned image and reproduced the exact bytes. [Repeated execution](BRANCHES.md)
+proves this for every subsequent generation of the counting analyzer
+at budget 3. This is configuration specialization. No wall-clock
+speedup is claimed.
 
 The [tests](mvp/abstract.py) exercise both join outcomes, a loop that
 loses its entry fact on the second visit, a stable loop, zero and
@@ -185,5 +187,8 @@ widths, the loop decision, cursor rollback and the exhaustion suffix.
 The [recursive execution theorem](EXECUTION.md) covers successful runs
 of the entire optimizer. [Abstract transfer](OPTIMIZER_TOTAL.md)
 now derives the reference successor on every admitted instruction.
-For straight-line bodies the complete optimizer execution follows
-from the input. Packed branches and loops still need a resource bound.
+For straight-line bodies and [nested dynamic branches](BRANCHES.md)
+the complete optimizer execution follows from the input checks. The
+nested regression covers an overwrite of the first arm's state in the
+old implementation. Known tests and live loops still need bounds and
+general execution proofs.

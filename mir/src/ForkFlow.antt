@@ -1,0 +1,77 @@
+-- A recursive walk owns frames from s upward, but never a caller's
+-- frame below s. The spent bound is independent of the call stack.
+from Mixer.TransferLoop use Room
+from Mixer.TransferFrame use Base
+from Mixer.TransferWalk use Advanced
+from Mixer.TransferReference use Clean
+from Mixer.FrameArena use Arena, get, Outside
+from Mixer.FrameRep use Rep, transport
+from Mixer.AIState use State
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from native.Bool use ltb
+from std.Bool use Bool, true, false
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub record Flow (o z : Arena) (s j i p cost : ℕ) : Type 0 where
+  pub cursor : get z 16384 ≡ p - (i - j)
+  pub error : get z 16387 ≡ 0
+  pub quota : get o 16390 ≤ get z 16390 + cost
+  pub tape : (k : ℕ) → k ≤ 16000 → get z k ≡ get o k
+  pub lower : (k : ℕ) → 16400 ≤ k → k < s → get z k ≡ get o k
+  pub saved : (k : ℕ) → p ≤ k → get z k ≡ get o k
+  pub copied : (k : ℕ) → k < i - j → get z (p - 1 - k) ≡ get o (i - k)
+
+pub record Done (o : Arena) (s j i p cost : ℕ) (u : State) (z : Arena) (v : ℕ) : Type 0 where
+  pub index : v ≡ j
+  pub state : Rep z s u
+  pub clean : Clean u
+  pub flow : Flow o z s j i p cost
+
+abbrev pub Stays : Arena → Arena → ℕ → Type 0
+Stays m z s = Outside m z s 32768
+
+mod _ {o m z : Arena} {s j i p cost : ℕ} where
+  pub step : {u : State} → Base s → Room o j i p → Advanced o s j i p u z → Flow o z s j i p 0
+  step (lo, hi) room h =
+      let b = room.space in
+      record { cursor = h.cursor; error = h.error;
+        quota = omega (h.outside 16390 (λ e. absurd omega) (λ e. absurd omega) (λ a c. absurd omega) (λ a c. absurd omega));
+        tape = λ k small. h.outside k (λ e. absurd omega) (λ e. absurd omega) (λ a c. absurd omega) (λ a c. absurd omega);
+        lower = λ k a c. h.outside k (λ e. absurd omega) (λ e. absurd omega) (λ x y. absurd omega) (λ x y. absurd omega);
+        saved = λ k a. h.outside k (λ e. absurd omega) (λ e. absurd omega) (λ x y. absurd omega) (λ x y. absurd omega);
+        copied = h.copied }
+
+  pub after : Base s → Room o j i p → Flow o m s j i p cost → Stays m z s → Flow o z s j i p cost
+  after (lo, hi) room h same =
+      let b = room.space in
+      record { cursor = same _ (λ x y. absurd omega) ∙ h.cursor;
+        error = same _ (λ x y. absurd omega) ∙ h.error;
+        quota = rw (same 16390 (λ x y. absurd omega)) h.quota;
+        tape = λ k small. same k (λ x y. absurd omega) ∙ h.tape k small;
+        lower = λ k a c. same k (λ x y. absurd omega) ∙ h.lower k a c;
+        saved = λ k a. same k (λ x y. absurd omega) ∙ h.saved k a;
+        copied = λ k a. same _ (λ x y. absurd omega) ∙ h.copied k a }
+
+  pub combine : {k r a b : ℕ} → Room o j i p → j < k → k < i → s ≤ r →
+      Flow o m s k i p a → Flow m z r j k (p - (i - k)) b → a + b ≤ cost →
+      Flow o z s j i p cost
+  combine {k} room low mid depth first last bound =
+      record { cursor = last.cursor ∙ omega; error = last.error;
+        quota = omega (first.quota, last.quota);
+        tape = λ u h. last.tape u h ∙ first.tape u h;
+        lower = λ u a b. last.lower u a omega ∙ first.lower u a b;
+        saved = λ u h. last.saved u omega ∙ first.saved u h;
+        copied = λ u h. copy u h (ltb u (i - k)) refl }
+    where
+      copy : (u : ℕ) → u < i - j → (t : Bool) → ltb u (i - k) ≡ t →
+          get z (p - 1 - u) ≡ get o (i - u)
+      copy u h true e =
+          let small : u < i - k = grind_qf in last.saved _ omega ∙ first.copied u small
+      copy u h false e =
+          let big : i - k ≤ u = grind_qf in let space = room.space in let hi = room.high in
+          let v = u - (i - k) in
+          ap (get z) (let e : p - 1 - u ≡ p - (i - k) - 1 - v = omega in e) ∙
+          last.copied v omega ∙ ap (get m) omega ∙ first.tape (i - u) omega
+
+  pub protect : {u : State} → Base s → Flow o z (s + 128) j i p cost → Rep o s u → Rep z s u
+  protect {u} (lo, hi) h = transport o z s s u (λ k b. h.lower _ omega omega)

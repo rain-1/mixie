@@ -1,0 +1,73 @@
+-- Account for walk's single entry charge before its body loop.
+use Mixer.ForkFlow as F
+use Mixer.ForkArms as A
+from Mixer.ForkCode use depth
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.TransferImage as I
+from Mixer.TransferLoop use Table, Room, Live, ts, body, cycle, walk, tail
+from Mixer.TransferFrame use Base
+from Mixer.TransferCalls use fetch
+from Mixer.StageBytes use Word
+from Mixer.TransferCode use advance
+from Mixer.AIState use State
+from Mixer.FrameArena use Arena, get, put, here, other
+from Mixer.FrameRep use Rep, transport
+from Mixer.MIRBalance use Span
+from Mixer.MIRPrior use minus
+from Mixer.ReflectCodec use emit
+from Mixer.Arena use num
+from Mixer.StageRules use end
+from Mixer.Words use word
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from RattleLanguage.Syntax use Function
+from RattleDenotation.Expressions use Locals
+from std.List use List, []
+from std.Path use refl, ◌∙◌
+
+
+from native.Bool use eqb, ltb
+from Mixer.Words use Code
+
+abbrev pub Loop : List Function → ℕ → ℕ → Code → State → State → Type 1
+Loop fs n s c u x =
+    (m : Arena) (j i p : ℕ) → Room m j i p → Span m j (emit c []) i →
+    i - j - 1 ≤ get m 16390 → Rep m s u → (l : Locals) → Live l s i →
+    R.Goal fs (depth n) m ts body l cycle (F.Done m s j i p (i - j - 1) x)
+
+mod _ {fs : List Function} (table : Table fs) (s : ℕ) (base : Base s) (n : ℕ)
+      (c : Code) (u x : State) (loop : Loop fs n s c u x) where
+  pub run : (o : Arena) (j i p : ℕ) → Room o j i p → Span o j (emit c []) i →
+      i - j ≤ get o 16390 → Rep o s u → R.Entry fs (depth n) o 12 i s (F.Done o s j i p (i - j) x)
+  run o j i p room span quota state =
+      let q = get o 16390 in let lo = room.low in let pos : 1 ≤ q = omega in
+      let low = base.0 in let high = base.1 in let hi = room.high in let space = room.space in
+      let w : Word q = o.ok 16390 omega in
+      let wq : Word (q - 1) = omega in let m = put o 16390 (q - 1) wq in
+      let keep = other o 16390 (q - 1) wq in
+      let tape = I.reuse o m (λ v b. keep v (λ e. absurd omega)) (emit c []) j i hi span in
+      let start : Room m j i p = record { low = room.low; high = hi; space = space;
+          cap = room.cap; cursor = keep _ (λ e. absurd omega) ∙ room.cursor;
+          clean = keep _ (λ e. absurd omega) ∙ room.clean } in
+      let rep = transport o m s s u (λ k b. keep _ (λ e. absurd omega)) state in
+      R.begin {j = 12} walk i s table.loop-code refl refl refl refl refl omega omega
+        (R.mask 16390 omega refl refl (fetch 16390 q omega refl refl refl refl
+        (R.decide q 0 (eqb q 0) w refl refl refl (U.equal _ _) refl
+         (λ e. absurd grind_qf) (λ _. R.pop {k = end} {r = advance 4 walk.body}
+          (R.calc q 1 (num (q - 1)) word w refl (U.typed _ wq) refl refl (minus q 0 (q - 1) w pos refl) refl
+          (R.mask 16390 omega refl refl (R.write 16390 (q - 1) wq omega refl refl refl
+          (R.decide 32512 s (ltb 32512 s) omega refl refl refl (U.less _ _) refl
+            (λ e. absurd grind_qf) (λ _. R.pop {k = end} {r = advance 9 walk.body}
+             (R.start-loop {b = body} {r = tail}
+             (R.promote {Q = F.Done m s j i p (i - j - 1) x}
+              (loop m j i p start tape (omega (here o 16390 (q - 1) wq)) rep _ (refl, refl, refl))
+              (λ z v r. record { index = r.index; state = r.state; clean = r.clean;
+                flow = record { cursor = r.flow.cursor; error = r.flow.error;
+                  quota = omega (r.flow.quota, here o 16390 (q - 1) wq);
+                  tape = λ k b. r.flow.tape k b ∙ keep k (λ e. absurd omega);
+                  lower = λ k a b. r.flow.lower k a b ∙ keep k (λ e. absurd omega);
+                  saved = λ k a. r.flow.saved k a ∙ keep k (λ e. absurd omega);
+                  copied = λ k b. r.flow.copied k b ∙ keep (i - k) (λ e. absurd omega) } }))))))))))))
+
+  pub child : (o : Arena) (j i : ℕ) → Span o j (emit c []) i → A.Child fs n o s j i u x
+  child o j i span m p intact room = run m j i p room (I.reuse o m intact (emit c []) j i room.high span)

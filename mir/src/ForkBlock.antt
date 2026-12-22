@@ -1,0 +1,121 @@
+-- Induction on the packed tree, not on a proof search bound. Nested
+-- arms each receive the whole unused frame stack. The continuation
+-- receives the caller frame with the joined facts.
+use Mixer.FrameRules as R
+use Mixer.TransferEnd as End
+use Mixer.TransferWalk as Step
+use Mixer.TransferImage as I
+use Mixer.TransferAdmission as A
+use Mixer.TransferCompare as C
+use Mixer.TransferLinear as L
+use Mixer.ForkSplit as Split
+use Mixer.ForkFlow as F
+use Mixer.ForkBegin as Begin
+use Mixer.ForkWalk as Walk
+use Mixer.ForkTree as Tree
+from Mixer.ForkTree use output, fits
+from Mixer.ForkCode use depth, three, Linked
+from Mixer.TransferLoop use Room, Live, ts, body, cycle
+from Mixer.TransferFrame use Base
+from Mixer.TransferReference use Clean, change
+from Mixer.TransferSpec use step
+from Mixer.FrameArena use Arena, get
+from Mixer.FrameRep use Rep
+from Mixer.AIState use State, join
+from Mixer.ReflectCodec use emit, both, field, operand
+from Mixer.Words use Code, op, branch, while, leave
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function
+from RattleDenotation.Expressions use Locals
+from native.Bool use leb-eq-true_iff
+from std.List use List, [], ◌∷◌
+from std.Bool use true, false≢true
+from std.Option use some, none
+from std.Path use sym, refl, subst, ◌≡◌
+
+mod _ {fs : List Function} (link : Linked fs) where
+  finish : (o : Arena) (s j i p n : ℕ) (u : State) → Base s → Room o j i p →
+      (l : Locals) → R.Goal fs 3 o ts body l cycle (End.Done o s j i p u) →
+      R.Goal fs (depth n) o ts body l cycle (F.Done o s j i p (i - j - 1) u)
+  finish o s j i p n u base room l g =
+      let h = three n g.run in
+      record { run = R.weaken h (λ z v r.
+          let f = F.step {m = o} {cost = 0} base room r.1 in
+          record { index = r.0; state = r.1.state; clean = r.1.clean;
+            flow = record { cursor = f.cursor; error = f.error; quota = omega (f.quota);
+                lower = f.lower; saved = f.saved; tape = f.tape; copied = f.copied } }) }
+
+  rest : (o : Arena) (s j k i p n a : ℕ) (x y : State) → Room o j i p → j < k → k < i →
+      i - j - 1 ≤ get o 16390 → a < i - k →
+      ((m : Arena) (q : ℕ) → I.Intact o m → Room m j k q → k - j - 1 ≤ get m 16390 →
+        Rep m s x → Clean x → (l : Locals) → Live l s k →
+        R.Goal fs (depth n) m ts body l cycle (F.Done m s j k q (k - j - 1) y)) →
+      (m : Arena) → F.Done o s k i p a x m k → (l : Locals) → Live l s k →
+      R.Goal fs (depth n) m ts body l cycle (F.Done o s j i p (i - j - 1) y)
+  rest o s j k i p n a x y room lo mid quota spare cont m r l live =
+      let f = r.flow in let space = room.space in let hi = room.high in let cap = room.cap in
+      let q = p - (i - k) in
+      let next : Room m j k q = record { low = lo; high = omega; space = omega;
+          cap = omega; cursor = f.cursor; clean = f.error } in
+      R.promote {Q = F.Done m s j k q (k - j - 1) y}
+       (cont m q f.tape next (omega (f.quota)) r.state r.clean l live)
+       (λ z v h. record { index = h.index; state = h.state; clean = h.clean;
+         flow = F.combine {k = k} room lo mid omega f h.flow omega })
+
+  pub loop : (c : Code) (s n : ℕ) (u : State) → Base s → fits c u s n ≡ true →
+      A.Body fs c → Clean u → Begin.Loop fs n s c u (output c u)
+  loop c s n none base fit all clean o j i p room span quota state l live =
+      subst (λ u. R.Goal fs (depth n) o ts body l cycle (F.Done o s j i p (i - j - 1) u))
+        (sym (Tree.dead c)) (finish o s j i p n none base room l
+          (End.dead link.core.walk o s j i p base room c span state l live))
+  loop Code.end s n (some xs) base fit all clean o j i p room span quota state l live =
+      finish o s j i p n (some xs) base room l
+        (End.stop link.core.walk o s j i p base room xs (rw (← span.1) span.0) span.1 state clean l live)
+  loop leave _ _ (some _) _ bad _ _ _ _ _ _ _ _ _ _ _ _ = absurd (false≢true bad)
+  loop (while _ _ _ _ _) _ _ (some _) _ bad _ _ _ _ _ _ _ _ _ _ _ _ = absurd (false≢true bad)
+  loop (op t d a b f k) s n (some xs) base fit all clean o j i p room span quota state l live =
+      let h = Tree.cut o i k (field t ∷ field d ∷ operand a (operand b (field f ∷ 3 ∷ []))) j span in
+      let hdr = h.3 in
+      let tag = L.tag o i t d a b f h.0 hdr in let lo = h.1 in let mid = tag.0 in
+      let high = room.high in let space = room.space in
+      let part : Room o h.0 i p = record { low = mid; high = high; space = omega;
+          cap = room.cap; cursor = room.cursor; clean = room.clean } in
+      let y = step xs t d a b in
+      Step.run link.core.walk {o = o} {s = s} {xs = xs} (record { base = base; rep = state })
+        h.0 i p part n t d a b f all.0 clean hdr tag.1 l live
+        λ m r. rest o s j h.0 i p n 0 y (output k y) room lo mid quota omega
+          (λ z q intact next enough rep safe.
+            loop k s n y base fit all.1 safe z j h.0 q next
+              (I.reuse o z intact (emit k []) j h.0 omega h.2) enough rep)
+          m (record { index = refl; state = r.state; clean = r.clean;
+              flow = F.step {m = o} {cost = 0} base part r })
+  loop (branch _ _ _ _ _ _) _ zero (some _) _ bad _ _ _ _ _ _ _ _ _ _ _ _ = absurd (false≢true bad)
+  loop (branch _ _ _ _ _ _) _ (suc zero) (some _) _ bad _ _ _ _ _ _ _ _ _ _ _ _ = absurd (false≢true bad)
+  loop (branch t a b x y k) s (suc (suc n)) (some xs) base fit all clean o j i p room span quota state l live =
+      let u = Split.tested xs in let r = s + 128 in
+      let child : Base r = (omega (base.0), (leb-eq-true_iff r 32512).0 (both fit).0) in
+      let tests = (both (both fit).1) in let arms = both tests.1 in let right = both arms.1 in
+      let safe = change xs clean 3 (λ e. absurd omega) none in
+      let flag = Tree.absent (C.fact xs t a b) tests.0 in
+      let tail = field t ∷ operand a (operand b (1 ∷ [])) in
+      let v = Tree.cut o i k (emit y (emit x tail)) j span in
+      let w = Tree.cut o i y (emit x tail) v.0 v.3 in
+      let z = Tree.cut o i x tail w.0 w.3 in
+      let head = Tree.head o z.0 i t a b z.3 in
+      let lo = v.1 in let mid = w.1 in let last = z.1 in let h = head.1 in let len = head.2 in
+      let high = room.high in let space = room.space in
+      let part : Room o v.0 i p = record { low = omega; high = high; space = omega;
+          cap = room.cap; cursor = room.cursor; clean = room.clean } in
+      let left-run = Begin.child link.core.walk r child n x u (output x u)
+          (loop x r n u child arms.0 all.1 safe) o w.0 z.0 z.2 in
+      let right-run = Begin.child link.core.walk r child n y u (output y u)
+          (loop y r n u child right.0 all.2 safe) o v.0 w.0 w.2 in
+      let next = join (output x u) (output y u) in
+      let split = Split.run link n o s v.0 w.0 z.0 head.0 p xs (record { base = base; rep = state })
+          clean child mid last (rw len part) omega (output x u) (output y u) left-run right-run t a b all.0 flag head.4 in
+      Walk.run link n {o = o} {s = s} {xs = xs} (record { base = base; rep = state })
+          v.0 i p part (z.0 - v.0) next head.3 (rw (← len) split) l live
+          (rest o s j v.0 i p (suc (suc n)) (z.0 - v.0) next (output k next) room lo omega quota omega
+            (λ m q intact more enough rep ok.
+              loop k s (suc (suc n)) next base right.1 all.3 ok m j v.0 q more
+                (I.reuse o m intact (emit k []) j v.0 omega v.2) enough rep))

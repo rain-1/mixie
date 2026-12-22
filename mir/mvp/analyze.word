@@ -227,7 +227,12 @@ def split(i, s):
         second = walk(first, other)
         if second == 0:
             return 0
-        end = walk(second, s)
+        # Save the first result below the second arm's working frames.
+        # The last 128 words below output are free between child calls.
+        tmp = clone(32640, s)
+        tmp = clone(s, other)
+        tmp = clone(other, 32640)
+        end = walk(second, other)
         tmp = merge(s, other)
         return end
     # Retain the comparison as a standalone operation writing local 3.

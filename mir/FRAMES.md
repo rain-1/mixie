@@ -126,5 +126,7 @@ The [full build](STACK.md) checks those links in the self-optimized
 table. The [recursive execution proof](EXECUTION.md) also checks trial
 setup and the walk for each certified run. [Abstract transfer](OPTIMIZER_TOTAL.md)
 proves that the dense frame implements all 16 opcode updates and control
-predicates. The complete walk is proved for straight-line bodies. Bounds
-for branches and loops and the native launch proof remain open.
+predicates. [The recursive branch proof](BRANCHES.md) combines three
+clones to protect a sibling result while the second arm runs. The
+complete walk is proved for straight-line bodies and eligible dynamic
+tests. Known tests, live loops and native launch safety remain open.
