@@ -9,7 +9,7 @@ from RattleLanguage.Syntax use Function, Body, Operand, BinaryOp, Statement, cop
 from native.List use length
 from std.List use List, [], ◌∷◌
 
-abbrev arg : Operand → Stream → Stream
+abbrev pub arg : Operand → Stream → Stream
 arg (copy i) k = 0 ∷ i ∷ k
 arg (constant _ n) k = 1 ∷ n ∷ k
 
@@ -27,7 +27,7 @@ operator eq = 34
 operator ne = 35
 operator _ = 99
 
-abbrev body : Body → Stream → Stream
+abbrev pub body : Body → Stream → Stream
 body skip k = 0 ∷ k
 body (seq (assign d (operand a)) p) k = 1 ∷ d ∷ arg a (body p k)
 body (seq (assign d (binary o _ a b)) p) k = 2 ∷ d ∷ operator o ∷ arg a (arg b (body p k))

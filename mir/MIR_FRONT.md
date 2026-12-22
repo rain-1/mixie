@@ -103,3 +103,9 @@ MIR events and the analyzer's. AnTT still checks the full input records
 and generates the event stream. Run `make -C mir specialize-verify` to
 [check both recursive executions](EXECUTION.md) and derive the restored
 client from the optimizer's final memory.
+
+[Universal import](IMPORT_TOTAL.md) proves that the executable importer
+succeeds on every fitting admitted table. `MIRFront.recognize` records
+the default fields inserted where MIR omits operands or destinations.
+The public `body` projects the same code from that evidence. Admission
+and the event format are unchanged.

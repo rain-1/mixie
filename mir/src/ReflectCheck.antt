@@ -12,21 +12,21 @@ from std.List use [], ◌∷◌
 from std.Option use Option, some, none, none-ne-some, some-injective
 from std.Path use refl, ◌≡◌
 
-abbrev Live : Type 0
+abbrev pub Live : Type 0
 Live = ℕ → Bool
 
-abbrev parameter : Live
+abbrev pub parameter : Live
 parameter i = eqb i 1 || eqb i 2
 
-abbrev readable : Live → Operand → Bool
+abbrev pub readable : Live → Operand → Bool
 readable live (copy i) = live i
 readable _ (constant _ n) = ltb n 18446744073709551616
 
 -- The two scratch locals 3 and 4 are never allocated to user values.
-abbrev updated : Live → ℕ → ℕ → Live
+abbrev pub updated : Live → ℕ → ℕ → Live
 updated live n d i = live i || (eqb i d && (ltb n 9 || eqb n 10))
 
-abbrev after : Code → Live → Live
+abbrev pub after : Code → Live → Live
 after end l = l
 after leave l = l
 after (op n d _ _ _ k) l = after k (updated l n d)
@@ -40,19 +40,19 @@ last (branch _ _ _ _ _ k) = last k
 last (while _ _ _ _ k) = last k
 last _ = false
 
-abbrev terminates-block : Code → Bool
+abbrev pub terminates-block : Code → Bool
 terminates-block end = true
 terminates-block _ = false
 
-abbrev selector : ℕ → ℕ → ℕ → Bool
+abbrev pub selector : ℕ → ℕ → ℕ → Bool
 selector size n f = cond (eqb n 10) (ltb f size)
     (cond (eqb n 8 || eqb n 9) (leb f 1) (eqb f 0))
 
-abbrev test : ℕ → Bool
+abbrev pub test : ℕ → Bool
 test n = leb 12 n && ltb n 16
 
 mod _ (size locals : ℕ) where
-  abbrev check : Code → Live → Bool → Bool
+  abbrev pub check : Code → Live → Bool → Bool
   check end _ _ = true
   check leave _ inside = inside
   -- Folded branches keep their original flag write. A standalone
@@ -67,7 +67,7 @@ mod _ (size locals : ℕ) where
   check (while n a b x k) l inside =
       test n && readable l a && readable l b && check x l true && check k l inside
 
-abbrev functions : ℕ → Module → Bool
+abbrev pub functions : ℕ → Module → Bool
 functions _ [] = true
 functions size ((n, c) ∷ ps) =
     leb n 59 && last c && check size n c parameter false && functions size ps

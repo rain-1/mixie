@@ -1,0 +1,127 @@
+-- Total execution of the six-function importer. No fuel, execution
+-- certificate, or comparison with a proposed result is a premise.
+use Mixer.AIProgram as AI
+use Mixer.MIRFront as F
+use Mixer.MIRWire as Wire
+use Mixer.MIRProducer as P
+use Mixer.MIRReuse as Reuse
+use Mixer.MIRWitness as W
+use Mixer.ImportTree as T
+use Mixer.ImportMain as Main
+use Mixer.FrameOps as O
+use Mixer.ReflectCodec as C
+use Mixer.ReflectMemory as M
+use Mixer.ReflectCheck as Check
+use Mixer.SoloSteps as S
+from Mixer.ImportTable use table
+from Mixer.ImportBuffer use Out, Fits, pos
+from Mixer.FrameArena use Arena
+from Mixer.ReflectCodec use Stream
+from Mixer.StageProgram use Module, compiled
+from Mixer.StageBytes use block
+from Mixer.StageLink use invoke
+from Mixer.Words use link
+from Mixer.Arena use num
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌≤◌
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from native.List use length
+from std.Bool use true
+from std.List use List, []
+from std.Option use some
+from std.Path use refl, ap, ◌≡◌, ◌∙◌
+
+abbrev pub count : List Function → ℕ
+count fs = length (Wire.encode fs)
+
+abbrev pub depth : List Function → ℕ
+depth fs = Main.depth (count fs)
+
+mod _ (fs : List Function) (xs : Stream) (h : F.Admitted fs xs)
+      (hi : count fs ≤ 30000) (fit : Fits xs) where
+  -- Initial memory can contain arbitrary old frames and output.
+  pub arena : (o : Arena) → M.Span o.mem 0 (Wire.encode fs) →
+      O.Checked table (depth fs) o 0 (count fs) 0 (Out o xs (pos xs))
+  arena o input =
+      let room : Fits (C.encode h.program) = rw (h.fed) at fit in
+      let small : length h.program ≤ 32768 = omega (Main.space h.program []) in
+      let tape : M.Span o.mem 0 (Wire.encode (compiled h.program)) = rw (h.exact) input in
+      let size : 0 + length (Wire.encode (compiled h.program)) ≡ count fs = rw (h.exact) omega in
+      let path = Main.run o (count fs) hi h.program (T.admitted fs xs h small)
+          (record { span = tape; size = size; high = hi }) room in
+      O.check {j = 0} {d = count fs} {s = 0} (rw (h.fed) path)
+
+  pub execute : (o : Arena) → M.Span o.mem 0 (Wire.encode fs) →
+      P.Run table o (count fs) 0 (depth fs) xs
+  execute o input =
+      let a = arena o input in
+      let eq = a.spec.0 in
+      let written : W.Written xs a.out a.result = record {
+          low = omega; high = omega;
+          bytes = rw eq (M.readback xs (pos xs) a.out.mem a.out.bs omega a.out.ok a.out.at a.spec.1.data-ok) } in
+      record { out = a.out; result = a.result; spec = written; exact = a.exact;
+               machine = a.machine; safe = a.safe; only = a.only }
+
+  pub total : M.fits (Wire.encode fs) ≡ true → P.importer table (depth fs) fs xs
+  total words = execute (W.initial (Wire.encode fs)) (M.loaded _ words)
+
+  pub decode : (o : Arena) → M.Span o.mem 0 (Wire.encode fs) → (v : Value) (z : Memory) →
+      P.Returns table o (count fs) 0 v z → P.decode v z ≡ fs
+  decode o input v z r = rw (P.read table o _ _ _ xs (execute o input) v z r) (F.roundtrip fs xs h)
+
+  -- The actual table returned by the optimizer inherits the existence
+  -- and unique result of this invocation, on arbitrary client memory.
+  mod _ (gs : List Function) (reuse : Reuse.Reuse table gs)
+        (o : Arena) (input : M.Span o.mem 0 (Wire.encode fs)) where
+    pub optimized : S.Returned (link gs) (suc (depth fs)) (block o.bs) (invoke 0 (count fs) 0)
+        (num (pos xs)) (block (execute o input).out.bs)
+    unfolding execute
+    optimized = rw (← (arena o input).spec.0) (Reuse.machine table gs reuse o _ _ _ xs (execute o input))
+
+    pub recovered : (v : Value) (z : Memory) → P.Returns gs o (count fs) 0 v z →
+        P.decode v z ≡ fs
+    recovered v z r = decode o input v z (reuse.backward (invoke 0 (count fs) 0) (block o.bs) v z r)
+
+-- Source-only interface. The size of the canonical encoding is the
+-- output capacity requirement. No output stream is supplied by the host.
+pub import-all : (fs : List Function) (ps : Module) →
+    F.recover fs ≡ some ps → Check.valid ps ≡ true → compiled ps ≡ fs →
+    count fs ≤ 30000 → Fits (C.encode ps) → M.fits (Wire.encode fs) ≡ true →
+    P.importer table (depth fs) fs (C.encode ps)
+import-all fs ps parsed valid exact = total fs (C.encode ps)
+    (record { program = ps; parsed = parsed; valid = valid; fed = refl; exact = exact })
+
+-- Only the optimizer still needs a client-specific execution and
+-- agreement result. The importer half follows solely from admission.
+pub pipeline : (engine fs : List Function) (de n : ℕ) (xs ys : Stream) →
+    F.Admitted fs xs → P.analyzer engine de n xs ys → AI.Checked n xs ys →
+    count fs ≤ 30000 → M.fits (Wire.encode fs) ≡ true →
+    length xs ≤ 16000 → M.fits xs ≡ true →
+    P.Pipeline table engine fs (depth fs) de n xs ys
+pipeline engine fs de n xs ys admitted second valid hi words room fit =
+    P.compose table engine fs (depth fs) de n xs ys
+      (total fs xs admitted hi omega words) second admitted valid hi words room fit
+
+-- Interface exported by the self-optimized importer. The proof of
+-- optimization is paid once, independently of all later input tables.
+pub record Implements (gs : List Function) : Type 1 where
+  pub run : (fs : List Function) (xs : Stream) (h : F.Admitted fs xs) →
+      count fs ≤ 30000 → Fits xs → (o : Arena) → M.Span o.mem 0 (Wire.encode fs) →
+      (out : Memory) × S.Returned (link gs) (suc (depth fs)) (block o.bs) (invoke 0 (count fs) 0)
+          (num (pos xs)) out
+  pub exact : (fs : List Function) (xs : Stream) (h : F.Admitted fs xs) →
+      count fs ≤ 30000 → Fits xs → (o : Arena) → M.Span o.mem 0 (Wire.encode fs) →
+      (v : Value) (z : Memory) → P.Returns gs o (count fs) 0 v z →
+      (v ≡ num (pos xs)) × (P.extract v z ≡ some xs) × (P.decode v z ≡ fs)
+
+pub transfer : (gs : List Function) → Reuse.Reuse table gs → Implements gs
+transfer gs reuse = record {
+    run = λ fs xs h hi fit o input.
+        (block (execute fs xs h hi fit o input).out.bs, optimized fs xs h hi fit gs reuse o input);
+    exact = λ fs xs h hi fit o input v z r.
+        let prior = reuse.backward (invoke 0 (count fs) 0) _ v z r in
+        let a = arena fs xs h hi fit o input in
+        ((a.only v z prior).0 ∙ ap num a.spec.0,
+         P.read table o _ _ _ xs (execute fs xs h hi fit o input) v z prior,
+         recovered fs xs h hi fit gs reuse o input v z r) }

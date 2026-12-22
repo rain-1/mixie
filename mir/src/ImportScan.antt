@@ -1,0 +1,146 @@
+-- Loop invariant and compositional specification of a complete scan.
+-- A call may descend through compute and then scan, hence the factor 2.
+use Mixer.FrameRules as R
+from std.Bool use true, false
+use Mixer.StageScalar as U
+from Mixer.ImportTable use table, scan, scan-step, scan-tail, drop
+from Mixer.ImportBuffer use Buf, Fits, Out, push, fetch, write
+from Mixer.FrameArena use Arena, get
+from Mixer.ReflectCodec use Stream
+from Mixer.StageRules use Reads, end, more, K
+from Mixer.StageAddress use pointer
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌≤◌, ◌<◌
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Syntax use Body, Statement, Ty, copy, seq, skip, local_types
+from native.Bool use ltb, eqb
+from native.List use length
+from std.List use List, ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+abbrev pub ts : List Ty
+ts = local_types scan
+
+abbrev pub cycle : K
+cycle = R.cycle ts scan-step scan-tail end
+
+abbrev pub level : ℕ → K
+level zero = cycle
+level (suc n) = more ts skip (level n)
+
+abbrev pub cap : ℕ → ℕ
+cap d = suc (suc (suc (suc d)))
+
+abbrev pub Live : Locals → ℕ → ℕ → Type 0
+Live l i n = (l 0 ≡ some (pointer 65536)) × Reads l (copy 1) i × Reads l (copy 2) n
+
+abbrev pub Emit : Type 0
+Emit = Stream → Stream
+
+pub record Scan (o : Arena) (n i j : ℕ) (e : Emit) : Type 1 where
+  pub progress : i < j
+  pub bound : j ≤ n
+  pub grows : (s : Stream) → length s ≤ length (e s)
+  pub walk : (d : ℕ) → 2 * (n - i) ≤ d → n ≤ 30000 →
+      (m : Arena) (s : Stream) → Buf o m s → Fits (e s) →
+      (l : Locals) → Live l i n → R.Goal table (cap d) m ts scan-step l cycle (Out o (e s) j)
+
+mod _ {o : Arena} {n i j : ℕ} {e : Emit} (a : Scan o n i j e) where
+  pub enter : (d : ℕ) → 2 * (n - i) ≤ d → n ≤ 30000 →
+      (m : Arena) (s : Stream) → Buf o m s → Fits (e s) →
+      R.Entry table (cap d) m 4 i n (Out o (e s) j)
+  enter d lo hi m s h fit =
+      R.begin {j = 4} scan i n refl refl refl refl refl refl (omega (a.progress, a.bound)) omega
+        (R.start-loop (a.walk d lo hi m s h fit _ (refl, refl, refl)))
+
+  pub nested : (d : ℕ) → 2 * (n - i) + 2 ≤ d → n ≤ 30000 →
+      (m : Arena) (s : Stream) → Buf o m s → Fits (e s) →
+      R.Entry table (suc (suc d)) m 4 i n (Out o (e s) j)
+  nested zero h = absurd omega
+  nested (suc zero) h = absurd omega
+  nested (suc (suc d)) h = enter d omega
+
+  pub again : (d depth : ℕ) → 2 * (n - i) ≤ d → n ≤ 30000 →
+      (m : Arena) (s : Stream) → Buf o m s → Fits (e s) →
+      (l : Locals) → Live l i n → R.Goal table (cap d) m ts skip l (level depth) (Out o (e s) j)
+  again d zero lo hi m s h fit l q =
+      R.next {b = scan-step} {r = scan-tail} {k = end} (a.walk d lo hi m s h fit l q)
+  again d (suc depth) lo hi m s h fit l q =
+      R.pop {k = level depth} {r = skip} (again d depth lo hi m s h fit l q)
+
+abbrev pub yes : Body → Body
+yes (seq (Statement.cond _ p _) _) = p
+yes _ = skip
+
+abbrev pub no : Body → Body
+no (seq (Statement.cond _ _ q) _) = q
+no _ = skip
+
+abbrev pub cases : Body
+cases = drop (drop (yes (drop scan-step)))
+
+abbrev pub test-exit : Body
+test-exit = drop (drop cases)
+
+abbrev pub setup : Body
+setup = drop (drop test-exit)
+
+mod _ {o : Arena} {n i : ℕ} (tag : ℕ) (hit : get o i ≡ tag) (lo : i < n) (hi : n ≤ 30000)
+      {d : ℕ} {m : Arena} {s : Stream} (h : Buf o m s) {l : Locals} (q : Live l i n) {P : R.Post} where
+  pub start :
+      ((u : Locals) → Live u i n → Reads u (copy 5) tag →
+          R.Goal table d m ts cases u (level 1) P) →
+      R.Goal table d m ts scan-step l cycle P
+  start cont =
+      R.decide i n (ltb i n) omega refl q.1 q.2 (U.less i n) refl
+        (λ _. R.mask i omega refl q.1 (fetch i tag omega refl q.0 refl (h.source i omega ∙ hit)
+          (cont _ (q.0, q.1, q.2) refl)))
+        (λ b. absurd grind_qf)
+
+mod _ (o : Arena) (n i : ℕ) where
+  pub stop : get o i ≡ 0 → i + 1 ≤ n → Scan o n i (i + 1) (λ s. 0 ∷ s)
+  stop hit lo = record { progress = omega; bound = lo; grows = λ s. omega;
+      walk = λ d budget hi m s h fit l q.
+        start 0 hit omega hi h q λ u live tag.
+        R.decide 0 0 true omega refl tag refl refl refl
+          (λ _. push 0 omega refl live.0 refl h fit λ _ z.
+             R.plus i 1 omega omega refl live.1 refl
+             (R.finish (i + 1) omega refl (refl, z)))
+          (λ b. absurd grind_qf) }
+
+  pub leave : get o i ≡ 7 → i + 3 ≤ n → Scan o n i (i + 3) (λ s. 2 ∷ s)
+  leave hit lo = record { progress = omega; bound = lo; grows = λ s. omega;
+      walk = λ d budget hi m s h fit l q.
+        start 7 hit omega hi h q λ u live tag.
+        R.decide 7 0 false omega refl tag refl refl refl
+          (λ b. absurd grind_qf) (λ _. R.pop {k = level 1} {r = test-exit}
+        (R.decide 7 7 true omega refl tag refl refl refl
+          (λ _. push 2 omega refl live.0 refl h fit λ _ z.
+             R.plus i 3 omega omega refl live.1 refl
+             (R.finish (i + 3) omega refl (refl, z)))
+          (λ b. absurd grind_qf))) }
+
+abbrev pub dispatch : Body
+dispatch = drop (drop (drop (drop (drop (drop setup)))))
+
+pub record Defaults (m : Arena) : Type 0 where
+  pub dst : get m 30003 ≡ 1
+  pub arg : get m 30005 ≡ 30002
+  pub field : get m 30006 ≡ 0
+
+pub select : {o : Arena} {n i : ℕ} (tag : ℕ) → get o i ≡ tag → i < n → n ≤ 30000 →
+    ¬ (tag ≡ 0) → ¬ (tag ≡ 7) →
+    {d : ℕ} {m : Arena} {s : Stream} → Buf o m s → {l : Locals} → Live l i n → {P : R.Post} →
+    ((z : Arena) → Buf o z s → Defaults z → (u : Locals) → Live u i n → Reads u (copy 5) tag →
+        R.Goal table d z ts dispatch u (level 1) P) →
+    R.Goal table d m ts scan-step l cycle P
+select {o} {n} {i} tag hit lo hi nz ne h q cont =
+    start tag hit lo hi h q λ u live t.
+    R.decide tag 0 (eqb tag 0) (rw (← hit) (o.ok i omega)) refl t refl (U.equal tag 0) refl
+      (λ e. absurd (nz grind_qf)) (λ _. R.pop {k = level 1} {r = test-exit}
+    (R.decide tag 7 (eqb tag 7) (rw (← hit) (o.ok i omega)) refl t refl (U.equal tag 7) refl
+      (λ e. absurd (ne grind_qf)) (λ _. R.pop {k = level 1} {r = setup}
+    (R.mask 30003 omega refl refl (write 30003 1 omega omega omega live.0 refl refl h λ a.
+     R.mask 30005 omega refl refl (write 30005 30002 omega omega omega live.0 refl refl a λ b.
+     R.mask 30006 omega refl refl (write 30006 0 omega omega omega live.0 refl refl b λ c.
+     cont _ c (record { dst = refl; arg = refl; field = refl }) _ live t)))))))

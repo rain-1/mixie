@@ -36,12 +36,25 @@ preserve every returning replay and caller bound in both directions.
 The importer writer and optimizer operand step have direct proofs for
 all inputs satisfying their bounds.
 
-**Next proofs.** Derive space, visit and call bounds from admitted inputs
-and prove agreement without checking each proposed output. Start with
-the importer's event traversal, then the optimizer's transfer, branch
-and loop routines. For native execution, relocate the arena, account for
-statics and prove the wrapper's initialization, comparisons, launch
-safety and normal exit.
+**[Universal import](IMPORT_TOTAL.md) is complete.** The six-function
+importer, its rebuilt copy and the optimized importer have successful MIR
+paths for every fitting admitted table. The proof derives a caller bound,
+preserves input memory and recovers the original table from the final bytes.
+
+**Next proofs for the [optimizer](mvp/analyze.word) and native wrapper**
+
+1. Prove the operand, comparison and transfer routines against abstract
+   facts. Track the cursor, frame ownership, saved suffix and remaining
+   visits through each call.
+2. Derive a sufficient input condition for the 128-word frame stride
+   (base 16,400 through the check at 32,512) and 65,536 visits. The
+   16,000-word input limit alone does not enforce nesting depth. Include
+   speculative body visits and temporary writes before rollback.
+3. Compose branch splitting, loop retry and exhaustion with recursive
+   traversal. Derive caller and space bounds and agreement with the
+   reference solver, then transfer success to the self-optimized table.
+4. Relocate the arena, account for statics and prove the wrapper's
+   initialization, comparisons, launch safety and normal exit.
 
 **Milestones 1 through 3 are complete.** The [upstream proofs](UPSTREAM.md)
 cover all six functions. The [packed demonstration](PROJECTIONS.md)

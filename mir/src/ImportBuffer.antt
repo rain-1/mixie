@@ -1,0 +1,106 @@
+-- Prefix events below 30000 never change. The output grows backwards.
+-- Scratch cells may be overwritten, including across nested calls.
+use Mixer.FrameBudget as B
+use Mixer.FrameRules as R
+use Mixer.MIRPush as Push
+use Mixer.ReflectMemory as M
+from Mixer.FrameArena use Arena, get, put, other
+from Mixer.ImportTable use table
+from Mixer.ReflectCodec use Stream
+from Mixer.StageBytes use Word
+from Mixer.FrameRules use Goal, Entry, Post
+from Mixer.StageAddress use pointer
+from Mixer.StageRules use Reads, K
+from Mixer.Arena use num
+from Mixer.Words use word, imm
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleDenotation.Expressions use Locals, update
+from RattleLanguage.Syntax use Operand, Body, Ty, Statement, copy, seq, function, assign, load, store
+from Mixer.Arena use index
+from native.List use length, get_elem?
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+abbrev pub Fits : Stream → Type 0
+Fits s = length s ≤ 32768
+
+abbrev pub pos : Stream → ℕ
+pos s = 65536 - length s
+
+pub record Buf (o m : Arena) (s : Stream) : Type 0 where
+  pub source : (j : ℕ) → j < 30000 → get m j ≡ get o j
+  pub cursor : get m 30000 ≡ pos s
+  pub clean : get m 30001 ≡ 0
+  pub data-ok : M.Span m.mem (pos s) s
+  pub fits : Fits s
+
+preserve : (m z : Arena) (s : Stream) (i : ℕ) →
+    ((j : ℕ) → i ≤ j → get z j ≡ get m j) → M.Span m.mem i s → M.Span z.mem i s
+preserve m z [] i eq _ = tt
+preserve m z (x ∷ s) i eq h = (eq i omega ∙ h.0, preserve m z s (i + 1) (λ j a. eq j omega) h.1)
+
+mod _ {o m : Arena} {s : Stream} where
+  pub scratch : (h : Buf o m s) (i x : ℕ) (w : Word x) → 30002 ≤ i → i < 32768 →
+      Buf o (put m i x w) s
+  scratch h i x w lo hi = record {
+      source = λ j b. other m i x w j (λ e. absurd omega) ∙ h.source j b;
+      cursor = other m i x w 30000 (λ e. absurd omega) ∙ h.cursor;
+      clean = other m i x w 30001 (λ e. absurd omega) ∙ h.clean;
+      data-ok = preserve m (put m i x w) s (pos s) (λ j a. other m i x w j (λ e. absurd (omega (h.fits)))) h.data-ok;
+      fits = h.fits }
+
+  pub pushed : (h : Buf o m s) (x : ℕ) → Fits (x ∷ s) → (z : Arena) (v : ℕ) →
+      Push.Pushed m (get m 30000) x z v → Buf o z (x ∷ s)
+  pushed h x fit z v a =
+      let eq : v ≡ pos (x ∷ s) = omega (a.returned, h.cursor) in
+      let step : pos (x ∷ s) + 1 ≡ pos s = omega in
+      record { source = λ j b. a.untouched j (λ e. absurd omega) (λ e. absurd omega) ∙ h.source j b;
+        cursor = a.cursor ∙ eq; clean = a.untouched 30001 (λ e. absurd omega) (λ e. absurd omega) ∙ h.clean;
+        data-ok = (rw (← eq) a.value, rw step (preserve m z s (pos s)
+          (λ j b. a.untouched j (λ e. absurd omega) (λ e. absurd omega)) h.data-ok)); fits = fit }
+
+abbrev pub Out : Arena → Stream → ℕ → Post
+Out o s j z v = (v ≡ j) × Buf o z s
+
+pub extra : {d i x y : ℕ} {m : Arena} {P : Post} → Entry table d m i x y P → Entry table (suc d) m i x y P
+extra a = record { out = a.out; result = a.result; spec = a.spec; proof = record {
+    path = B.extra a.proof.path; only = a.proof.only; flow = a.proof.flow } }
+
+mod _ {o m : Arena} {s : Stream} where
+  put-one : (d x : ℕ) → Word x → Buf o m s → Fits (x ∷ s) →
+      Entry table d m 1 x 0 (Out o (x ∷ s) (pos (x ∷ s)))
+  put-one zero x w h fit =
+      let a = Push.push table refl m x 0 w omega (omega (h.cursor)) (omega (h.cursor)) in
+      record { out = a.out; result = a.result; spec = (omega (h.cursor, a.spec.returned),
+          pushed h x fit a.out a.result a.spec); proof = a.exact }
+  put-one (suc d) x w h fit = extra {i = 1} {x = x} {y = 0} (put-one d x w h fit)
+
+mod _ {m : Arena} {ts : List Ty} {l : Locals} {r : Body} {k : K} {P : Post} {i d : ℕ} where
+  pub fetch : {a : Operand} → (j v : ℕ) → j < 65536 → get_elem? ts i ≡ some word →
+      l 0 ≡ some (pointer 65536) → Reads l a j → get m j ≡ v →
+      Goal table d m ts r (update l i (num v)) k P →
+      Goal table d m ts (seq (assign i (load (index 0 a))) r) l k P
+  fetch j v hi dst base src eq g = R.fetch j hi dst base src (rw eq g)
+
+  pub call : {a b : Operand} {j : ℕ} {o : Arena} {s : Stream} {v : ℕ} → (x y : ℕ) →
+      get_elem? ts i ≡ some word → l 0 ≡ some (pointer 65536) → Reads l a x → Reads l b y →
+      Entry table d m j x y (Out o s v) → Word v →
+      ((z : Arena) → Buf o z s → Goal table (suc d) z ts r (update l i (num v)) k P) →
+      Goal table (suc d) m ts (seq (Statement.call i (function j []) [ copy 0, a, b ]) r) l k P
+  call x y dst base ha hb child w next = R.invoke x y dst base ha hb child
+      (rw (child.spec.0) w) (rw (child.spec.0) (next child.out child.spec.1))
+
+  pub push : {a : Operand} {o : Arena} {s : Stream} → (x : ℕ) → Word x →
+      get_elem? ts i ≡ some word → l 0 ≡ some (pointer 65536) → Reads l a x →
+      Buf o m s → Fits (x ∷ s) →
+      ((z : Arena) → Buf o z (x ∷ s) → Goal table (suc d) z ts r (update l i (num (pos (x ∷ s)))) k P) →
+      Goal table (suc d) m ts (seq (Statement.call i (function 1 []) [ copy 0, a, imm 0 ]) r) l k P
+  push x w dst base ha h fit = call x 0 dst base ha refl (put-one d x w h fit) omega
+
+mod _ {m : Arena} {ts : List Ty} {l : Locals} {r : Body} {k : K} {P : Post} {d : ℕ} where
+  pub write : {b : Operand} {o : Arena} {s : Stream} → (j x : ℕ) (w : Word x) →
+      30002 ≤ j → j < 32768 → l 0 ≡ some (pointer 65536) → Reads l (copy 4) j → Reads l b x → Buf o m s →
+      (Buf o (put m j x w) s → Goal table d (put m j x w) ts r l k P) →
+      Goal table d m ts (seq (store (index 0 (copy 4)) b) r) l k P
+  write j x w lo hi base addr hx h next = R.write j x w omega base addr hx (next (scratch h j x w lo hi))

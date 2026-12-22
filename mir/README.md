@@ -7,6 +7,9 @@ The project uses upstream Rattle MIR syntax and denotation. The
 optimize its own Rattle code. See the [roadmap](ROADMAP.md) for milestone
 status and the [original plan](PLAN.md) for earlier acceptance tests.
 
+* [Universal MIR import](IMPORT_TOTAL.md) proves successful execution
+  and exact reconstruction for every fitting admitted table, including
+  when the importer itself has been optimized.
 * [Recursive execution proofs](EXECUTION.md) run both producers inside
   the kernels and recover the installed program from Rattle memory.
   Run `make -C mir execution-test` or `make -C mir specialize-verify`.

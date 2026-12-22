@@ -1,0 +1,81 @@
+-- Structural induction over admitted bodies. The same proof tracks
+-- liveness bounds after joins and constructs the recursive scan.
+from native.Bool use leb, ltb
+use Mixer.ReflectCheck as C
+use Mixer.MIRFront as F
+use Mixer.ImportHandlers as H
+use Mixer.ImportSyntax as S
+from Mixer.ImportAdmission use Good, Small, local, operands, update, bound, join, initial
+from Mixer.ImportLayout use Proof
+from Mixer.ReflectCodec use Stream, domain, both
+from Mixer.StageProgram use Module, accepts
+from Mixer.Words use Code, op, branch, while, end, leave
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use Function
+from native.List use length
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none, none-ne-some, some-injective
+from std.Path use refl, ◌≡◌
+
+mod _ (size r : ℕ) (hi : size ≤ 32768) (lo : r ≤ 59) where
+  pub tree : (c : Code) (l : C.Live) (inside : Bool) → Small l → F.Canonical c →
+      C.check size r c l inside ≡ true → Good l c
+  tree end l inside small _ _ = record { proof = S.empty; next = small }
+  tree leave l inside small _ _ = record { proof = S.exit; next = small }
+  tree (op t d a b f k) l inside small can ok =
+      let h = operands size r t d f a b k l inside ok in
+      let dst = bound r d lo h.1 in
+      let u = tree k (C.updated l t d) inside (update l t d small dst) can.1 h.5 in
+      record { proof = H.handler size r d f a b k hi h.1 dst
+          (local l a small h.2) (local l b small h.3) u.proof t can.0 h.0 h.4; next = u.next }
+  tree (branch t a b x y k) l inside small can ok =
+      let v = (both ok).0 in let w = (both v).0 in let z = (both w).0 in let p = (both z).0 in
+      let left = tree x l inside small can.0 (both w).1 in
+      let right = tree y l inside small can.1 (both v).1 in
+      let u = tree k _ inside (join (C.after x l) (C.after y l) left.next) can.2 (both ok).1 in
+      record { proof = H.fork a b x k (local l a small (both p).1) (local l b small (both z).1)
+          left.proof u.proof y right.proof t (both p).0; next = u.next }
+  tree (while t a b x k) l inside small can ok =
+      let w = (both ok).0 in let z = (both w).0 in let p = (both z).0 in
+      let child = tree x l true small can.0 (both w).1 in
+      let u = tree k l inside small can.1 (both ok).1 in
+      record { proof = H.loop a b x k (local l a small (both p).1) (local l b small (both z).1)
+          child.proof u.proof t (both p).0; next = u.next }
+
+abbrev pub Canonical : Module → Type 0
+Canonical [] = Unit
+Canonical ((_, c) ∷ ps) = F.Canonical c × Canonical ps
+
+pub parsed : (fs : List Function) (ps : Module) → F.recover fs ≡ some ps → Canonical ps
+parsed [] ps h = rw (← some-injective [] ps h) tt
+parsed (f ∷ fs) ps h = inspect (parsed fs) (F.recognize f.body) (F.recover fs) refl h
+  where
+    inspect : ((qs : Module) → F.recover fs ≡ some qs → Canonical qs) → (a : Option ((c : Code) × F.Canonical c)) (b : Option Module) →
+        F.recover fs ≡ b →
+        bind (bind a (λ c. some c.0)) (λ x. bind b (λ xs. some ((length f.variables - 2, x) ∷ xs)))
+          ≡ some ps → Canonical ps
+    inspect ih none _ _ bad = absurd (none-ne-some ps bad)
+    inspect ih (some _) none _ bad = absurd (none-ne-some ps bad)
+    inspect ih (some c) (some xs) eq hit =
+        rw (← some-injective _ ps hit) (c.1, ih xs eq)
+
+abbrev pub All : Module → Type 1
+All [] = Unit
+All ((r, c) ∷ ps) = (r ≤ 59) × Proof c × All ps
+
+pub all : (size : ℕ) → size ≤ 32768 → (ps : Module) → Canonical ps →
+    C.functions size ps ≡ true → All ps
+all _ _ [] _ _ = tt
+all size hi ((r, c) ∷ ps) can ok =
+    let h = (both {y = C.functions size ps} ok).0 in
+    let small : leb r 59 ≡ true = (both (both {y = C.check size r c C.parameter false} h).0).0 in
+    let lo : r ≤ 59 = grind_qf in
+    (lo, (tree size r hi lo c C.parameter false initial can.0 (both h).1).proof,
+       all size hi ps can.1 (both ok).1)
+
+pub admitted : (fs : List Function) (xs : Stream) (h : F.Admitted fs xs) →
+    length h.program ≤ 32768 → All h.program
+admitted fs xs h hi =
+    all _ hi h.program (parsed fs _ h.parsed) (both {x = ltb 0 (length h.program)} (both {x = accepts h.program} (both {x = domain h.program} h.valid).1).1).1

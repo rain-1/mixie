@@ -1,0 +1,160 @@
+-- Eliminate input slices using the actual event encoder. The unconsumed
+-- suffix can include more bodies, enclosing delimiters and functions.
+use Mixer.ImportScan as S
+use Mixer.ImportDirect as D
+use Mixer.ImportCompute as C
+use Mixer.ImportBranch as B
+use Mixer.ImportAccess as A
+use Mixer.MIRWire as W
+from Mixer.ImportLayout use send, Proof, Local, plain, binary, miss, tail, head, read, rebase, split
+from Mixer.ReflectCodec use Stream, emit, field
+from Mixer.StageBytes use Word
+from Mixer.Words use Code, op, branch, while, end, leave, imm
+from Prim.Native.Nat use ℕ, ◌+◌
+from RattleLanguage.Syntax use Operand
+from std.List use ◌∷◌
+from std.Path use refl, ◌≡◌
+
+pub empty : Proof end
+empty o n i s h = record { end = i + 1; scan = S.stop o n i (head h) (omega (h.size));
+    first = plain 0 (head h) (λ g. absurd omega) (λ g. absurd omega) (λ g. absurd omega) (λ _. refl);
+    rest = tail h }
+
+pub exit : Proof leave
+exit o n i s h = record { end = i + 3; scan = S.leave o n i (head h) (omega (h.size));
+    first = plain 7 (head h) (λ g. absurd omega) (λ g. absurd omega) (λ g. absurd omega) (λ g. absurd omega);
+    rest = rebase (tail (tail (tail h))) _ omega }
+
+pub ret : (a : Operand) (k : Code) → Local a → Proof k → Proof (op 11 1 a (imm 0) 0 k)
+ret a k wa cont o n i s h =
+    let r = split a wa (tail h) (i + 1) refl in
+    let u = cont o n (i + 3) s (rebase r.1 _ omega) in
+    record { end = u.end; rest = u.rest;
+      first = plain 6 (head h) (λ g. absurd omega) (λ g. absurd omega) (λ g. absurd omega) (λ g. absurd omega);
+      scan = D.ret o n i _ (emit k) a (head h) r.0 u.scan }
+
+pub move : (x : ℕ) (a : Operand) (k : Code) → Word (x + 8) → Local a → Proof k →
+    Proof (op 0 x a (imm 0) 0 k)
+move x a k wx wa cont o n i s h =
+    let r = split a wa (tail (tail h)) (i + 2) omega in
+    let u = cont o n (i + 4) s (rebase r.1 _ omega) in
+    let hit = head h in
+    record { end = u.end; rest = u.rest;
+      first = record { not-cond = λ g. absurd omega; empty = λ g. absurd omega;
+          move = λ _. u.scan.progress; single = λ _ g. omega (u.first.empty g);
+          binary = λ g. absurd omega; opcode = λ g. absurd omega };
+      scan = D.move o n i _ (emit k) x a hit (head (tail h)) wx r.0 u.scan }
+
+pub invoke : (x f : ℕ) (a b : Operand) (k : Code) → Word (x + 8) → Word (f + 8) →
+    Local a → Local b → Proof k → Proof (op 10 x a b f k)
+invoke x f a b k wx wf wa wb cont o n i s h =
+    let t = tail (tail h) in
+    let r = split a wa (tail t) (i + 3) omega in
+    let v = split b wb r.1 (i + 5) omega in
+    let u = cont o n (i + 7) s (rebase v.1 _ omega) in
+    record { end = u.end; rest = u.rest;
+      first = plain 5 (head h) (λ g. absurd omega) (λ g. absurd omega) (λ g. absurd omega) (λ g. absurd omega);
+      scan = D.invoke o n i _ (emit k) x f a b (head h) (head (tail h)) (read t _ omega) wx wf r.0 v.0 u.scan }
+
+pub arithmetic : (t x d : ℕ) (a b : Operand) (k : Code) →
+    ((s : Stream) → send (op t d a b 0 k) s ≡ 2 ∷ x ∷ (t + 20) ∷ W.arg a (W.arg b (send k s))) →
+    ¬ (x ≡ 4) → ¬ (t ≡ 4) → (x ≡ 3 → d ≡ 1) → (¬ (x ≡ 3) → d ≡ x) →
+    Word (d + 8) → Word (t + 20) → Local a → Local b → Proof k → Proof (op t d a b 0 k)
+arithmetic t x d a b k wire nx nt test var wd wt wa wb cont o n i s h =
+    let v = rw (wire s) at h in
+    let u = tail (tail v) in
+    let p = split a wa (tail u) (i + 3) omega in
+    let q = split b wb p.1 (i + 5) omega in
+    let r = cont o n (i + 7) s (rebase q.1 _ omega) in
+    let lo = r.scan.progress in
+    let code = read u (i + 2) omega in
+    let c = C.arithmetic o n i x d t a b (omega (r.scan.bound)) (head (tail v))
+        code r.first.not-cond nx test var wd wt p.0 q.0 in
+    record { end = r.end; rest = r.rest; first = binary (head v) omega (λ g. absurd omega);
+        scan = D.compute o n i _ _ _ (emit k) (head v) c r.scan }
+
+pub load : (mask f x : ℕ) (a : Operand) (k : Code) →
+    ((s : Stream) → send (op 8 x a (imm 0) f k) s ≡
+      2 ∷ 4 ∷ 25 ∷ W.arg a (1 ∷ mask ∷ 3 ∷ x ∷ send k s)) →
+    A.Mask mask f → Word (f + 8) → Word (x + 8) → Local a → Proof k →
+    Proof (op 8 x a (imm 0) f k)
+load mask f x a k wire sel wf wx wa cont o n i s h =
+    let v = rw (wire s) at h in let u = tail (tail v) in
+    let p = split a wa (tail u) (i + 3) omega in
+    let t = tail p.1 in let y = tail (tail t) in
+    let r = cont o n (i + 9) s (rebase (tail y) _ omega) in
+    let lo = r.scan.progress in let code = read u (i + 2) omega in
+    let c = A.read o n i (omega (r.scan.bound)) (head (tail v)) mask f x a
+        (read t _ omega) sel wf (read (tail t) _ omega) (read y _ omega) wx p.0 in
+    record { end = r.end; rest = r.rest; first = binary (head v) omega (λ g. absurd omega);
+        scan = D.compute o n i _ _ _ (emit k) (head v) c r.scan }
+
+pub store : (mask f : ℕ) (a b : Operand) (k : Code) →
+    ((s : Stream) → send (op 9 1 a b f k) s ≡
+      2 ∷ 4 ∷ 25 ∷ W.arg a (1 ∷ mask ∷ 4 ∷ W.arg b (send k s))) →
+    A.Mask mask f → Word (f + 8) → Local a → Local b → Proof k → Proof (op 9 1 a b f k)
+store mask f a b k wire sel wf wa wb cont o n i s h =
+    let v = rw (wire s) at h in let u = tail (tail v) in
+    let p = split a wa (tail u) (i + 3) omega in
+    let t = tail p.1 in let q = split b wb (tail (tail t)) (i + 8) omega in
+    let r = cont o n (i + 10) s (rebase q.1 _ omega) in
+    let lo = r.scan.progress in let top = r.scan.bound in let code = read u (i + 2) omega in
+    let c = A.store o n i omega (head (tail v)) mask f a b omega (read t _ omega) sel wf
+         (read (tail t) _ omega) p.0 q.0 in
+    record { end = r.end; rest = r.rest; first = binary (head v) omega (λ g. absurd omega);
+        scan = D.compute o n i _ _ _ (emit k) (head v) c r.scan }
+
+pub modulo : (x : ℕ) (a b : Operand) (k : Code) → Word (x + 8) → Local a → Local b →
+    Proof k → Proof (op 4 x a b 0 k)
+modulo x a b k wx wa wb cont o n i s h =
+    let u = tail (tail h) in
+    let p = split b wb (tail u) (i + 3) omega in
+    let guard = tail (tail p.1) in let j = i + 10 in
+    let first = tail (tail (tail guard)) in
+    let stop = tail (tail (tail (tail first))) in
+    let alt = tail stop in let dst = tail alt in let opcode = tail dst in
+    let q = split a wa (tail opcode) (j + 8) omega in
+    let y = split b wb q.1 (j + 10) omega in
+    let r = cont o n (i + 23) s (rebase (tail y.1) _ omega) in
+    let lo = r.scan.progress in let top = r.scan.bound in let code = read u (i + 2) omega in
+    let c = B.modulo o n i (head (tail h)) (read guard _ omega) x a b omega
+        (read first _ omega, read stop _ omega, read alt _ omega, read opcode _ omega)
+        (read dst _ omega) wx q.0 y.0 in
+    record { end = r.end; rest = r.rest; first = binary (head h) omega (λ g. absurd omega);
+        scan = D.compute o n i _ _ _ (emit k) (head h) c r.scan }
+
+pub fork : (t : ℕ) (a b : Operand) (x y k : Code) →
+    ((s : Stream) → send (branch t a b x y k) s ≡
+      2 ∷ 3 ∷ (field t + 12) ∷ W.arg a (W.arg b (8 ∷ 0 ∷ 3 ∷ send x (send y (send k s))))) →
+    Word (field t + 12) → ¬ (t ≡ 4) → Local a → Local b → Proof x → Proof y → Proof k →
+    Proof (branch t a b x y k)
+fork t a b x y k wire wt nt wa wb left right cont o n i s h =
+    let v = rw (wire s) at h in let u = tail (tail v) in
+    let p = split a wa (tail u) (i + 3) omega in
+    let q = split b wb p.1 (i + 5) omega in
+    let l = left o n (i + 10) (send y (send k s)) (rebase (tail (tail (tail q.1))) _ omega) in
+    let r = right o n l.end (send k s) l.rest in
+    let z = cont o n r.end s r.rest in
+    let code = read u (i + 2) omega in
+    let c = B.fork o n i (head (tail v)) (read q.1 _ omega) (field t) l.end r.end a b (emit x) (emit y)
+        code wt p.0 q.0 (miss l.first r.first l.scan.progress r.scan.bound r.scan.progress h.high)
+        l.scan r.scan in
+    record { end = z.end; rest = z.rest;
+        first = binary (head v) (omega (l.scan.progress, r.scan.progress, z.scan.progress)) (λ g. absurd omega);
+        scan = D.compute o n i _ _ _ (emit k) (head v) c z.scan }
+
+pub loop : (t : ℕ) (a b : Operand) (x k : Code) →
+    ((s : Stream) → send (while t a b x k) s ≡
+      9 ∷ 10 ∷ 2 ∷ 3 ∷ (field t + 12) ∷ W.arg a (W.arg b
+        (8 ∷ 0 ∷ 3 ∷ send x (7 ∷ 1 ∷ 0 ∷ 0 ∷ 0 ∷ send k s)))) →
+    Word (field t + 12) → Local a → Local b → Proof x → Proof k → Proof (while t a b x k)
+loop t a b x k wire wt wa wb child cont o n i s h =
+    let v = rw (wire s) at h in let u = tail (tail (tail (tail v))) in
+    let p = split a wa (tail u) (i + 5) omega in
+    let q = split b wb p.1 (i + 7) omega in
+    let l = child o n (i + 12) (7 ∷ 1 ∷ 0 ∷ 0 ∷ 0 ∷ send k s) (rebase (tail (tail (tail q.1))) _ omega) in
+    let r = cont o n (l.end + 5) s (rebase (tail (tail (tail (tail (tail l.rest))))) _ omega) in
+    record { end = r.end; rest = r.rest;
+        first = plain 9 (head v) (λ g. absurd omega) (λ g. absurd omega) (λ g. absurd omega) (λ g. absurd omega);
+        scan = D.loop o n i _ (emit k) (field t) l.end a b (emit x)
+            (head v) (read u _ omega) wt p.0 q.0 l.scan r.scan }

@@ -87,7 +87,7 @@ interpret (while tag a b x k) =
       seq (dispatch tag 1 a b 0) (one (Statement.cond (copy 3) (interpret x) (one (exit 1)))) in
     seq (block (one (loop body))) (interpret k)
 
-abbrev words : ℕ → List Ty
+abbrev pub words : ℕ → List Ty
 words zero = []
 words (suc n) = word ∷ words n
 

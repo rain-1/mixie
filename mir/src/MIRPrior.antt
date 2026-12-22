@@ -33,7 +33,7 @@ code = make 2 (seq (mask-at 1) (seq (load-at 5)
     (seq (assign 3 (binary eq word (copy 5) (imm 6)))
     (seq (Statement.cond (copy 3) (back 2) (back 3)) tail))))
 
-minus : (i n k : ℕ) → Word i → suc n ≤ i → i - suc n ≡ k → U.Calc (sub wrapping) i (suc n) (num k)
+pub minus : (i n k : ℕ) → Word i → suc n ≤ i → i - suc n ≡ k → U.Calc (sub wrapping) i (suc n) (num k)
 minus i n k size lo e =
     let yes : leb (suc n) i ≡ true = grind_qf in
     let eqn : difference i (suc n) ≡ pos k = rw (yes, e) refl in

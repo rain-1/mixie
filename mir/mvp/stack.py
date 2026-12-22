@@ -60,6 +60,41 @@ def invoke(fn, wire):
     return buf[start:]
 
 
+def import_limits(fn):
+    """Exercise exact capacities and refusals on the GCC implementation."""
+    # A function returning local 1 occupies 12 output words. Replacing
+    # the local with a full-width constant adds exactly one output word.
+    local = [11, 2, 6, 0, 1, 0]
+    literal = [11, 2, 6, 1, 2**64 - 1, 0]
+    local_out = [0, 19, 9, 9, 6, 8, 8, 7, 8, 3, 8, 5]
+    literal_out = [0, 19, 9, 2**32 + 7, 2**32 + 7, 7, 8, 8, 7, 8, 3, 8, 5]
+    buf = (bootstrap.Word * 65536)(*([2**64 - 1] * 65536))
+
+    def check(events, expected):
+        buf[:len(events)] = events
+        start = fn(buf, len(events), 0)
+        need(start == 65536 - len(expected) and buf[start:] == expected, "wrong boundary output")
+        need(buf[:len(events)] == events and buf[30000] == start and buf[30001] == 0,
+             "importer damaged input or cursor at capacity")
+
+    full = literal_out * 8 + local_out * 2722
+    need(len(full) == 32768, "incorrect output boundary fixture")
+    check(local * 2722 + literal * 8, full)
+    # Reuse the dirty arena with exactly 30,000 events. The first
+    # function contains 1,302 guarded remainder operations.
+    rem = [2, 3, 34, 0, 2, 1, 0, 8, 0, 3, 1, 1, 1, 0, 0, 2, 1, 24, 0, 1, 0, 2, 0]
+    rem_out = [12, 9, 9, 6, 10, 6, 8, 3]
+    events = local[:2] + rem * 1302 + local[2:] + local * 8
+    need(len(events) == 30000, "incorrect event boundary fixture")
+    check(events, local_out * 8 + local_out[:-2] + rem_out * 1302 + local_out[-2:])
+    need(fn(buf, 30001, 0) == 0, "accepted an oversized input")
+    overflow = local * 2721 + literal * 9
+    buf[:len(overflow)] = overflow
+    need(fn(buf, len(overflow), 0) == 0 and buf[30001] == 1 and buf[30000] == 32768,
+         "failed to signal one-word output overflow")
+    need(buf[:len(overflow)] == overflow, "overflow damaged input")
+
+
 def export(lib, env):
     bodies = backend.decode(reflect.normal(lib, "installed-bodies", env))
     types = backend.decode(reflect.normal(lib, "installed-types", env))
@@ -138,6 +173,9 @@ def run(root, env, source, fuel):
     if source:
         cases = {"client": source}
     else:
+        for producer in (importer, rebuilt, optimized):
+            import_limits(producer)
+        print("All three importers passed both capacity and overflow tests.", flush=True)
         _, ops, cases["operators"] = seed("ops-seed", HERE / "abstract/operators.word")
     outputs = {}
     for name, expr in cases.items():

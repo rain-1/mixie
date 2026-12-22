@@ -1,0 +1,127 @@
+-- Frozen source of the six importer routines. The proof driver checks
+-- equality against both the seed and the table the importer rebuilt.
+from Mixer.StageWords use produce
+from Mixer.Words use make, branch, op, imm, while, leave, end
+from RattleLanguage.Syntax use Function, Body, copy, seq, block, loop, skip
+from std.List use List, ◌∷◌, []
+from std.Path use refl, ◌≡◌
+use Mixer.MIRPush as Push
+
+abbrev pub drop : Body → Body
+drop (seq _ b) = b
+drop skip = skip
+
+abbrev pub main-step : Body
+main-step = produce (branch 12 (copy 5) (copy 1) (op 8 6 (copy 5) (imm 0) 1 (branch 15 (copy 6) (imm 11) (op
+    11 1 (imm 0) (imm 0) 0 end) end (op 1 7 (copy 5) (imm 1) 0 (op 8 8 (copy 7) (imm 0) 1 (op 1 9 (copy 8)
+    (imm 6) 0 (op 10 10 (imm 5) (imm 0) 1 (op 10 10 (copy 9) (imm 0) 1 (op 1 7 (copy 5) (imm 2) 0 (op 10 5
+    (copy 7) (copy 1) 4 (op 8 11 (imm 30001) (imm 0) 1 (branch 15 (copy 11) (imm 0) (op 11 1 (imm 0) (imm 0)
+    0 end) end end))))))))))) leave end)
+
+abbrev pub main-tail : Body
+main-tail = produce (branch 15 (copy 5) (copy 1) (op 11 1 (imm 0) (imm 0) 0 end) end (op 8 12 (imm 30000)
+    (imm 0) 1 (op 11 1 (copy 12) (imm 0) 0 end)))
+
+abbrev pub main : Function
+main = make 8 (produce (branch 12 (imm 30000) (copy 1) (op 11 1 (imm 0) (imm 0) 0 end) end (op 9 1 (imm
+    30000) (imm 65536) 1 (op 9 1 (imm 30001) (imm 0) 1 (op 0 5 (imm 0) (imm 0) 0 (while 12 (copy 5) (copy 1)
+    (op 8 6 (copy 5) (imm 0) 1 (branch 15 (copy 6) (imm 11) (op 11 1 (imm 0) (imm 0) 0 end) end (op 1 7
+    (copy 5) (imm 1) 0 (op 8 8 (copy 7) (imm 0) 1 (op 1 9 (copy 8) (imm 6) 0 (op 10 10 (imm 5) (imm 0) 1 (op
+    10 10 (copy 9) (imm 0) 1 (op 1 7 (copy 5) (imm 2) 0 (op 10 5 (copy 7) (copy 1) 4 (op 8 11 (imm 30001)
+    (imm 0) 1 (branch 15 (copy 11) (imm 0) (op 11 1 (imm 0) (imm 0) 0 end) end end))))))))))) (branch 15
+    (copy 5) (copy 1) (op 11 1 (imm 0) (imm 0) 0 end) end (op 8 12 (imm 30000) (imm 0) 1 (op 11 1 (copy 12)
+    (imm 0) 0 end)))))))))
+
+abbrev pub push : Function
+push = make 1 (produce (op 8 5 (imm 30000) (imm 0) 1 (branch 13 (copy 5) (imm 32768) (op 9 1 (imm 30001)
+    (imm 1) 1 (op 11 1 (imm 0) (imm 0) 0 end)) end (op 2 5 (copy 5) (imm 1) 0 (op 9 1 (copy 5) (copy 1) 1
+    (op 9 1 (imm 30000) (copy 5) 1 (op 11 1 (copy 5) (imm 0) 0 end)))))))
+
+abbrev pub argument : Function
+argument = make 7 (produce (branch 14 (copy 1) (imm 30002) (op 10 5 (imm 7) (imm 0) 1 (op 10 5 (imm 8) (imm
+    0) 1 (op 10 5 (imm 8) (imm 0) 1 (op 11 1 (imm 0) (imm 0) 0 end)))) end (op 8 6 (copy 1) (imm 0) 1 (op 1
+    7 (copy 1) (imm 1) 0 (op 8 8 (copy 7) (imm 0) 1 (branch 14 (copy 6) (imm 0) (op 1 9 (copy 8) (imm 8) 0
+    (op 10 5 (imm 6) (imm 0) 1 (op 10 5 (copy 9) (imm 0) 1 end))) (op 5 10 (copy 8) (imm 4294967295) 0 (op 7
+    11 (copy 8) (imm 32) 0 (op 1 10 (copy 10) (imm 8) 0 (op 1 11 (copy 11) (imm 8) 0 (op 10 5 (imm 7) (imm
+    0) 1 (op 10 5 (copy 10) (imm 0) 1 (op 10 5 (copy 11) (imm 0) 1 end))))))) (op 11 1 (imm 0) (imm 0) 0
+    end)))))))
+
+abbrev pub action : Function
+action = make 6 (produce (op 8 5 (imm 30006) (imm 0) 1 (op 8 6 (copy 2) (imm 0) 1 (op 8 7 (imm 30005) (imm
+    0) 1 (op 8 8 (imm 30004) (imm 0) 1 (op 1 9 (copy 5) (imm 8) 0 (op 10 10 (imm 3) (imm 0) 1 (op 10 10
+    (copy 9) (imm 0) 1 (op 10 10 (copy 7) (imm 0) 2 (op 10 10 (copy 8) (imm 0) 2 (op 1 9 (copy 6) (imm 8) 0
+    (op 10 10 (copy 9) (imm 0) 1 (op 1 9 (copy 1) (imm 8) 0 (op 10 10 (copy 9) (imm 0) 1 (op 11 1 (imm 0)
+    (imm 0) 0 end)))))))))))))))
+
+abbrev pub scan-step : Body
+scan-step = produce (branch 12 (copy 1) (copy 2) (op 8 5 (copy 1) (imm 0) 1 (branch 14 (copy 5) (imm 0) (op
+    10 6 (imm 0) (imm 0) 1 (op 1 7 (copy 1) (imm 1) 0 (op 11 1 (copy 7) (imm 0) 0 end))) end (branch 14
+    (copy 5) (imm 7) (op 10 6 (imm 2) (imm 0) 1 (op 1 7 (copy 1) (imm 3) 0 (op 11 1 (copy 7) (imm 0) 0
+    end))) end (op 9 1 (imm 30003) (imm 1) 1 (op 9 1 (imm 30005) (imm 30002) 1 (op 9 1 (imm 30006) (imm 0) 1
+    (branch 14 (copy 5) (imm 6) (op 1 8 (copy 1) (imm 1) 0 (op 9 1 (imm 30004) (copy 8) 1 (op 10 6 (imm 11)
+    (imm 30003) 3 (op 1 1 (copy 1) (imm 3) 0 end)))) (branch 14 (copy 5) (imm 1) (op 1 9 (copy 1) (imm 1) 0
+    (op 8 10 (copy 9) (imm 0) 1 (op 9 1 (imm 30003) (copy 10) 1 (op 1 8 (copy 1) (imm 2) 0 (op 9 1 (imm
+    30004) (copy 8) 1 (op 10 6 (imm 0) (imm 30003) 3 (op 1 1 (copy 1) (imm 4) 0 end))))))) (branch 14 (copy
+    5) (imm 5) (op 1 9 (copy 1) (imm 1) 0 (op 8 10 (copy 9) (imm 0) 1 (op 9 1 (imm 30003) (copy 10) 1 (op 1
+    9 (copy 1) (imm 2) 0 (op 8 11 (copy 9) (imm 0) 1 (op 9 1 (imm 30006) (copy 11) 1 (op 1 8 (copy 1) (imm
+    3) 0 (op 1 12 (copy 1) (imm 5) 0 (op 9 1 (imm 30004) (copy 8) 1 (op 9 1 (imm 30005) (copy 12) 1 (op 10 6
+    (imm 10) (imm 30003) 3 (op 1 1 (copy 1) (imm 7) 0 end)))))))))))) (branch 14 (copy 5) (imm 9) (op 1 9
+    (copy 1) (imm 4) 0 (op 8 13 (copy 9) (imm 0) 1 (op 2 14 (copy 13) (imm 12) 0 (op 1 12 (copy 1) (imm 7) 0
+    (op 1 8 (copy 1) (imm 5) 0 (op 10 6 (imm 4) (imm 0) 1 (op 10 6 (copy 12) (imm 0) 2 (op 10 6 (copy 8)
+    (imm 0) 2 (op 10 6 (copy 14) (imm 0) 1 (op 1 9 (copy 1) (imm 12) 0 (op 10 7 (copy 9) (copy 2) 4 (op 1 1
+    (copy 7) (imm 5) 0 end)))))))))))) (branch 15 (copy 5) (imm 2) (op 9 1 (imm 30001) (imm 1) 1 (op 11 1
+    (copy 2) (imm 0) 0 end)) end (op 10 1 (copy 1) (copy 2) 5 end)) end) end) end) end))))))) leave end)
+
+abbrev pub scan-tail : Body
+scan-tail = produce (op 9 1 (imm 30001) (imm 1) 1 (op 11 1 (copy 2) (imm 0) 0 end))
+
+abbrev pub scan : Function
+scan = make 10 (produce (while 12 (copy 1) (copy 2) (op 8 5 (copy 1) (imm 0) 1 (branch 14 (copy 5) (imm 0)
+    (op 10 6 (imm 0) (imm 0) 1 (op 1 7 (copy 1) (imm 1) 0 (op 11 1 (copy 7) (imm 0) 0 end))) end (branch 14
+    (copy 5) (imm 7) (op 10 6 (imm 2) (imm 0) 1 (op 1 7 (copy 1) (imm 3) 0 (op 11 1 (copy 7) (imm 0) 0
+    end))) end (op 9 1 (imm 30003) (imm 1) 1 (op 9 1 (imm 30005) (imm 30002) 1 (op 9 1 (imm 30006) (imm 0) 1
+    (branch 14 (copy 5) (imm 6) (op 1 8 (copy 1) (imm 1) 0 (op 9 1 (imm 30004) (copy 8) 1 (op 10 6 (imm 11)
+    (imm 30003) 3 (op 1 1 (copy 1) (imm 3) 0 end)))) (branch 14 (copy 5) (imm 1) (op 1 9 (copy 1) (imm 1) 0
+    (op 8 10 (copy 9) (imm 0) 1 (op 9 1 (imm 30003) (copy 10) 1 (op 1 8 (copy 1) (imm 2) 0 (op 9 1 (imm
+    30004) (copy 8) 1 (op 10 6 (imm 0) (imm 30003) 3 (op 1 1 (copy 1) (imm 4) 0 end))))))) (branch 14 (copy
+    5) (imm 5) (op 1 9 (copy 1) (imm 1) 0 (op 8 10 (copy 9) (imm 0) 1 (op 9 1 (imm 30003) (copy 10) 1 (op 1
+    9 (copy 1) (imm 2) 0 (op 8 11 (copy 9) (imm 0) 1 (op 9 1 (imm 30006) (copy 11) 1 (op 1 8 (copy 1) (imm
+    3) 0 (op 1 12 (copy 1) (imm 5) 0 (op 9 1 (imm 30004) (copy 8) 1 (op 9 1 (imm 30005) (copy 12) 1 (op 10 6
+    (imm 10) (imm 30003) 3 (op 1 1 (copy 1) (imm 7) 0 end)))))))))))) (branch 14 (copy 5) (imm 9) (op 1 9
+    (copy 1) (imm 4) 0 (op 8 13 (copy 9) (imm 0) 1 (op 2 14 (copy 13) (imm 12) 0 (op 1 12 (copy 1) (imm 7) 0
+    (op 1 8 (copy 1) (imm 5) 0 (op 10 6 (imm 4) (imm 0) 1 (op 10 6 (copy 12) (imm 0) 2 (op 10 6 (copy 8)
+    (imm 0) 2 (op 10 6 (copy 14) (imm 0) 1 (op 1 9 (copy 1) (imm 12) 0 (op 10 7 (copy 9) (copy 2) 4 (op 1 1
+    (copy 7) (imm 5) 0 end)))))))))))) (branch 15 (copy 5) (imm 2) (op 9 1 (imm 30001) (imm 1) 1 (op 11 1
+    (copy 2) (imm 0) 0 end)) end (op 10 1 (copy 1) (copy 2) 5 end)) end) end) end) end))))))) (op 9 1 (imm
+    30001) (imm 1) 1 (op 11 1 (copy 2) (imm 0) 0 end))))
+
+abbrev pub compute : Function
+compute = make 21 (produce (op 1 5 (copy 1) (imm 1) 0 (op 8 6 (copy 5) (imm 0) 1 (op 1 5 (copy 1) (imm 2) 0
+    (op 8 7 (copy 5) (imm 0) 1 (op 1 8 (copy 1) (imm 3) 0 (op 1 9 (copy 1) (imm 5) 0 (op 1 10 (copy 1) (imm
+    7) 0 (op 8 11 (copy 10) (imm 0) 1 (op 9 1 (imm 30004) (copy 8) 1 (branch 14 (copy 6) (imm 4) (op 1 5
+    (copy 1) (imm 6) 0 (op 8 12 (copy 5) (imm 0) 1 (branch 14 (copy 12) (imm 65535) (op 9 1 (imm 30006) (imm
+    1) 1 end) end (op 1 5 (copy 10) (imm 1) 0 (branch 14 (copy 11) (imm 3) (op 8 13 (copy 5) (imm 0) 1 (op 9
+    1 (imm 30003) (copy 13) 1 (op 10 14 (imm 8) (imm 30003) 3 (op 1 15 (copy 10) (imm 2) 0 (op 11 1 (copy
+    15) (imm 0) 0 end))))) end (op 9 1 (imm 30005) (copy 5) 1 (op 10 14 (imm 9) (imm 30003) 3 (op 1 15 (copy
+    10) (imm 3) 0 (op 11 1 (copy 15) (imm 0) 0 end))))))))) end (branch 14 (copy 11) (imm 8) (op 1 5 (copy
+    10) (imm 3) 0 (op 8 16 (copy 5) (imm 0) 1 (branch 14 (copy 16) (imm 1) (op 1 17 (copy 5) (imm 4) 0 (op 8
+    18 (copy 17) (imm 0) 1 (op 1 17 (copy 5) (imm 5) 0 (op 8 19 (copy 17) (imm 0) 1 (op 1 17 (copy 5) (imm
+    7) 0 (op 8 20 (copy 17) (imm 0) 1 (branch 14 (copy 18) (imm 0) (branch 14 (copy 19) (imm 2) (branch 14
+    (copy 20) (imm 24) (op 1 17 (copy 5) (imm 6) 0 (op 8 13 (copy 17) (imm 0) 1 (op 9 1 (imm 30003) (copy
+    13) 1 (op 1 21 (copy 5) (imm 8) 0 (op 1 22 (copy 5) (imm 10) 0 (op 9 1 (imm 30004) (copy 21) 1 (op 9 1
+    (imm 30005) (copy 22) 1 (op 10 14 (imm 4) (imm 30003) 3 (op 1 15 (copy 5) (imm 13) 0 (op 11 1 (copy 15)
+    (imm 0) 0 end)))))))))) end end) end end) end end))))))) end (op 2 23 (copy 7) (imm 12) 0 (op 10 14 (imm
+    1) (imm 0) 1 (op 10 14 (copy 9) (imm 0) 2 (op 10 14 (copy 8) (imm 0) 2 (op 10 14 (copy 23) (imm 0) 1 (op
+    10 24 (copy 5) (copy 2) 4 (op 10 15 (copy 24) (copy 2) 4 (op 11 1 (copy 15) (imm 0) 0 end))))))))))) end
+    (branch 15 (copy 6) (imm 3) (op 9 1 (imm 30003) (copy 6) 1 end) end (op 9 1 (imm 30005) (copy 9) 1 (op 2
+    25 (copy 7) (imm 20) 0 (op 10 14 (copy 25) (imm 30003) 3 (op 11 1 (copy 10) (imm 0) 0
+    end)))))))))))))))))
+
+abbrev pub table : List Function
+table = [ main, push, argument, action, scan, compute ]
+
+pub writer : push ≡ Push.code
+writer = refl
+
+pub unfolding-scan : scan.body ≡ seq (block (seq (loop scan-step) skip)) scan-tail
+unfolding-scan = refl

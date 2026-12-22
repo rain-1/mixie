@@ -1,0 +1,162 @@
+-- Iterations that end in a tail scan. Child scans have their own entry
+-- and continuation. A flat instruction reuses the current frame.
+from RattleLanguage.Syntax use Statement, seq, copy, function
+from std.List use []
+from Mixer.MIRPrior use minus
+use Mixer.FrameRules as R
+use Mixer.ImportAction as A
+use Mixer.ImportOperand as O
+from Mixer.ImportOperand use At, actual, dummy
+from Mixer.ImportTable use table
+from Mixer.ImportBuffer use Buf, Fits, Out, fetch, write, call, push
+from Mixer.ImportScan use Scan, Emit, Defaults, select, again, nested, level
+from Mixer.FrameArena use Arena, get
+from Mixer.StageBytes use Word
+from Mixer.ReflectCodec use Stream, field, operand
+from Mixer.Words use imm
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌*◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Body, Operand, skip
+from Mixer.Arena use num
+from Mixer.Words use word
+use Mixer.StageScalar as U
+from native.List use length
+from std.List use ◌∷◌
+from std.Bool use true, false
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+mod _ (o : Arena) (n i j : ℕ) (e : Emit) where
+  pub ret : (a : Operand) → get o i ≡ 6 → At o (i + 1) a →
+      Scan o n (i + 3) j e → Scan o n i j (λ s. e (A.emit 11 1 a (imm 0) 0 s))
+  ret a tag ha k = record {
+      progress = omega (k.progress); bound = k.bound;
+      grows = λ s. omega (k.grows (A.emit 11 1 a (imm 0) 0 s), O.shorter a (operand (imm 0) (8 ∷ 3 ∷ s)));
+      walk = λ d budget hi m s h fit l q.
+        let lo = k.progress in let top = k.bound in
+        let room : Fits (A.emit 11 1 a (imm 0) 0 s) = omega (k.grows (A.emit 11 1 a (imm 0) 0 s)) in
+        select 6 tag omega hi (λ z. absurd omega) (λ z. absurd omega) h q λ z b p u v t.
+        R.decide 6 6 true omega refl t refl refl refl
+          (λ _. R.plus i 1 omega omega refl v.1 refl
+           (R.mask 30004 omega refl refl (write 30004 (i + 1) omega omega omega v.0 refl refl b λ w.
+            call 11 30003 refl v.0 refl refl
+             (A.run (suc d) 11 1 0 (i + 1) 30002 a (imm 0) w omega omega omega p.dst refl p.arg p.field
+               (actual _ a ha) dummy room) omega λ y r.
+            R.plus i 3 omega omega refl v.1 refl
+              (again k d 2 omega hi y _ r fit _ (v.0, refl, v.2)))))
+          (λ f. absurd grind_qf) }
+
+  pub move : (x : ℕ) (a : Operand) → get o i ≡ 1 → get o (i + 1) ≡ x →
+      Word (x + 8) → At o (i + 2) a →
+      Scan o n (i + 4) j e → Scan o n i j (λ s. e (A.emit 0 x a (imm 0) 0 s))
+  move x a tag hx wx ha k = record {
+      progress = omega (k.progress); bound = k.bound;
+      grows = λ s. omega (k.grows (A.emit 0 x a (imm 0) 0 s), O.shorter a (operand (imm 0) (8 ∷ 3 ∷ s)));
+      walk = λ d budget hi m s h fit l q.
+        let lo = k.progress in let top = k.bound in
+        let room : Fits (A.emit 0 x a (imm 0) 0 s) = omega (k.grows (A.emit 0 x a (imm 0) 0 s)) in
+        select 1 tag omega hi (λ z. absurd omega) (λ z. absurd omega) h q λ z b p u v t.
+        R.decide 1 6 false omega refl t refl refl refl (λ f. absurd grind_qf) (λ _.
+        R.decide 1 1 true omega refl t refl refl refl
+          (λ _. R.plus i 1 omega omega refl v.1 refl
+           (R.mask (i + 1) omega refl refl (fetch (i + 1) x omega refl v.0 refl (b.source _ omega ∙ hx)
+           (R.mask 30003 omega refl refl (write 30003 x omega omega omega v.0 refl refl b λ c.
+            R.plus i 2 omega omega refl v.1 refl
+           (R.mask 30004 omega refl refl (write 30004 (i + 2) omega omega omega v.0 refl refl c λ w.
+            call 0 30003 refl v.0 refl refl
+             (A.run (suc d) 0 x 0 (i + 2) 30002 a (imm 0) w omega wx omega refl refl p.arg p.field
+               (actual _ a ha) dummy room) omega λ y r.
+            R.plus i 4 omega omega refl v.1 refl
+              (again k d 3 omega hi y _ r fit _ (v.0, refl, v.2)))))))))
+          (λ f. absurd grind_qf)) }
+
+  pub invoke : (x f : ℕ) (a b : Operand) → get o i ≡ 5 → get o (i + 1) ≡ x →
+      get o (i + 2) ≡ f → Word (x + 8) → Word (f + 8) → At o (i + 3) a → At o (i + 5) b →
+      Scan o n (i + 7) j e → Scan o n i j (λ s. e (A.emit 10 x a b f s))
+  invoke x f a b tag hx hf wx wf ha hb k = record {
+      progress = omega (k.progress); bound = k.bound;
+      grows = λ s. omega (k.grows (A.emit 10 x a b f s), O.shorter a (operand b (field f ∷ 3 ∷ s)), O.shorter b (field f ∷ 3 ∷ s));
+      walk = λ d budget hi m s h fit l q.
+        let lo = k.progress in let top = k.bound in
+        let room : Fits (A.emit 10 x a b f s) = omega (k.grows (A.emit 10 x a b f s)) in
+        select 5 tag omega hi (λ z. absurd omega) (λ z. absurd omega) h q λ z r p u v t.
+        R.decide 5 6 false omega refl t refl refl refl (λ g. absurd grind_qf) (λ _.
+        R.decide 5 1 false omega refl t refl refl refl (λ g. absurd grind_qf) (λ _.
+        R.decide 5 5 true omega refl t refl refl refl
+          (λ _. R.plus i 1 omega omega refl v.1 refl
+           (R.mask (i + 1) omega refl refl (fetch (i + 1) x omega refl v.0 refl (r.source _ omega ∙ hx)
+           (R.mask 30003 omega refl refl (write 30003 x omega omega omega v.0 refl refl r λ c.
+            R.plus i 2 omega omega refl v.1 refl
+           (R.mask (i + 2) omega refl refl (fetch (i + 2) f omega refl v.0 refl (c.source _ omega ∙ hf)
+           (R.mask 30006 omega refl refl (write 30006 f omega omega omega v.0 refl refl c λ g.
+            R.plus i 3 omega omega refl v.1 refl (R.plus i 5 omega omega refl v.1 refl
+           (R.mask 30004 omega refl refl (write 30004 (i + 3) omega omega omega v.0 refl refl g λ t1.
+            R.mask 30005 omega refl refl (write 30005 (i + 5) omega omega omega v.0 refl refl t1 λ w.
+            call 10 30003 refl v.0 refl refl
+             (A.run (suc d) 10 x f (i + 3) (i + 5) a b w omega wx wf refl refl refl refl
+               (actual _ a ha) (actual _ b hb) room) omega λ y out.
+            R.plus i 7 omega omega refl v.1 refl
+              (again k d 4 omega hi y _ out fit _ (v.0, refl, v.2)))))))))))))))
+          (λ g. absurd grind_qf))) }
+
+  pub loop : (x mid : ℕ) (a b : Operand) (body : Emit) →
+      get o i ≡ 9 → get o (i + 4) ≡ x + 12 → Word (x + 12) →
+      At o (i + 5) a → At o (i + 7) b →
+      Scan o n (i + 12) mid body → Scan o n (mid + 5) j e →
+      Scan o n i j (λ s. e (body (x ∷ operand a (operand b (4 ∷ s)))))
+  loop x mid a b body tag hx wx ha hb child k = record {
+      progress = omega (child.progress, k.progress); bound = k.bound;
+      grows = λ s.
+        let u = x ∷ operand a (operand b (4 ∷ s)) in
+        omega (k.grows (body u), child.grows u, O.shorter a (operand b (4 ∷ s)), O.shorter b (4 ∷ s));
+      walk = λ d budget hi m s h fit l q.
+        let t0 = x ∷ operand a (operand b (4 ∷ s)) in
+        let ka = k.grows (body t0) in let ca = child.grows t0 in
+        let sa = O.shorter a (operand b (4 ∷ s)) in let sb = O.shorter b (4 ∷ s) in
+        let lo = child.progress in let top = k.bound in let gap = k.progress in
+        select 9 tag omega hi (λ z. absurd omega) (λ z. absurd omega) h q λ z r p u v t.
+        R.decide 9 6 false omega refl t refl refl refl (λ g. absurd grind_qf) (λ _.
+        R.decide 9 1 false omega refl t refl refl refl (λ g. absurd grind_qf) (λ _.
+        R.decide 9 5 false omega refl t refl refl refl (λ g. absurd grind_qf) (λ _.
+        R.decide 9 9 true omega refl t refl refl refl
+          (λ _. R.plus i 4 omega omega refl v.1 refl
+           (R.mask (i + 4) omega refl refl (fetch (i + 4) (x + 12) omega refl v.0 refl (r.source _ omega ∙ hx)
+           (R.calc (x + 12) 12 (num x) word wx refl (U.typed x omega) refl refl (minus _ 11 x wx omega omega) refl
+           (R.plus i 7 omega omega refl v.1 refl (R.plus i 5 omega omega refl v.1 refl (
+            push 4 omega refl v.0 refl r omega λ _ c.
+            call (i + 7) 0 refl v.0 refl refl (O.run (suc (suc d)) c _ b (actual _ b hb) omega) omega λ _ g.
+            call (i + 5) 0 refl v.0 refl refl (O.run (suc (suc d)) g _ a (actual _ a ha) omega) omega λ _ w.
+            push x omega refl v.0 refl w omega λ y out.
+            R.plus i 12 omega omega refl v.1 refl (
+            call (i + 12) n refl v.0 refl v.2 (nested child (suc d) omega hi y _ out omega) omega λ _ f.
+            R.plus mid 5 omega omega refl refl refl
+              (again k d 5 omega hi _ _ f fit _ (v.0, refl, v.2))))))))))
+          (λ g. absurd grind_qf)))) }
+
+-- The compute routine consumes a binary instruction or a compound
+-- construct, and returns the position of its continuation.
+pub record Chunk (o : Arena) (n i j : ℕ) (e : Emit) : Type 1 where
+  pub progress : i < j
+  pub bound : j ≤ n
+  pub grows : (s : Stream) → length s ≤ length (e s)
+  pub run : (d : ℕ) → 2 * (n - i) ≤ d → n ≤ 30000 →
+      (m : Arena) (s : Stream) → Buf o m s → Defaults m → Fits (e s) →
+      R.Entry table (suc (suc (suc d))) m 5 i n (Out o (e s) j)
+
+abbrev after-check : Body
+after-check = seq (Statement.call 1 (function 5 []) [ copy 0, copy 1, copy 2 ]) skip
+
+pub compute : (o : Arena) (n i j mid : ℕ) (c e : Emit) → get o i ≡ 2 →
+    Chunk o n i mid c → Scan o n mid j e → Scan o n i j (λ s. e (c s))
+compute o n i j mid c e tag a k = record {
+    progress = omega (a.progress, k.progress); bound = k.bound;
+    grows = λ s. omega (k.grows (c s), a.grows s);
+    walk = λ d budget hi m s h fit l q.
+      let lo = a.progress in let top = a.bound in
+      select 2 tag omega hi (λ z. absurd omega) (λ z. absurd omega) h q λ z r p u v t.
+      R.decide 2 6 false omega refl t refl refl refl (λ g. absurd grind_qf) (λ _.
+      R.decide 2 1 false omega refl t refl refl refl (λ g. absurd grind_qf) (λ _.
+      R.decide 2 5 false omega refl t refl refl refl (λ g. absurd grind_qf) (λ _.
+      R.decide 2 9 false omega refl t refl refl refl (λ g. absurd grind_qf) (λ _.
+      R.decide 2 2 false omega refl t refl refl refl (λ g. absurd grind_qf) (λ _.
+        R.pop {k = level 5} {r = after-check} (
+        call i n refl v.0 v.1 v.2 (a.run d budget hi z s r p (omega (k.grows (c s)))) omega λ _ f.
+        again k d 5 omega hi _ _ f fit _ (v.0, refl, v.2))))))) }

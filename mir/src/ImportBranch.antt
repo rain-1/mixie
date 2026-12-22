@@ -1,0 +1,73 @@
+-- Distinguish the raw rem template from a pair of arbitrary arms.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.ImportAction as A
+use Mixer.ImportOperand as O
+from Mixer.ImportOperand use At, actual, shorter
+from Mixer.ImportBuffer use Buf, fetch, write, call, push
+from Mixer.ImportScan use Scan, Emit, nested
+from Mixer.ImportDirect use Chunk
+from Mixer.ImportCompute use ordinary
+from Mixer.ImportProbe use Hit, probe
+from Mixer.FrameArena use Arena, get
+from Mixer.StageBytes use Word
+from Mixer.ReflectCodec use Stream, operand
+from Mixer.MIRPrior use minus
+from Mixer.Arena use num
+from Mixer.Words use word
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌≤◌
+from RattleLanguage.Syntax use Operand
+from std.List use ◌∷◌
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+mod _ (o : Arena) (n i : ℕ) (dst : get o (i + 1) ≡ 3) (hit : get o (i + 7) ≡ 8) where
+  pub modulo : (x : ℕ) (a b : Operand) → i + 23 ≤ n → Hit o (i + 10) →
+      get o (i + 10 + 6) ≡ x → Word (x + 8) → At o (i + 10 + 8) a → At o (i + 10 + 10) b →
+      Chunk o n i (i + 23) (A.emit 4 x a b 0)
+  modulo x a b lo sig hx wx ha hb = record {
+      progress = omega; bound = lo;
+      grows = λ s. omega (shorter a (operand b (8 ∷ 3 ∷ s)), shorter b (8 ∷ 3 ∷ s));
+      run = λ d budget hi m s h init fit.
+        ordinary {n = n} {i = i} {d = d} 3 _ 8 dst refl hit omega hi h init (λ e. absurd omega)
+          λ z r p f l q.
+        let j = i + 10 in
+        probe i n _ omega l q
+        (λ _ u v. R.plus j 6 omega omega refl v.j refl
+         (R.mask (j + 6) omega refl refl (fetch (j + 6) x omega refl v.args.0 refl (r.source _ omega ∙ hx)
+         (R.mask 30003 omega refl refl (write 30003 x omega omega omega v.args.0 refl refl r λ c.
+          R.plus j 8 omega omega refl v.j refl (R.plus j 10 omega omega refl v.j refl
+         (R.mask 30004 omega refl refl (write 30004 (j + 8) omega omega omega v.args.0 refl refl c λ g.
+          R.mask 30005 omega refl refl (write 30005 (j + 10) omega omega omega v.args.0 refl refl g λ w.
+          call 4 30003 refl v.args.0 refl refl (A.run d 4 x 0 (j + 8) (j + 10) a b w omega wx omega
+            refl refl refl p.field (actual _ a ha) (actual _ b hb) fit) omega λ _ out.
+          R.plus j 13 omega omega refl v.j refl
+              (R.finish (j + 13) omega refl (omega, out)))))))))))
+        (λ no. absurd (no (r.source j omega ∙ sig.0, r.source _ omega ∙ sig.1,
+                            r.source _ omega ∙ sig.2, r.source _ omega ∙ sig.3))) }
+
+  pub fork : (x mid last : ℕ) (a b : Operand) (left right : Emit) →
+      get o (i + 2) ≡ x + 12 → Word (x + 12) → At o (i + 3) a → At o (i + 5) b →
+      ((m : Arena) → (s : Stream) → Buf o m s → ¬ (Hit m (i + 10))) →
+      Scan o n (i + 10) mid left → Scan o n mid last right →
+      Chunk o n i last (λ s. right (left (x ∷ operand a (operand b (1 ∷ s)))))
+  fork x mid last a b left right hx wx ha hb miss one two = record {
+      progress = omega (one.progress, two.progress); bound = two.bound;
+      grows = λ s.
+        let t = x ∷ operand a (operand b (1 ∷ s)) in
+        omega (two.grows (left t), one.grows t, shorter a (operand b (1 ∷ s)), shorter b (1 ∷ s));
+      run = λ d budget hi m s h init fit.
+        let t = x ∷ operand a (operand b (1 ∷ s)) in
+        let ka = two.grows (left t) in let ca = one.grows t in
+        let sa = shorter a (operand b (1 ∷ s)) in let sb = shorter b (1 ∷ s) in
+        let lo = one.progress in let top = two.bound in let gap = two.progress in
+        ordinary {n = n} {i = i} {d = d} 3 (x + 12) 8 dst hx hit omega hi h init (λ e. absurd omega)
+          λ z r p f l q.
+        probe i n _ omega l q (λ yes. absurd (miss z s r yes)) λ _ u v.
+        R.calc (x + 12) 12 (num x) word wx refl (U.typed x omega) v.code refl (minus _ 11 x wx omega omega) refl (
+          push 1 omega refl v.args.0 refl r omega λ _ c.
+          call (i + 5) 0 refl v.args.0 v.b refl (O.run (suc d) c _ b (actual _ b hb) omega) omega λ _ g.
+          call (i + 3) 0 refl v.args.0 v.a refl (O.run (suc d) g _ a (actual _ a ha) omega) omega λ _ w.
+          push x omega refl v.args.0 refl w omega λ y out.
+          call (i + 10) n refl v.args.0 v.j v.args.2 (nested one d omega hi y _ out omega) omega λ _ a1.
+          call mid n refl v.args.0 refl v.args.2 (nested two d omega hi _ _ a1 fit) omega λ _ a2.
+          R.finish last omega refl (refl, a2)) }

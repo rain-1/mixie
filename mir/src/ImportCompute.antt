@@ -1,0 +1,118 @@
+-- Common prefix of compute, and the standalone ALU/comparison case.
+from RattleLanguage.Value use bool
+from std.Bool use false
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.ImportAction as A
+from Mixer.ImportOperand use At, actual, shorter
+from Mixer.ImportTable use table, compute, drop
+from Mixer.ImportBuffer use Buf, Fits, Out, fetch, write, call
+from Mixer.ImportScan use Defaults, Live
+from Mixer.ImportDirect use Chunk
+from Mixer.FrameArena use Arena, get
+from Mixer.StageBytes use Word
+from Mixer.StageRules use Reads, end
+from Mixer.ReflectCodec use Stream, operand
+from Mixer.MIRPrior use minus
+from Mixer.Arena use num
+from Mixer.Words use word
+from Prim.Native.Nat use ℕ, zero, suc, ◌*◌, ◌-◌, ◌+◌, ◌≤◌, ◌<◌
+from RattleDenotation.Expressions use Locals, update
+from RattleLanguage.Syntax use Operand, Body, Ty, copy, local_types
+from native.Bool use eqb
+from std.List use List, ◌∷◌
+from std.Bool use not
+from std.Path use refl, sym, ◌≡◌, ◌∙◌
+
+abbrev pub ts : List Ty
+ts = local_types compute
+
+abbrev pub advance : ℕ → Body → Body
+advance zero b = b
+advance (suc n) b = advance n (drop b)
+
+abbrev pub memory : Body
+memory = advance 13 compute.body
+
+abbrev pub guard : Body
+guard = advance 2 memory
+
+abbrev pub alu : Body
+alu = advance 2 guard
+
+pub record Reg (l : Locals) (i n x op t : ℕ) : Type 0 where
+  pub args : Live l i n
+  pub dst : Reads l (copy 6) x
+  pub opcode : Reads l (copy 7) op
+  pub a : Reads l (copy 8) (i + 3)
+  pub b : Reads l (copy 9) (i + 5)
+  pub k : Reads l (copy 10) (i + 7)
+  pub tag : Reads l (copy 11) t
+
+abbrev pub depth : ℕ → ℕ
+depth d = suc (suc (suc d))
+
+mod _ {o : Arena} {n i d : ℕ} {m : Arena} {s : Stream} {P : R.Post} where
+  pub prepare : (x op t : ℕ) → get o (i + 1) ≡ x → get o (i + 2) ≡ op → get o (i + 7) ≡ t →
+      i + 7 < n → n ≤ 30000 → Buf o m s → Defaults m →
+      ((z : Arena) → Buf o z s → Defaults z → get z 30004 ≡ i + 3 →
+          (l : Locals) → Reg l i n x op t → R.Goal table (depth d) z ts memory l end P) →
+      R.Entry table (depth d) m 5 i n P
+  prepare x op t hx ho ht lo hi h init cont =
+      R.begin {j = 5} compute i n refl refl refl refl refl refl omega omega
+      (R.plus i 1 omega omega refl refl refl
+      (R.mask (i + 1) omega refl refl (fetch (i + 1) x omega refl refl refl (h.source _ omega ∙ hx)
+      (R.plus i 2 omega omega refl refl refl
+      (R.mask (i + 2) omega refl refl (fetch (i + 2) op omega refl refl refl (h.source _ omega ∙ ho)
+      (R.plus i 3 omega omega refl refl refl (R.plus i 5 omega omega refl refl refl
+      (R.plus i 7 omega omega refl refl refl
+      (R.mask (i + 7) omega refl refl (fetch (i + 7) t omega refl refl refl (h.source _ omega ∙ ht)
+      (R.mask 30004 omega refl refl (write 30004 (i + 3) omega omega omega refl refl refl h λ b.
+        cont _ b (record { dst = init.dst; arg = init.arg; field = init.field }) refl _
+          (record { args = (refl, refl, refl); dst = refl; opcode = refl; a = refl;
+                    b = refl; k = refl; tag = refl }))))))))))))))
+
+  pub ordinary : (x op t : ℕ) → get o (i + 1) ≡ x → get o (i + 2) ≡ op → get o (i + 7) ≡ t →
+      i + 7 < n → n ≤ 30000 → Buf o m s → Defaults m → ¬ (x ≡ 4) →
+      ((z : Arena) → Buf o z s → Defaults z → get z 30004 ≡ i + 3 →
+          (l : Locals) → Reg l i n x op t → R.Goal table (depth d) z ts guard l end P) →
+      R.Entry table (depth d) m 5 i n P
+  ordinary x op t hx ho ht lo hi h init ne cont =
+      prepare x op t hx ho ht lo hi h init λ z r p f l q.
+      R.decide x 4 (eqb x 4) (rw (← hx) (o.ok (i + 1) omega)) refl q.dst refl (U.equal _ _) refl
+        (λ g. absurd (ne grind_qf)) (λ _. R.pop {k = end} {r = guard} (cont z r p f (update l 3 (bool false)) (record { args = q.args; dst = q.dst; opcode = q.opcode; a = q.a; b = q.b; k = q.k; tag = q.tag })))
+
+pub arithmetic : (o : Arena) (n i x dst op : ℕ) (a b : Operand) →
+    i + 7 < n → get o (i + 1) ≡ x → get o (i + 2) ≡ op + 20 → ¬ (get o (i + 7) ≡ 8) →
+    ¬ (x ≡ 4) → (x ≡ 3 → dst ≡ 1) → (¬ (x ≡ 3) → dst ≡ x) →
+    Word (dst + 8) → Word (op + 20) → At o (i + 3) a → At o (i + 5) b →
+    Chunk o n i (i + 7) (A.emit op dst a b 0)
+arithmetic o n i x dst op a b lo hx ho ne nx test var wd wo ha hb = record {
+    progress = omega; bound = omega;
+    grows = λ s. omega (shorter a (operand b (8 ∷ 3 ∷ s)), shorter b (8 ∷ 3 ∷ s));
+    run = go }
+  where
+    go : (d : ℕ) → 2 * (n - i) ≤ d → n ≤ 30000 →
+      (m : Arena) (s : Stream) → Buf o m s → Defaults m → Fits (A.emit op dst a b 0 s) →
+      R.Entry table (depth d) m 5 i n (Out o (A.emit op dst a b 0 s) (i + 7))
+    go d budget hi m s h init fit =
+      let t = get o (i + 7) in
+      ordinary {n = n} {i = i} {d = d} x (op + 20) t hx ho refl lo hi h init nx λ z r p f l q.
+      let finish : (y : Arena) → Buf o y s → get y 30003 ≡ dst → get y 30004 ≡ i + 3 → get y 30006 ≡ 0 →
+          (v : Locals) → Reg v i n x (op + 20) t →
+          R.Goal table (depth d) y ts (advance 2 alu) v end (Out o (A.emit op dst a b 0 s) (i + 7)) =
+          λ y g dest ix flag v regs.
+          R.mask 30005 omega refl refl (write 30005 (i + 5) omega omega omega regs.args.0 refl regs.b g λ w.
+          R.calc (op + 20) 20 (num op) word wo refl (U.typed op omega) regs.opcode refl
+            (minus _ 19 op wo omega omega) refl (
+          call op 30003 refl regs.args.0 refl refl
+            (A.run d op dst 0 (i + 3) (i + 5) a b w omega wd omega dest ix refl flag
+              (actual _ a ha) (actual _ b hb) fit) omega λ _ out.
+          R.finish (i + 7) omega regs.k (refl, out))) in
+      let wx : Word x = rw (← hx) (o.ok _ omega) in
+      R.decide t 8 (eqb t 8) (o.ok _ omega) refl q.tag refl (U.equal _ _) refl
+        (λ bad. absurd (ne grind_qf)) (λ _. R.pop {k = end} {r = alu}
+      (R.decide x 3 (not (eqb x 3)) wx refl q.dst refl (U.different _ _) refl
+        (λ yes. R.mask 30003 omega refl refl (write 30003 x wx omega omega q.args.0 refl q.dst r λ w.
+           R.pop {k = end} {r = advance 2 alu} (finish _ w (sym (var (λ e. absurd grind_qf))) f p.field _ (record { args = q.args; dst = q.dst; opcode = q.opcode; a = q.a; b = q.b; k = q.k; tag = q.tag }))))
+        (λ no. R.pop {k = end} {r = advance 2 alu} (finish _ r (p.dst ∙ sym (test grind_qf)) f p.field _ (record { args = q.args; dst = q.dst; opcode = q.opcode; a = q.a; b = q.b; k = q.k; tag = q.tag })))))

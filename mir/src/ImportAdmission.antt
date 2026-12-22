@@ -1,0 +1,67 @@
+-- Derive operand and opcode bounds from the existing admission checker.
+use Mixer.ReflectCheck as C
+from Mixer.ReflectCodec use both
+from Mixer.ImportLayout use Local, Proof
+from Mixer.Words use Code, op, branch, while, end, leave
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Operand, copy, constant
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, true, false, false≢true, ◌&&◌, ◌||◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub Small : C.Live → Type 0
+Small l = (i : ℕ) → l i ≡ true → i < 64
+
+pub initial : Small C.parameter
+initial i h = grind_qf
+
+pub update : (l : C.Live) (n d : ℕ) → Small l → d < 64 → Small (C.updated l n d)
+update l n d h lo i live = split (l i) refl
+  where
+    split : (b : Bool) → l i ≡ b → i < 64
+    split true eq = h i eq
+    split false eq = grind_qf
+
+pub local : (l : C.Live) (a : Operand) → Small l → C.readable l a ≡ true → Local a
+local l (copy i) h live = omega (h i live)
+local l (constant _ _) h live = tt
+
+abbrev pub Dst : ℕ → ℕ → Bool
+Dst r d = C.parameter d || (leb 5 d && ltb d (5 + r))
+
+pub bound : (r d : ℕ) → r ≤ 59 → Dst r d ≡ true → d < 64
+bound r d lo ok = grind_qf
+
+pub tail : (size r t d : ℕ) (k : Code) (l : C.Live) (inside : Bool) →
+    cond (eqb t 11) (C.terminates-block k) (C.check size r k (C.updated l t d) inside) ≡ true →
+    C.check size r k (C.updated l t d) inside ≡ true
+tail size r t d k l inside h = split (eqb t 11) refl
+  where
+    done : (c : Code) → C.terminates-block c ≡ true → C.check size r c (C.updated l t d) inside ≡ true
+    done end _ = refl
+    done leave bad = absurd (false≢true bad)
+    done (op _ _ _ _ _ _) bad = absurd (false≢true bad)
+    done (branch _ _ _ _ _ _) bad = absurd (false≢true bad)
+    done (while _ _ _ _ _) bad = absurd (false≢true bad)
+    split : (b : Bool) → eqb t 11 ≡ b → C.check size r k (C.updated l t d) inside ≡ true
+    split true e = done k (rw e at h)
+    split false e = rw e at h
+
+pub record Good (l : C.Live) (c : Code) : Type 1 where
+  pub proof : Proof c
+  pub next : Small (C.after c l)
+
+pub join : (x y : C.Live) → Small x → Small (λ i. x i && y i)
+join x y h i both-live = h i (both both-live).0
+
+abbrev pub Legal : ℕ → ℕ → Bool
+Legal t d = ltb t 12 || (C.test t && eqb d 1)
+
+pub operands : (size r t d f : ℕ) (a b : Operand) (k : Code) (l : C.Live) (inside : Bool) →
+    C.check size r (op t d a b f k) l inside ≡ true →
+    (Legal t d ≡ true) × (Dst r d ≡ true) × (C.readable l a ≡ true) ×
+    (C.readable l b ≡ true) × (C.selector size t f ≡ true) ×
+    (C.check size r k (C.updated l t d) inside ≡ true)
+operands size r t d f a b k l inside h =
+    let u = (both h).0 in let v = (both u).0 in let w = (both v).0 in let z = (both w).0 in
+    ((both z).0, (both z).1, (both w).1, (both v).1, (both u).1, tail size r t d k l inside (both h).1)

@@ -1,0 +1,81 @@
+-- The conditional macro for guarded remainder has four distinguishing
+-- fields. Read the actual arena even for lookahead beyond a short arm.
+from std.Bool use true
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+from Mixer.ImportTable use table, drop
+from Mixer.ImportScan use yes, Live
+from Mixer.ImportCompute use Reg, ts, guard, alu, advance
+from Mixer.FrameArena use Arena, get
+from Mixer.StageRules use Reads, end, more, K
+from Mixer.Arena use num
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Syntax use Body, copy, skip
+from native.Bool use eqb
+from std.Option use some
+from std.Path use refl, ap, ◌≡◌
+
+abbrev pub Hit : Arena → ℕ → Type 0
+Hit m j = (get m j ≡ 1) × (get m (j + 4) ≡ 0) × (get m (j + 5) ≡ 2) × (get m (j + 7) ≡ 24)
+
+abbrev test : Body
+test = advance 3 (yes (drop guard))
+
+abbrev pub fork : Body
+fork = advance 2 test
+
+abbrev stop : Body
+stop = advance 9 (yes (drop test))
+
+abbrev alt : Body
+alt = yes (drop stop)
+
+abbrev opcode : Body
+opcode = yes (drop alt)
+
+abbrev pub rem : Body
+rem = yes (drop opcode)
+
+abbrev pub outer : K
+outer = more ts alu end
+
+abbrev pub level : ℕ → K
+level zero = more ts fork outer
+level (suc n) = more ts skip (level n)
+
+pub record Saved (l : Locals) (i n op : ℕ) : Type 0 where
+  pub args : Live l i n
+  pub code : Reads l (copy 7) op
+  pub a : Reads l (copy 8) (i + 3)
+  pub b : Reads l (copy 9) (i + 5)
+  pub j : Reads l (copy 5) (i + 10)
+
+mod _ (i n op : ℕ) {m : Arena} {P : R.Post} {d : ℕ} (hi : i < 30000) where
+  pub probe : (l : Locals) → Reg l i n 3 op 8 →
+      (Hit m (i + 10) → (u : Locals) → Saved u i n op → R.Goal table d m ts rem u (level 3) P) →
+      (¬ (Hit m (i + 10)) → (u : Locals) → Saved u i n op → R.Goal table d m ts fork u outer P) →
+      R.Goal table d m ts guard l end P
+  probe l q hit miss =
+      let j = i + 10 in let f = get m j in let x = get m (j + 4) in
+      let y = get m (j + 5) in let z = get m (j + 7) in
+      let addr : some (num (i + 7 + 3)) ≡ some (num j) = ap (λ a. some (num a)) omega in
+      R.decide 8 8 true omega refl q.tag refl refl refl
+        (λ _. R.plus (i + 7) 3 omega omega refl q.k refl
+        (R.mask j omega refl addr (R.fetch j omega refl q.args.0 refl
+        (R.decide f 1 (eqb f 1) (m.ok _ omega) refl refl refl (U.equal _ _) refl
+        (λ first. R.plus j 4 omega omega refl addr refl
+        (R.mask (j + 4) omega refl refl (R.fetch (j + 4) omega refl q.args.0 refl
+        (R.plus j 5 omega omega refl addr refl
+        (R.mask (j + 5) omega refl refl (R.fetch (j + 5) omega refl q.args.0 refl
+        (R.plus j 7 omega omega refl addr refl
+        (R.mask (j + 7) omega refl refl (R.fetch (j + 7) omega refl q.args.0 refl
+        (R.decide x 0 (eqb x 0) (m.ok _ omega) refl refl refl (U.equal _ _) refl
+        (λ second. R.decide y 2 (eqb y 2) (m.ok _ omega) refl refl refl (U.equal _ _) refl
+        (λ third. R.decide z 24 (eqb z 24) (m.ok _ omega) refl refl refl (U.equal _ _) refl
+        (λ fourth. hit (grind_qf, grind_qf, grind_qf, grind_qf) _ (record { args = q.args; code = q.opcode; a = q.a; b = q.b; j = addr }))
+        (λ no. R.pop {k = level 2} {r = skip} (R.pop {k = level 1} {r = skip} (R.pop {k = level 0} {r = skip} (R.pop {k = outer} {r = fork} (miss (λ a. absurd (grind_qf (a.3))) _ (record { args = q.args; code = q.opcode; a = q.a; b = q.b; j = addr })))))))
+        (λ no. R.pop {k = level 1} {r = skip} (R.pop {k = level 0} {r = skip} (R.pop {k = outer} {r = fork} (miss (λ a. absurd (grind_qf (a.2))) _ (record { args = q.args; code = q.opcode; a = q.a; b = q.b; j = addr }))))))
+        (λ no. R.pop {k = level 0} {r = skip} (R.pop {k = outer} {r = fork} (miss (λ a. absurd (grind_qf (a.1))) _ (record { args = q.args; code = q.opcode; a = q.a; b = q.b; j = addr }))))))))))))))
+        (λ no. R.pop {k = outer} {r = fork} (miss (λ a. absurd (grind_qf (a.0))) _ (record { args = q.args; code = q.opcode; a = q.a; b = q.b; j = addr })))))))
+        (λ no. absurd grind_qf)

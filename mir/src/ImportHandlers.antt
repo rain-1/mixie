@@ -1,0 +1,98 @@
+-- Eliminate the sixteen handler tags. Each wire equation below reduces
+-- the upstream MIR produced by StageWords on arbitrary dynamic operands.
+use Mixer.ReflectCheck as C
+use Mixer.ImportSyntax as S
+use Mixer.ImportAccess as A
+from Mixer.ImportAdmission use Legal, Dst
+from Mixer.ImportLayout use Local, Proof
+from Mixer.MIRFront use Defaults
+from Mixer.Words use Code, op, branch, while
+from Prim.Native.Nat use ℕ, suc, zero, ◌-◌, ◌+◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Operand
+from std.Bool use true
+from std.Path use refl, ◌≡◌
+
+mod _ (size r d f : ℕ) (a b : Operand) (k : Code) (hi : size ≤ 32768)
+      (dst : Dst r d ≡ true) (lo : d < 64) (wa : Local a) (wb : Local b) (cont : Proof k) where
+  pub handler : (t : ℕ) → Defaults t d b → Legal t d ≡ true → C.selector size t f ≡ true →
+      Proof (op t d a b f k)
+  handler zero h ok sel =
+      rw (h.0 refl, (let e : f ≡ 0 = grind_qf in e)) (S.move d a k omega wa cont)
+  handler (suc zero) h ok sel =
+      rw (let e : f ≡ 0 = grind_qf in e) (S.arithmetic 1 d d a b k (λ _. refl)
+        (λ e. absurd grind_qf) (λ e. absurd omega) (λ e. absurd grind_qf) (λ _. refl) omega omega wa wb cont)
+  handler (suc (suc zero)) h ok sel =
+      rw (let e : f ≡ 0 = grind_qf in e) (S.arithmetic 2 d d a b k (λ _. refl)
+        (λ e. absurd grind_qf) (λ e. absurd omega) (λ e. absurd grind_qf) (λ _. refl) omega omega wa wb cont)
+  handler (suc (suc (suc zero))) h ok sel =
+      rw (let e : f ≡ 0 = grind_qf in e) (S.arithmetic 3 d d a b k (λ _. refl)
+        (λ e. absurd grind_qf) (λ e. absurd omega) (λ e. absurd grind_qf) (λ _. refl) omega omega wa wb cont)
+  handler (suc (suc (suc (suc zero)))) h ok sel =
+      rw (let e : f ≡ 0 = grind_qf in e) (S.modulo d a b k omega wa wb cont)
+  handler (suc (suc (suc (suc (suc zero))))) h ok sel =
+      rw (let e : f ≡ 0 = grind_qf in e) (S.arithmetic 5 d d a b k (λ _. refl)
+        (λ e. absurd grind_qf) (λ e. absurd omega) (λ e. absurd grind_qf) (λ _. refl) omega omega wa wb cont)
+  handler (suc (suc (suc (suc (suc (suc zero)))))) h ok sel =
+      rw (let e : f ≡ 0 = grind_qf in e) (S.arithmetic 6 d d a b k (λ _. refl)
+        (λ e. absurd grind_qf) (λ e. absurd omega) (λ e. absurd grind_qf) (λ _. refl) omega omega wa wb cont)
+  handler (suc (suc (suc (suc (suc (suc (suc zero))))))) h ok sel =
+      rw (let e : f ≡ 0 = grind_qf in e) (S.arithmetic 7 d d a b k (λ _. refl)
+        (λ e. absurd grind_qf) (λ e. absurd omega) (λ e. absurd grind_qf) (λ _. refl) omega omega wa wb cont)
+  handler (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) h ok sel =
+      split f grind_qf
+    where
+      split : (j : ℕ) → j ≤ 1 → Proof (op 8 d a b j k)
+      split zero _ = rw (h.1 refl) (S.load 255 0 d a k (λ _. refl) A.narrow omega omega wa cont)
+      split (suc zero) _ = rw (h.1 refl) (S.load 65535 1 d a k (λ _. refl) A.wide omega omega wa cont)
+      split (suc (suc _)) e = absurd omega
+  handler (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) h ok sel =
+      split f grind_qf
+    where
+      split : (j : ℕ) → j ≤ 1 → Proof (op 9 d a b j k)
+      split zero _ = rw (h.2 refl) (S.store 255 0 a b k (λ _. refl) A.narrow omega wa wb cont)
+      split (suc zero) _ = rw (h.2 refl) (S.store 65535 1 a b k (λ _. refl) A.wide omega wa wb cont)
+      split (suc (suc _)) e = absurd omega
+  handler (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) h ok sel =
+      S.invoke d f a b k omega grind_qf wa wb cont
+  handler (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) h ok sel =
+      rw ((h.3 refl).0, (h.3 refl).1, (let e : f ≡ 0 = grind_qf in e)) (S.ret a k wa cont)
+  handler (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) h ok sel =
+      rw (let e : f ≡ 0 = grind_qf in e) (S.arithmetic 12 3 d a b k (λ _. refl)
+        (λ e. absurd grind_qf) (λ e. absurd omega) (λ _. grind_qf) (λ e. absurd (e refl)) omega omega wa wb cont)
+  handler (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) h ok sel =
+      rw (let e : f ≡ 0 = grind_qf in e) (S.arithmetic 13 3 d a b k (λ _. refl)
+        (λ e. absurd grind_qf) (λ e. absurd omega) (λ _. grind_qf) (λ e. absurd (e refl)) omega omega wa wb cont)
+  handler (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) h ok sel =
+      rw (let e : f ≡ 0 = grind_qf in e) (S.arithmetic 14 3 d a b k (λ _. refl)
+        (λ e. absurd grind_qf) (λ e. absurd omega) (λ _. grind_qf) (λ e. absurd (e refl)) omega omega wa wb cont)
+  handler (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) h ok sel =
+      rw (let e : f ≡ 0 = grind_qf in e) (S.arithmetic 15 3 d a b k (λ _. refl)
+        (λ e. absurd grind_qf) (λ e. absurd omega) (λ _. grind_qf) (λ e. absurd (e refl)) omega omega wa wb cont)
+  handler (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc v)))))))))))))))) h ok sel = absurd grind_qf
+
+-- Only comparisons are admitted as control predicates.
+cases : (P : ℕ → Type 1) → P 12 → P 13 → P 14 → P 15 →
+    (t : ℕ) → C.test t ≡ true → P t
+cases P lt le eq ne t ok = choose (t - 12) grind_qf
+  where
+    choose : (u : ℕ) → t ≡ u + 12 → P t
+    choose zero e = rw e lt
+    choose (suc zero) e = rw e le
+    choose (suc (suc zero)) e = rw e eq
+    choose (suc (suc (suc zero))) e = rw e ne
+    choose (suc (suc (suc (suc _)))) e = absurd grind_qf
+
+mod _ (a b : Operand) (x k : Code) (wa : Local a) (wb : Local b) (child : Proof x) (cont : Proof k) where
+  pub loop : (t : ℕ) → C.test t ≡ true → Proof (while t a b x k)
+  loop = cases (λ t. Proof (while t a b x k))
+    (S.loop 12 a b x k (λ _. refl) omega wa wb child cont)
+    (S.loop 13 a b x k (λ _. refl) omega wa wb child cont)
+    (S.loop 14 a b x k (λ _. refl) omega wa wb child cont)
+    (S.loop 15 a b x k (λ _. refl) omega wa wb child cont)
+
+  pub fork : (y : Code) → Proof y → (t : ℕ) → C.test t ≡ true → Proof (branch t a b x y k)
+  fork y alt = cases (λ t. Proof (branch t a b x y k))
+    (S.fork 12 a b x y k (λ _. refl) omega (λ e. absurd omega) wa wb child alt cont)
+    (S.fork 13 a b x y k (λ _. refl) omega (λ e. absurd omega) wa wb child alt cont)
+    (S.fork 14 a b x y k (λ _. refl) omega (λ e. absurd omega) wa wb child alt cont)
+    (S.fork 15 a b x y k (λ _. refl) omega (λ e. absurd omega) wa wb child alt cont)

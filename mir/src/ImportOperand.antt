@@ -1,0 +1,83 @@
+-- The importer's split-literal and local decoding routine.
+from Mixer.StageRules use end
+from std.Option use some
+from std.Path use ap, sym
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+from Mixer.ImportTable use table, argument, drop
+from Mixer.ImportBuffer use Buf, Fits, Out, push, fetch
+from Mixer.StageBytes use Word
+from Mixer.FrameArena use Arena, get
+from Mixer.FrameRules use Entry
+from Mixer.ReflectCodec use Stream, field, operand
+from Mixer.Arena use num
+from Mixer.Words use word, imm
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌/◌, ◌%◌, ◌<◌
+from RattleLanguage.Syntax use Operand, return, seq, skip, copy, constant, shr, wrapping
+from native.Bool use eqb
+from native.List use length
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+abbrev pub At : Arena → ℕ → Operand → Type 0
+At o i (copy x) = (i + 1 < 30000) × (get o i ≡ 0) × (get o (i + 1) ≡ x) × Word (x + 8)
+At o i (constant _ x) = (i + 1 < 30000) × (get o i ≡ 1) × (get o (i + 1) ≡ x)
+
+pub data Arg (o : Arena) : ℕ → Operand → Type 0 where
+  dummy : Arg o 30002 (imm 0)
+  actual : (i : ℕ) (a : Operand) → At o i a → Arg o i a
+
+pub shorter : (a : Operand) (s : Stream) → length s < length (operand a s)
+shorter (copy _) s = omega
+shorter (constant _ _) s = omega
+
+pub offset : (x : ℕ) → field x ≡ x + 8
+offset x = omega
+
+ap-num : (x : ℕ) → some (num (x + 8)) ≡ some (num (field x))
+ap-num x = ap (λ i. some (num i)) (sym (offset x))
+
+high : (x : ℕ) → Word x → U.Calc (shr wrapping) x 32 (num (x / 4294967296))
+high x w = refl
+
+mod _ (d : ℕ) {o m : Arena} {s : Stream} (h : Buf o m s) where
+  pub run : (i : ℕ) (a : Operand) → Arg o i a → Fits (operand a s) →
+      Entry table (suc d) m 2 i 0 (Out o (operand a s) 0)
+  run _ _ dummy fit =
+      R.begin {j = 2} argument 30002 0 refl refl refl refl refl refl omega omega
+      (R.decide 30002 30002 (eqb 30002 30002) omega refl refl refl refl refl
+        (λ _. push 7 omega refl refl refl h omega λ _ u.
+              push 8 omega refl refl refl u omega λ _ v.
+              push 8 omega refl refl refl v omega λ _ w.
+              R.finish 0 omega refl (refl, w))
+        (λ e. absurd grind_qf))
+  run _ _ (actual i (copy x) (hi, tag, val, size)) fit =
+      R.begin {j = 2} argument i 0 refl refl refl refl refl refl omega omega
+      (R.decide i 30002 (eqb i 30002) omega refl refl refl (U.equal i _) refl
+        (λ e. absurd grind_qf) (λ _. R.pop {k = end} {r = drop (drop argument.body)} (
+      R.mask i omega refl refl (fetch i 0 omega refl refl refl (h.source i omega ∙ tag)
+      (R.plus i 1 omega omega refl refl refl
+      (R.mask (i + 1) omega refl refl (fetch (i + 1) x omega refl refl refl (h.source _ hi ∙ val)
+      (R.decide 0 0 (eqb 0 0) omega refl refl refl refl refl
+        (λ _. R.plus x 8 omega size refl refl refl (
+           push 6 omega refl refl refl h omega λ _ u.
+           push (field x) omega refl refl (ap-num x) u omega λ _ v.
+           R.pop {k = end} {r = seq (return (imm 0)) skip} (R.finish 0 omega refl (refl, v))))
+        (λ e. absurd grind_qf)))))))))
+  run _ _ (actual i (constant ty x) (hi, tag, val)) fit =
+      let w : Word x = rw (← val) (o.ok _ omega) in
+      R.begin {j = 2} argument i 0 refl refl refl refl refl refl omega omega
+      (R.decide i 30002 (eqb i 30002) omega refl refl refl (U.equal i _) refl
+        (λ e. absurd grind_qf) (λ _. R.pop {k = end} {r = drop (drop argument.body)} (
+      R.mask i omega refl refl (fetch i 1 omega refl refl refl (h.source i omega ∙ tag)
+      (R.plus i 1 omega omega refl refl refl
+      (R.mask (i + 1) omega refl refl (fetch (i + 1) x omega refl refl refl (h.source _ hi ∙ val)
+      (R.decide 1 0 (eqb 1 0) omega refl refl refl refl refl
+        (λ e. absurd grind_qf) (λ _.
+          R.calc x 4294967295 (num (x % 4294967296)) word w refl (U.typed (x % 4294967296) omega) refl refl (U.mask32 x w) refl
+          (R.calc x 32 (num (x / 4294967296)) word w refl (U.typed (x / 4294967296) omega) refl refl (high x w) refl
+          (R.plus (x % 4294967296) 8 omega omega refl refl refl
+          (R.plus (x / 4294967296) 8 omega omega refl refl refl (
+           push 7 omega refl refl refl h omega λ _ u.
+           push (field (x % 4294967296)) omega refl refl (ap-num (x % 4294967296)) u omega λ _ v.
+           push (field (x / 4294967296)) omega refl refl (ap-num (x / 4294967296)) v omega λ _ z.
+           R.pop {k = end} {r = seq (return (imm 0)) skip} (R.finish 0 omega refl (refl, z)))))))))))))))

@@ -1,0 +1,46 @@
+-- One emitted action. The scratch record is read before the first
+-- nested call, so the callee needs no scratch preservation hypothesis.
+use Mixer.FrameRules as R
+use Mixer.ImportOperand as A
+from Mixer.ImportTable use table, action
+from Mixer.ImportBuffer use Buf, Fits, Out, push, fetch, call
+from Mixer.StageBytes use Word
+from Mixer.FrameArena use Arena, get
+from Mixer.FrameRules use Entry
+from Mixer.ReflectCodec use Stream, field, operand
+from Mixer.Arena use num
+from Prim.Native.Nat use ℕ, suc, ◌+◌
+from RattleLanguage.Syntax use Operand
+from std.Option use some
+from std.List use ◌∷◌
+from std.Path use refl, ◌≡◌, ap, sym
+
+abbrev pub emit : ℕ → ℕ → Operand → Operand → ℕ → Stream → Stream
+emit n d a b f s = field n ∷ field d ∷ operand a (operand b (field f ∷ 3 ∷ s))
+
+pub plus-eight : (x : ℕ) → some (num (x + 8)) ≡ some (num (field x))
+plus-eight x = ap (λ i. some (num i)) (sym (A.offset x))
+
+pub run : (depth n d f i j : ℕ) (a b : Operand) {o m : Arena} {s : Stream} →
+    Buf o m s → Word (n + 8) → Word (d + 8) → Word (f + 8) →
+    get m 30003 ≡ d → get m 30004 ≡ i → get m 30005 ≡ j → get m 30006 ≡ f →
+    A.Arg o i a → A.Arg o j b → Fits (emit n d a b f s) →
+    Entry table (suc (suc depth)) m 3 n 30003 (Out o (emit n d a b f s) 0)
+run depth n d f i j a b {o} {m} {s} buf wn wd wf hd hi hj hf ha hb fit =
+    let u = A.shorter a (operand b (field f ∷ 3 ∷ s)) in
+    let v = A.shorter b (field f ∷ 3 ∷ s) in
+    R.begin {j = 3} action n 30003 refl refl refl refl refl refl omega omega
+    (R.mask 30006 omega refl refl (fetch 30006 f omega refl refl refl hf
+    (R.mask 30003 omega refl refl (fetch 30003 d omega refl refl refl hd
+    (R.mask 30005 omega refl refl (fetch 30005 j omega refl refl refl hj
+    (R.mask 30004 omega refl refl (fetch 30004 i omega refl refl refl hi
+    (R.plus f 8 omega wf refl refl refl (
+      push 3 omega refl refl refl buf omega λ _ r.
+      push (field f) omega refl refl (plus-eight f) r omega λ _ t.
+      call j 0 refl refl refl refl (A.run depth t j b hb omega) omega λ _ y.
+      call i 0 refl refl refl refl (A.run depth y i a ha omega) omega λ _ x.
+      R.plus d 8 omega wd refl refl refl (
+        push (field d) omega refl refl (plus-eight d) x omega λ _ q.
+        R.plus n 8 omega wn refl refl refl (
+        push (field n) omega refl refl (plus-eight n) q fit λ _ z.
+        R.finish 0 omega refl (refl, z)))))))))))))

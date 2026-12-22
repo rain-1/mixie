@@ -28,7 +28,7 @@ emit (op n d a b f k) s = emit k (field n ∷ field d ∷ operand a (operand b (
 emit (branch n a b x y k) s = emit k (emit y (emit x (field n ∷ operand a (operand b (1 ∷ s)))))
 emit (while n a b x k) s = emit k (emit x (field n ∷ operand a (operand b (4 ∷ s))))
 
-abbrev pack : Module → Stream → Stream
+abbrev pub pack : Module → Stream → Stream
 pack [] s = s
 pack ((n, c) ∷ ps) s = pack ps (emit c (field n ∷ 5 ∷ s))
 

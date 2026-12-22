@@ -1,0 +1,98 @@
+-- Prefix stream slices. A slice includes the unconsumed suffix so that
+-- nested scans agree on the end of the function, even at a loop exit.
+use Mixer.MIRWire as W
+use Mixer.ReflectMemory as M
+from Mixer.StageWords use produce
+from Mixer.ReflectCodec use Stream, emit
+from Mixer.ImportOperand use At
+from Mixer.ImportScan use Scan
+from Mixer.ImportBuffer use Buf
+from Mixer.ImportProbe use Hit
+from Mixer.FrameArena use Arena, get
+from Mixer.StageBytes use Word
+from Mixer.Words use Code
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Operand, copy, constant
+from native.List use length
+from std.List use ◌∷◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+abbrev pub send : Code → Stream → Stream
+send c s = W.body (produce c) s
+
+abbrev pub Local : Operand → Type 0
+Local (copy x) = Word (x + 8)
+Local (constant _ _) = Unit
+
+pub record Tape (o : Arena) (n i : ℕ) (xs : Stream) : Type 0 where
+  pub span : M.Span o.mem i xs
+  pub size : i + length xs ≡ n
+  pub high : n ≤ 30000
+
+mod _ {o : Arena} {n i : ℕ} {s : Stream} where
+  pub shift : (j : ℕ) → i ≡ j → Tape o n i s → Tape o n j s
+  shift j e h = rw (← e) h
+
+  pub tail : {x : ℕ} → Tape o n i (x ∷ s) → Tape o n (i + 1) s
+  tail h = record { span = h.span.1; size = omega (h.size); high = h.high }
+
+  pub head : {x : ℕ} → Tape o n i (x ∷ s) → get o i ≡ x
+  head h = h.span.0
+
+mod _ {o : Arena} {n i : ℕ} {s : Stream} where
+  pub take : (a : Operand) → Local a → Tape o n i (W.arg a s) → At o i a × Tape o n (i + 2) s
+  take (copy x) w h = ((omega (h.high, h.size), h.span.0, h.span.1.0, w),
+      shift {i = i + 1 + 1} (i + 2) omega (tail (tail h)))
+  take (constant ty x) w h = ((omega (h.high, h.size), h.span.0, h.span.1.0),
+      shift {i = i + 1 + 1} (i + 2) omega (tail (tail h)))
+
+-- Enough information about the leading instruction to rule out both
+-- kinds of false lookahead. A raw rem cannot begin a compiled arm.
+pub record Head (o : Arena) (i j : ℕ) : Type 0 where
+  pub not-cond : ¬ (get o i ≡ 8)
+  pub empty : get o i ≡ 0 → j ≡ i + 1
+  pub move : get o i ≡ 1 → i + 4 < j
+  pub single : get o i ≡ 1 → get o (i + 4) ≡ 0 → j ≡ i + 5
+  pub binary : get o i ≡ 2 → i + 2 < j
+  pub opcode : get o i ≡ 2 → ¬ (get o (i + 2) ≡ 24)
+
+pub record Result (o : Arena) (n i : ℕ) (c : Code) (s : Stream) : Type 1 where
+  pub end : ℕ
+  pub scan : Scan o n i end (emit c)
+  pub first : Head o i end
+  pub rest : Tape o n end s
+
+abbrev pub Proof : Code → Type 1
+Proof c = (o : Arena) (n i : ℕ) (s : Stream) → Tape o n i (send c s) → Result o n i c s
+
+pub plain : {o : Arena} {i j : ℕ} → (t : ℕ) → get o i ≡ t →
+    ¬ (t ≡ 8) → ¬ (t ≡ 1) → ¬ (t ≡ 2) → (t ≡ 0 → j ≡ i + 1) → Head o i j
+plain t h a b c e = record { not-cond = λ g. a (sym h ∙ g); empty = λ g. e (sym h ∙ g);
+    move = λ g. absurd (b (sym h ∙ g)); single = λ g. absurd (b (sym h ∙ g));
+    binary = λ g. absurd (c (sym h ∙ g)); opcode = λ g. absurd (c (sym h ∙ g)) }
+
+pub binary : {o : Arena} {i j : ℕ} → get o i ≡ 2 → i + 2 < j →
+    ¬ (get o (i + 2) ≡ 24) → Head o i j
+binary h lo op = record { not-cond = λ g. absurd omega; empty = λ g. absurd omega;
+    move = λ g. absurd omega; single = λ g. absurd omega; binary = λ _. lo; opcode = λ _. op }
+
+pub miss : {o : Arena} {n i j k : ℕ} → Head o i j → Head o j k → i < j → k ≤ n → j < k →
+    n ≤ 30000 → (m : Arena) → (s : Stream) → Buf o m s → ¬ (Hit m i)
+miss {o} {n} {i} {j} {k} first second p q r hi m s h hit =
+    let one = sym (h.source i omega) ∙ hit.0 in
+    let lo = first.move one in
+    let cut = first.single one (sym (h.source _ omega) ∙ hit.1) in
+    let two = sym (h.source j omega) ∙ ap (get m) cut ∙ hit.2 in
+    let stop = second.binary two in
+    second.opcode two (sym (h.source (j + 2) omega) ∙ ap (get m) (let e : j + 2 ≡ i + 7 = omega in e) ∙ hit.3)
+
+mod _ {o : Arena} {n i : ℕ} {s : Stream} where
+  pub read : {x : ℕ} → Tape o n i (x ∷ s) → (j : ℕ) → i ≡ j → get o j ≡ x
+  read h j e = rw (← e) h.span.0
+
+  pub rebase : Tape o n i s → (j : ℕ) → i ≡ j → Tape o n j s
+  rebase h j e = rw (← e) h
+
+  pub split : (a : Operand) → Local a → Tape o n i (W.arg a s) → (j : ℕ) → i ≡ j →
+      At o j a × Tape o n (j + 2) s
+  split a w h j e = rw (← e) (take a w h)

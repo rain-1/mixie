@@ -114,9 +114,12 @@ suite corrupts each of the two streams and the exported table separately.
 The seed parser, host process and GCC execution are outside the proof.
 AnTT performs admission and serialization. [MIRPush](src/MIRPush.antt)
 proves successful writes and full-buffer behavior for every valid cursor.
-The [execution suite](EXECUTION.md) checks the six-function importer on
-each example, from event memory to the returned stream. A bound and
-correctness proof for every admissible event traversal remains open.
+[Universal import](IMPORT_TOTAL.md) proves that all six functions together
+successfully reconstruct every admitted table with at most 30,000 u64
+event words and 32,768 image words. The [execution suite](EXECUTION.md)
+transfers this result to the actual optimized importer. The stack tests
+exercise both capacity boundaries and one-word overflows on all three
+GCC implementations.
 
 ## 3. Prove the optimization and check its executable implementation
 
@@ -156,7 +159,7 @@ kernels construct that derivation and check the returned bytes against
 the pass. [MIRReuse](src/MIRReuse.antt) then transports returning
 executions of each rebuilt producer in both directions for every later
 input, preserving caller bounds and complete memory.
-Deriving success, space bounds and agreement with the pass
+For the optimizer, deriving success, space bounds and agreement with the pass
 from input conditions alone remains open.
 
 ## 4. Compile the self-optimized analyzer

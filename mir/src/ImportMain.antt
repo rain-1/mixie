@@ -1,0 +1,123 @@
+-- Module induction. Each iteration emits one function header, calls
+-- scan and continues from its returned position and actual final arena.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.MIRWire as Wire
+use Mixer.ImportScan as S
+use Mixer.ReflectCodec as C
+use Mixer.ImportTree as T
+from Mixer.ImportLayout use Tape, head, tail, rebase
+from Mixer.ImportTable use table, main, main-step, main-tail, drop
+from Mixer.ImportBuffer use Buf, Fits, Out, pos, fetch, call, push
+from Mixer.FrameArena use Arena, put, other
+from Mixer.ImportCompute use advance
+from Mixer.StageRules use Reads, end, more, K
+from Mixer.StageAddress use pointer
+from Mixer.StageProgram use Module, compiled
+from Mixer.ReflectCodec use Stream, field, pack
+from Mixer.Words use word, words, Code, op, branch, while, leave
+from Mixer.ImportOperand use shorter
+from Mixer.Arena use num
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌*◌, ◌≤◌
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Syntax use Body, Ty, copy, skip, local_types
+from native.Bool use ltb, eqb
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Bool use false, not
+from std.Path use ap, refl, ◌≡◌, ◌∙◌
+
+abbrev pub depth : ℕ → ℕ
+depth n = suc (S.cap (2 * n))
+
+abbrev ts : List Ty
+ts = local_types main
+
+abbrev cycle : K
+cycle = R.cycle ts main-step main-tail end
+
+abbrev start-function : Body
+start-function = advance 4 (S.yes (drop main-step))
+
+abbrev Live : Locals → ℕ → ℕ → Type 0
+Live l n i = (l 0 ≡ some (pointer 65536)) × Reads l (copy 1) n × Reads l (copy 5) i
+
+count : (r : ℕ) → length (words r) ≡ r
+count zero = refl
+count (suc r) = omega (count r)
+
+grows : (c : Code) (s : Stream) → length s ≤ length (C.emit c s)
+grows Code.end s = omega
+grows leave s = omega
+grows (op t d a b f k) s =
+    let r = field f ∷ 3 ∷ s in let p = C.operand b r in
+    omega (shorter b r, shorter a p, grows k (field t ∷ field d ∷ C.operand a p))
+grows (branch t a b x y k) s =
+    let r = 1 ∷ s in let p = C.operand b r in let w = field t ∷ C.operand a p in
+    omega (shorter b r, shorter a p, grows x w, grows y (C.emit x w), grows k (C.emit y (C.emit x w)))
+grows (while t a b x k) s =
+    let r = 4 ∷ s in let p = C.operand b r in let w = field t ∷ C.operand a p in
+    omega (shorter b r, shorter a p, grows x w, grows k (C.emit x w))
+
+pub space : (ps : Module) (s : Stream) → length ps + length s ≤ length (pack ps s)
+space [] s = omega
+space ((r, c) ∷ ps) s =
+    let v = field r ∷ 5 ∷ s in omega (grows c v, space ps (C.emit c v))
+
+mod _ (o : Arena) (n : ℕ) (hi : n ≤ 30000) where
+  walk : (ps : Module) → T.All ps → (i : ℕ) → Tape o n i (Wire.encode (compiled ps)) →
+      (m : Arena) (s : Stream) → Buf o m s → Fits (pack ps s) →
+      (l : Locals) → Live l n i →
+      R.Goal table (depth n) m ts main-step l cycle (Out o (pack ps s) (pos (pack ps s)))
+  walk [] _ i t m s h fit l q =
+      let eq : i ≡ n = omega (t.size) in
+      R.decide i n (ltb i n) omega refl q.2 q.1 (U.less i n) refl (λ g. absurd grind_qf)
+      (λ _. R.stop {b = main-step} {r = main-tail} {k = end}
+      (R.decide i n (not (eqb i n)) omega refl q.2 q.1 (U.different i n) refl
+        (λ g. absurd grind_qf) (λ _. R.pop {k = end} {r = advance 2 main-tail}
+      (R.mask 30000 omega refl refl (fetch 30000 (pos s) omega refl q.0 refl h.cursor
+        (R.finish (pos s) omega refl (refl, h)))))))
+  walk ((r, c) ∷ ps) a i t m s h fit l q =
+      let p = a.1 o n (i + 2) (Wire.encode (compiled ps)) (rebase (tail (tail t)) _ omega) in
+      let lo = p.scan.progress in let top = p.scan.bound in
+      let vars = length (words r) + 2 in
+      let size = count r in let small = a.0 in
+      let hv : some (num (vars + 6)) ≡ some (num (field r)) = ap (λ j. some (num j)) omega in
+      let start = field r ∷ 5 ∷ s in
+      let rest = C.emit c start in
+      let room = space ps rest in let room2 = p.scan.grows start in
+      R.decide i n (ltb i n) omega refl q.2 q.1 (U.less i n) refl
+        (λ _. R.mask i omega refl q.2 (fetch i 11 omega refl q.0 refl (h.source _ omega ∙ head t)
+        (R.decide 11 11 false omega refl refl refl refl refl (λ g. absurd grind_qf)
+        (λ _. R.pop {k = more ts skip cycle} {r = start-function}
+        (R.plus i 1 omega omega refl q.2 refl
+        (R.mask (i + 1) omega refl refl (fetch (i + 1) vars omega refl q.0 refl
+          (h.source _ omega ∙ head (tail t) ∙ (let e : length (Ty.bool ∷ word ∷ words r) ≡ vars = omega in e))
+        (R.plus vars 6 omega omega refl refl refl (
+         push 5 omega refl q.0 refl h omega λ _ u.
+         push (field r) omega refl q.0 hv u omega λ z w.
+         R.plus i 2 omega omega refl q.2 refl (
+         call (i + 2) n refl q.0 refl q.1 (S.enter p.scan (2 * n) omega hi z start w omega) omega λ y b.
+         R.mask 30001 omega refl refl (fetch 30001 0 omega refl q.0 refl b.clean
+         (R.decide 0 0 false omega refl refl refl refl refl (λ g. absurd grind_qf)
+          (λ _. R.pop {k = more ts skip cycle} {r = skip}
+           (R.pop {k = cycle} {r = skip}
+           (R.next {b = main-step} {r = main-tail} {k = end}
+           (walk ps a.2 p.end p.rest y rest b fit _ (q.0, q.1, refl)))))))))))))))))
+        (λ g. absurd grind_qf)
+
+  pub run : (ps : Module) → T.All ps → Tape o n 0 (Wire.encode (compiled ps)) → Fits (C.encode ps) →
+      R.Entry table (depth n) o 0 n 0 (Out o (C.encode ps) (pos (C.encode ps)))
+  run ps all tape fit =
+      let m = put o 30000 65536 omega in
+      let y = put m 30001 0 omega in
+      let a : Buf o y [] = record {
+          source = λ j b. other m 30001 0 omega j (λ g. absurd omega) ∙ other o 30000 65536 omega j (λ g. absurd omega);
+          cursor = refl; clean = refl; data-ok = tt; fits = omega } in
+      R.begin {j = 0} main n 0 refl refl refl refl refl refl omega omega
+      (R.decide 30000 n (ltb 30000 n) omega refl refl refl (U.less 30000 n) refl
+        (λ g. absurd grind_qf) (λ _. R.pop {k = end} {r = advance 2 main.body}
+      (R.mask 30000 omega refl refl (R.write 30000 65536 omega omega refl refl refl
+      (R.mask 30001 omega refl refl (R.write 30001 0 omega omega refl refl refl
+      (R.move 0 omega refl refl (R.start-loop (walk ps all 0 tape y [] a fit _ (refl, refl, refl))))))))))

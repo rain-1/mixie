@@ -17,6 +17,11 @@ use Mixer.MIRTrial as T
 use Mixer.MIRExec as E
 use Mixer.MIRInstalled as I
 use Mixer.MIRReuse as Reuse
+use Mixer.ImportTable as Import
+use Mixer.ImportTotal as Total
+use Mixer.FrameBudget as B
+from Mixer.Arena use num
+from Mixer.StageBytes use block
 from RattleLanguage.Value use Value
 from RattleMemory.Memory use Memory
 use Mixer.MIRPush as Push
@@ -24,14 +29,14 @@ use Mixer.MIRPrior as Prior
 from native.List use length, get_elem?
 from std.Option use some
 from std.List use ◌∷◌
-from std.Path use refl, ◌≡◌
+from std.Path use refl, subst, ◌≡◌
 from std.Bool use true, false
 """
 
 
 def generated(root, name):
     text = (root / name / "src/Lib.antt").read_text()
-    return re.sub(r"(?m)^abbrev (raw|original|supplied|returned|budget) :", r"abbrev pub \1 :", text)
+    return re.sub(r"(?m)^abbrev (source|raw|original|supplied|returned|budget) :", r"abbrev pub \1 :", text)
 
 
 def ready(module, count):
@@ -54,17 +59,26 @@ pub {name} : P.importer {producer}.output 24 {client}.original {client}.supplied
 """
 
 
+def structural(client):
+    return f"""
+-- Only the MIR input and admission facts are used to construct this run.
+pub structural : P.importer Import.table (Total.depth {client}.original) {client}.original {client}.image
+structural = Total.import-all {client}.original {client}.source {client}.recognized
+    {client}.accepted {client}.reconstructed omega omega refl
+"""
+
+
 def pipeline(front, engine, client):
-    return importing("read", front, client) + f"""
+    return f"""
 pub optimize : P.analyzer {engine}.output 24 {client}.budget {client}.supplied {client}.returned
 optimize = P.execute {engine}.output (W.initial (0 ∷ {client}.supplied))
     (length {client}.supplied) {client}.budget abi-{engine} 24000 24 omega omega {client}.returned refl
 
-pub checked : P.Pipeline {front}.output {engine}.output {client}.original 24 24
+pub checked : P.Pipeline {front}.output {engine}.output {client}.original (Total.depth {client}.original) 24
     {client}.budget {client}.supplied {client}.returned
-checked = P.compose {front}.output {engine}.output {client}.original 24 24
-    {client}.budget {client}.supplied {client}.returned read optimize
-    {client}.admitted {client}.checked omega refl omega refl
+checked = Total.pipeline {engine}.output {client}.original 24
+    {client}.budget {client}.supplied {client}.returned
+    {client}.admitted optimize {client}.checked omega refl omega refl
 """
 
 
@@ -119,16 +133,18 @@ def prepare(root, custom):
         write(name, imports + COMMON + signatures + body)
         claims.extend(f"Execution.{name}.{thm}" for thm in conclusions)
 
-    copy = """
+    copy = structural("Copy") + """
+pub table : Seed.output ≡ Import.table
+table = refl
 pub original : Copy.original ≡ Seed.output
 original = refl
 pub rebuilt : Copy.output ≡ Seed.output
 rebuilt = refl
 """ + importing("bootstrap", "Seed", "Copy") + importing("again", "Copy", "Copy")
-    proof("Bootstrap", ["Seed", "Copy"], "Copy", copy, ["original", "rebuilt", "bootstrap", "again"])
+    proof("Bootstrap", ["Seed", "Copy"], "Copy", copy, ["table", "original", "rebuilt", "bootstrap", "again", "structural"])
     for client, front, engine in [("Analyzer", "Copy", "Raw"), ("Importer", "Copy", "Analyzer"),
                                   *((c, "Importer", "Analyzer") for c in clients)]:
-        body = pipeline(front, engine, client)
+        body = pipeline(front, engine, client) + structural(client)
         if client == "Analyzer":
             body += """
 pub self : Analyzer.original ≡ Raw.output
@@ -139,9 +155,14 @@ self = refl
 pub self : Importer.original ≡ Copy.output
 self = refl
 """
-        conclusions = ["checked"]
+        conclusions = ["checked", "structural"]
+        # Keep independent bounded replays as regressions, without
+        # imposing their search bounds on a custom client's importer.
+        if not custom:
+            body += importing("read", front, client)
+            conclusions.append("read")
         if client in clients:
-            args = (f"{front}.output {engine}.output {client}.raw 24 24 {client}.budget "
+            args = (f"{front}.output {engine}.output {client}.raw (Total.depth {client}.original) 24 {client}.budget "
                     f"{client}.supplied {client}.returned checked {client}.output "
                     f"{client}.mir-result {client}.layout")
             body += f"""
@@ -156,13 +177,28 @@ installed = I.installed {args}
 pub reuse : (v : Value) (z : Memory) →
     P.Returns {engine}.output (W.initial (0 ∷ {client}.supplied)) (length {client}.supplied)
         {client}.budget v z → Reuse.Reuse {client}.original (P.decode v z)
-reuse = Reuse.generated {front}.output {engine}.output {client}.original 24 24
+reuse = Reuse.generated {front}.output {engine}.output {client}.original (Total.depth {client}.original) 24
     {client}.budget {client}.supplied {client}.returned checked {client}.admitted {client}.checked
 """
             conclusions.extend(["self", "reuse"])
+        if client == "Importer":
+            body += """
+-- Transport from the actual optimizer return, not a second invocation
+-- or an assumption of equality between old and optimized code.
+pub generated : Total.Implements Importer.output
+generated =
+    let path = B.replay optimize.exact.path in
+    let eq : P.decode (num optimize.result) (block optimize.out.bs) ≡ Importer.output =
+        rw (P.read Analyzer.output (W.initial (0 ∷ Importer.supplied)) (length Importer.supplied)
+           Importer.budget 24 Importer.returned optimize _ _ path) Importer.mir-result in
+    Total.transfer Importer.output (subst (Reuse.Reuse Import.table) eq (reuse _ _ path))
+"""
+            conclusions.append("generated")
         proof("Run" + client, [front, engine], client, body, conclusions)
     proof("Repeat", ["Importer"], "Analyzer", importing("again", "Importer", "Analyzer"), ["again"])
     if not custom:
+        write("Deep", (MIR / "mvp/abstract/Deep.antt").read_text())
+        claims.extend("Execution.Deep." + thm for thm in ("total", "too-shallow", "replay"))
         proof("Fallback", ["Analyzer"], "Operators", """
 pub zero : P.analyzer Analyzer.output 24 0 Operators.supplied Operators.supplied
 zero = P.execute Analyzer.output (W.initial (0 ∷ Operators.supplied))
@@ -183,6 +219,8 @@ def verify(root, custom=False):
         if surface.returncode:
             raise RuntimeError((surface.stdout + surface.stderr)[:4000])
         names = ["Mixer.MIRProducer.unique", "Mixer.MIRProducer.chain",
+                 "Mixer.ImportTotal.arena", "Mixer.ImportTotal.total", "Mixer.ImportTotal.import-all",
+                 "Mixer.ImportTotal.decode", "Mixer.ImportTotal.pipeline", "Mixer.ImportTotal.transfer",
                  "Mixer.MIRProducer.execute", "Mixer.MIRWitness.machine",
                  "Mixer.MIRReuse.machine", "Mixer.MIRReuse.only",
                  "Mixer.MIRPush.push", "Mixer.MIRPush.full", "Mixer.MIRPrior.prior",

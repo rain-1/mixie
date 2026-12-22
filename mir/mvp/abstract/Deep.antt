@@ -1,0 +1,43 @@
+-- Each nested branch needs compute then scan. The innermost true arm
+-- starts with a move and a stop, but the false arm's opcode is add,
+-- not the raw rem of the guarded remainder template.
+use Mixer.ImportTable as Import
+use Mixer.ImportTotal as Total
+use Mixer.MIRProducer as P
+use Mixer.MIRWitness as W
+use Mixer.MIRExec as E
+use Mixer.MIRWire as Wire
+use Mixer.ReflectCodec as C
+use Mixer.StageProgram as S
+from Mixer.Words use Code, op, branch, end, imm
+from Execution.Bootstrap use abi-Seed
+from Prim.Native.Nat use ℕ, suc, zero
+from RattleLanguage.Syntax use Function, copy
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Bool use false
+from std.Path use refl, ◌≡◌
+
+abbrev deep : ℕ → Code
+deep zero = branch 14 (copy 1) (imm 0)
+    (op 0 1 (imm 18446744073709551615) (imm 0) 0 end)
+    (op 1 1 (copy 1) (imm 1) 0 end) end
+deep (suc n) = branch 12 (copy 1) (copy 2) (deep n) end end
+
+abbrev ps : S.Module
+ps = [ (0, branch 13 (copy 1) (copy 2) (deep 12) end (op 11 1 (copy 1) (imm 0) 0 end)) ]
+
+abbrev fs : List Function
+fs = S.compiled ps
+
+pub total : P.importer Import.table (Total.depth fs) fs (C.encode ps)
+total = Total.import-all fs ps refl refl refl omega omega refl
+
+pub too-shallow : W.confirms 0 (length (Wire.encode fs)) 0
+    (E.run Import.table abi-Seed 24000 24 (W.initial (Wire.encode fs)) 0
+      (length (Wire.encode fs)) 0 omega omega) (C.encode ps) ≡ false
+too-shallow = refl
+
+pub replay : P.importer Import.table 40 fs (C.encode ps)
+replay = P.execute Import.table (W.initial (Wire.encode fs)) (length (Wire.encode fs)) 0
+    abi-Seed 24000 40 omega omega (C.encode ps) refl

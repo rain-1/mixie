@@ -1,0 +1,101 @@
+-- Both memory handlers fuse a masked address with a load or store.
+from std.Option use some
+from Mixer.Arena use num
+from std.Path use ap
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.ImportAction as A
+from Mixer.ImportOperand use At, actual, dummy, shorter
+from Mixer.ImportTable use table, drop
+from Mixer.ImportBuffer use Buf, fetch, write, call
+from Mixer.ImportScan use Defaults, Live, yes
+from Mixer.ImportDirect use Chunk
+from Mixer.ImportCompute use memory, advance, ts, prepare, depth
+from Mixer.FrameArena use Arena, get
+from Mixer.StageBytes use Word
+from Mixer.StageRules use Reads, end, more, K
+from Mixer.ReflectCodec use Stream, field, operand
+from Mixer.Words use imm
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Syntax use Operand, Body, copy
+from native.Bool use eqb
+from std.List use ◌∷◌
+from std.Bool use true, false
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+abbrev inside : K
+inside = more ts (advance 2 memory) end
+
+abbrev branch : Body
+branch = advance 5 (yes (drop memory))
+
+pub data Mask : ℕ → ℕ → Type 0 where
+  narrow : Mask 255 0
+  wide : Mask 65535 1
+
+index : (i : ℕ) → some (num (i + 7 + 1)) ≡ some (num (i + 8))
+index i = ap (λ j. some (num j)) omega
+
+mod _ (o : Arena) (n i : ℕ) (lo : i + 8 < n) (dst : get o (i + 1) ≡ 4) where
+  prefix : {m : Arena} {s : Stream} {d : ℕ} {P : R.Post} →
+      (x f t : ℕ) → get o (i + 6) ≡ x → Mask x f → get o (i + 7) ≡ t →
+      n ≤ 30000 → Buf o m s → Defaults m →
+      ((z : Arena) → Buf o z s → get z 30003 ≡ 1 → get z 30004 ≡ i + 3 →
+          get z 30005 ≡ 30002 → get z 30006 ≡ f → (l : Locals) →
+          Live l i n → Reads l (copy 10) (i + 7) → Reads l (copy 11) t →
+          R.Goal table (depth d) z ts branch l inside P) →
+      R.Entry table (depth d) m 5 i n P
+  prefix {d = d} x f t hx mask hit hi h init cont =
+      prepare {n = n} {i = i} {d = d} 4 _ t dst refl hit omega hi h init λ z r p ix l q.
+      R.decide 4 4 true omega refl q.dst refl refl refl
+        (λ _. R.plus i 6 omega omega refl q.args.1 refl
+         (R.mask (i + 6) omega refl refl (fetch (i + 6) x omega refl q.args.0 refl (r.source _ omega ∙ hx)
+         (R.decide x 65535 (eqb x 65535) (rw (← hx) (o.ok _ omega)) refl refl refl (U.equal _ _) refl
+            (λ on. R.mask 30006 omega refl refl (write 30006 1 omega omega omega q.args.0 refl refl r λ w.
+               R.pop {k = inside} {r = branch} (cont _ w p.dst ix p.arg (one _ _ mask on) _ q.args q.k q.tag)))
+            (λ off. R.pop {k = inside} {r = branch} (cont z r p.dst ix p.arg (p.field ∙ zero _ _ mask off) _ q.args q.k q.tag))))))
+        (λ no. absurd grind_qf)
+    where
+      one : (a b : ℕ) → Mask a b → eqb a 65535 ≡ true → 1 ≡ b
+      one _ _ wide _ = refl
+      one _ _ narrow h = absurd grind_qf
+      zero : (a b : ℕ) → Mask a b → eqb a 65535 ≡ false → 0 ≡ b
+      zero _ _ narrow _ = refl
+      zero _ _ wide h = absurd grind_qf
+
+  pub read : (x f y : ℕ) (a : Operand) → get o (i + 6) ≡ x → Mask x f →
+      Word (f + 8) → get o (i + 7) ≡ 3 → get o (i + 8) ≡ y → Word (y + 8) →
+      At o (i + 3) a → Chunk o n i (i + 9) (A.emit 8 y a (imm 0) f)
+  read x f y a hx mask wf hit hy wy ha = record {
+      progress = omega; bound = omega;
+      grows = λ s. omega (shorter a (operand (imm 0) (field f ∷ 3 ∷ s)));
+      run = λ d budget hi m s h init fit.
+        prefix {d = d} x f 3 hx mask hit hi h init λ z r dest ix arg flag l q k tag.
+        R.plus (i + 7) 1 omega omega refl k refl
+        (R.decide 3 3 true omega refl tag refl refl refl (λ _.
+          R.mask (i + 8) omega refl (index i)
+          (fetch (i + 8) y omega refl q.0 refl (r.source _ omega ∙ hy)
+          (R.mask 30003 omega refl refl (write 30003 y omega omega omega q.0 refl refl r λ w.
+            call 8 30003 refl q.0 refl refl (A.run d 8 y f (i + 3) 30002 a (imm 0) w omega wy wf
+              refl ix arg flag (actual _ a ha) dummy fit) omega λ _ out.
+            R.plus (i + 7) 2 omega omega refl k refl
+              (R.finish (i + 7 + 2) omega refl (omega, out))))))
+          (λ g. absurd grind_qf)) }
+
+  pub store : (x f : ℕ) (a b : Operand) → i + 10 ≤ n → get o (i + 6) ≡ x → Mask x f →
+      Word (f + 8) → get o (i + 7) ≡ 4 → At o (i + 3) a → At o (i + 8) b →
+      Chunk o n i (i + 10) (A.emit 9 1 a b f)
+  store x f a b room hx mask wf hit ha hb = record {
+      progress = omega; bound = room;
+      grows = λ s. omega (shorter a (operand b (field f ∷ 3 ∷ s)), shorter b (field f ∷ 3 ∷ s));
+      run = λ d budget hi m s h init fit.
+        prefix {d = d} x f 4 hx mask hit hi h init λ z r dest ix arg flag l q k tag.
+        R.plus (i + 7) 1 omega omega refl k refl
+        (R.decide 4 3 false omega refl tag refl refl refl (λ g. absurd grind_qf)
+          (λ _. R.pop {k = inside} {r = advance 3 branch} (
+            R.mask 30005 omega refl refl (write 30005 (i + 8) omega omega omega q.0 refl (index i) r λ w.
+            call 9 30003 refl q.0 refl refl (A.run d 9 1 f (i + 3) (i + 8) a b w omega omega wf
+              dest ix refl flag (actual _ a ha) (actual _ b hb) fit) omega λ _ out.
+            R.plus (i + 7) 3 omega omega refl k refl
+              (R.finish (i + 7 + 3) omega refl (omega, out)))))) }

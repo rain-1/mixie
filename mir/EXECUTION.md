@@ -3,8 +3,9 @@
 The [bootstrap](STACK.md) generates two recursive Rattle MIR tables. The
 importer has six functions and the optimizer has thirteen. An input and
 a proposed output alone establish no connection to either execution.
-[The proof driver](mvp/execution.py) now checks the execution itself,
-starting from the input arena and ending at the returned cursor.
+[The proof driver](mvp/execution.py) derives the importer's execution
+from [admission and capacity alone](IMPORT_TOTAL.md) and checks the
+optimizer's execution from the input arena to the returned cursor.
 
 ## Reproduce
 
@@ -22,14 +23,24 @@ The last target includes the execution suite. The first three commands
 can be run separately. The custom target performs the ordinary
 specialization first, then checks the producer executions. Only a
 successful second check certifies those executions. A large input can
-exceed the proof search bounds even when ordinary specialization succeeds.
+exceed the optimizer's proof search bounds even when ordinary
+specialization succeeds.
 
 For the generated proofs, open `out/stack/execution/src/` or
 `out/stack/custom/execution/src/`. The rechecker uses a fresh cache,
 runs both AnTT kernels and checks the dependency lists of named
 conclusions. It enables the natural, character and string extensions.
 
-## Universal execution theorem
+## Two ways to establish execution
+
+[ImportTotal.import-all](src/ImportTotal.antt) constructs a path for the
+importer by induction on the admitted program. Its caller allowance is
+twice the event length plus five. Each generated `structural` theorem
+starts from the MIR table and its admission facts. `ImportTotal.pipeline`
+uses the structural proof for import and bounded search for optimization.
+The standard fixtures retain independent bounded replays of import.
+
+### Proof-producing search
 
 [MIRExec.run](src/MIRExec.antt) is a proof-producing evaluator. It takes
 the actual function table F, evidence for the function prologues, a
@@ -62,15 +73,15 @@ Supported operations include word moves, checked Rattle binary
 operations, Boolean branches on local 3, structured loops and exits,
 indexed loads and stores through pointer 0, direct calls and returns.
 Unsupported syntax, missing callees, invalid accesses, failed checks and
-exhausted proof bounds yield refusal. The examples use height 24,000 and
-24 additional callers. These are proof search settings, separate from
+exhausted proof bounds yield refusal. The default search uses height
+24,000 and 24 additional callers. These are proof search settings, separate from
 the optimizer's loop trial budget.
 
 ## What connects the two executions
 
-For a successful candidate, the checker compares every output cell,
-requires a nonempty suffix of the upper half of the 65,536-word arena
-and proves the corresponding read on Rattle memory. If v is the return
+For bounded search, the checker compares every output cell. The
+structural importer proves the same suffix by induction on the writes.
+Both prove the corresponding read on Rattle memory. If v is the return
 word and z the final block, the observation is
 
 ```text
@@ -95,12 +106,13 @@ by the export step.
 
 | Generated module | What the kernels execute or check |
 |---|---|
-| Bootstrap | The seed importer processes its own table. Its rebuilt copy reproduces the same 1,713 words. |
+| Bootstrap | The seed and rebuilt tables equal the full table used by the structural proof. Both reproduce the same 1,713 words. |
 | RunAnalyzer | The copy imports the original analyzer. That analyzer transforms its own 2,717 words. |
-| RunImporter | The copy imports its own table and the rebuilt analyzer optimizes it. |
+| RunImporter | The copy imports its own table and the rebuilt analyzer optimizes it. `generated` transfers successful import to that returned table for all fitting admitted inputs. |
 | Repeat | The optimized importer still recovers the analyzer's exact input image. |
 | RunClient, RunRecursive, RunOperators | Both producers run on the relocated client, recursive client and 16-handler fixture. Each proof includes the restored output. |
 | Fallback | With zero loop trials the optimizer returns the complete original operator fixture, including its loop. |
+| Deep | A 14-level conditional succeeds structurally and by replay with 40 additional callers. Search with 24 refuses. |
 | Negative | Zero caller allowance, insufficient height and a corrupted expected result cannot certify the proposed outputs. |
 
 Two direct routine proofs complement replay. [MIRPush](src/MIRPush.antt)
@@ -152,11 +164,9 @@ address and start directly at function 0. With the wrapper present,
 optimized program, and `AnalyzerTest.original` maps each returning replay
 back. These two transfer lemmas allow arbitrary starting memory.
 
-**Proof boundary.** The execution theorem is universal for successful
-derivations. The checks construct those derivations for concrete
-programs. A proof that every fitting admitted input succeeds within
-derived bounds and implements the reference algorithm without a
-per-output check remains open. The next native proof must transport
+**Proof boundary.** Successful import follows for every fitting admitted
+table. For the optimizer, deriving successful execution and agreement
+from input bounds alone remains open. The next native proof must transport
 the paths to the loaded arena and account for the wrapper's initialization,
 comparisons and exits. [AnalyzerRuns](native/AnalyzerRuns.antt) still
 requires source launch safety. An observed Linux status of zero is a

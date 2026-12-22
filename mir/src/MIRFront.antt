@@ -8,7 +8,7 @@ from Mixer.StageProgram use Module, compiled
 from Mixer.Words use Code, Same, link, op, end, leave, branch, while, imm
 from Prim.Native.Nat use ℕ, zero, suc, ◌-◌
 from RattleLanguage.Options use bind
-from RattleLanguage.Syntax use Function, Body, BinaryOp, Statement, seq, skip,
+from RattleLanguage.Syntax use Function, Body, Operand, BinaryOp, Statement, seq, skip,
     assign, binary, operand, load, store, copy, constant, call, function, return, exit,
     block, loop, add, sub, mul, shr, wrapping, rem, strict, bit_and, bit_xor, lt, le, eq, ne
 from RattleMachine.Machine use State, Steps
@@ -17,22 +17,43 @@ from native.Bool use eqb
 from std.Bool use cond, true
 from std.List use List, [], ◌∷◌
 from std.Option use Option, some, none
-from std.Path use ◌≡◌
+from std.Path use refl, ◌≡◌
 
-abbrev test : BinaryOp → Option ℕ
-test lt = some 12
-test le = some 13
-test eq = some 14
-test ne = some 15
+-- Record the values inserted into slots that have no corresponding
+-- MIR operand. These witnesses are built by construction. There is no
+-- additional admission test and the public result remains Option Code.
+abbrev pub Defaults : ℕ → ℕ → Operand → Type 0
+Defaults n d b = (n ≡ 0 → b ≡ imm 0) × (n ≡ 8 → b ≡ imm 0) ×
+    (n ≡ 9 → d ≡ 1) × (n ≡ 11 → (d ≡ 1) × (b ≡ imm 0))
+
+abbrev pub Canonical : Code → Type 0
+Canonical end = Unit
+Canonical leave = Unit
+Canonical (op n d _ b _ k) = Defaults n d b × Canonical k
+Canonical (branch _ _ _ x y k) = Canonical x × Canonical y × Canonical k
+Canonical (while _ _ _ x k) = Canonical x × Canonical k
+
+abbrev Binary : Type 0
+Binary = (n : ℕ) × ((d : ℕ) → (b : Operand) → Defaults n d b)
+
+abbrev ordinary : (n : ℕ) → (n ≡ 0 → ⊥) → (n ≡ 8 → ⊥) → (n ≡ 9 → ⊥) → (n ≡ 11 → ⊥) → Option Binary
+ordinary n a b c e = some (n, λ d y.
+    (λ h. absurd (a h), λ h. absurd (b h), λ h. absurd (c h), λ h. absurd (e h)))
+
+abbrev test : BinaryOp → Option Binary
+test lt = ordinary 12 omega omega omega omega
+test le = ordinary 13 omega omega omega omega
+test eq = ordinary 14 omega omega omega omega
+test ne = ordinary 15 omega omega omega omega
 test _ = none
 
-abbrev alu : BinaryOp → Option ℕ
-alu (add wrapping) = some 1
-alu (sub wrapping) = some 2
-alu (mul wrapping) = some 3
-alu bit_and = some 5
-alu bit_xor = some 6
-alu (shr wrapping) = some 7
+abbrev alu : BinaryOp → Option Binary
+alu (add wrapping) = ordinary 1 omega omega omega omega
+alu (sub wrapping) = ordinary 2 omega omega omega omega
+alu (mul wrapping) = ordinary 3 omega omega omega omega
+alu bit_and = ordinary 5 omega omega omega omega
+alu bit_xor = ordinary 6 omega omega omega omega
+alu (shr wrapping) = ordinary 7 omega omega omega omega
 alu _ = none
 
 abbrev mask : ℕ → Option ℕ
@@ -40,31 +61,41 @@ mask n = cond (eqb n 255) (some 0) (cond (eqb n 65535) (some 1) none)
 
 -- Recognize multi-statement macros before their individual assignments.
 -- Recompilation checks every elided scratch register, place, type and guard.
-abbrev pub body : Body → Option Code
-body skip = some end
-body (seq (return a) skip) = some (op 11 1 a (imm 0) 0 end)
-body (seq (exit (suc zero)) skip) = some leave
-body (seq (block (seq (loop (seq (assign _ (binary o _ a b))
+abbrev pub recognize : Body → Option ((c : Code) × Canonical c)
+recognize skip = some (end, tt)
+recognize (seq (return a) skip) =
+    some (op 11 1 a (imm 0) 0 end, ((λ h. absurd omega, λ h. absurd omega, λ h. absurd omega, λ _. (refl, refl)), tt))
+recognize (seq (exit (suc zero)) skip) = some (leave, tt)
+recognize (seq (block (seq (loop (seq (assign _ (binary o _ a b))
     (seq (Statement.cond _ x (seq (exit _) skip)) skip))) skip)) p) =
-    bind (test o) λ t. bind (body x) λ u. bind (body p) λ k. some (while t a b u k)
-body (seq (assign _ (binary bit_and _ a (constant _ n))) (seq (assign d (load _)) p)) =
-    bind (mask n) λ f. bind (body p) λ k. some (op 8 d a (imm 0) f k)
-body (seq (assign _ (binary bit_and _ a (constant _ n))) (seq (store _ b) p)) =
-    bind (mask n) λ f. bind (body p) λ k. some (op 9 1 a b f k)
-body (seq (assign _ (binary eq _ _ _)) (seq (Statement.cond _ _
+    bind (test o) λ t. bind (recognize x) λ u. bind (recognize p) λ k. some (while t.0 a b u.0 k.0, (u.1, k.1))
+recognize (seq (assign _ (binary bit_and _ a (constant _ n))) (seq (assign d (load _)) p)) =
+    bind (mask n) λ f. bind (recognize p) λ k.
+      some (op 8 d a (imm 0) f k.0, ((λ h. absurd omega, λ _. refl, λ h. absurd omega, λ h. absurd omega), k.1))
+recognize (seq (assign _ (binary bit_and _ a (constant _ n))) (seq (store _ b) p)) =
+    bind (mask n) λ f. bind (recognize p) λ k.
+      some (op 9 1 a b f k.0, ((λ h. absurd omega, λ h. absurd omega, λ _. refl, λ h. absurd omega), k.1))
+recognize (seq (assign _ (binary eq _ _ _)) (seq (Statement.cond _ _
     (seq (assign d (binary (rem strict) _ a b)) skip)) p)) =
-    bind (body p) λ k. some (op 4 d a b 0 k)
-body (seq (assign _ (binary o _ a b)) (seq (Statement.cond _ x y) p)) =
-    bind (test o) λ t. bind (body x) λ u. bind (body y) λ v. bind (body p) λ k.
-      some (branch t a b u v k)
-body (seq (assign d (binary o _ a b)) p) =
-    bind (body p) λ k. elim (test o) [
-      some t ↦ some (op t 1 a b 0 k)
-    | none ↦ bind (alu o) λ n. some (op n d a b 0 k) ]
-body (seq (assign d (operand a)) p) = bind (body p) λ k. some (op 0 d a (imm 0) 0 k)
-body (seq (call d (function j []) [ copy zero, a, b ]) p) =
-    bind (body p) λ k. some (op 10 d a b j k)
-body _ = none
+    bind (recognize p) λ k.
+      some (op 4 d a b 0 k.0, ((λ h. absurd omega, λ h. absurd omega, λ h. absurd omega, λ h. absurd omega), k.1))
+recognize (seq (assign _ (binary o _ a b)) (seq (Statement.cond _ x y) p)) =
+    bind (test o) λ t. bind (recognize x) λ u. bind (recognize y) λ v. bind (recognize p) λ k.
+      some (branch t.0 a b u.0 v.0 k.0, (u.1, v.1, k.1))
+recognize (seq (assign d (binary o _ a b)) p) =
+    bind (recognize p) λ k. elim (test o) [
+      some t ↦ some (op t.0 1 a b 0 k.0, (t.1 1 b, k.1))
+    | none ↦ bind (alu o) λ n. some (op n.0 d a b 0 k.0, (n.1 d b, k.1)) ]
+recognize (seq (assign d (operand a)) p) =
+    bind (recognize p) λ k.
+      some (op 0 d a (imm 0) 0 k.0, ((λ _. refl, λ h. absurd omega, λ h. absurd omega, λ h. absurd omega), k.1))
+recognize (seq (call d (function j []) [ copy zero, a, b ]) p) =
+    bind (recognize p) λ k.
+      some (op 10 d a b j k.0, ((λ h. absurd omega, λ h. absurd omega, λ h. absurd omega, λ h. absurd omega), k.1))
+recognize _ = none
+
+abbrev pub body : Body → Option Code
+body b = bind (recognize b) λ c. some c.0
 
 abbrev pub recover : List Function → Option Module
 recover [] = some []
