@@ -1,0 +1,79 @@
+-- Public contracts in terms of actual contiguous codec slices. No
+-- intermediate offsets, predicted results or execution fuel required.
+use Mixer.TransferCompare as Compare
+use Mixer.TransferReference as Ref
+use Mixer.TransferStep as Step
+from Mixer.TransferCode use Linked
+from Mixer.TransferSpec use step, Post, Dest
+from Mixer.TransferArg use Input, Valid
+from Mixer.AIState use Env, set
+from Mixer.AIAnalyze use Solver
+from Mixer.FrameOps use Checked, check
+from Mixer.FrameArena use Arena
+from Mixer.MIRBalance use Span
+from Mixer.ReflectCodec use field, Stream, operand
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, Operand, copy, constant
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev pub instruction : ℕ → ℕ → Operand → Operand → ℕ → Stream
+instruction t d a b f = field t ∷ field d ∷ operand a (operand b (field f ∷ 3 ∷ []))
+
+abbrev pub predicate : ℕ → Operand → Operand → Stream
+predicate t a b = field t ∷ operand a (operand b [])
+
+mod _ {o : Arena} {j i : ℕ} where
+  split : (a : Operand) (s : Stream) → Span o j (operand a s) i →
+      (k : ℕ) × (j < k) × Span o j (operand a []) k × Span o k s i
+  split (copy _) s h = (suc (suc j), omega, (h.0, (h.1.0, refl)), h.1.1)
+  split (constant _ _) s h = (suc (suc (suc j)), omega, (h.0, (h.1.0, (h.1.1.0, refl))), h.1.1.1)
+
+pub record Result (fs : List Function) (o : Arena) (s j i : ℕ) (xs : Env)
+      (t d : ℕ) (a b : Operand) (f : ℕ) : Type 1 where
+  pub run : Checked fs 2 o 8 i s (Post o s (suc j) (step xs t d a b))
+  pub progress : suc j < i
+  pub clean : Ref.Clean (step xs t d a b)
+  pub reference : (solver : Solver) (budget : ℕ) →
+      Ref.reference solver budget xs d a b f t ≡ some (step xs t d a b)
+
+abbrev pub Transfer : List Function → ℕ → ℕ → Operand → Operand → ℕ → Type 1
+Transfer fs t d a b f = (o : Arena) (s j i : ℕ) (xs : Env) → Input o s xs → Ref.Clean (some xs) →
+    i ≤ 16000 → Span o j (instruction t d a b f) i → Result fs o s j i xs t d a b f
+
+abbrev pub Test : List Function → ℕ → Operand → Operand → Type 1
+Test fs t a b = (o : Arena) (s j i : ℕ) (xs : Env) → Input o s xs → Ref.Clean (some xs) →
+    i ≤ 16000 → Span o j (predicate t a b) i →
+    Checked fs 1 o 9 i s (Compare.Compared o s xs (Compare.fact xs t a b)) ×
+      Ref.Clean (some (set xs 3 (Compare.fact xs t a b)))
+
+mod _ {fs : List Function} (link : Linked fs) where
+  pub transfer : (t d : ℕ) (a b : Operand) (f : ℕ) → t < 16 → Dest d →
+      (12 ≤ t → d ≡ 1) → Valid a → Valid b → Transfer fs t d a b f
+  transfer t d a b f tag dest dummy va vb o s j i xs input clean hi span =
+      let ha = split {o = o} {j = suc (suc j)} {i = i} a (operand b (field f ∷ 3 ∷ [])) span.1.1 in
+      let hb = split {o = o} {j = ha.0} {i = i} b (field f ∷ 3 ∷ []) ha.3 in
+      let len = hb.3.1.1 in let lo = ha.1 in let next = hb.1 in
+      let pos : suc j + 1 ≡ suc (suc j) = omega in
+      let action : Step.Action o (suc j) ha.0 hb.0 t d a b = record {
+          tag = span.0; dest = rw pos span.1.0; high = tag; target = dest; dummy = dummy;
+          first = record { valid = va; span = rw pos ha.2; hi = omega };
+          second = record { valid = vb; span = hb.2; hi = omega } } in
+      let e : i ≡ hb.0 + 2 = omega in
+      record { run = rw e (check {j = 8} {d = hb.0 + 2} {s = s}
+                (Step.run link input (suc j) ha.0 hb.0 t d a b action));
+          progress = omega; clean = Ref.preserves xs clean t d dest.scratch a b;
+          reference = λ solver budget. Ref.agrees solver budget xs input.rep.1.0 clean d a b f t tag }
+
+  pub compare : (t : ℕ) (a b : Operand) → 12 ≤ t → t < 16 → Valid a → Valid b → Test fs t a b
+  compare t a b low high va vb o s j i xs input clean hi span =
+      let ha = split {o = o} {j = suc j} {i = i} a (operand b []) span.1 in
+      let hb = split {o = o} {j = ha.0} {i = i} b [] ha.3 in
+      let len = hb.3 in let next = hb.1 in
+      let head : Compare.Header o (suc j) t = record { low = low; high = high;
+          direct = λ _. span.0; standalone = λ e. absurd (omega (span.0)) } in
+      (check {j = 9} {d = i} {s = s} (Compare.compare link input 0 a b (suc j) ha.0 i t
+          (record { valid = va; span = ha.2; hi = omega })
+          (record { valid = vb; span = ha.3; hi = hi }) head),
+       Ref.change xs clean 3 (λ e. absurd omega) (Compare.fact xs t a b))

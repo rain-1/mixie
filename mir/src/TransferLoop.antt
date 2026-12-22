@@ -1,0 +1,78 @@
+-- Continuation at the top of walk's actual MIR loop.
+use Mixer.FrameRules as R
+use Mixer.MIREmit as Emit
+use Mixer.MIRSkip as Skip
+from Mixer.TransferCode use Linked, advance, left
+from Mixer.StageWords use produce
+from Mixer.Words use make, op, branch, while, imm, end
+from Mixer.StageRules use K
+use Mixer.StageRules as Rules
+from Mixer.StageAddress use pointer
+from Mixer.FrameArena use Arena, get
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, copy, Body, seq, skip, local_types, Ty, block, loop
+from RattleDenotation.Expressions use Locals
+from native.List use get_elem?
+from std.List use List
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev pub walk : Function
+walk = make 8 (produce (op 8 5 (imm 16390) (imm 0) 1 (branch 14 (copy 5) (imm 0) (op 9 1 (imm 16387) (imm
+    1) 1 (op 11 1 (imm 0) (imm 0) 0 end)) end (op 2 5 (copy 5) (imm 1) 0 (op 9 1 (imm 16390) (copy 5) 1
+    (branch 12 (imm 32512) (copy 2) (op 9 1 (imm 16387) (imm 1) 1 (op 11 1 (imm 0) (imm 0) 0 end)) end
+    (while 12 (imm 0) (copy 1) (op 8 6 (copy 2) (imm 0) 1 (branch 14 (copy 6) (imm 0) (op 10 7 (copy 1)
+    (imm 1) 2 (op 10 8 (copy 1) (copy 7) 1 (op 11 1 (copy 7) (imm 0) 0 end))) end (op 8 9 (copy 1) (imm 0)
+    1 (branch 14 (copy 9) (imm 3) (op 10 10 (copy 1) (copy 2) 8 (op 2 10 (copy 10) (imm 1) 0 (op 10 8
+    (copy 1) (copy 10) 1 (op 0 1 (copy 10) (imm 0) 0 end)))) (branch 14 (copy 9) (imm 1) (op 10 1 (copy 1)
+    (copy 2) 10 (branch 13 (imm 32768) (copy 1) (op 2 11 (copy 1) (imm 32768) 0 (op 10 7 (copy 11) (imm 1)
+    2 (op 11 1 (copy 7) (imm 0) 0 end))) end end)) (branch 14 (copy 9) (imm 4) (op 10 1 (copy 1) (copy 2)
+    11 end) (branch 14 (copy 9) (imm 2) (op 9 1 (copy 2) (imm 0) 1 end) end (op 2 7 (copy 1) (imm 1) 0 (op
+    10 8 (copy 1) (copy 7) 1 (op 11 1 (copy 7) (imm 0) 0 end)))) end) end) (op 8 12 (imm 16387) (imm 0) 1
+    (branch 15 (copy 12) (imm 0) (op 11 1 (imm 0) (imm 0) 0 end) end end)))))) (op 9 1 (imm 16387) (imm 1)
+    1 (op 11 1 (imm 0) (imm 0) 0 end)))))))))
+
+pub record Table (fs : List Function) : Type 0 where
+  pub transfer : Linked fs
+  pub emit : get_elem? fs 1 ≡ some Emit.code
+  pub skip-tree : get_elem? fs 2 ≡ some Skip.code
+  pub loop-code : get_elem? fs 12 ≡ some walk
+
+abbrev pub ts : List Ty
+ts = local_types walk
+
+abbrev inside : Body → Body
+inside (seq (block (seq (loop b) skip)) _) = b
+inside _ = skip
+
+abbrev pub body : Body
+body = inside (advance 9 walk.body)
+
+abbrev pub tail : Body
+tail = advance 10 walk.body
+
+abbrev pub cycle : K
+cycle = R.cycle ts body tail Rules.end
+
+abbrev pub cases : Body
+cases = left (advance 1 body)
+
+abbrev pub next : K
+next = Rules.more ts skip cycle
+
+abbrev pub check : Body
+check = advance 8 cases
+
+abbrev pub Live : Locals → ℕ → ℕ → Type 0
+Live l s i = (l 0 ≡ some (pointer 65536)) × Rules.Reads l (copy 1) i × Rules.Reads l (copy 2) s
+
+pub record Room (m : Arena) (j i p : ℕ) : Type 0 where
+  pub low : j < i
+  pub high : i ≤ 16000
+  pub space : 32768 + (i - j) ≤ p
+  pub cap : p ≤ 65536
+  pub cursor : get m 16384 ≡ p
+  pub clean : get m 16387 ≡ 0
+
+pub unroll : advance 9 walk.body ≡ seq (block (seq (loop body) skip)) tail
+unroll = refl

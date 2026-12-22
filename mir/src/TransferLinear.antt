@@ -1,0 +1,110 @@
+-- Slice decomposition and composition of the postcondition for any
+-- sequence of packed operations, including a return with dead suffix.
+from Mixer.TransferWalk use Advanced
+from Mixer.TransferLoop use Room
+from Mixer.TransferFrame use Base
+from Mixer.TransferSpec use step
+from Mixer.TransferTotal use instruction
+from Mixer.FrameArena use Arena, get
+from Mixer.AIState use State
+from Mixer.MIRBalance use Span
+from Mixer.Words use Code, op, end
+use Mixer.ReflectCodec as F
+from Mixer.ReflectCodec use Stream, emit, field, operand
+from Prim.Native.Nat use ℕ, suc, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Operand, copy, constant
+from native.Bool use ltb
+from std.List use [], ◌∷◌
+from std.Bool use Bool, true, false
+from std.Option use some
+from std.Path use refl, ap, subst, sym, ◌≡◌, ◌∙◌
+
+abbrev pub Linear : Code → Type 0
+Linear end = Unit
+Linear (op _ _ _ _ _ c) = Linear c
+Linear _ = ⊥
+
+abbrev pub out : Code → State → State
+out (op t d a b f k) (some xs) = out k (step xs t d a b)
+out _ u = u
+
+abbrev append : Stream → Stream → Stream
+append [] s = s
+append (x ∷ xs) s = x ∷ append xs s
+
+join : (m : Arena) (s t : Stream) (j k i : ℕ) →
+    Span m j s k → Span m k t i → Span m j (append s t) i
+join _ [] t j k i h v = rw h v
+join m (_ ∷ s) t j k i h v = (h.0, join m s t (suc j) k i h.1 v)
+
+flatten : (c : Code) → Linear c → (s t : Stream) → append (emit c s) t ≡ emit c (append s t)
+flatten end _ s t = refl
+flatten (op n d (copy a) (copy b) f c) lin s t =
+    flatten c lin (F.field n ∷ F.field d ∷ F.operand (copy a) (F.operand (copy b) (F.field f ∷ 3 ∷ s))) t
+flatten (op n d (copy a) (constant tz b) f c) lin s t =
+    flatten c lin (F.field n ∷ F.field d ∷ F.operand (copy a) (F.operand (constant tz b) (F.field f ∷ 3 ∷ s))) t
+flatten (op n d (constant ty a) (copy b) f c) lin s t =
+    flatten c lin (F.field n ∷ F.field d ∷ F.operand (constant ty a) (F.operand (copy b) (F.field f ∷ 3 ∷ s))) t
+flatten (op n d (constant ty a) (constant tz b) f c) lin s t =
+    flatten c lin (F.field n ∷ F.field d ∷ F.operand (constant ty a) (F.operand (constant tz b) (F.field f ∷ 3 ∷ s))) t
+flatten _ bad _ _ = absurd bad
+
+mod _ (m : Arena) (i : ℕ) where
+  take : (xs s : Stream) (j : ℕ) → Span m j (append xs s) i →
+      (k : ℕ) × (j ≤ k) × Span m j xs k × Span m k s i
+  take [] _ j h = (j, omega, refl, h)
+  take (_ ∷ xs) s j h =
+      let u = take xs s (suc j) h.1 in (u.0, omega (u.1), (h.0, u.2), u.3)
+
+  header : (t d : ℕ) (a b : Operand) (f : ℕ) (s : Stream) →
+      append (instruction t d a b f) s ≡
+          field t ∷ field d ∷ operand a (operand b (field f ∷ 3 ∷ s))
+  header _ _ (copy _) (copy _) _ _ = refl
+  header _ _ (copy _) (constant _ _) _ _ = refl
+  header _ _ (constant _ _) (copy _) _ _ = refl
+  header _ _ (constant _ _) (constant _ _) _ _ = refl
+
+  pub cut : (c : Code) → Linear c → (s : Stream) (j : ℕ) → Span m j (emit c s) i →
+      (k : ℕ) × (j < k) × Span m j (emit c []) k × Span m k s i
+  cut end _ s j h = (suc j, omega, (h.0, refl), h.1)
+  cut (op t d a b f c) lin s j h =
+      let u = cut c lin (F.field t ∷ F.field d ∷ F.operand a (F.operand b (F.field f ∷ 3 ∷ s))) j h in
+      let v = take (instruction t d a b f) s u.0 (subst (λ xs. Span m u.0 xs i) (sym (header t d a b f s)) u.3) in
+      (v.0, omega (u.1, v.1), rw (← flatten c lin [] (instruction t d a b f)) (join m (emit c []) (instruction t d a b f) j u.0 v.0 u.2 v.2), v.3)
+  cut _ bad _ _ _ = absurd bad
+
+  pub tag : (t d : ℕ) (a b : Operand) (f j : ℕ) →
+      Span m j (instruction t d a b f) i → (j < i) × (get m i ≡ 3)
+  tag _ _ (copy _) (copy _) _ j h =
+      let u = h.1.1.1.1.1.1.1 in (omega (u.1), rw (← u.1) u.0)
+  tag _ _ (copy _) (constant _ _) _ j h =
+      let u = h.1.1.1.1.1.1.1.1 in (omega (u.1), rw (← u.1) u.0)
+  tag _ _ (constant _ _) (copy _) _ j h =
+      let u = h.1.1.1.1.1.1.1.1 in (omega (u.1), rw (← u.1) u.0)
+  tag _ _ (constant _ _) (constant _ _) _ j h =
+      let u = h.1.1.1.1.1.1.1.1.1 in (omega (u.1), rw (← u.1) u.0)
+
+mod _ (o m z : Arena) (s j k i p : ℕ) (x y : State) (base : Base s)
+      (room : Room o j i p) (a : j < k) (b : k < i)
+      (first : Advanced o s k i p x m) (last : Advanced m s j k (p - (i - k)) y z) where
+  copied : (u : ℕ) → u < i - j → get z (p - 1 - u) ≡ get o (i - u)
+  copied u hi = split (ltb u (i - k)) refl
+    where
+      split : (v : Bool) → ltb u (i - k) ≡ v → get z (p - 1 - u) ≡ get o (i - u)
+      split true e =
+          let lo = base.1 in let space = room.space in let small : u < i - k = grind_qf in
+          last.outside _ (λ q. absurd omega) (λ q. absurd omega)
+             (λ g h. absurd omega) (λ g h. absurd omega) ∙ first.copied u small
+      split false e =
+          let lo = base.0 in let space = room.space in let top = room.high in
+          let r : i - k ≤ u = grind_qf in let v = u - (i - k) in
+          ap (get z) (let e : p - 1 - u ≡ p - (i - k) - 1 - v = omega in e) ∙ last.copied v omega ∙
+          ap (get m) omega ∙ first.outside (i - u) (λ q. absurd omega) (λ q. absurd omega)
+            (λ g h. absurd omega) (λ g h. absurd omega)
+
+  pub compose : Advanced o s j i p y z
+  compose = record { state = last.state; clean = last.clean; error = last.error;
+      cursor = last.cursor ∙ omega; copied = copied;
+      outside = λ u ne ok away safe.
+         last.outside u ne ok away (λ g h. safe omega omega) ∙
+         first.outside u ne ok away (λ g h. safe omega omega) }

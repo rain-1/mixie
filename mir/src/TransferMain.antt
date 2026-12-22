@@ -1,0 +1,85 @@
+-- Entry point and per-function invariant for linear modules.
+use Mixer.FrameRules as R
+use Mixer.FrameOps as O
+use Mixer.TransferLoop as Loop
+use Mixer.TransferLinear as L
+from Mixer.TransferCode use advance
+from Mixer.TransferImage use Intact
+from Mixer.StageProgram use Module
+from Mixer.StageWords use produce
+from Mixer.Words use make, op, branch, while, imm, end
+from Mixer.StageRules use K
+use Mixer.StageRules as Rules
+from Mixer.StageAddress use pointer
+from Mixer.ReflectCodec use field, pack, Stream, emit
+from Mixer.MIRBalance use Span
+from Mixer.FrameArena use Arena, get
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, copy, Body, seq, skip, local_types, Ty, block, loop
+from RattleDenotation.Expressions use Locals
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev pub main : Function
+main = make 4 (produce (branch 12 (imm 16000) (copy 1) (op 11 1 (imm 0) (imm 0) 0 end) end (branch 12 (imm
+    16) (copy 2) (op 11 1 (imm 0) (imm 0) 0 end) end (op 9 1 (imm 16384) (imm 65536) 1 (op 9 1 (imm 16385)
+    (copy 2) 1 (op 9 1 (imm 16387) (imm 0) 1 (op 9 1 (imm 16388) (imm 0) 1 (op 9 1 (imm 16389) (imm 0) 1
+    (op 9 1 (imm 16390) (imm 65536) 1 (while 12 (imm 0) (copy 1) (op 2 5 (copy 1) (imm 2) 0 (op 10 6 (copy
+    1) (copy 5) 1 (op 10 6 (imm 16400) (imm 0) 3 (op 10 1 (copy 5) (imm 16400) 12 (op 8 7 (imm 16387) (imm
+    0) 1 (branch 15 (copy 7) (imm 0) (op 11 1 (imm 0) (imm 0) 0 end) end end)))))) (op 8 8 (imm 16384)
+    (imm 0) 1 (op 11 1 (copy 8) (imm 0) 0 end))))))))))))
+
+pub record Table (fs : List Function) : Type 1 where
+  pub walk : Loop.Table fs
+  pub frames : O.Verified fs
+  pub entry : get_elem? fs 0 ≡ some main
+
+abbrev pub ts : List Ty
+ts = local_types main
+
+abbrev inside : Body → Body
+inside (seq (block (seq (loop b) skip)) _) = b
+inside _ = skip
+
+abbrev pub body : Body
+body = inside (advance 16 main.body)
+
+abbrev pub tail : Body
+tail = advance 17 main.body
+
+abbrev pub cycle : K
+cycle = R.cycle ts body tail Rules.end
+
+abbrev pub Live : Locals → ℕ → Type 0
+Live l i = (l 0 ≡ some (pointer 65536)) × Rules.Reads l (copy 1) i
+
+abbrev pub Linear : Module → Type 0
+Linear [] = Unit
+Linear ((_, c) ∷ ps) = L.Linear c × Linear ps
+
+abbrev pub Layout : Arena → Module → ℕ → Type 0
+Layout o [] i = i ≡ 0
+Layout o ((_, c) ∷ ps) i = (j : ℕ) × (k : ℕ) × Layout o ps j × (j < k) ×
+    Span o j (emit c []) k × (k + 2 ≡ i)
+
+pub layout : (o : Arena) (n : ℕ) (ps : Module) → Linear ps → (s : Stream) → Span o 0 (pack ps s) n →
+    (i : ℕ) × Layout o ps i × Span o i s n
+layout o n [] _ s h = (0, refl, h)
+layout o n ((r, c) ∷ ps) lin s h =
+    let v = layout o n ps lin.1 (emit c (field r ∷ 5 ∷ s)) h in
+    let u = L.cut o n c lin.0 (field r ∷ 5 ∷ s) v.0 v.2 in
+    (suc (suc u.0), (v.0, u.0, v.1, u.1, u.2, omega), u.3.1.1)
+
+abbrev pub start : ℕ → ℕ
+start n = 65536 - n
+
+pub record Work (o m : Arena) (n i : ℕ) : Type 0 where
+  pub small : n ≤ 16000
+  pub high : i ≤ n
+  pub tape : Intact o m
+  pub cursor : get m 16384 ≡ start n + i
+  pub error : get m 16387 ≡ 0
+  pub quota : i ≤ get m 16390
+  pub copied : (u : ℕ) → i ≤ u → u < n → get m (start n + u) ≡ get o (suc u)

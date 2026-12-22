@@ -1,0 +1,110 @@
+-- Arbitrarily long straight-line blocks execute through the real
+-- traversal, including its quota, frame guard and error checks.
+use Mixer.FrameRules as R
+use Mixer.FrameOps as O
+use Mixer.StageScalar as U
+use Mixer.TransferEnd as End
+use Mixer.TransferWalk as Walk
+use Mixer.TransferLinear as L
+use Mixer.TransferAdmission as A
+use Mixer.TransferTotal as T
+use Mixer.TransferImage as I
+from Mixer.TransferLoop use Table, Room, Live, ts, body, cycle, walk, tail
+from Mixer.TransferFrame use Base
+from Mixer.TransferSpec use step
+from Mixer.TransferCalls use fetch
+from Mixer.StageBytes use Word
+from Mixer.TransferCode use advance
+from Mixer.TransferReference use Clean
+from Mixer.AIState use State
+from Mixer.FrameArena use Arena, get, put, here, other
+from Mixer.FrameRep use Rep, transport
+from Mixer.MIRBalance use Span
+from Mixer.MIRPrior use minus
+from Mixer.ReflectCodec use emit
+from Mixer.Arena use num
+from Mixer.StageRules use end
+from Mixer.Words use word, Code, op
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function
+from RattleDenotation.Expressions use Locals
+from native.Bool use eqb, ltb
+from std.List use List, []
+from std.Option use some, none
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+mod _ {fs : List Function} (table : Table fs) (s : ℕ) (base : Base s) where
+  pub loop : (c : Code) → L.Linear c → A.Body fs c →
+      (o : Arena) (j i p : ℕ) → Room o j i p → Span o j (emit c []) i →
+      (u : State) → Rep o s u → Clean u → (l : Locals) → Live l s i →
+      R.Goal fs 3 o ts body l cycle (End.Done o s j i p (L.out c u))
+  loop Code.end lin all o j i p room span none state clean l live =
+      End.dead table o s j i p base room Code.end span state l live
+  loop Code.end lin all o j i p room span (some xs) state clean l live =
+      End.stop table o s j i p base room xs (rw (← span.1) span.0) span.1 state clean l live
+  loop (op t d a b f k) lin all o j i p room span none state clean l live =
+      End.dead table o s j i p base room (op t d a b f k) span state l live
+  loop (op t d a b f k) lin all o j i p room span (some xs) state clean l live =
+      let h = L.cut o i k lin (T.instruction t d a b f) j span in
+      let tag = L.tag o i t d a b f h.0 h.3 in let lo = h.1 in let mid = tag.0 in
+      let high = room.high in let space = room.space in let cap = room.cap in
+      let part : Room o h.0 i p = record { low = mid; high = high; space = omega;
+          cap = cap; cursor = room.cursor; clean = room.clean } in
+      let y = step xs t d a b in let low = base.0 in
+      Walk.run table {o = o} {s = s} {xs = xs} (record { base = base; rep = state }) h.0 i p part t d a b f all.0 clean h.3 tag.1 l live
+        λ m progress u regs.
+          let q = p - (i - h.0) in
+          let more : Room m j h.0 q = record { low = lo; high = omega; space = omega; cap = omega;
+              cursor = progress.cursor; clean = progress.error } in
+          let untouched : I.Intact o m = λ v w. progress.outside v (λ e. absurd omega)
+              (λ e. absurd omega) (λ a b. absurd omega) (λ a b. absurd omega) in
+          let rest = I.reuse o m untouched (emit k []) j h.0 omega h.2 in
+          R.promote {Q = End.Done m s j h.0 q (L.out k y)}
+            (loop k lin all.1 m j h.0 q more rest y progress.state progress.clean u regs)
+            (λ z v r. (r.0, L.compose o m z s j h.0 i p y (L.out k y) base room lo mid progress r.1))
+  loop _ bad _ _ _ _ _ _ _ _ _ _ _ _ = absurd bad
+
+  pub record Finished (o : Arena) (j i p q : ℕ) (u : State) (z : Arena) (v : ℕ) : Type 0 where
+    pub index : v ≡ j
+    pub state : Rep z s u
+    pub clean : Clean u
+    pub cursor : get z 16384 ≡ p - (i - j)
+    pub quota : get z 16390 ≡ q - 1
+    pub error : get z 16387 ≡ 0
+    pub copied : (k : ℕ) → k < i - j → get z (p - 1 - k) ≡ get o (i - k)
+    pub outside : (k : ℕ) → ¬ (k ≡ 16384) → ¬ (k ≡ 16386) → ¬ (k ≡ 16390) →
+        (s ≤ k → k < s + 128 → ⊥) → (p - (i - j) ≤ k → k < p → ⊥) → get z k ≡ get o k
+
+  pub run : (c : Code) → L.Linear c → A.Body fs c →
+      (o : Arena) (j i p q : ℕ) → Room o j i p → Span o j (emit c []) i →
+      get o 16390 ≡ q → 1 ≤ q → (u : State) → Rep o s u → Clean u →
+      O.Checked fs 3 o 12 i s (Finished o j i p q (L.out c u))
+  run c lin all o j i p q room span quota pos u state clean =
+      let low = base.0 in let high = base.1 in let hi = room.high in let space = room.space in
+      let w : Word q = rw (← quota) (o.ok 16390 omega) in
+      let wq : Word (q - 1) = omega in let m = put o 16390 (q - 1) wq in
+      let keep = other o 16390 (q - 1) wq in
+      let tape = I.reuse o m (λ v b. keep v (λ e. absurd omega)) (emit c []) j i hi span in
+      let start : Room m j i p = record { low = room.low; high = hi; space = space;
+          cap = room.cap; cursor = keep _ (λ e. absurd omega) ∙ room.cursor;
+          clean = keep _ (λ e. absurd omega) ∙ room.clean } in
+      let rep = transport o m s s u (λ k b. keep _ (λ e. absurd omega)) state in
+      O.check {j = 12} {d = i} {s = s}
+       (R.begin {j = 12} walk i s table.loop-code refl refl refl refl refl omega omega
+        (R.mask 16390 omega refl refl (fetch 16390 q omega refl refl refl quota
+        (R.decide q 0 (eqb q 0) w refl refl refl (U.equal _ _) refl
+         (λ e. absurd grind_qf) (λ _. R.pop {k = end} {r = advance 4 walk.body}
+          (R.calc q 1 (num (q - 1)) word w refl (U.typed _ wq) refl refl (minus q 0 (q - 1) w pos refl) refl
+          (R.mask 16390 omega refl refl (R.write 16390 (q - 1) wq omega refl refl refl
+          (R.decide 32512 s (ltb 32512 s) omega refl refl refl (U.less _ _) refl
+            (λ e. absurd grind_qf) (λ _. R.pop {k = end} {r = advance 9 walk.body}
+             (R.start-loop {b = body} {r = tail}
+             (R.promote {Q = End.Done m s j i p (L.out c u)}
+              (loop c lin all m j i p start tape u rep clean _ (refl, refl, refl))
+              (λ z v r. record { index = r.0; state = r.1.state; clean = r.1.clean;
+                cursor = r.1.cursor; error = r.1.error;
+                quota = r.1.outside 16390 (λ e. absurd omega) (λ e. absurd omega)
+                  (λ a b. absurd omega) (λ a b. absurd omega) ∙ here o 16390 (q - 1) wq;
+                copied = λ k b. r.1.copied k b ∙ keep (i - k) (λ e. absurd omega);
+                outside = λ k a b away region written.
+                  r.1.outside k a b region written ∙ keep k (λ e. absurd omega) })))))))))))))

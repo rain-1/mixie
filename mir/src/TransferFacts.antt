@@ -1,0 +1,122 @@
+-- Correspondence between the analyzer's sticky bit, physical payloads
+-- and the pure predictions used by AIPlan.write.
+from Mixer.TransferArg use bits, keep, Number
+from Mixer.AIState use Const, flag
+from Mixer.AITransfer use combine, result
+from Mixer.FrameRep use Slot, payload
+from Mixer.ReflectCodec use field
+from Mixer.StageMachine use wide
+from Mixer.StageBytes use Word
+from Prim.Native.Nat use ℕ, suc, zero, ◌-◌, ◌+◌, ◌*◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use BinaryOp, add, mul, wrapping, lt, le, eq, ne
+from native.Bool use eqb, leb, ltb, ltb-eq-true_iff
+from std.Bool use Bool, cond, true, false, not
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+abbrev pub op : ℕ → BinaryOp
+op t = cond (eqb t 12) lt (cond (eqb t 13) le (cond (eqb t 14) eq ne))
+
+abbrev pub pair : Option Const → Option Const → ℕ
+pair x y = keep y (keep x 1)
+
+abbrev pub pick : ℕ → ℕ → Bool → ℕ → ℕ
+pick code tag test initial = cond (eqb code tag) (cond test 1 initial) initial
+
+abbrev pub choice : ℕ → ℕ → ℕ → ℕ
+choice code x y = pick code 23 (not (eqb x y))
+    (pick code 22 (eqb x y) (pick code 21 (leb x y) (pick code 20 (ltb x y) 2)))
+
+abbrev pub answer : Option Const → ℕ
+answer none = 0
+answer (some v) = payload v
+
+pub bit : (x : Option Const) → Word (keep x 1)
+bit none = omega
+bit (some _) = omega
+
+pub both : (x y : Option Const) → Word (pair x y)
+both x none = omega
+both x (some _) = bit x
+
+pub move : (i : ℕ) → ¬ (i ≡ 3) → (x : Option Const) → Number x → Slot i x (keep x 1) (bits x)
+move i away none _ = refl
+move i away (some (Const.word v)) _ = (refl, (refl, away))
+move i away (some (flag _)) bad = absurd bad
+
+mod _ (i : ℕ) (away : ¬ (i ≡ 3)) where
+  pub sum : (x y : Option Const) → Number x → Number y →
+      Slot i (combine (add wrapping) x y) (pair x y) (wide (bits x + bits y))
+  sum none none _ _ = refl
+  sum none (some _) _ _ = refl
+  sum (some (flag _)) _ bad _ = absurd bad
+  sum (some (Const.word _)) none _ _ = refl
+  sum (some (Const.word x)) (some (Const.word y)) w _ =
+      rw ((ltb-eq-true_iff x _).1 w) (refl, (refl, away))
+  sum _ (some (flag _)) _ bad = absurd bad
+
+  pub product : (x y : Option Const) → Number x → Number y →
+      Slot i (combine (mul wrapping) x y) (pair x y) (wide (bits x * bits y))
+  product none none _ _ = refl
+  product none (some _) _ _ = refl
+  product (some (flag _)) _ bad _ = absurd bad
+  product (some (Const.word _)) none _ _ = refl
+  product (some (Const.word x)) (some (Const.word y)) w _ =
+      rw ((ltb-eq-true_iff x _).1 w) (refl, (refl, away))
+  product _ (some (flag _)) _ bad = absurd bad
+
+pub sign : (b : Bool) → payload (flag b) ≡ cond b 1 2
+sign true = refl
+sign false = refl
+
+pub remainder : (x : Option Const) → Number x →
+    Slot 3 (combine eq x (some (Const.word 0))) (keep x 1) (cond (eqb (bits x) 0) 1 2)
+remainder none _ = refl
+remainder (some (flag _)) bad = absurd bad
+remainder (some (Const.word v)) w =
+    rw ((ltb-eq-true_iff v _).1 w) (refl, (rw (sign (eqb v 0)) refl, refl))
+
+pub record Decision (x : Option Const) (bit value : ℕ) : Type 0 where
+  pub empty : bit ≡ 0 → x ≡ none
+  pub full : ¬ (bit ≡ 0) → Slot 3 x bit value × (answer x ≡ value)
+
+abbrev defined : (b : Bool) → Decision (some (flag b)) 1 (cond b 1 2)
+defined b = record { empty = λ e. absurd omega;
+    full = λ _. ((refl, (rw (sign b) refl, refl)), sign b) }
+
+abbrev unknown : (v : ℕ) → Decision none 0 v
+unknown v = record { empty = λ _. refl; full = λ h. absurd (h refl) }
+
+mod _ (t : ℕ) (lo : 12 ≤ t) (hi : t < 16) where
+  pub decision : (x y : Option Const) → Number x → Number y →
+      Decision (combine (op t) x y) (pair x y) (choice (field t) (bits x) (bits y))
+  decision none none _ _ = unknown _
+  decision none (some _) _ _ = unknown _
+  decision (some (flag _)) _ bad _ = absurd bad
+  decision (some (Const.word _)) none _ _ = unknown _
+  decision (some (Const.word x)) (some (Const.word y)) w _ =
+      rw ((ltb-eq-true_iff x _).1 w) (split (t - 12) omega)
+    where
+      split : (u : ℕ) → t ≡ u + 12 →
+          Decision (result (op t) x y) 1 (choice (field t) x y)
+      split zero e = rw e (defined (ltb x y))
+      split (suc zero) e = rw e (defined (leb x y))
+      split (suc (suc zero)) e = rw e (defined (eqb x y))
+      split (suc (suc (suc zero))) e = rw e (defined (not (eqb x y)))
+      split (suc (suc (suc (suc _)))) e = absurd omega
+  decision _ (some (flag _)) _ bad = absurd bad
+
+pub answer-word : (t : ℕ) (x y : Option Const) → Word (answer (combine (op t) x y))
+answer-word t (some (Const.word x)) (some (Const.word y)) = test (ltb x 18446744073709551616)
+    (eqb t 12) (eqb t 13) (eqb t 14)
+  where
+    flag-word : (b : Bool) → Word (payload (flag b))
+    flag-word true = omega
+    flag-word false = omega
+    test : (b l m n : Bool) → Word (answer (cond b (result (cond l lt (cond m le (cond n eq ne))) x y) none))
+    test false _ _ _ = omega
+    test true true _ _ = flag-word (ltb x y)
+    test true false true _ = flag-word (leb x y)
+    test true false false true = flag-word (eqb x y)
+    test true false false false = flag-word (not (eqb x y))
+answer-word _ _ _ = omega

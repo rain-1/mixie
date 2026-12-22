@@ -1,0 +1,150 @@
+-- read_arg returns zero for an unknown word and clears a sticky
+-- validity bit. Known operands leave that bit exactly as they found it.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+from Mixer.TransferCode use Linked, read-code, advance, left
+from Mixer.TransferFrame use Base, Same
+from Mixer.AIState use Env, Const, find
+from Mixer.AITransfer use known
+from Mixer.FrameArena use Arena, get, here, other
+from Mixer.FrameRep use Rep, Slot
+from Mixer.MIRBalance use Span
+from Mixer.MIRPrior use minus
+from Mixer.ReflectCodec use operand
+from Mixer.StageBytes use Word
+from Mixer.StageRules use Reads, end, more
+from Mixer.StageAddress use pointer
+from Mixer.Arena use num
+from Mixer.Words use word
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, Operand, copy, constant, Body, local_types, Ty
+from RattleDenotation.Expressions use Locals
+from native.Bool use ltb-eq-true_iff
+from std.List use List, []
+from std.Bool use true, false
+from std.Option use Option, some, none
+from std.Path use ap, refl, ◌≡◌, ◌∙◌
+
+abbrev pub Valid : Operand → Type 0
+Valid (copy i) = (1 ≤ i) × (i < 64) × ¬ (i ≡ 3)
+Valid (constant t n) = (t ≡ word) × Word n
+
+abbrev pub bits : Option Const → ℕ
+bits (some (Const.word v)) = v
+bits _ = 0
+
+abbrev pub keep : Option Const → ℕ → ℕ
+keep (some _) f = f
+keep none _ = 0
+
+abbrev pub Number : Option Const → Type 0
+Number (some (Const.word v)) = Word v
+Number (some (Const.flag _)) = ⊥
+Number none = Unit
+
+pub size : (x : Option Const) → Number x → Word (bits x)
+size none _ = omega
+size (some (Const.word v)) w = w
+size (some (Const.flag _)) bad = absurd bad
+
+pub record Input (o : Arena) (s : ℕ) (xs : Env) : Type 0 where
+  pub base : Base s
+  pub rep : Rep o s (some xs)
+
+pub record Arg (o : Arena) (a : Operand) (j i : ℕ) : Type 0 where
+  pub valid : Valid a
+  pub span : Span o j (operand a []) i
+  pub hi : i ≤ 16000
+
+pub record Acc (o : Arena) (f : ℕ) (m : Arena) : Type 0 where
+  pub same : Same o m
+  pub bit : get m 16386 ≡ f
+
+abbrev pub Answer : Arena → ℕ → Option Const → R.Post
+Answer o f x z v = (v ≡ bits x) × Number x × Acc o (keep x f) z
+
+abbrev ts : List Ty
+ts = local_types read-code
+
+abbrev literal : Body
+literal = advance 8 read-code.body
+
+abbrev local-case : Body
+local-case = left (advance 7 read-code.body)
+
+abbrev take : Body
+take = advance 5 local-case
+
+mod _ (fs : List Function) (link : Linked fs) (o : Arena) (s : ℕ) (xs : Env) (input : Input o s xs)
+      (m : Arena) (f : ℕ) (acc : Acc o f m) (depth : ℕ) where
+  local : (k : ℕ) → 1 ≤ k → k < 64 → ¬ (k ≡ 3) → (x : Option Const) →
+      Slot k x (get m (s + k)) (get m (s + k + 64)) →
+      (l : Locals) → l 0 ≡ some (pointer 65536) → Reads l (copy 8) (s + k) →
+      Reads l (copy 9) (get m (s + k)) →
+      R.Goal fs depth m ts (advance 3 local-case) l (more ts literal end) (Answer o f x)
+  local k a b ne none slot l p addr ok =
+      let lo = input.base.0 in let hi = input.base.1 in
+      R.decide (get m (s + k)) 0 true omega refl ok refl (rw slot refl) refl
+        (λ _. R.mask 16386 omega refl refl (R.write 16386 0 omega omega p refl refl
+          (R.finish 0 omega refl (refl, tt, record {
+              same = λ j away. other m 16386 0 omega j (λ e. absurd omega) ∙ acc.same j away;
+              bit = here m 16386 0 omega }))))
+        (λ e. absurd grind_qf)
+  local k a b ne (some (Const.flag _)) slot l p addr ok = absurd (ne slot.1.1)
+  local k a b ne (some (Const.word x)) slot l p addr ok =
+      let lo = input.base.0 in let hi = input.base.1 in
+      let v = get m (s + k + 64) in let w = m.ok (s + k + 64) omega in
+      let bit = slot.0 in let val = slot.1.0 in
+      R.decide (get m (s + k)) 0 false omega refl ok refl (rw bit refl) refl
+        (λ e. absurd grind_qf) (λ _. R.pop {k = more ts literal end} {r = take}
+          (R.plus (s + k) 64 omega omega refl addr refl
+          (R.mask (s + k + 64) omega refl refl (R.fetch (s + k + 64) omega refl p refl
+          (R.finish v w refl (val, rw (← val) w, acc))))))
+
+  pub read : (a : Operand) (j i : ℕ) → Arg o a j i →
+      R.Entry fs depth m 7 i s (Answer o f (known xs a))
+  read (copy k) j i h =
+      let lo = input.base.0 in let hi = input.base.1 in
+      let e = h.span.1.1 in let top = h.hi in let small = h.valid.1 in
+      let tag : get m i ≡ 6 = acc.same i (λ q. absurd omega) ∙ rw (← e) h.span.1.0 in
+      let val = acc.same (suc j) (λ q. absurd omega) ∙ h.span.0 in
+      let slot = input.rep.1.1 k h.valid.0 small in
+      R.begin {j = 7} read-code i s link.read refl refl refl refl refl omega omega
+        (R.mask i omega refl refl (R.fetch i omega refl refl refl
+        (R.calc i 1 (num (suc j)) word omega refl (U.typed (suc j) omega) refl refl (minus i 0 (suc j) omega omega omega) refl
+        (R.mask (suc j) omega refl refl (R.fetch (suc j) omega refl refl refl
+        (R.calc (get m (suc j)) 8 (num k) word omega refl (U.typed k omega) refl refl
+            (minus (get m (suc j)) 7 k omega omega omega) refl
+        (R.decide (get m i) 6 true omega refl refl refl (rw tag refl) refl
+          (λ _. R.plus s k omega omega refl refl refl
+            (R.mask (s + k) omega refl refl (R.fetch (s + k) omega refl refl refl
+            (local k h.valid.0 small h.valid.2 (find xs k)
+              (rw (acc.same (s + k) (λ q. absurd omega), acc.same (s + k + 64) (λ q. absurd omega)) slot)
+              _ refl refl refl))))
+          (λ q. absurd grind_qf))))))))
+  read (constant t x) j i h =
+      let lo = input.base.0 in let hi = input.base.1 in
+      let e = h.span.1.1.1 in let top = h.hi in let w = h.valid.1 in
+      let tag : get m i ≡ 7 = acc.same i (λ q. absurd omega) ∙ rw (← e) h.span.1.1.0 in
+      let low = acc.same (suc (suc j)) (λ q. absurd omega) ∙ h.span.1.0 in
+      let high = acc.same (suc j) (λ q. absurd omega) ∙ h.span.0 in
+      let a = x / 4294967296 in let b = x % 4294967296 in
+      let prod = a * 4294967296 in
+      let times = U.times a 4294967296 ∙ ap (λ n. some (num n)) (U.truncate prod omega) in
+      let valid = (ltb-eq-true_iff x _).1 w in
+      let fact : known xs (constant t x) ≡ some (Const.word x) = rw (h.valid.0, valid) refl in
+      rw fact (R.begin {j = 7} read-code i s link.read refl refl refl refl refl omega omega
+        (R.mask i omega refl refl (R.fetch i omega refl refl refl
+        (R.calc i 1 (num (suc (suc j))) word omega refl (U.typed (suc (suc j)) omega) refl refl (minus i 0 (suc (suc j)) omega omega omega) refl
+        (R.mask (suc (suc j)) omega refl refl (R.fetch (suc (suc j)) omega refl refl refl
+        (R.calc (get m (suc (suc j))) 8 (num b) word omega refl (U.typed b omega) refl refl
+            (minus (get m (suc (suc j))) 7 b omega omega omega) refl
+        (R.decide (get m i) 6 false omega refl refl refl (rw tag refl) refl
+          (λ q. absurd grind_qf) (λ _. R.pop {k = end} {r = literal}
+          (R.calc (suc (suc j)) 1 (num (suc j)) word omega refl (U.typed (suc j) omega) refl refl
+             (minus (suc (suc j)) 0 (suc j) omega omega omega) refl
+          (R.mask (suc j) omega refl refl (R.fetch (suc j) omega refl refl refl
+          (R.calc (get m (suc j)) 8 (num a) word omega refl (U.typed a omega) refl refl
+             (minus (get m (suc j)) 7 a omega omega omega) refl
+          (R.calc a 4294967296 (num prod) word omega refl (U.typed prod omega) refl refl times refl
+          (R.plus prod b omega omega refl refl refl (R.finish (prod + b) omega refl (omega, w, acc)))))))))))))))))

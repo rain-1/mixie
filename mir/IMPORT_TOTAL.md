@@ -122,5 +122,7 @@ exercise the seed, rebuilt and optimized GCC implementations at both exact
 capacities, then one word over each. Overflow and GCC behavior here are
 regression tests outside the universal success theorem.
 
-The [remaining work](ROADMAP.md) covers the optimizer's own resource
-bounds and agreement, then native relocation, wrapper and launch safety.
+[Optimizer execution](OPTIMIZER_TOTAL.md) now extends the structural
+proof through both stages for straight-line clients. The importer itself
+contains branches and loops, so optimizing it still uses bounded replay.
+The [roadmap](ROADMAP.md) covers resource bounds and native launch safety.

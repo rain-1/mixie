@@ -143,6 +143,14 @@ def run(root, env, source, fuel):
 
     def optimize(name, fn, text, image, budget, analyzer=False):
         result, rounds, misses = ai.optimize(fn, image, budget)
+        # Tags 1, 2 and 4 are branch, break and loop. Only tag 5 ends
+        # a function. The kernel checks the proposed shape on the source.
+        if not any(t in image for t in (1, 2, 4)):
+            count = image.count(5)
+            witness = "(tt, " * count + "tt" + ")" * count
+            text = "use Mixer.TransferMain as Main\n" + text
+            text += f"\npub straight : Main.Linear source\nstraight = {witness}\n"
+            print(f"{name}: straight-line execution theorem applies", flush=True)
         text += f"abbrev budget : ℕ\nbudget = {budget}\n" + reflect.returned(result)
         built = compile_table(name, text, mir=True, fixed=analyzer, analyzer=analyzer)
         dest = root / name
@@ -169,7 +177,8 @@ def run(root, env, source, fuel):
     optimized = optimize("importer", engine, text, image, 3)
     need(invoke(optimized, events) == expected, "optimized importer changed the analyzer")
     cases = {"relocated": (HERE / "abstract/relocated.mir").read_text(),
-             "recursive": (HERE / "abstract/recursive.mir").read_text()}
+             "recursive": (HERE / "abstract/recursive.mir").read_text(),
+             "linear": (HERE / "abstract/linear.mir").read_text()}
     if source:
         cases = {"client": source}
     else:
@@ -218,7 +227,7 @@ if __name__ == "__main__":
         need(source.strip(), "empty client")
     root = ROOT / "custom" if args.source else ROOT
     root.mkdir(exist_ok=True, parents=True)
-    for name in (["client"] if args.source else ["recursive", "relocated", "operators"]):
+    for name in (["client"] if args.source else ["recursive", "relocated", "operators", "linear"]):
         (root / name / "optimized.mir").unlink(missing_ok=True)
     with tempfile.TemporaryDirectory() as cache:
         os.environ["ANTT_CACHE_DIR"] = cache

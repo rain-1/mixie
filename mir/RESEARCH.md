@@ -16,8 +16,9 @@ improvement to a fact the analyzer proved about itself.
 universal reference theorem and a Words implementation checked per
 installation. [Execution proofs](EXECUTION.md) cover successful runs.
 [Universal import](IMPORT_TOTAL.md) proves success and agreement for
-every fitting admitted input. The corresponding theorem for the
-optimizer remains open. We also ran
+every fitting admitted input. [Optimizer proofs](OPTIMIZER_TOTAL.md)
+cover all instruction transfers and complete straight-line tables.
+Recursive control flow still needs resource bounds. We also ran
 the fixed-configuration experiment from C. The independent tree-height
 conjecture below remains open.
 

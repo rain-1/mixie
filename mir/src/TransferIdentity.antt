@@ -1,0 +1,145 @@
+-- Even known comparisons in an operation-only program are kept. Prove
+-- that the reference pass leaves the entire function table unchanged.
+from Mixer.TransferCode use advance
+use Mixer.AIAnalyze as A
+use Mixer.AIPlan as P
+use Mixer.AIProgram as AI
+from Mixer.AIState use State, Env, top
+from Mixer.TransferMain use Linear
+use Mixer.TransferLinear as L
+from Mixer.StageProgram use Module, compiled, accepts, check, valid
+from Mixer.StageWords use produce, Supported, ok
+from Mixer.Words use Code, op, end, word, imm, make, mask
+from Prim.Native.Nat use ℕ, suc, zero
+from RattleLanguage.Syntax use Body, Statement, Operand, BinaryOp, Place, copy, assign, operand,
+    seq, skip, binary, load, store, call, function, return, eq, bit_and, rem, strict, further, deref, lt, le, ne, add, sub, mul, bit_xor, shr, wrapping
+from Mixer.ReflectCodec use both
+from std.List use [], ◌∷◌, map
+from std.Option use Option, some, none
+from std.Bool use true, false≢true
+from std.Path use ap, refl, ◌≡◌
+
+abbrev Same : (p : Body) → Option (P.Run p) → Type 0
+Same p none = Unit
+Same p (some f) = (u : State) → (f u).code ≡ p
+
+prefix : (p : Body) (s : Statement) (x : Option (P.Run p)) → Same p x →
+    (f : P.Run p → P.Run (seq s p)) →
+    ((k : P.Run p) → ((u : State) → (k u).code ≡ p) → (xs : Env) →
+        (f k (some xs)).code ≡ seq s p) →
+    ((k : P.Run p) → (f k none).code ≡ seq s p) →
+    Same (seq s p) (A.sequence x f)
+prefix p s none h f live dead = tt
+prefix p s (some k) h f live dead = split
+  where
+    split : (u : State) → (f k u).code ≡ seq s p
+    split none = dead k
+    split (some xs) = live k h xs
+
+mod _ (solver : A.Solver) (budget : ℕ) where
+  abbrev Keeps : Body → Type 0
+  Keeps p = Same p (A.walk solver budget p)
+
+  calc : (p : Body) → Keeps p → (d : ℕ) (o : BinaryOp) (a b : Operand) →
+      Keeps (seq (assign d (binary o word a b)) p)
+  calc p h d o a b =
+      let s = assign d (binary o word a b) in
+      prefix p s (A.walk solver budget p) h (λ k. P.live λ xs. P.write xs d (binary o word a b) refl k)
+          (λ k e xs. ap (seq s) (e _)) (λ k. refl)
+
+  move : (p : Body) → Keeps p → (d : ℕ) (a : Operand) → Keeps (seq (assign d (operand a)) p)
+  move p h d a =
+      let s = assign d (operand a) in
+      prefix p s (A.walk solver budget p) h (λ k. P.live λ xs. P.write xs d (operand a) refl k)
+          (λ k e xs. ap (seq s) (e _)) (λ k. refl)
+
+  read : (p : Body) → Keeps p → (d : ℕ) (a : Place) → Keeps (seq (assign d (load a)) p)
+  read p h d a =
+      let s = assign d (load a) in
+      prefix p s (A.walk solver budget p) h (λ k. P.live λ xs. P.write xs d (load a) refl k)
+          (λ k e xs. ap (seq s) (e _)) (λ k. refl)
+
+  write : (p : Body) → Keeps p → (a : Place) (b : Operand) → Keeps (seq (store a b) p)
+  write p h a b =
+      prefix p (store a b) (A.walk solver budget p) h (λ k. P.live λ xs. P.memory xs a b k)
+          (λ k e xs. ap (seq (store a b)) (e _)) (λ k. refl)
+
+  invoke : (p : Body) → Keeps p → (d f : ℕ) (a b : Operand) →
+      Keeps (seq (call d (function f []) [ copy 0, a, b ]) p)
+  invoke p h d f a b =
+      let s = call d (function f []) [ copy 0, a, b ] in
+      prefix p s (A.walk solver budget p) h
+          (λ k. P.live λ xs. P.invoke xs d (function f []) [ copy 0, a, b ] refl k)
+          (λ k e xs. ap (seq s) (e _)) (λ k. refl)
+
+  ret : (p : Body) (a : Operand) → Keeps (seq (return a) p)
+  ret skip a = λ u. refl
+  ret (seq _ _) a = tt
+
+  modulo : (p : Body) → Keeps p → (d : ℕ) (a b : Operand) →
+      Keeps (seq (Statement.cond (copy 3) (seq (assign d (operand (imm 0))) skip)
+        (seq (assign d (binary (rem strict) word a b)) skip)) p)
+  modulo p h d a b =
+      let s = Statement.cond (copy 3) (seq (assign d (operand (imm 0))) skip)
+          (seq (assign d (binary (rem strict) word a b)) skip) in
+      prefix p s (A.walk solver budget p) h
+        (λ k. P.live λ xs. P.dynamic xs (copy 3) (P.write xs d (operand (imm 0)) refl P.empty)
+          (P.write xs d (binary (rem strict) word a b) refl P.empty) (k _))
+        (λ k e xs. ap (seq s) (e _)) (λ k. refl)
+
+  handler : (k : Code) → Keeps (produce k) → (t d : ℕ) (a b : Operand) (f : ℕ) →
+      ok t ≡ true → Keeps (produce (op t d a b f k))
+  handler k h zero d a b f valid =
+      move (produce k) h d a
+  handler k h (suc zero) d a b f valid =
+      calc (produce k) h d (add wrapping) a b
+  handler k h (suc (suc zero)) d a b f valid =
+      calc (produce k) h d (sub wrapping) a b
+  handler k h (suc (suc (suc zero))) d a b f valid =
+      calc (produce k) h d (mul wrapping) a b
+  handler k h (suc (suc (suc (suc zero)))) d a b f valid =
+      calc (advance 1 (produce (op 4 d a b f k))) (modulo (produce k) h d a b) 3 eq b (imm 0)
+  handler k h (suc (suc (suc (suc (suc zero))))) d a b f valid =
+      calc (produce k) h d bit_and a b
+  handler k h (suc (suc (suc (suc (suc (suc zero)))))) d a b f valid =
+      calc (produce k) h d bit_xor a b
+  handler k h (suc (suc (suc (suc (suc (suc (suc zero))))))) d a b f valid =
+      calc (produce k) h d (shr wrapping) a b
+  handler k h (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) d a b f valid =
+      calc (advance 1 (produce (op 8 d a b f k))) (read (produce k) h d (further (deref (copy 0) word) (copy 4))) 4 bit_and a (mask f)
+  handler k h (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) d a b f valid =
+      calc (advance 1 (produce (op 9 d a b f k))) (write (produce k) h (further (deref (copy 0) word) (copy 4)) b) 4 bit_and a (mask f)
+  handler k h (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) d a b f valid =
+      invoke (produce k) h d f a b
+  handler k h (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) d a b f valid =
+      ret (produce k) a
+  handler k h (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) d a b f valid =
+      calc (produce k) h 3 lt a b
+  handler k h (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) d a b f valid =
+      calc (produce k) h 3 le a b
+  handler k h (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) d a b f valid =
+      calc (produce k) h 3 eq a b
+  handler k h (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) d a b f valid =
+      calc (produce k) h 3 ne a b
+  handler k h (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc _)))))))))))))))) d a b f valid =
+      absurd (false≢true valid)
+
+  body : (c : Code) → L.Linear c → Supported c → Keeps (produce c)
+  body end _ _ = λ u. refl
+  body (op t d a b f k) lin ok = handler k (body k lin ok.1) t d a b f ok.0
+  body _ bad _ = absurd bad
+
+  fixed : (c : Code) → L.Linear c → Supported c → A.build solver budget (produce c) ≡ produce c
+  fixed c lin valid = select (A.walk solver budget (produce c)) (body c lin valid)
+    where
+      select : (x : Option (P.Run (produce c))) → Same (produce c) x →
+          elim x [ none ↦ produce c | some f ↦ (f top).code ] ≡ produce c
+      select none _ = refl
+      select (some _) h = h top
+
+  pub table : (ps : Module) → Linear ps → accepts ps ≡ true →
+      map (AI.apply solver budget) (compiled ps) ≡ compiled ps
+  table [] _ _ = refl
+  table ((r, c) ∷ ps) lin h =
+      let w = both {x = check c} {y = accepts ps} h in
+      λ i. make r (fixed c lin.0 (valid c w.0) i) ∷ table ps lin.1 w.1 i

@@ -1,0 +1,86 @@
+-- An image-size bound alone cannot guarantee optimizer success. Each
+-- unknown true arm needs a new frame at s + 128. Depth 125 reaches
+-- 32400. Depth 126 attempts 32528, beyond walk's 32512 guard.
+use Mixer.FrameBudget as B
+use Mixer.ReflectMemory as M
+use Mixer.MIRWire as Wire
+use Mixer.MIRTrial as T
+use Mixer.FrameRules as R
+use Mixer.MIRExec as E
+use Mixer.MIRWitness as W
+use Mixer.MIRProducer as P
+use Mixer.MIRFront as Front
+use Mixer.ReflectCodec as C
+use Mixer.StageProgram as S
+use Execution.Analyzer as Analyzer
+from Execution.RunClient use abi-Analyzer
+from Mixer.Words use Code, op, branch, end, imm
+from Mixer.FrameArena use get
+from Mixer.Arena use num
+from Prim.Native.Nat use ℕ, suc, zero, ◌≤◌
+from RattleLanguage.Syntax use copy
+from RattleLanguage.Value use Value, int
+from RattleIntegers.Integer use pos
+from RattleMemory.Memory use Memory
+from native.List use length
+from std.List use [], ◌∷◌
+from std.Bool use true
+from std.Path use refl, ap, ◌≡◌, ◌∙◌
+
+abbrev deep : ℕ → Code
+deep zero = end
+deep (suc n) = branch 12 (copy 1) (copy 2) (deep n) end end
+
+abbrev program : ℕ → S.Module
+program n = [ (0, branch 12 (copy 1) (copy 2) (deep n) end (op 11 1 (copy 1) (imm 0) 0 end)) ]
+
+abbrev within : C.Stream
+within = C.encode (program 124)
+
+pub last : P.analyzer Analyzer.output 270 3 within within
+last = P.execute Analyzer.output (W.initial (0 ∷ within)) (length within) 3 abi-Analyzer 50000 270
+    omega omega within refl
+
+abbrev ps : S.Module
+ps = program 125
+
+abbrev image : C.Stream
+image = C.encode ps
+
+pub admitted : Front.Admitted (S.compiled ps) image
+admitted = record { program = ps; parsed = refl; valid = refl; fed = refl; exact = refl }
+
+pub size : length image ≡ 1020
+size = refl
+
+pub fits : (length (Wire.encode (S.compiled ps)) ≤ 30000) ×
+    (M.fits (Wire.encode (S.compiled ps)) ≡ true) ×
+    (length image ≤ 16000) × (M.fits image ≡ true)
+fits = (omega, refl, omega, refl)
+
+abbrev attempt : T.Trial (R.Entry Analyzer.output 270 (W.initial (0 ∷ image)) 0 (length image) 3)
+attempt = E.run Analyzer.output abi-Analyzer 50000 270 (W.initial (0 ∷ image)) 0 (length image) 3 omega omega
+
+pub completed : W.success {j = 0} {x = length image} {y = 3} attempt ≡ true
+completed = refl
+
+pub error : get (W.output {j = 0} {x = length image} {y = 3} attempt) 16387 ≡ 1
+error = refl
+
+-- A genuine return of zero, distinct from exhausting proof search.
+pub refused : (v : Value) (z : Memory) →
+    P.Returns Analyzer.output (W.initial (0 ∷ image)) (length image) 3 v z → v ≡ num 0
+refused v z path =
+    let proof = W.machine {j = 0} {x = length image} {y = 3} attempt completed in
+    (proof.only v z path).0 ∙ ap num proof.spec.1
+
+abbrev index : Value → ℕ
+index (int _ (pos n)) = n
+index _ = 0
+
+-- No choice of search height, caller bound or proposed output can
+-- establish the ordinary success contract for this admitted input.
+pub impossible : (d : ℕ) (xs : C.Stream) → P.analyzer Analyzer.output d 3 image xs → ⊥
+impossible d xs h =
+    let e : h.result ≡ 0 = ap index (refused _ _ (B.replay h.exact.path)) in
+    absurd (omega (h.spec.low))

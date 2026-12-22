@@ -32,7 +32,7 @@ one s = seq s skip
 -- 0 is the shared pointer, 1 and 2 are the inputs. Reserve local 3 for
 -- comparisons and 4 for the masked index. Memory operations use the otherwise unused
 -- callee field as an arena selector. The Words frontend always emits 0.
-abbrev mask : ℕ → Operand
+abbrev pub mask : ℕ → Operand
 mask (suc zero) = imm 65535
 mask _ = imm 255
 

@@ -1,0 +1,123 @@
+-- Function zero on a whole table of straight-line bodies. The entry
+-- reserves one visit per function and never recurses on a client call.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.FrameOps as O
+use Mixer.MIREmit as Emit
+use Mixer.TransferBlock as Block
+use Mixer.TransferWork as Effect
+use Mixer.TransferAdmission as A
+use Mixer.TransferLinear as L
+use Mixer.TransferImage as I
+from Mixer.TransferMain use Table, Layout, Linear, Work, start, ts, main, body, tail, cycle, Live
+from Mixer.TransferLoop use Room
+from Mixer.TransferCalls use lift, fetch
+from Mixer.TransferCode use advance, left
+from Mixer.StageProgram use Module
+from Mixer.StageRules use end, more
+from Mixer.StageBytes use Word
+from Mixer.FrameArena use Arena, get, put, here, other
+from Mixer.ReflectCodec use emit
+from Mixer.AIState use top
+from Mixer.MIRPrior use minus
+from Mixer.Arena use num
+from Mixer.Words use word
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from RattleLanguage.Syntax use Function, skip
+from RattleDenotation.Expressions use Locals
+from native.Bool use ltb
+from std.List use List, [], ◌∷◌
+from std.Bool use false
+from std.Path use refl, subst, ◌≡◌, ◌∙◌
+
+abbrev pub Done : Arena → ℕ → R.Post
+Done o n z v = (v ≡ start n) × Work o z n 0
+
+mod _ {fs : List Function} (table : Table fs) (o : Arena) (n : ℕ) where
+  fetch-suffix : (z : Arena) (j : ℕ) → Work o z n j → (l : Locals) → Live l j →
+      ((u : Locals) → Live u j → R.Goal fs 4 z ts body u cycle (Done o n)) →
+      R.Goal fs 4 z ts (advance 4 (left (advance 1 body))) l (more ts skip cycle) (Done o n)
+  fetch-suffix z j h l live cont =
+      R.mask 16387 omega refl refl (fetch 16387 0 omega refl live.0 refl h.error
+       (R.decide 0 0 false omega refl refl refl refl refl (λ e. absurd grind_qf)
+         (λ _. R.pop {k = more ts skip cycle} {r = skip}
+          (R.pop {k = cycle} {r = skip} (R.next {b = body} {r = tail} {k = end}
+          (cont _ (live.0, live.1)))))))
+
+  loop : (ps : Module) → Linear ps → A.All fs ps → (m : Arena) (i : ℕ) → Layout o ps i →
+      Work o m n i → (l : Locals) → Live l i → R.Goal fs 4 m ts body l cycle (Done o n)
+  loop [] _ _ m i len h l live =
+      R.decide 0 i (ltb 0 i) omega refl refl live.1 (U.less _ _) refl
+        (λ e. absurd grind_qf) (λ _. R.stop {b = body} {r = tail} {k = end}
+          (R.mask 16384 omega refl refl (fetch 16384 (start n) omega refl live.0 refl (h.cursor ∙ omega)
+            (R.finish (start n) omega refl (refl, rw (← len) h)))))
+  loop ((r, c) ∷ ps) lin all m i layout h l live =
+      let j = layout.0 in let k = layout.1 in let lo = layout.3 in let len = layout.5 in
+      let sm = h.small in let hi = h.high in
+      let header = lift {p = 1} {q = i} {r = k} 3
+          (Emit.emit fs k table.walk.emit m i omega omega (rw h.cursor omega) (rw h.cursor omega)) in
+      let w = Effect.header o m header.out n i k header.result omega h (subst (λ p. Emit.Written m i p (i - k) header.out header.result) h.cursor header.spec) in
+      let init = table.frames.clear header.out 16400 0 omega omega in
+      let clear = lift {fs = fs} {o = header.out} {p = 3} {q = 16400} {r = 0} {P = O.Empty 16400 header.out} 3
+          (record { out = init.out; result = init.result; spec = init.spec; proof = init.exact }) in
+      let z = clear.out in let b = Effect.clear o header.out z n k clear.result w clear.spec in
+      let q = get z 16390 in let p = start n + k in
+      let room : Room z j k p = record { low = lo; high = omega; space = omega; cap = omega;
+          cursor = b.cursor; clean = b.error } in
+      let block = Block.run table.walk 16400 (omega, omega) c lin.0 all.0 z j k p q room
+          (I.reuse o z b.tape (emit c []) j k omega layout.4) refl (omega (b.quota)) top clear.spec.state refl in
+      let child : R.Entry fs 3 z 12 k 16400
+          (Block.Finished table.walk 16400 (omega, omega) z j k p q (L.out c top)) =
+          record { out = block.out; result = block.result; spec = block.spec; proof = block.exact } in
+      let more-work = Effect.body table o z child.out n k j child.result (L.out c top) lo b child.spec in
+      R.decide 0 i (ltb 0 i) omega refl refl live.1 (U.less _ _) refl
+        (λ _. R.calc i 2 (num k) word omega refl (U.typed k omega) live.1 refl (minus i 1 k omega omega omega) refl
+         (R.invoke i k refl live.0 live.1 refl header (rw (header.spec.result, h.cursor) omega)
+         (R.invoke 16400 0 refl live.0 refl refl clear (rw clear.spec.result omega)
+         (R.invoke k 16400 refl live.0 refl refl child (rw child.spec.index omega)
+         (fetch-suffix child.out j more-work _ (live.0, rw child.spec.index refl)
+           (λ u regs. loop ps lin.1 all.1 child.out j layout.2 more-work u regs))))))
+        (λ e. absurd grind_qf)
+
+  pub run : (ps : Module) → Linear ps → A.All fs ps → Layout o ps n →
+      n ≤ 16000 → (b : ℕ) → b ≤ 16 → O.Checked fs 4 o 0 n b (Done o n)
+  run ps lin all layout hi b budget =
+      let wb : Word b = omega in
+      let m1 = put o 16384 65536 omega in
+      let m2 = put m1 16385 b wb in
+      let m3 = put m2 16387 0 omega in
+      let m4 = put m3 16388 0 omega in
+      let m5 = put m4 16389 0 omega in
+      let m6 = put m5 16390 65536 omega in
+      let init : Work o m6 n n = record {
+          small = hi; high = omega; tape = λ j bound.
+              other m5 16390 65536 omega j (λ e. absurd omega) ∙
+              other m4 16389 0 omega j (λ e. absurd omega) ∙
+              other m3 16388 0 omega j (λ e. absurd omega) ∙
+              other m2 16387 0 omega j (λ e. absurd omega) ∙
+              other m1 16385 b wb j (λ e. absurd omega) ∙
+              other o 16384 65536 omega j (λ e. absurd omega);
+          cursor = other m5 16390 65536 omega 16384 (λ e. absurd omega) ∙
+              other m4 16389 0 omega 16384 (λ e. absurd omega) ∙
+              other m3 16388 0 omega 16384 (λ e. absurd omega) ∙
+              other m2 16387 0 omega 16384 (λ e. absurd omega) ∙
+              other m1 16385 b wb 16384 (λ e. absurd omega) ∙ here o 16384 65536 omega ∙ omega;
+          error = other m5 16390 65536 omega 16387 (λ e. absurd omega) ∙
+              other m4 16389 0 omega 16387 (λ e. absurd omega) ∙
+              other m3 16388 0 omega 16387 (λ e. absurd omega) ∙ here m2 16387 0 omega;
+          quota = rw (here m5 16390 65536 omega) omega;
+          copied = λ j a c. absurd omega } in
+      O.check {j = 0} {d = n} {s = b}
+       (R.begin {j = 0} main n b table.entry refl refl refl refl refl omega wb
+       (R.decide 16000 n (ltb 16000 n) omega refl refl refl (U.less _ _) refl
+        (λ e. absurd grind_qf) (λ _. R.pop {k = end} {r = advance 2 main.body}
+        (R.decide 16 b (ltb 16 b) omega refl refl refl (U.less _ _) refl
+         (λ e. absurd grind_qf) (λ _. R.pop {k = end} {r = advance 4 main.body}
+         (R.mask 16384 omega refl refl (R.write 16384 65536 omega omega refl refl refl
+         (R.mask 16385 omega refl refl (R.write 16385 b wb omega refl refl refl
+         (R.mask 16387 omega refl refl (R.write 16387 0 omega omega refl refl refl
+         (R.mask 16388 omega refl refl (R.write 16388 0 omega omega refl refl refl
+         (R.mask 16389 omega refl refl (R.write 16389 0 omega omega refl refl refl
+         (R.mask 16390 omega refl refl (R.write 16390 65536 omega omega refl refl refl
+         (R.start-loop {b = body} {r = tail}
+          (loop ps lin all m6 n layout init _ (refl, refl))))))))))))))))))))

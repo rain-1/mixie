@@ -1,0 +1,70 @@
+-- Shared call rules for prior and read_arg. The second operand is read
+-- on the memory returned by the first, with the original frame intact.
+use Mixer.FrameRules as R
+use Mixer.MIRPrior as Prior
+use Mixer.FrameBudget as B
+from Mixer.TransferCode use Linked
+from Mixer.TransferFrame use scratch
+from Mixer.TransferArg use Arg, Input, Acc, read, Number, bits, keep, size
+from Mixer.AIState use Env
+from Mixer.AITransfer use known
+from Mixer.FrameArena use Arena, get, put, here
+from Mixer.StageRules use Reads, K
+from Mixer.StageAddress use pointer
+from Mixer.Arena use num, index
+from Mixer.Words use word, imm
+from Prim.Native.Nat use ℕ, suc, zero, ◌<◌
+from RattleLanguage.Syntax use Function, Operand, copy, constant, Body, Ty, seq, call, function, assign, Rvalue
+from RattleDenotation.Expressions use Locals, update
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+pub before : {o : Arena} {j i : ℕ} (a : Operand) → Arg o a j i → j < i
+before (copy _) h = omega (h.span.1.1)
+before (constant _ _) h = omega (h.span.1.1.1)
+
+pub reset : (o : Arena) → Acc o 1 (put o 16386 1 omega)
+reset o = record { same = scratch o 1 omega; bit = here o 16386 1 omega }
+
+mod _ {fs : List Function} {o : Arena} {p q r : ℕ} {P : R.Post} where
+  pub lift : (n : ℕ) → R.Entry fs 0 o p q r P → R.Entry fs n o p q r P
+  lift zero h = h
+  lift (suc n) h =
+      let a = lift n h in
+      record { out = a.out; result = a.result; spec = a.spec; proof = record {
+          path = B.extra a.proof.path; only = a.proof.only; flow = a.proof.flow } }
+
+mod _ {fs : List Function} (link : Linked fs) {o : Arena} {ts : List Ty} {l : Locals} {k : K}
+      {r : Body} {u : Operand} {d n : ℕ} {P : R.Post} where
+  pub prior : (a : Operand) (j i : ℕ) → Arg o a j i →
+      get_elem? ts d ≡ some word → l 0 ≡ some (pointer 65536) → Reads l u i →
+      R.Goal fs (suc n) o ts r (update l d (num j)) k P →
+      R.Goal fs (suc n) o ts (seq (call d (function 6 []) [ copy 0, u, imm 0 ]) r) l k P
+  prior a j i h dst base src cont =
+      let b = Prior.prior fs link.prior o 0 omega a j i h.hi h.span in
+      let g : R.Entry fs 0 o 6 i 0 (λ z v. (z ≡ o) × (v ≡ j)) =
+          record { out = b.out; result = b.result; spec = b.spec; proof = b.exact } in
+      let child = lift {p = 6} {q = i} {r = 0} n g in
+      R.invoke i 0 dst base src refl child (rw child.spec.1 (omega (before a h, h.hi)))
+        (rw (child.spec.0, child.spec.1) cont)
+
+  pub load : {s : ℕ} {xs : Env} (input : Input o s xs) (a : Operand) (j i : ℕ) → Arg o a j i →
+      {m : Arena} {f : ℕ} → Acc o f m →
+      get_elem? ts d ≡ some word → l 0 ≡ some (pointer 65536) → Reads l u i → Reads l (copy 2) s →
+      ((z : Arena) → Acc o (keep (known xs a) f) z → Number (known xs a) →
+         R.Goal fs (suc n) z ts r (update l d (num (bits (known xs a)))) k P) →
+      R.Goal fs (suc n) m ts (seq (call d (function 7 []) [ copy 0, u, copy 2 ]) r) l k P
+  load {s} {xs} input a j i h {m} {f} acc dst base src frame cont =
+      let child = read fs link o s xs input m f acc n a j i h in
+      R.invoke i s dst base src frame child (rw child.spec.0 (size (known xs a) child.spec.1))
+        (rw child.spec.0 (cont child.out child.spec.2 child.spec.1))
+
+mod _ {fs : List Function} {d : ℕ} {m : Arena} {P : R.Post}
+      {ts : List Ty} {l : Locals} {k : K} {r : Body} {i : ℕ} where
+  pub fetch : {a : Operand} (j v : ℕ) → j < 65536 → get_elem? ts i ≡ some word →
+      l 0 ≡ some (pointer 65536) → Reads l a j → get m j ≡ v →
+      R.Goal fs d m ts r (update l i (num v)) k P →
+      R.Goal fs d m ts (seq (assign i (Rvalue.load (index 0 a))) r) l k P
+  fetch j v hi dst base src eq g = R.fetch j hi dst base src (rw eq g)

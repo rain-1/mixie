@@ -124,5 +124,7 @@ a stable trial or rewind a changed one. It also composes the subtree
 scanner, emitter and clear routine to restore a body on exhaustion.
 The [full build](STACK.md) checks those links in the self-optimized
 table. The [recursive execution proof](EXECUTION.md) also checks trial
-setup and the walk for each certified run. A general bound on successful
-execution and the native launch proof remain open.
+setup and the walk for each certified run. [Abstract transfer](OPTIMIZER_TOTAL.md)
+proves that the dense frame implements all 16 opcode updates and control
+predicates. The complete walk is proved for straight-line bodies. Bounds
+for branches and loops and the native launch proof remain open.

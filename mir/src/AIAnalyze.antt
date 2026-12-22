@@ -41,7 +41,7 @@ mod _ {p r : Body} (body : Run p) (tail : Plan top r) (e : State) where
   search zero _ = fallback
   search (suc n) h = attempt h (search n (join h (body h).out)) _ refl
 
-abbrev sequence : {p q : Body} → Option (Run p) → (Run p → Run q) → Option (Run q)
+abbrev pub sequence : {p q : Body} → Option (Run p) → (Run p → Run q) → Option (Run q)
 sequence none _ = none
 sequence (some k) f = some (f k)
 

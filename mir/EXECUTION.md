@@ -15,16 +15,17 @@ prerequisites in [STACK.md](STACK.md). Run from the repository root.
 ```sh
 make -C mir verify
 make -C mir execution-test
+make -C mir specialize-verify SOURCE=mvp/abstract/linear.mir BUDGET=16
 make -C mir specialize-verify SOURCE=mvp/abstract/recursive.mir BUDGET=3
 make -C mir analyzer-native-verify
 ```
 
-The last target includes the execution suite. The first three commands
+The last target includes the execution suite. The other commands
 can be run separately. The custom target performs the ordinary
 specialization first, then checks the producer executions. Only a
-successful second check certifies those executions. A large input can
-exceed the optimizer's proof search bounds even when ordinary
-specialization succeeds.
+successful second check certifies those executions. Clients with
+packed control flow can exceed the optimizer's proof search bounds
+even when ordinary specialization succeeds.
 
 For the generated proofs, open `out/stack/execution/src/` or
 `out/stack/custom/execution/src/`. The rechecker uses a fresh cache,
@@ -36,9 +37,16 @@ conclusions. It enables the natural, character and string extensions.
 [ImportTotal.import-all](src/ImportTotal.antt) constructs a path for the
 importer by induction on the admitted program. Its caller allowance is
 twice the event length plus five. Each generated `structural` theorem
-starts from the MIR table and its admission facts. `ImportTotal.pipeline`
-uses the structural proof for import and bounded search for optimization.
-The standard fixtures retain independent bounded replays of import.
+starts from the MIR table and its admission facts. The standard
+fixtures retain independent bounded replays of import.
+
+For straight-line clients, [TransferProgram.pipeline](src/TransferProgram.antt)
+also constructs the optimizer execution by induction. The driver
+proposes a witness that every body consists of operations and an end.
+AnTT checks that witness against the source. This path needs four
+additional optimizer callers and no search for the client. For packed
+branches, loops or breaks, the driver uses `ImportTotal.pipeline`
+with bounded search for the optimizer execution.
 
 ### Proof-producing search
 
@@ -80,7 +88,7 @@ the optimizer's loop trial budget.
 ## What connects the two executions
 
 For bounded search, the checker compares every output cell. The
-structural importer proves the same suffix by induction on the writes.
+structural proofs establish the output suffix by induction on the writes.
 Both prove the corresponding read on Rattle memory. If v is the return
 word and z the final block, the observation is
 
@@ -112,6 +120,10 @@ by the export step.
 | Repeat | The optimized importer still recovers the analyzer's exact input image. |
 | RunClient, RunRecursive, RunOperators | Both producers run on the relocated client, recursive client and 16-handler fixture. Each proof includes the restored output. |
 | Fallback | With zero loop trials the optimizer returns the complete original operator fixture, including its loop. |
+| RunStraight | A two-function MIR client with a call and a store must use the structural proof through installation. |
+| TransferSites | Both optimizer tables implement all instruction and predicate contracts. A chain checks wrapping, comparison, loss of facts and return in the actual frame. |
+| Linear | Both entry points satisfy the [straight-line theorem](OPTIMIZER_TOTAL.md). A two-function instance also succeeds by independent replay. |
+| FrameLimit | At budget 3, 125 nested unknown branches succeed. At 126 the optimizer returns zero despite fitting both input buffers. |
 | Deep | A 14-level conditional succeeds structurally and by replay with 40 additional callers. Search with 24 refuses. |
 | Negative | Zero caller allowance, insufficient height and a corrupted expected result cannot certify the proposed outputs. |
 
@@ -165,8 +177,9 @@ optimized program, and `AnalyzerTest.original` maps each returning replay
 back. These two transfer lemmas allow arbitrary starting memory.
 
 **Proof boundary.** Successful import follows for every fitting admitted
-table. For the optimizer, deriving successful execution and agreement
-from input bounds alone remains open. The next native proof must transport
+table. The optimizer has [universal transfer and complete straight-line
+execution](OPTIMIZER_TOTAL.md). Branch and loop traversal still need a
+resource bound and a proof of agreement. The next native proof must transport
 the paths to the loaded arena and account for the wrapper's initialization,
 comparisons and exits. [AnalyzerRuns](native/AnalyzerRuns.antt) still
 requires source launch safety. An observed Linux status of zero is a

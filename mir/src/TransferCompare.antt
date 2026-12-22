@@ -1,0 +1,97 @@
+-- The same function implements branch tests and standalone comparisons.
+-- The latter have a dummy destination word between opcode and operands.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.TransferFacts as F
+use Mixer.TransferChoice as C
+use Mixer.TransferCalls as Call
+from Mixer.TransferCode use Linked, compare-code, advance
+from Mixer.TransferFrame use Changed, stable, save, forget
+from Mixer.TransferArg use Input, Arg, Acc, bits, Number, size
+from Mixer.TransferChoice use ts
+from Mixer.AIState use Env, Const, set
+from Mixer.AITransfer use known, predict, combine
+from Mixer.FrameArena use Arena, get
+from Mixer.MIRPrior use minus
+from Mixer.ReflectCodec use field
+from Mixer.StageRules use Reads, end
+from Mixer.StageAddress use pointer
+from Mixer.TransferCalls use fetch
+from Mixer.Arena use num
+from Mixer.Words use word
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, Operand, copy, binary
+from RattleDenotation.Expressions use Locals
+from native.Bool use eqb
+from std.List use List
+from std.Option use Option, some
+from std.Path use refl, sym, ◌≡◌
+
+abbrev pub fact : Env → ℕ → Operand → Operand → Option Const
+fact xs t a b = predict xs (binary (F.op t) word a b)
+
+pub record Header (o : Arena) (j t : ℕ) : Type 0 where
+  pub low : 12 ≤ t
+  pub high : t < 16
+  pub direct : ¬ (get o j ≡ 9) → get o j ≡ field t
+  pub standalone : get o j ≡ 9 → (k : ℕ) × (j ≡ suc k) × (get o k ≡ field t)
+
+abbrev pub Compared : Arena → ℕ → Env → Option Const → R.Post
+Compared o s xs p z v = (v ≡ F.answer p) × Changed o s (some (set xs 3 p)) z
+
+mod _ {fs : List Function} (link : Linked fs) {o : Arena} {s : ℕ} {xs : Env} (input : Input o s xs)
+      (depth : ℕ) (t : ℕ) (lo : 12 ≤ t) (hi : t < 16) where
+  finish : (x y : Option Const) → Number x → Number y → (m : Arena) → Acc o (F.pair x y) m →
+      (l : Locals) → l 0 ≡ some (pointer 65536) → Reads l (copy 2) s →
+      Reads l (copy 7) (field t) → Reads l (copy 8) (bits x) → Reads l (copy 9) (bits y) →
+      R.Goal fs (suc depth) m ts (advance 10 compare-code.body) l end
+        (Compared o s xs (combine (F.op t) x y))
+  finish x y wx wy m acc l base frame tag a b =
+      let low = input.base.0 in let high = input.base.1 in
+      let f = F.pair x y in let wf = F.both x y in
+      let p = combine (F.op t) x y in
+      let h = stable o m xs s input.base acc.same input.rep in
+      let q = F.decision t lo hi x y wx wy in
+      R.mask 16386 omega refl refl (fetch 16386 f omega refl base refl acc.bit
+      (R.plus s 3 omega omega refl frame refl
+      (R.mask (s + 3) omega refl refl (R.write (s + 3) f wf omega base refl refl
+      (R.decide f 0 (eqb f 0) wf refl refl refl (U.equal _ _) refl
+        (λ zero. let e : f ≡ 0 = grind_qf in
+          R.finish 0 omega refl (rw (q.empty e, e) (refl, forget {m = o} {z = m} h 3 omega omega)))
+        (λ nz. let ok = q.full (λ e. absurd grind_qf) in
+          R.pop {k = end} {r = advance 17 compare-code.body}
+          (C.decide s (field t) (bits x) (bits y) omega (size x wx) _
+             (record { base = base; op = tag; a = a; b = b; flag = refl }) λ u r w v.
+           R.plus (s + 3) 64 omega omega refl r.flag refl
+           (R.mask (s + 3 + 64) omega refl refl
+           (R.write (s + 3 + 64) (F.choice (field t) (bits x) (bits y)) w omega r.base refl v
+           (R.finish _ w v (sym ok.1, save {m = o} {z = m} h 3 omega omega p f _ wf w ok.0)))))))))))
+
+mod _ {fs : List Function} (link : Linked fs) {o : Arena} {s : ℕ} {xs : Env} (input : Input o s xs)
+      (depth : ℕ) (a b : Operand) (j k i t : ℕ)
+      (ha : Arg o a j k) (hb : Arg o b k i) (head : Header o j t) where
+  body : (l : Locals) → l 0 ≡ some (pointer 65536) → Reads l (copy 1) i →
+      Reads l (copy 2) s → Reads l (copy 5) k → Reads l (copy 7) (field t) →
+      R.Goal fs (suc depth) o ts (advance 6 compare-code.body) l end (Compared o s xs (fact xs t a b))
+  body l base index frame first tag =
+      R.mask 16386 omega refl refl (R.write 16386 1 omega omega base refl refl
+      (Call.load link input a j k ha (Call.reset o) refl base first frame λ m acc wx.
+       Call.load link input b k i hb acc refl base index frame λ z ok wy.
+       finish link input depth t head.low head.high (known xs a) (known xs b) wx wy z ok _
+          base frame tag refl refl))
+
+  pub compare : R.Entry fs (suc depth) o 9 i s (Compared o s xs (fact xs t a b))
+  compare =
+      let bound = input.base.1 in let top = hb.hi in let small = ha.hi in let pos = Call.before a ha in
+      R.begin {j = 9} compare-code i s link.compare refl refl refl refl refl omega omega
+        (Call.prior link b k i hb refl refl refl
+        (Call.prior link a j k ha refl refl refl
+        (R.mask j omega refl refl (R.fetch j omega refl refl refl
+        (R.decide (get o j) 9 (eqb (get o j) 9) (o.ok j omega) refl refl refl (U.equal _ _) refl
+          (λ e. let h = head.standalone grind_qf in
+            R.calc j 1 (num h.0) word omega refl (U.typed h.0 (omega (h.1))) refl refl
+              (minus j 0 h.0 omega (omega (h.1)) (omega (h.1))) refl
+            (R.mask h.0 (omega (h.1)) refl refl (fetch h.0 (field t) (omega (h.1)) refl refl refl h.2
+              (R.pop {k = end} {r = advance 6 compare-code.body} (body _ refl refl refl refl refl)))))
+          (λ e. R.pop {k = end} {r = advance 6 compare-code.body}
+             (body _ refl refl refl refl (rw (head.direct (λ q. absurd grind_qf)) refl))))))))

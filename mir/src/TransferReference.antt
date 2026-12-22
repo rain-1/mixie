@@ -1,0 +1,136 @@
+-- Match the one-instruction successor to the existing proof-producing
+-- Rattle analyzer, including the guard's dynamic join and address masks.
+use Mixer.TransferCompare as Compare
+use Mixer.AIAnalyze as Analyze
+use Mixer.AIPlan as Plan
+use Mixer.AIState as A
+use Mixer.TransferFrame as Frame
+from Mixer.TransferSpec use step, guard, value
+from Mixer.AIState use Env, State, Const, same, set, find, drop, common
+from Mixer.AITransfer use known, combine, result
+from Mixer.FrameFacts use Well, test, covers
+from Mixer.ReflectCodec use both
+from Mixer.StageWords use produce
+from Mixer.Words use op, end, mask
+from Prim.Native.Nat use ℕ, zero, suc, ◌<◌
+from RattleLanguage.Syntax use Operand, BinaryOp, Body, bit_and, bit_xor, sub, shr, rem, strict, wrapping
+from native.Bool use eqb, eqb-eq-true_iff, ltb, leb
+from std.List use [], ◌∷◌
+from std.Bool use Bool, cond, true, false
+from std.Option use Option, some, none, none-ne-some
+from std.Path use refl, sym, ◌≡◌, ◌∙◌
+
+abbrev pub Clean : State → Type 0
+Clean none = Unit
+Clean (some xs) = find xs 4 ≡ none
+
+no-address : (xs : Env) → Clean (some xs) → drop xs 4 ≡ xs
+no-address [] _ = refl
+no-address ((i, x) ∷ xs) h = split (no-address xs) (eqb i 4) refl
+  where
+    split : (find xs 4 ≡ none → drop xs 4 ≡ xs) → (b : Bool) → eqb i 4 ≡ b →
+        cond b (drop xs 4) ((i, x) ∷ drop xs 4) ≡ ((i, x) ∷ xs)
+    split ih true e =
+        let u : eqb 4 i ≡ true = grind_qf in
+        absurd (none-ne-some x (sym (rw u at h)))
+    split ih false e =
+        let u : eqb 4 i ≡ false = grind_qf in
+        rw (ih (rw u at h)) refl
+
+kept : (xs ys : Env) → A.subset ys xs ≡ true → common xs ys ≡ xs
+kept [] _ _ = refl
+kept ((i, x) ∷ xs) ys h = let v = both {x = same x (find ys i)} {y = A.subset ys xs} h in rw (v.0, kept xs ys v.1) refl
+
+self : (x : Option Const) → covers x x ≡ true
+self none = refl
+self (some (Const.word n)) = (eqb-eq-true_iff n n).1 refl
+self (some (Const.flag true)) = refl
+self (some (Const.flag false)) = refl
+
+merged : (xs : Env) → Well xs → (d : ℕ) →
+    common (set xs d (some (Const.word 0))) (set xs d none) ≡ set xs d none
+merged xs w d =
+    let ys = drop xs d in
+    let subset = test ys ys (Frame.clean d xs w) (λ i a b. self (find ys i)) in
+    rw (Frame.erased d xs, kept ys ys subset) refl
+
+unknown : (o : BinaryOp) → ((p q : ℕ) → result o p q ≡ none) →
+    (x y : Option Const) → combine o x y ≡ none
+unknown o f (some (Const.word x)) (some (Const.word y)) = rw (f x y) (split (ltb x 18446744073709551616))
+  where
+    split : (b : Bool) → cond b (let q : Option Const = none in q) none ≡ none
+    split true = refl
+    split false = refl
+unknown _ _ _ _ = refl
+
+-- Using Option distinguishes failure to build a plan from an absent
+-- normal edge. A return must give some none.
+abbrev pub out : (b : Body) → Option (Plan.Run b) → Env → Option State
+out b none xs = none
+out b (some f) xs = some (f (some xs)).out
+
+abbrev pub reference : Analyze.Solver → ℕ → Env → ℕ → Operand → Operand → ℕ → ℕ → Option State
+reference solver budget xs d a b f t =
+    let body = produce (op t d a b f end) in out body (Analyze.walk solver budget body) xs
+
+mod _ (solver : Analyze.Solver) (budget : ℕ) (xs : Env) (w : Well xs)
+      (clean : Clean (some xs)) (d : ℕ) (a b : Operand) (f : ℕ) where
+  pub agrees : (t : ℕ) → t < 16 → reference solver budget xs d a b f t ≡ some (step xs t d a b)
+  agrees zero _ = refl
+  agrees (suc zero) _ = refl
+  agrees (suc (suc zero)) _ = rw (unknown (sub wrapping) (λ _ _. refl) (known xs a) (known xs b)) refl
+  agrees (suc (suc (suc zero))) _ = refl
+  agrees (suc (suc (suc (suc zero)))) _ =
+      let h = guard (known xs b) in
+      rw (unknown (rem strict) (λ _ _. refl) (known (set xs 3 h) a) (known (set xs 3 h) b),
+          merged (set xs 3 h) (Frame.well 3 xs w omega omega h) d) refl
+  agrees (suc (suc (suc (suc (suc zero))))) _ = rw (unknown bit_and (λ _ _. refl) (known xs a) (known xs b)) refl
+  agrees (suc (suc (suc (suc (suc (suc zero)))))) _ = rw (unknown bit_xor (λ _ _. refl) (known xs a) (known xs b)) refl
+  agrees (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = rw (unknown (shr wrapping) (λ _ _. refl) (known xs a) (known xs b)) refl
+  agrees (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ = rw (unknown bit_and (λ _ _. refl) (known xs a) (known xs (mask f)), no-address xs clean) refl
+  agrees (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) _ = rw (unknown bit_and (λ _ _. refl) (known xs a) (known xs (mask f)), no-address xs clean) refl
+  agrees (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) _ = refl
+  agrees (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) _ = refl
+  agrees (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) _ = refl
+  agrees (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) _ = refl
+  agrees (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) _ = refl
+  agrees (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) _ = refl
+  agrees (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc _)))))))))))))))) e = absurd omega
+
+-- The address-mask scratch register is never a tracked constant.
+-- This invariant starts at top and survives both transfers and joins.
+pub fresh : Clean A.top
+fresh = refl
+
+pub join : (x y : State) → Clean x → Clean y → Clean (A.join x y)
+join none _ _ b = b
+join (some _) none a _ = a
+join (some xs) (some ys) a b = preserve xs a
+  where
+    preserve : (zs : Env) → find zs 4 ≡ none → find (common zs ys) 4 ≡ none
+    preserve [] _ = refl
+    preserve ((i, x) ∷ zs) e = check (preserve zs) (eqb 4 i) refl (same x (find ys i))
+      where
+        check : (find zs 4 ≡ none → find (common zs ys) 4 ≡ none) →
+            (p : Bool) → eqb 4 i ≡ p → (q : Bool) →
+            find (cond q ((i, x) ∷ common zs ys) (common zs ys)) 4 ≡ none
+        check ih true u q = absurd (none-ne-some x (sym (rw u at e)))
+        check ih false u true = rw u (ih (rw u at e))
+        check ih false u false = ih (rw u at e)
+
+pub change : (xs : Env) → Clean (some xs) → (i : ℕ) → ¬ (i ≡ 4) → (x : Option Const) →
+    Clean (some (set xs i x))
+change xs h i ne x = Frame.miss i xs x 4 ne ∙ h
+
+select : (b : Bool) (x y : State) → Clean x → Clean y → Clean (cond b x y)
+select true _ _ a _ = a
+select false _ _ _ b = b
+
+pub preserves : (xs : Env) → Clean (some xs) → (t d : ℕ) → ¬ (d ≡ 4) → (a b : Operand) →
+    Clean (step xs t d a b)
+preserves xs h t d ne a b =
+    select (eqb t 11) none _ tt (select (eqb t 9) (some xs) _ h
+      (select (leb 12 t) _ _ (change xs h 3 (λ e. absurd omega) (Compare.fact xs t a b))
+        (select (eqb t 4) _ _
+          (change (set xs 3 (guard (known xs b))) (change xs h 3 (λ e. absurd omega) (guard (known xs b))) d ne none)
+          (change xs h d ne (value t (known xs a) (known xs b))))))

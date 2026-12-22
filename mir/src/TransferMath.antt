@@ -1,0 +1,91 @@
+-- The value path in function 8. Both operands are read before any
+-- destination writes, so the destination can alias either input.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.TransferCalls as Call
+use Mixer.TransferFacts as F
+from Mixer.TransferCode use Linked, right, advance
+from Mixer.TransferSpec use ts, code, Reg, Dest, Post, value
+from Mixer.TransferFrame use stable, save, scratch
+from Mixer.TransferArg use Input, Arg, Acc, bits, keep, size, Number
+from Mixer.AIState use Env, Const, set
+from Mixer.AITransfer use known
+from Mixer.FrameArena use Arena, put, here
+from Mixer.FrameRep use Slot
+from Mixer.StageBytes use Word
+from Mixer.StageRules use Reads, end, more, K
+from Mixer.StageAddress use pointer
+from Mixer.StageMachine use wide
+from Mixer.Arena use num
+from Mixer.Words use word
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌
+from RattleLanguage.Syntax use Function, Operand, copy, skip, Body
+from RattleDenotation.Expressions use Locals
+from native.Bool use eqb
+from std.Bool use false
+from std.List use List
+from std.Option use Option, some
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+abbrev paths : Body
+paths = right (code 23)
+
+abbrev resume : K
+resume = more ts (code 24) end
+
+mod _ {fs : List Function} {o : Arena} {s : ℕ} {xs : Env} (input : Input o s xs)
+      (j d : ℕ) (wj : Word j) (dst : Dest d) where
+  commit : (u : Option Const) (m : Arena) (f v : ℕ) → Acc o f m → Word f → Word v → Slot d u f v →
+      (l : Locals) → l 0 ≡ some (pointer 65536) → Reads l (copy 8) j → Reads l (copy 11) (s + d) →
+      Reads l (copy 18) v →
+      R.Goal fs 2 m ts (code 24) l end (Post o s j (some (set xs d u)))
+  commit u m f v acc wf wv slot l base index addr val =
+      let h = stable o m xs s input.base acc.same input.rep in
+      let high = input.base.1 in let bound = dst.high in
+      R.mask 16386 omega refl refl (Call.fetch 16386 f omega refl base refl acc.bit
+      (R.mask (s + d) omega refl addr (R.write (s + d) f wf omega base refl refl
+      (R.plus (s + d) 64 omega omega refl addr refl
+      (R.mask (s + d + 64) omega refl refl (R.write (s + d + 64) v wv omega base refl val
+      (R.finish j wj index (refl, save {m = o} {z = m} h d dst.low dst.high u f v wf wv slot))))))))
+
+  arithmetic : (x y : Option Const) → Number x → Number y → (m : Arena) → Acc o (F.pair x y) m →
+      (t : ℕ) → Word t → ¬ (t ≡ 0) →
+      (l : Locals) → l 0 ≡ some (pointer 65536) → Reads l (copy 8) j → Reads l (copy 11) (s + d) →
+      Reads l (copy 9) t → Reads l (copy 17) (bits x) → Reads l (copy 19) (bits y) →
+      R.Goal fs 2 m ts (advance 1 paths) l resume (Post o s j (some (set xs d (value t x y))))
+  arithmetic x y wx wy m acc t wt nz l base index addr tag a b =
+      let p = bits x in let q = bits y in let w = size x wx in
+      let skip-sum = more ts skip resume in
+      let zero : eqb t 0 ≡ false = grind_qf in
+      R.decide t 1 (eqb t 1) wt refl tag refl (U.equal _ _) refl
+        (λ one. R.calc p q (num (wide (p + q))) word w refl (U.typed _ (U.bound (p + q))) a b (U.plus p q) refl
+          (R.pop {k = resume} {r = skip} (R.pop {k = end} {r = code 24}
+          (commit (value t x y) m (F.pair x y) _ acc (F.both x y) (U.bound (p + q))
+             (rw (zero, one) (F.sum d dst.ordinary x y wx wy)) _ base index addr refl))))
+        (λ other. R.decide t 3 (eqb t 3) wt refl tag refl (U.equal _ _) refl
+          (λ three. R.calc p q (num (wide (p * q))) word w refl (U.typed _ (U.bound (p * q))) a b (U.times p q) refl
+            (R.pop {k = skip-sum} {r = skip} (R.pop {k = resume} {r = skip} (R.pop {k = end} {r = code 24}
+            (commit (value t x y) m (F.pair x y) _ acc (F.both x y) (U.bound (p * q))
+               (rw (zero, other, three) (F.product d dst.ordinary x y wx wy)) _ base index addr refl)))))
+          (λ unknown. R.mask 16386 omega refl refl (R.write 16386 0 omega omega base refl refl
+            (R.move 0 omega refl refl
+            (R.pop {k = skip-sum} {r = skip} (R.pop {k = resume} {r = skip} (R.pop {k = end} {r = code 24}
+            (commit (value t x y) (put m 16386 0 omega) 0 0
+               (record { same = λ i h. scratch m 0 omega i h ∙ acc.same i h; bit = here m 16386 0 omega })
+               omega omega (rw (zero, other, unknown) refl) _ base index addr refl))))))))
+
+  pub run : Linked fs → (t : ℕ) → Word t → (a b : Operand) (k i : ℕ) →
+      Arg o a (j + 1) k → Arg o b k i → (l : Locals) → Reg l s j k i t d →
+      R.Goal fs 2 o ts (code 19) l end (Post o s j (some (set xs d (value t (known xs a) (known xs b)))))
+  run link t wt a b k i ha hb l r =
+      let x = known xs a in let y = known xs b in
+      R.mask 16386 omega refl refl (R.write 16386 1 omega omega r.base refl refl
+      (Call.load link input a (j + 1) k ha (Call.reset o) refl r.base r.a r.frame λ m acc wx.
+       R.decide t 0 (eqb t 0) wt refl r.tag refl (U.equal _ _) refl
+         (λ zero. R.move (bits x) (size x wx) refl refl
+           (R.pop {k = end} {r = code 24}
+           (commit (value t x y) m (keep x 1) (bits x) acc (F.bit x) (size x wx)
+              (rw zero (F.move d dst.ordinary x wx)) _ r.base r.index r.addr refl)))
+         (λ nz. Call.load link input b k i hb acc refl r.base r.b r.frame λ z ready wy.
+           arithmetic x y wx wy z ready t wt (λ e. absurd grind_qf) _
+             r.base r.index r.addr r.tag refl refl)))

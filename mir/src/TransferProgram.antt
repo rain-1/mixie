@@ -1,0 +1,70 @@
+-- Complete execution from canonical packed input for every admitted
+-- linear table. The output follows from the run, with no candidate.
+use Mixer.TransferEntry as E
+use Mixer.TransferAdmission as A
+use Mixer.TransferImage as I
+use Mixer.TransferIdentity as Identity
+use Mixer.MIRProducer as P
+use Mixer.MIRWitness as W
+use Mixer.MIRFront as F
+use Mixer.MIRWire as Wire
+use Mixer.ImportTotal as Import
+use Mixer.ImportTable as Seed
+use Mixer.AIProgram as AI
+use Mixer.AIAnalyze as Analyze
+use Mixer.ReflectCheck as Check
+use Mixer.ReflectMemory as M
+from Mixer.TransferMain use Linear, Table, start, Work, Layout, layout
+from Mixer.FrameArena use Arena
+from Mixer.StageProgram use Module, accepts
+from Mixer.ReflectCodec use Stream, encode, both, domain
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌≤◌
+from RattleLanguage.Syntax use Function
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Bool use true
+from std.Path use ◌≡◌, ◌∙◌
+
+mod _ (o z : Arena) (n : ℕ) (h : Work o z n 0) where
+  copied : (xs : Stream) (j : ℕ) → j + length xs ≡ n →
+      M.Span o.mem (suc j) xs → M.Span z.mem (start n + j) xs
+  copied [] j len tape = tt
+  copied (x ∷ xs) j len tape =
+      let a : start n + j + 1 ≡ start n + suc j = omega in
+      let b : suc j + 1 ≡ suc (suc j) = omega in
+      (h.copied j omega omega ∙ tape.0, rw a (copied xs (suc j) omega (rw (← b) tape.1)))
+
+pub agrees : (ps : Module) → Check.valid ps ≡ true → Linear ps → (budget : ℕ) →
+    AI.Checked budget (encode ps) (encode ps)
+agrees ps ok lin budget =
+    let accepted = (both {x = accepts ps} (both {x = domain ps} ok).1).0 in
+    record { before = ps; after = ps; source = Check.complete ps ok; result = Check.complete ps ok;
+      matches = Identity.table Analyze.reference budget ps lin accepted }
+
+mod _ (fs : List Function) (table : Table fs) where
+  pub optimize : (ps : Module) → Check.valid ps ≡ true → Linear ps →
+      length (encode ps) ≤ 16000 → M.fits (encode ps) ≡ true → (budget : ℕ) → budget ≤ 16 →
+      P.analyzer fs 4 budget (encode ps) (encode ps)
+  optimize ps valid lin hi fit budget bound =
+      let xs = encode ps in let n = length xs in let o = W.initial (0 ∷ xs) in
+      let input = (M.loaded (0 ∷ xs) fit).1 in
+      let h = layout o n ps lin [] (I.loaded o xs 0 n omega input) in
+      let sites : Layout o ps n = rw (← h.2) h.1 in
+      let run = E.run table o n ps lin (A.admitted fs table.walk.transfer ps valid) sites hi budget bound in
+      let z = run.out in
+      let suffix = copied o z n run.spec.1 xs 0 omega input in
+      let bytes = M.readback xs (start n) z.mem z.bs omega z.ok z.at
+          (rw (let e : start n ≡ start n + 0 = omega in e) suffix) in
+      let post : W.Written xs z run.result = record {
+          low = omega (run.spec.0); high = omega (run.spec.0); bytes = rw run.spec.0 bytes } in
+      record { out = z; result = run.result; spec = post; exact = run.exact;
+        machine = run.machine; safe = run.safe; only = run.only }
+
+  pub pipeline : (p : List Function) (xs : Stream) (h : F.Admitted p xs) →
+      Linear h.program → Import.count p ≤ 30000 → M.fits (Wire.encode p) ≡ true →
+      length xs ≤ 16000 → M.fits xs ≡ true → (budget : ℕ) → budget ≤ 16 →
+      P.Pipeline Seed.table fs p (Import.depth p) 4 budget xs xs
+  pipeline p xs h lin size words hi fit budget bound =
+      Import.pipeline fs p 4 budget xs xs h
+        (rw h.fed (optimize h.program h.valid lin (rw (← h.fed) hi) (rw (← h.fed) fit) budget bound))
+        (rw h.fed (agrees h.program h.valid lin budget)) size words hi fit

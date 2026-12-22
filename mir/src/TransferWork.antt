@@ -1,0 +1,65 @@
+-- Append a header, clear a dirty frame, then append the body. The
+-- unread input and all earlier output remain available at each stage.
+use Mixer.FrameOps as O
+use Mixer.MIREmit as Emit
+use Mixer.TransferBlock as Block
+from Mixer.TransferMain use Work, Table, start
+from Mixer.FrameArena use Arena, get
+from Mixer.AIState use State
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function
+from native.Bool use ltb
+from std.List use List
+from std.Bool use Bool, true, false
+from std.Path use ap, refl, ◌≡◌, ◌∙◌
+
+mod _ (o m z : Arena) (n i j : ℕ) (lo : j < i) (h : Work o m n i)
+      (cursor : get z 16384 ≡ start n + i - (i - j))
+      (kept : (u : ℕ) → u ≤ 16000 → get z u ≡ get m u)
+      (copied : (k : ℕ) → k < i - j → get z (start n + i - 1 - k) ≡ get m (i - k))
+      (saved : (u : ℕ) → start n + i ≤ u → get z u ≡ get m u)
+      (error : get z 16387 ≡ 0) (quota : j ≤ get z 16390) where
+  copy : (u : ℕ) → j ≤ u → u < n → get z (start n + u) ≡ get o (suc u)
+  copy u a b = split (ltb u i) refl
+    where
+      split : (v : Bool) → ltb u i ≡ v → get z (start n + u) ≡ get o (suc u)
+      split true e =
+          let high = h.high in let small = h.small in let p : u < i = grind_qf in
+          ap (get z) (let eq : start n + u ≡ start n + i - 1 - (i - suc u) = omega in eq) ∙
+          copied (i - suc u) omega ∙ ap (get m) omega ∙ h.tape (suc u) omega
+      split false e = saved _ grind_qf ∙ h.copied u grind_qf b
+
+  advance : Work o z n j
+  advance = record { small = h.small; high = omega (h.high); tape = λ u b. kept u b ∙ h.tape u b;
+      cursor = cursor ∙ omega; error = error; quota = quota; copied = copy }
+
+pub header : (o m z : Arena) (n i j v : ℕ) → j < i → Work o m n i →
+    Emit.Written m i (start n + i) (i - j) z v → Work o z n j
+header o m z n i j v lo h w =
+    let sm = h.small in let hi = h.high in
+    advance o m z n i j lo h (w.position ∙ w.result)
+      (λ u b. w.outside _ (λ e. absurd omega) (λ a c. absurd omega))
+      w.copied (λ u b. w.outside _ (λ e. absurd omega) (λ a c. absurd omega))
+      (w.outside 16387 (λ e. absurd omega) (λ a c. absurd omega) ∙ h.error)
+      (rw (w.outside 16390 (λ e. absurd omega) (λ a c. absurd omega)) (omega (h.quota)))
+
+pub clear : (o m z : Arena) (n i v : ℕ) → Work o m n i → O.Empty 16400 m z v → Work o z n i
+clear o m z n i v h w =
+    let small = h.small in
+    record { small = small; high = h.high; tape = λ u b. w.outside _ (λ a c. absurd omega) ∙ h.tape u b;
+      cursor = w.outside 16384 (λ a c. absurd omega) ∙ h.cursor;
+      error = w.outside 16387 (λ a c. absurd omega) ∙ h.error;
+      quota = rw (w.outside 16390 (λ a c. absurd omega)) h.quota;
+      copied = λ u a b. w.outside _ (λ g c. absurd omega) ∙ h.copied u a b }
+
+pub body : {fs : List Function} (table : Table fs) (o m z : Arena) (n i j v : ℕ) (u : State) →
+    j < i → Work o m n i →
+    Block.Finished table.walk 16400 (omega, omega) m j i (start n + i) (get m 16390) u z v → Work o z n j
+body table o m z n i j v u lo h w =
+    let sm = h.small in let hi = h.high in
+    advance o m z n i j lo h w.cursor
+      (λ k b. w.outside _ (λ e. absurd omega) (λ e. absurd omega) (λ e. absurd omega)
+          (λ a c. absurd omega) (λ a c. absurd omega))
+      w.copied (λ k b. w.outside _ (λ e. absurd omega) (λ e. absurd omega) (λ e. absurd omega)
+          (λ a c. absurd omega) (λ a c. absurd omega))
+      w.error (omega (h.quota, w.quota))

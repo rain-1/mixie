@@ -1,0 +1,85 @@
+from Mixer.AITransfer use known
+-- Totality of the actual transfer function with both nested operand
+-- calls and the call to compare. j points to the opcode, not past it.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.TransferCalls as Call
+use Mixer.TransferFacts as F
+use Mixer.TransferCompare as Compare
+use Mixer.TransferMath as Math
+use Mixer.TransferRemainder as Rem
+from Mixer.TransferCode use Linked, transfer-code
+from Mixer.TransferSpec use ts, code, Reg, Dest, Post, step
+from Mixer.TransferArg use Input, Arg
+from Mixer.AIState use Env
+from Mixer.FrameArena use Arena, get, here, other
+from Mixer.MIRPrior use minus
+from Mixer.ReflectCodec use field
+from Mixer.StageRules use end
+from Mixer.Arena use num
+from Mixer.Words use word
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, Operand
+from RattleDenotation.Expressions use Locals
+from native.Bool use eqb, leb
+from std.List use List
+from std.Path use refl, ◌≡◌
+
+pub record Action (o : Arena) (j k i t d : ℕ) (a b : Operand) : Type 0 where
+  pub tag : get o j ≡ field t
+  pub dest : get o (j + 1) ≡ field d
+  pub target : Dest d
+  pub high : t < 16
+  pub dummy : 12 ≤ t → d ≡ 1
+  pub first : Arg o a (j + 1) k
+  pub second : Arg o b k i
+
+mod _ {fs : List Function} (link : Linked fs) {o : Arena} {s : ℕ} {xs : Env} (input : Input o s xs)
+      (j k i t d : ℕ) (a b : Operand) (h : Action o j k i t d a b) where
+  body : (l : Locals) → Reg l s j k i t d →
+      R.Goal fs 2 o ts (code 11) l end (Post o s j (step xs t d a b))
+  body l r =
+      let bound = input.base.1 in let tag = h.high in
+      let lo = Call.before a h.first in let hi = h.first.hi in
+      R.decide t 11 (eqb t 11) omega refl r.tag refl (U.equal _ _) refl
+        (λ ret. R.mask s omega refl r.frame (R.write s 0 omega omega r.base refl refl
+          (R.finish j omega r.index (rw ret (refl, (here o s 0 omega,
+             λ u _ away. other o s 0 omega u (λ e. away omega omega)))))))
+        (λ live. R.pop {k = end} {r = code 13}
+        (R.decide t 9 (eqb t 9) omega refl r.tag refl (U.equal _ _) refl
+          (λ store. R.finish j omega r.index (rw (live, store) (refl, (input.rep, λ _ _ _. refl))))
+          (λ change. R.pop {k = end} {r = code 15}
+          (R.decide 12 t (leb 12 t) omega refl refl r.tag (U.below _ _) refl
+            (λ test.
+              let low : 12 ≤ t = grind_qf in
+              let dst : get o (j + 1) ≡ 9 = rw (h.dest, h.dummy low) refl in
+              let head : Compare.Header o (j + 1) t = record {
+                  low = low; high = tag; direct = λ e. absurd (e dst);
+                  standalone = λ _. (j, omega, h.tag) } in
+              let child = Compare.compare link input 0 a b (j + 1) k i t h.first h.second head in
+              R.invoke i s refl r.base r.b r.frame child (rw child.spec.0 (F.answer-word t (known xs a) (known xs b)))
+                (R.finish j omega r.index (rw (live, change, test) (refl, child.spec.1))))
+            (λ small. R.pop {k = end} {r = code 17}
+            (R.decide t 4 (eqb t 4) omega refl r.tag refl (U.equal _ _) refl
+              (λ rem. rw (live, change, small, rem)
+                (Rem.run input j d omega h.target link t b k i h.second _ (record {
+                  base = r.base; frame = r.frame; a = r.a; b = r.b; index = r.index; tag = r.tag; addr = r.addr })))
+              (λ regular. R.pop {k = end} {r = code 19} (rw (live, change, small, regular)
+                (Math.run input j d omega h.target link t omega a b k i h.first h.second _ (record {
+                  base = r.base; frame = r.frame; a = r.a; b = r.b; index = r.index; tag = r.tag; addr = r.addr }))))))))))
+
+  pub run : R.Entry fs 2 o 8 (i + 2) s (Post o s j (step xs t d a b))
+  run =
+      let bound = input.base.1 in let tag = h.high in let dst = h.target.high in
+      let lo = Call.before a h.first in let hi = h.first.hi in let top = h.second.hi in
+      R.begin {j = 8} transfer-code (i + 2) s link.transfer refl refl refl refl refl omega omega
+       (R.calc (i + 2) 2 (num i) word omega refl (U.typed i omega) refl refl (minus (i + 2) 1 i omega omega omega) refl
+       (Call.prior link b k i h.second refl refl refl
+       (Call.prior link a (j + 1) k h.first refl refl refl
+       (R.calc (j + 1) 1 (num j) word omega refl (U.typed j omega) refl refl (minus (j + 1) 0 j omega omega omega) refl
+       (R.mask j omega refl refl (Call.fetch j (field t) omega refl refl refl h.tag
+       (R.calc (field t) 8 (num t) word omega refl (U.typed t omega) refl refl (minus (field t) 7 t omega omega omega) refl
+       (R.mask (j + 1) omega refl refl (Call.fetch (j + 1) (field d) omega refl refl refl h.dest
+       (R.calc (field d) 8 (num d) word omega refl (U.typed d omega) refl refl (minus (field d) 7 d omega omega omega) refl
+       (R.plus s d omega omega refl refl refl (body _ (record {
+          base = refl; frame = refl; a = refl; b = refl; index = refl; tag = refl; addr = refl })))))))))))))

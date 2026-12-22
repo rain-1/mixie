@@ -1,0 +1,125 @@
+-- Execute the four consecutive comparison tests. Unmatched tests
+-- preserve the previous choice, including a previous true result.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+from Mixer.TransferCode use compare-code, advance
+from Mixer.TransferFacts use pick, choice
+from Mixer.StageBytes use Word
+from Mixer.FrameArena use Arena
+from Mixer.StageRules use Reads, end, more
+from Mixer.StageAddress use pointer
+from Prim.Native.Nat use ℕ, ◌+◌
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Syntax use Function, copy, local_types, Ty, skip
+from native.Bool use eqb, ltb, leb
+from std.List use List
+from std.Bool use not
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev pub ts : List Ty
+ts = local_types compare-code
+
+pub record Live (l : Locals) (s code x y : ℕ) : Type 0 where
+  pub base : l 0 ≡ some (pointer 65536)
+  pub op : Reads l (copy 7) code
+  pub a : Reads l (copy 8) x
+  pub b : Reads l (copy 9) y
+  pub flag : Reads l (copy 11) (s + 3)
+
+mod _ {fs : List Function} {depth : ℕ} {m : Arena} {P : R.Post}
+      (s code x y : ℕ) (tag : Word code) (w : Word x) where
+  case0 : (l : Locals) → Live l s code x y → (v : ℕ) → Word v → Reads l (copy 12) v →
+      ((u : Locals) → Live u s code x y → Word (pick code 20 (ltb x y) v) →
+       Reads u (copy 12) (pick code 20 (ltb x y) v) →
+       R.Goal fs depth m ts (advance 20 compare-code.body) u end P) →
+      R.Goal fs depth m ts (advance 18 compare-code.body) l end P
+  case0 l h v sz val cont =
+      R.decide code 20 (eqb code 20) tag refl h.op refl (U.equal _ _) refl
+        (λ e. R.decide x y (ltb x y) w refl h.a h.b (U.less _ _) refl
+          (λ a. R.move 1 omega refl refl
+            (R.pop {k = more ts (advance 20 compare-code.body) end} {r = skip}
+            (R.pop {k = end} {r = advance 20 compare-code.body}
+            (cont _ record { base = h.base; op = h.op; a = h.a; b = h.b; flag = h.flag }
+              (rw (e, a) omega) (rw (e, a) refl)))))
+          (λ a. R.pop {k = more ts (advance 20 compare-code.body) end} {r = skip}
+            (R.pop {k = end} {r = advance 20 compare-code.body}
+            (cont _ record { base = h.base; op = h.op; a = h.a; b = h.b; flag = h.flag }
+              (rw (e, a) sz) (rw (e, a) val)))))
+        (λ e. R.pop {k = end} {r = advance 20 compare-code.body}
+          (cont _ record { base = h.base; op = h.op; a = h.a; b = h.b; flag = h.flag }
+            (rw e sz) (rw e val)))
+
+  case1 : (l : Locals) → Live l s code x y → (v : ℕ) → Word v → Reads l (copy 12) v →
+      ((u : Locals) → Live u s code x y → Word (pick code 21 (leb x y) v) →
+       Reads u (copy 12) (pick code 21 (leb x y) v) →
+       R.Goal fs depth m ts (advance 22 compare-code.body) u end P) →
+      R.Goal fs depth m ts (advance 20 compare-code.body) l end P
+  case1 l h v sz val cont =
+      R.decide code 21 (eqb code 21) tag refl h.op refl (U.equal _ _) refl
+        (λ e. R.decide x y (leb x y) w refl h.a h.b (U.below _ _) refl
+          (λ a. R.move 1 omega refl refl
+            (R.pop {k = more ts (advance 22 compare-code.body) end} {r = skip}
+            (R.pop {k = end} {r = advance 22 compare-code.body}
+            (cont _ record { base = h.base; op = h.op; a = h.a; b = h.b; flag = h.flag }
+              (rw (e, a) omega) (rw (e, a) refl)))))
+          (λ a. R.pop {k = more ts (advance 22 compare-code.body) end} {r = skip}
+            (R.pop {k = end} {r = advance 22 compare-code.body}
+            (cont _ record { base = h.base; op = h.op; a = h.a; b = h.b; flag = h.flag }
+              (rw (e, a) sz) (rw (e, a) val)))))
+        (λ e. R.pop {k = end} {r = advance 22 compare-code.body}
+          (cont _ record { base = h.base; op = h.op; a = h.a; b = h.b; flag = h.flag }
+            (rw e sz) (rw e val)))
+
+  case2 : (l : Locals) → Live l s code x y → (v : ℕ) → Word v → Reads l (copy 12) v →
+      ((u : Locals) → Live u s code x y → Word (pick code 22 (eqb x y) v) →
+       Reads u (copy 12) (pick code 22 (eqb x y) v) →
+       R.Goal fs depth m ts (advance 24 compare-code.body) u end P) →
+      R.Goal fs depth m ts (advance 22 compare-code.body) l end P
+  case2 l h v sz val cont =
+      R.decide code 22 (eqb code 22) tag refl h.op refl (U.equal _ _) refl
+        (λ e. R.decide x y (eqb x y) w refl h.a h.b (U.equal _ _) refl
+          (λ a. R.move 1 omega refl refl
+            (R.pop {k = more ts (advance 24 compare-code.body) end} {r = skip}
+            (R.pop {k = end} {r = advance 24 compare-code.body}
+            (cont _ record { base = h.base; op = h.op; a = h.a; b = h.b; flag = h.flag }
+              (rw (e, a) omega) (rw (e, a) refl)))))
+          (λ a. R.pop {k = more ts (advance 24 compare-code.body) end} {r = skip}
+            (R.pop {k = end} {r = advance 24 compare-code.body}
+            (cont _ record { base = h.base; op = h.op; a = h.a; b = h.b; flag = h.flag }
+              (rw (e, a) sz) (rw (e, a) val)))))
+        (λ e. R.pop {k = end} {r = advance 24 compare-code.body}
+          (cont _ record { base = h.base; op = h.op; a = h.a; b = h.b; flag = h.flag }
+            (rw e sz) (rw e val)))
+
+  case3 : (l : Locals) → Live l s code x y → (v : ℕ) → Word v → Reads l (copy 12) v →
+      ((u : Locals) → Live u s code x y → Word (pick code 23 (not (eqb x y)) v) →
+       Reads u (copy 12) (pick code 23 (not (eqb x y)) v) →
+       R.Goal fs depth m ts (advance 26 compare-code.body) u end P) →
+      R.Goal fs depth m ts (advance 24 compare-code.body) l end P
+  case3 l h v sz val cont =
+      R.decide code 23 (eqb code 23) tag refl h.op refl (U.equal _ _) refl
+        (λ e. R.decide x y (not (eqb x y)) w refl h.a h.b (U.different _ _) refl
+          (λ a. R.move 1 omega refl refl
+            (R.pop {k = more ts (advance 26 compare-code.body) end} {r = skip}
+            (R.pop {k = end} {r = advance 26 compare-code.body}
+            (cont _ record { base = h.base; op = h.op; a = h.a; b = h.b; flag = h.flag }
+              (rw (e, a) omega) (rw (e, a) refl)))))
+          (λ a. R.pop {k = more ts (advance 26 compare-code.body) end} {r = skip}
+            (R.pop {k = end} {r = advance 26 compare-code.body}
+            (cont _ record { base = h.base; op = h.op; a = h.a; b = h.b; flag = h.flag }
+              (rw (e, a) sz) (rw (e, a) val)))))
+        (λ e. R.pop {k = end} {r = advance 26 compare-code.body}
+          (cont _ record { base = h.base; op = h.op; a = h.a; b = h.b; flag = h.flag }
+            (rw e sz) (rw e val)))
+
+  pub decide : (l : Locals) → Live l s code x y →
+      ((u : Locals) → Live u s code x y → Word (choice code x y) → Reads u (copy 12) (choice code x y) →
+       R.Goal fs depth m ts (advance 26 compare-code.body) u end P) →
+      R.Goal fs depth m ts (advance 17 compare-code.body) l end P
+  decide l h cont =
+      R.move 2 omega refl refl
+        (case0 _ (record { base = h.base; op = h.op; a = h.a; b = h.b; flag = h.flag }) 2 omega refl λ l0 h0 w0 r0.
+         case1 _ h0 _ w0 r0 λ l1 h1 w1 r1.
+         case2 _ h1 _ w1 r1 λ l2 h2 w2 r2.
+         case3 _ h2 _ w2 r2 cont)

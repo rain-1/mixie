@@ -1,0 +1,157 @@
+-- Locate all of the transfer sites in a single loaded postfix image.
+-- The continuation comes first in memory. An operation's low boundary
+-- must therefore be the high boundary of that continuation.
+use Mixer.FrameOps as O
+from Mixer.TransferArg use Input
+from Mixer.TransferFrame use Base, Outside
+use Mixer.TransferAdmission as A
+use Mixer.TransferTotal as T
+use Mixer.ReflectCheck as Check
+use Mixer.ReflectMemory as M
+use Mixer.MIRWitness as W
+from Mixer.TransferCode use Linked
+from Mixer.FrameArena use Arena, get
+from Mixer.MIRBalance use Span
+from Mixer.ReflectCodec use field, Stream, operand, emit, pack, encode
+from Mixer.StageProgram use Module
+from Mixer.Words use Code, op, branch, while, end, leave
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌≤◌
+from RattleLanguage.Syntax use Function, Operand, copy, constant
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Bool use true
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+abbrev append : Stream → Stream → Stream
+append [] s = s
+append (x ∷ xs) s = x ∷ append xs s
+
+mod _ (o : Arena) (n : ℕ) (hi : n ≤ 16000) where
+  pub record Slice (j : ℕ) (xs : Stream) (i : ℕ) : Type 0 where
+    pub span : Span o j xs i
+    pub bound : i ≤ 16000
+
+  bound : (xs : Stream) (i : ℕ) → Span o i xs n → i ≤ 16000
+  bound [] i h = omega
+  bound (_ ∷ xs) i h = omega (bound xs (suc i) h.1)
+
+  cut : (xs s : Stream) (j : ℕ) → Span o j (append xs s) n →
+      (i : ℕ) × Slice j xs i × Span o i s n
+  cut [] s j h = (j, record { span = refl; bound = bound s j h }, h)
+  cut (x ∷ xs) s j h =
+      let u = cut xs s (suc j) h.1 in
+      (u.0, record { span = (h.0, u.1.span); bound = u.1.bound }, u.2)
+
+  abbrev pub Body : Code → ℕ → ℕ → Type 0
+  Body end j i = (get o (suc j) ≡ 0) × (suc j ≡ i)
+  Body leave j i = (get o (suc j) ≡ 2) × (suc j ≡ i)
+  Body (op t d a b f k) j i =
+      (p : ℕ) × Body k j p × Slice p (T.instruction t d a b f) i
+  Body (branch t a b x y k) j i =
+      (p : ℕ) × (q : ℕ) × (r : ℕ) × (u : ℕ) × Body k j p × Body y p q × Body x q r ×
+        Slice r (T.predicate t a b) u × (get o (suc u) ≡ 1) × (suc u ≡ i)
+  Body (while t a b x k) j i =
+      (p : ℕ) × (r : ℕ) × (u : ℕ) × Body k j p × Body x p r ×
+        Slice r (T.predicate t a b) u × (get o (suc u) ≡ 4) × (suc u ≡ i)
+
+  abbrev pub Tables : Module → ℕ → Type 0
+  Tables [] i = i ≡ 0
+  Tables ((r, c) ∷ ps) j =
+      (p : ℕ) × (q : ℕ) × Tables ps p × Body c p q ×
+        (get o (suc q) ≡ field r) × (get o (suc (suc q)) ≡ 5) × (suc (suc q) ≡ j)
+
+  -- The two operand widths are the only variable parts of a header.
+  pair : (a b : Operand) (s tail : Stream) →
+      append (operand a (operand b s)) tail ≡ operand a (operand b (append s tail))
+  pair (copy _) (copy _) _ _ = refl
+  pair (copy _) (constant _ _) _ _ = refl
+  pair (constant _ _) (copy _) _ _ = refl
+  pair (constant _ _) (constant _ _) _ _ = refl
+
+  body : (c : Code) (j : ℕ) (s : Stream) → Span o j (emit c s) n →
+      (i : ℕ) × Body c j i × Span o i s n
+  body end j s h = (suc j, (h.0, refl), h.1)
+  body leave j s h = (suc j, (h.0, refl), h.1)
+  body (op t d a b f k) j s h =
+      let v = body k j (field t ∷ field d ∷ operand a (operand b (field f ∷ 3 ∷ s))) h in
+      let u = cut (T.instruction t d a b f) s v.0 (rw (pair a b (field f ∷ 3 ∷ []) s) v.2) in
+      (u.0, (v.0, v.1, u.1), u.2)
+  body (branch t a b x y k) j s h =
+      let tail = field t ∷ operand a (operand b (1 ∷ s)) in
+      let v = body k j (emit y (emit x tail)) h in
+      let w = body y v.0 (emit x tail) v.2 in
+      let z = body x w.0 tail w.2 in
+      let u = cut (T.predicate t a b) (1 ∷ s) z.0 (rw (pair a b [] (1 ∷ s)) z.2) in
+      (suc u.0, (v.0, w.0, z.0, u.0, v.1, w.1, z.1, u.1, u.2.0, refl), u.2.1)
+  body (while t a b x k) j s h =
+      let tail = field t ∷ operand a (operand b (4 ∷ s)) in
+      let v = body k j (emit x tail) h in
+      let z = body x v.0 tail v.2 in
+      let u = cut (T.predicate t a b) (4 ∷ s) z.0 (rw (pair a b [] (4 ∷ s)) z.2) in
+      (suc u.0, (v.0, z.0, u.0, v.1, z.1, u.1, u.2.0, refl), u.2.1)
+
+  tables : (ps : Module) (s : Stream) → Span o 0 (pack ps s) n →
+      (i : ℕ) × Tables ps i × Span o i s n
+  tables [] s h = (0, refl, h)
+  tables ((r, c) ∷ ps) s h =
+      let tail = field r ∷ 5 ∷ s in
+      let v = tables ps (emit c tail) h in
+      let u = body c v.0 tail v.2 in
+      (suc (suc u.0), (v.0, u.0, v.1, u.1, u.2.0, u.2.1.0, refl), u.2.1.1)
+
+  pub locate : (ps : Module) → Span o 0 (encode ps) n → Tables ps n
+  locate ps h = let t = tables ps [] h in rw (← t.2) t.1
+
+pub loaded : (o : Arena) (xs : Stream) (j n : ℕ) → j + length xs ≡ n → M.Span o.mem (suc j) xs → Span o j xs n
+loaded o [] j n h v = omega
+loaded o (_ ∷ xs) j n h v =
+    let e : suc j + 1 ≡ suc (suc j) = omega in
+    (v.0, loaded o xs (suc j) n omega (rw (← e) v.1))
+
+pub all : (fs : List Function) → Linked fs → (ps : Module) → Check.valid ps ≡ true →
+    (hi : length (encode ps) ≤ 16000) → M.fits (encode ps) ≡ true →
+    A.All fs ps × Tables (W.initial (0 ∷ encode ps)) (length (encode ps)) hi ps (length (encode ps))
+all fs link ps valid hi fit =
+    let xs = encode ps in let o = W.initial (0 ∷ xs) in
+    let h = M.loaded (0 ∷ xs) fit in
+    (A.admitted fs link ps valid, locate o (length xs) hi ps (loaded o xs 0 (length xs) omega h.1))
+
+-- Read a site in the actual memory after another transfer. This is
+-- also enough to carry the remaining tape through caller continuations.
+abbrev pub Intact : Arena → Arena → Type 0
+Intact o m = (j : ℕ) → j ≤ 16000 → get m j ≡ get o j
+
+pub after : (o m z : Arena) (s : ℕ) → Base s → Intact o m → Outside m z s → Intact o z
+after o m z s (lo, hi) h away j small =
+    away j (λ e. absurd omega) (λ a b. absurd omega) ∙ h j small
+
+pub reuse : (o m : Arena) → Intact o m → (xs : Stream) (j i : ℕ) →
+    i ≤ 16000 → Span o j xs i → Span m j xs i
+reuse o m h [] j i hi e = e
+reuse o m h (_ ∷ xs) j i hi v =
+    (h (suc j) (bound o i hi xs (suc j) v.1) ∙ v.0, reuse o m h xs (suc j) i hi v.1)
+
+-- Locate the sites on the output of the real clear routine, with old
+-- payloads and the remainder of the arena unconstrained.
+pub record Prepared (fs : List Function) (o : Arena) (ps : Module) (n : ℕ) (hi : n ≤ 16000) : Type 1 where
+  pub clear : O.Checked fs 0 o 3 16400 0 (O.Empty 16400 o)
+  pub frame : Input clear.out 16400 []
+  pub contracts : A.All fs ps
+  pub sites : Tables clear.out n hi ps n
+
+pub prepare : (fs : List Function) → Linked fs → O.Verified fs →
+    (o : Arena) (ps : Module) → Check.valid ps ≡ true → (n : ℕ) → (hi : n ≤ 16000) →
+    Span o 0 (encode ps) n → Prepared fs o ps n hi
+prepare fs link ops o ps valid n hi span =
+    let c = ops.clear o 16400 0 omega omega in
+    let h : Intact o c.out = λ j small. c.spec.outside j (λ a b. absurd omega) in
+    record { clear = c; frame = record { base = (omega, omega); rep = c.spec.state };
+      contracts = A.admitted fs link ps valid;
+      sites = locate c.out n hi ps (reuse o c.out h (encode ps) 0 n hi span) }
+
+pub initial : (fs : List Function) → Linked fs → O.Verified fs →
+    (ps : Module) → Check.valid ps ≡ true → (hi : length (encode ps) ≤ 16000) → M.fits (encode ps) ≡ true →
+    Prepared fs (W.initial (0 ∷ encode ps)) ps (length (encode ps)) hi
+initial fs link ops ps valid hi fit =
+    let xs = encode ps in let o = W.initial (0 ∷ xs) in
+    prepare fs link ops o ps valid (length xs) hi (loaded o xs 0 (length xs) omega (M.loaded (0 ∷ xs) fit).1)

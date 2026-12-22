@@ -1,0 +1,67 @@
+-- The four optimizer functions used by abstract-state transfer.
+-- The proof driver checks their bodies against both emitted tables.
+use Mixer.MIRPrior as Prior
+from Mixer.StageWords use produce
+from Mixer.Words use make, op, branch, imm, end
+from RattleLanguage.Syntax use Function, copy, Body, seq, skip, Statement
+from native.List use get_elem?
+from Prim.Native.Nat use ℕ, suc, zero
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub advance : ℕ → Body → Body
+advance zero b = b
+advance (suc n) (seq _ b) = advance n b
+advance (suc _) skip = skip
+
+abbrev pub left : Body → Body
+left (seq (Statement.cond _ p _) _) = p
+left _ = skip
+
+abbrev pub right : Body → Body
+right (seq (Statement.cond _ _ q) _) = q
+right _ = skip
+
+abbrev pub read-code : Function
+read-code = make 7 (produce (op 8 5 (copy 1) (imm 0) 1 (op 2 6 (copy 1) (imm 1) 0 (op 8 7 (copy 6) (imm 0)
+    1 (op 2 7 (copy 7) (imm 8) 0 (branch 14 (copy 5) (imm 6) (op 1 8 (copy 2) (copy 7) 0 (op 8 9 (copy 8)
+    (imm 0) 1 (branch 14 (copy 9) (imm 0) (op 9 1 (imm 16386) (imm 0) 1 (op 11 1 (imm 0) (imm 0) 0 end))
+    end (op 1 8 (copy 8) (imm 64) 0 (op 8 10 (copy 8) (imm 0) 1 (op 11 1 (copy 10) (imm 0) 0 end)))))) end
+    (op 2 6 (copy 6) (imm 1) 0 (op 8 11 (copy 6) (imm 0) 1 (op 2 11 (copy 11) (imm 8) 0 (op 3 11 (copy 11)
+    (imm 4294967296) 0 (op 1 10 (copy 11) (copy 7) 0 (op 11 1 (copy 10) (imm 0) 0 end))))))))))))
+
+abbrev pub transfer-code : Function
+transfer-code = make 17 (produce (op 2 5 (copy 1) (imm 2) 0 (op 10 6 (copy 5) (imm 0) 6 (op 10 7 (copy 6)
+    (imm 0) 6 (op 2 8 (copy 7) (imm 1) 0 (op 8 9 (copy 8) (imm 0) 1 (op 2 9 (copy 9) (imm 8) 0 (op 8 10
+    (copy 7) (imm 0) 1 (op 2 10 (copy 10) (imm 8) 0 (op 1 11 (copy 2) (copy 10) 0 (branch 14 (copy 9) (imm
+    11) (op 9 1 (copy 2) (imm 0) 1 (op 11 1 (copy 8) (imm 0) 0 end)) end (branch 14 (copy 9) (imm 9) (op
+    11 1 (copy 8) (imm 0) 0 end) end (branch 13 (imm 12) (copy 9) (op 10 12 (copy 5) (copy 2) 9 (op 11 1
+    (copy 8) (imm 0) 0 end)) end (branch 14 (copy 9) (imm 4) (op 9 1 (imm 16386) (imm 1) 1 (op 10 13 (copy
+    5) (copy 2) 7 (op 8 14 (imm 16386) (imm 0) 1 (op 1 15 (copy 2) (imm 3) 0 (op 9 1 (copy 15) (copy 14) 1
+    (op 1 16 (copy 15) (imm 64) 0 (branch 14 (copy 13) (imm 0) (op 9 1 (copy 16) (imm 1) 1 end) (op 9 1
+    (copy 16) (imm 2) 1 end) (op 9 1 (copy 11) (imm 0) 1 (op 11 1 (copy 8) (imm 0) 0 end))))))))) end (op
+    9 1 (imm 16386) (imm 1) 1 (op 10 17 (copy 6) (copy 2) 7 (branch 14 (copy 9) (imm 0) (op 0 18 (copy 17)
+    (imm 0) 0 end) (op 10 19 (copy 5) (copy 2) 7 (branch 14 (copy 9) (imm 1) (op 1 18 (copy 17) (copy 19)
+    0 end) (branch 14 (copy 9) (imm 3) (op 3 18 (copy 17) (copy 19) 0 end) (op 9 1 (imm 16386) (imm 0) 1
+    (op 0 18 (imm 0) (imm 0) 0 end)) end) end)) (op 8 20 (imm 16386) (imm 0) 1 (op 9 1 (copy 11) (copy 20)
+    1 (op 1 21 (copy 11) (imm 64) 0 (op 9 1 (copy 21) (copy 18) 1 (op 11 1 (copy 8) (imm 0) 0
+    end))))))))))))))))))))))
+
+abbrev pub compare-code : Function
+compare-code = make 9 (produce (op 10 5 (copy 1) (imm 0) 6 (op 10 6 (copy 5) (imm 0) 6 (op 8 7 (copy 6)
+    (imm 0) 1 (branch 14 (copy 7) (imm 9) (op 2 6 (copy 6) (imm 1) 0 (op 8 7 (copy 6) (imm 0) 1 end)) end
+    (op 9 1 (imm 16386) (imm 1) 1 (op 10 8 (copy 5) (copy 2) 7 (op 10 9 (copy 1) (copy 2) 7 (op 8 10 (imm
+    16386) (imm 0) 1 (op 1 11 (copy 2) (imm 3) 0 (op 9 1 (copy 11) (copy 10) 1 (branch 14 (copy 10) (imm
+    0) (op 11 1 (imm 0) (imm 0) 0 end) end (op 0 12 (imm 2) (imm 0) 0 (branch 14 (copy 7) (imm 20) (branch
+    12 (copy 8) (copy 9) (op 0 12 (imm 1) (imm 0) 0 end) end end) end (branch 14 (copy 7) (imm 21) (branch
+    13 (copy 8) (copy 9) (op 0 12 (imm 1) (imm 0) 0 end) end end) end (branch 14 (copy 7) (imm 22) (branch
+    14 (copy 8) (copy 9) (op 0 12 (imm 1) (imm 0) 0 end) end end) end (branch 14 (copy 7) (imm 23) (branch
+    15 (copy 8) (copy 9) (op 0 12 (imm 1) (imm 0) 0 end) end end) end (op 1 13 (copy 11) (imm 64) 0 (op 9
+    1 (copy 13) (copy 12) 1 (op 11 1 (copy 12) (imm 0) 0 end))))))))))))))))))))
+
+pub record Linked (fs : List Function) : Type 0 where
+  pub prior : get_elem? fs 6 ≡ some Prior.code
+  pub read : get_elem? fs 7 ≡ some read-code
+  pub transfer : get_elem? fs 8 ≡ some transfer-code
+  pub compare : get_elem? fs 9 ≡ some compare-code

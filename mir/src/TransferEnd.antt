@@ -1,0 +1,80 @@
+-- The two ways a straight-line walk ends. The final zero is copied
+-- directly on a live edge. Without a normal edge skip_tree finds the
+-- full remaining interval and emit copies it unchanged.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.MIREmit as Emit
+use Mixer.MIRSkip as Skip
+use Mixer.TransferCalls as Call
+from Mixer.TransferLoop use Table, Room, Live, ts, body, cases, cycle, next, check
+from Mixer.TransferWalk use Advanced, emitted
+from Mixer.TransferCode use advance, right
+from Mixer.TransferFrame use Base
+from Mixer.AIState use Env, State
+from Mixer.FrameArena use Arena, get
+from Mixer.FrameRep use Rep
+from Mixer.MIRBalance use Span
+from Mixer.MIRPrior use minus
+from Mixer.ReflectCodec use emit
+from Mixer.Arena use num
+from Mixer.StageRules use more
+from Mixer.Words use word, Code
+from Prim.Native.Nat use ℕ, suc
+from RattleLanguage.Syntax use Function, skip
+from RattleDenotation.Expressions use Locals
+from native.Bool use ltb
+from std.List use List, []
+from std.Option use some, none
+from std.Bool use true, false
+from std.Path use refl, ◌≡◌
+from Mixer.TransferReference use Clean
+
+abbrev pub Done : Arena → ℕ → ℕ → ℕ → ℕ → State → R.Post
+Done m s j i p u z v = (v ≡ j) × Advanced m s j i p u z
+
+mod _ {fs : List Function} (table : Table fs) (o : Arena) (s j i p : ℕ) (base : Base s)
+      (room : Room o j i p) where
+  pub dead : (c : Code) → Span o j (emit c []) i → Rep o s none →
+      (l : Locals) → Live l s i → R.Goal fs 3 o ts body l cycle (Done o s j i p none)
+  dead c span state l live =
+      let hi = room.high in let lo = room.low in let bound = base.1 in
+      let child = Call.lift {p = 2} {q = i} {r = 1} 2 (Skip.skip-tree fs o j table.skip-tree c i hi span) in
+      let copy = Call.lift {p = 1} {q = i} {r = j} 2 (Emit.emit fs j table.emit o i omega hi
+          (rw room.cursor room.space) (rw room.cursor room.cap)) in
+      let ok = emitted o o copy.out s j i p copy.result none base room
+          (state, λ _ _ _. refl) tt (rw (← room.cursor) copy.spec) in
+      R.decide 0 i (ltb 0 i) omega refl refl live.1 (U.less _ _) refl
+        (λ _. R.mask s omega refl live.2 (Call.fetch s 0 omega refl live.0 refl state
+         (R.decide 0 0 true omega refl refl refl refl refl
+          (λ _. R.invoke i 1 refl live.0 live.1 refl child (rw child.spec.1 omega)
+             (rw (child.spec.0, child.spec.1)
+              (R.invoke i j refl live.0 live.1 refl copy (rw copy.spec.result omega)
+               (R.finish j omega refl (refl, ok)))))
+          (λ e. absurd grind_qf))))
+        (λ e. absurd grind_qf)
+
+  pub stop : (xs : Env) → get o i ≡ 0 → suc j ≡ i → Rep o s (some xs) → Clean (some xs) →
+      (l : Locals) → Live l s i → R.Goal fs 3 o ts body l cycle (Done o s j i p (some xs))
+  stop xs zero len state clean l live =
+      let hi = room.high in let lo = room.low in let bound = base.1 in
+      let copy = Call.lift {p = 1} {q = i} {r = j} 2 (Emit.emit fs j table.emit o i omega hi
+          (rw room.cursor room.space) (rw room.cursor room.cap)) in
+      let ok = emitted o o copy.out s j i p copy.result (some xs) base room
+          (state, λ _ _ _. refl) clean (rw (← room.cursor) copy.spec) in
+      let other = right (advance 7 cases) in
+      let last = right (advance 1 (right (advance 1 other))) in
+      let k = more ts skip (more ts skip (more ts check next)) in
+      R.decide 0 i (ltb 0 i) omega refl refl live.1 (U.less _ _) refl
+        (λ _. R.mask s omega refl live.2 (Call.fetch s 1 omega refl live.0 refl state.0
+         (R.decide 1 0 false omega refl refl refl refl refl
+          (λ e. absurd grind_qf) (λ _. R.pop {k = next} {r = advance 4 cases}
+          (R.mask i omega refl live.1 (Call.fetch i 0 omega refl live.0 refl zero
+          (R.decide 0 3 false omega refl refl refl refl refl (λ e. absurd grind_qf)
+           (λ _. R.decide 0 1 false omega refl refl refl refl refl (λ e. absurd grind_qf)
+            (λ _. R.decide 0 4 false omega refl refl refl refl refl (λ e. absurd grind_qf)
+             (λ _. R.decide 0 2 false omega refl refl refl refl refl (λ e. absurd grind_qf)
+              (λ _. R.pop {k = k} {r = advance 2 last}
+               (R.calc i 1 (num j) word omega refl (U.typed j omega) live.1 refl (minus i 0 j omega omega omega) refl
+               (R.invoke i j refl live.0 live.1 refl copy (rw copy.spec.result omega)
+                (R.finish j omega refl (refl, ok)))))))))))))))
+        (λ e. absurd grind_qf)

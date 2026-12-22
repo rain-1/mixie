@@ -44,7 +44,9 @@ The [recursive execution proofs](../EXECUTION.md) recover the installed
 program from both producers' actual memory for certified runs.
 [Universal import](../IMPORT_TOTAL.md) proves successful reconstruction
 for every fitting admitted input, even with the optimized importer.
-Optimizer success bounds and launch safety remain open.
+[Optimizer execution](../OPTIMIZER_TOTAL.md) covers every instruction
+transfer and complete straight-line clients. Bounds for recursive control
+flow and native launch safety remain open.
 [AnalyzerRuns](../native/AnalyzerRuns.antt) transfers safety from
 the original analyzer with the same Linux wrapper.
 

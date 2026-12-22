@@ -50,7 +50,7 @@ reads xs c l (constant (int u64) n) h = test (ltb n 18446744073709551616) refl
         rw (e, U.decode n sz, typed c n sz) refl
 reads _ _ _ _ _ = tt
 
-abbrev result : BinaryOp → ℕ → ℕ → Option Const
+abbrev pub result : BinaryOp → ℕ → ℕ → Option Const
 result eq a b = some (flag (eqb a b))
 result ne a b = some (flag (not (eqb a b)))
 result lt a b = some (flag (ltb a b))
@@ -72,7 +72,7 @@ calc (add wrapping) a b = (U.plus a b, refl)
 calc (mul wrapping) a b = (U.times a b, refl)
 calc _ _ _ = tt
 
-abbrev combine : BinaryOp → Option Const → Option Const → Option Const
+abbrev pub combine : BinaryOp → Option Const → Option Const → Option Const
 combine o (some (word a)) (some (word b)) = cond (ltb a 18446744073709551616) (result o a b) none
 combine _ _ _ = none
 

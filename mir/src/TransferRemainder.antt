@@ -1,0 +1,63 @@
+-- The guard of the modulo macro writes local 3. Even when that
+-- prediction is known, the dynamic merge forgets the destination.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.TransferCalls as Call
+use Mixer.TransferFacts as F
+from Mixer.TransferCode use Linked, left, advance
+from Mixer.TransferSpec use ts, code, Reg, Dest, Post, guard
+from Mixer.TransferFrame use stable, save, forget
+from Mixer.TransferArg use Input, Arg, Acc, bits, keep, size
+from Mixer.AIState use Env, Const, set
+from Mixer.AITransfer use known
+from Mixer.FrameArena use Arena, put
+from Mixer.FrameRep use Slot
+from Mixer.StageBytes use Word
+from Mixer.StageRules use Reads, end, more
+from Mixer.StageAddress use pointer
+from Prim.Native.Nat use ℕ, ◌+◌
+from RattleLanguage.Syntax use Function, Operand, copy, Body
+from RattleDenotation.Expressions use Locals
+from native.Bool use eqb
+from std.List use List
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+abbrev body : Body
+body = left (code 18)
+
+mod _ {fs : List Function} {o : Arena} {s : ℕ} {xs : Env} (input : Input o s xs)
+      (j d : ℕ) (wj : Word j) (dst : Dest d) where
+  finish : (x : Option Const) (m : Arena) → Acc o (keep x 1) m →
+      (v : ℕ) (w : Word v) → Slot 3 (guard x) (keep x 1) v →
+      (l : Locals) → l 0 ≡ some (pointer 65536) → Reads l (copy 8) j → Reads l (copy 11) (s + d) →
+      R.Goal fs 2 (put (put m (s + 3) (keep x 1) (F.bit x)) (s + 3 + 64) v w) ts
+        (advance 11 body) l (more ts (code 19) end) (Post o s j (some (set (set xs 3 (guard x)) d none)))
+  finish x m acc v w slot l base index addr =
+      let h = stable o m xs s input.base acc.same input.rep in
+      let z = put (put m (s + 3) (keep x 1) (F.bit x)) (s + 3 + 64) v w in
+      let ok = save {m = o} {z = m} h 3 omega omega (guard x) _ v (F.bit x) w slot in
+      let high = input.base.1 in let bound = dst.high in
+      R.mask (s + d) omega refl addr (R.write (s + d) 0 omega omega base refl refl
+        (R.finish j wj index (refl, forget {m = o} {z = z} ok d dst.low dst.high)))
+
+  pub run : Linked fs → (t : ℕ) (b : Operand) (k i : ℕ) →
+      Arg o b k i → (l : Locals) → Reg l s j k i t d →
+      R.Goal fs 2 o ts body l (more ts (code 19) end)
+        (Post o s j (some (set (set xs 3 (guard (known xs b))) d none)))
+  run link t b k i hb l r =
+      let x = known xs b in let high = input.base.1 in
+      let f = keep x 1 in let wf = F.bit x in
+      R.mask 16386 omega refl refl (R.write 16386 1 omega omega r.base refl refl
+      (Call.load link input b k i hb (Call.reset o) refl r.base r.b r.frame λ m acc wx.
+       R.mask 16386 omega refl refl (Call.fetch 16386 f omega refl r.base refl acc.bit
+       (R.plus s 3 omega omega refl r.frame refl
+       (R.mask (s + 3) omega refl refl (R.write (s + 3) f wf omega r.base refl refl
+       (R.plus (s + 3) 64 omega omega refl refl refl
+       (R.decide (bits x) 0 (eqb (bits x) 0) (size x wx) refl refl refl (U.equal _ _) refl
+         (λ e. R.mask (s + 3 + 64) omega refl refl (R.write (s + 3 + 64) 1 omega omega r.base refl refl
+           (R.pop {k = more ts (code 19) end} {r = advance 11 body}
+             (finish x m acc 1 omega (rw e at (F.remainder x wx)) _ r.base r.index r.addr))))
+         (λ e. R.mask (s + 3 + 64) omega refl refl (R.write (s + 3 + 64) 2 omega omega r.base refl refl
+           (R.pop {k = more ts (code 19) end} {r = advance 11 body}
+             (finish x m acc 2 omega (rw e at (F.remainder x wx)) _ r.base r.index r.addr))))))))))))

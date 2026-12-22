@@ -1,0 +1,99 @@
+-- Updating a dense slot implements sparse replacement, even when
+-- its old payload is stale. Scratch 16386 is the only non-frame write.
+from Mixer.AIState use Env, State, Const, find, set, drop
+from Mixer.FrameArena use Arena, get, put, here, other
+from Mixer.FrameRep use Slot, Rep, transport
+from Mixer.FrameFacts use Well
+from Mixer.StageBytes use Word
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, cond, true, false
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+mod _ (i : ℕ) where
+  pub erased : (xs : Env) → find (drop xs i) i ≡ none
+  erased [] = refl
+  erased ((j, x) ∷ xs) = step (erased xs) (eqb j i) refl
+    where
+      step : find (drop xs i) i ≡ none → (b : Bool) → eqb j i ≡ b → find (cond b (drop xs i) ((j, x) ∷ drop xs i)) i ≡ none
+      step ih true _ = ih
+      step ih false e = rw (let u : eqb i j ≡ false = grind_qf in u) (ih)
+
+  kept : (xs : Env) (k : ℕ) → ¬ (i ≡ k) → find (drop xs i) k ≡ find xs k
+  kept [] k ne = refl
+  kept ((j, x) ∷ xs) k ne = step (kept xs k ne) (eqb j i) refl
+    where
+      step : find (drop xs i) k ≡ find xs k → (b : Bool) → eqb j i ≡ b →
+          find (cond b (drop xs i) ((j, x) ∷ drop xs i)) k ≡ find ((j, x) ∷ xs) k
+      step ih true e = rw (let u : eqb k j ≡ false = grind_qf in u) (ih)
+      step ih false _ = rw (ih) refl
+
+  pub clean : (xs : Env) → Well xs → Well (drop xs i)
+  clean [] _ = tt
+  clean ((j, x) ∷ xs) h = step (clean xs h.1.1.1) (eqb j i) refl
+    where
+      step : Well (drop xs i) → (b : Bool) → eqb j i ≡ b → Well (cond b (drop xs i) ((j, x) ∷ drop xs i))
+      step ih true _ = ih
+      step ih false e = (h.0, (h.1.0, (kept xs j (λ p. absurd grind_qf) ∙ h.1.1.0, ih)))
+
+  pub well : (xs : Env) → Well xs → 1 ≤ i → i < 64 → (x : Option Const) → Well (set xs i x)
+  well xs h _ _ none = clean xs h
+  well xs h a b (some _) = (a, (b, (erased xs, clean xs h)))
+
+  hit : (xs : Env) (x : Option Const) → find (set xs i x) i ≡ x
+  hit xs none = erased xs
+  hit xs (some _) = rw ((eqb-eq-true_iff i i).1 refl) refl
+
+  pub miss : (xs : Env) (x : Option Const) (k : ℕ) → ¬ (i ≡ k) → find (set xs i x) k ≡ find xs k
+  miss xs none k ne = kept xs k ne
+  miss xs (some _) k ne = rw (let u : eqb k i ≡ false = grind_qf in u) (kept xs k ne)
+
+abbrev pub Base : ℕ → Type 0
+Base s = (16400 ≤ s) × (s ≤ 32512)
+
+abbrev pub Same : Arena → Arena → Type 0
+Same m z = (j : ℕ) → ¬ (j ≡ 16386) → get z j ≡ get m j
+
+abbrev pub Outside : Arena → Arena → ℕ → Type 0
+Outside m z s = (j : ℕ) → ¬ (j ≡ 16386) → (s ≤ j → j < s + 128 → ⊥) → get z j ≡ get m j
+
+abbrev pub Changed : Arena → ℕ → State → Arena → Type 0
+Changed m s u z = Rep z s u × Outside m z s
+
+pub scratch : (m : Arena) (x : ℕ) (w : Word x) → Same m (put m 16386 x w)
+scratch m x w j ne = other m 16386 x w j (λ h. absurd omega)
+
+pub stable : (m z : Arena) (xs : Env) (s : ℕ) → Base s → Same m z → Rep m s (some xs) →
+    Changed m s (some xs) z
+stable m z xs s (lo, hi) h rep = (transport m z s s (some xs) (λ i b. h _ (λ e. absurd omega)) rep,
+    λ j ne _. h j ne)
+
+mod _ {m : Arena} {s : ℕ} {xs : Env} {z : Arena} (h : Changed m s (some xs) z) where
+  pub write : (i : ℕ) → 1 ≤ i → i < 64 → (x : Option Const) (t : Arena) →
+      ((j : ℕ) → ¬ (s + i ≡ j) → ¬ (s + i + 64 ≡ j) → get t j ≡ get z j) →
+      Slot i x (get t (s + i)) (get t (s + i + 64)) → Changed m s (some (set xs i x)) t
+  write i lo hi x t keep slot = ((keep s (λ e. absurd omega) (λ e. absurd omega) ∙ h.0.0,
+      (well i xs h.0.1.0 lo hi x, λ k a b. step k a b (eqb i k) refl)),
+      λ j ne out. keep j (λ e. out omega omega) (λ e. out omega omega) ∙ h.1 j ne out)
+    where
+      step : (k : ℕ) → 1 ≤ k → k < 64 → (b : Bool) → eqb i k ≡ b →
+          Slot k (find (set xs i x) k) (get t (s + k)) (get t (s + k + 64))
+      step k a b true e = rw (← (eqb-eq-true_iff i k).0 e, hit i xs x) slot
+      step k a b false e =
+          let ne : ¬ (i ≡ k) = λ p. absurd grind_qf in
+          rw (miss i xs x k ne, keep (s + k) (λ q. absurd omega) (λ q. absurd omega),
+              keep (s + k + 64) (λ q. absurd omega) (λ q. absurd omega)) (h.0.1.1 k a b)
+
+  pub save : (i : ℕ) → 1 ≤ i → i < 64 → (x : Option Const) (f v : ℕ) (wf : Word f) (wv : Word v) →
+      Slot i x f v → Changed m s (some (set xs i x)) (put (put z (s + i) f wf) (s + i + 64) v wv)
+  save i a b x f v wf wv slot =
+      let u = put z (s + i) f wf in
+      write i a b x (put u (s + i + 64) v wv) (λ j p q. other u (s + i + 64) v wv j q ∙ other z (s + i) f wf j p)
+        (rw (other u (s + i + 64) v wv (s + i) (λ g. absurd omega), here z (s + i) f wf,
+             here u (s + i + 64) v wv) slot)
+
+  pub forget : (i : ℕ) → 1 ≤ i → i < 64 →
+      Changed m s (some (set xs i none)) (put z (s + i) 0 omega)
+  forget i a b = write i a b none (put z (s + i) 0 omega) (λ j p _. other z (s + i) 0 omega j p) (here z (s + i) 0 omega)

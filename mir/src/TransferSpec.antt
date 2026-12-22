@@ -1,0 +1,55 @@
+-- The normal successor of each packed instruction. Comparisons use
+-- local 3, and a guarded remainder also updates the comparison flag.
+use Mixer.TransferCompare as Compare
+from Mixer.TransferCode use transfer-code, advance
+from Mixer.TransferFrame use Changed
+from Mixer.AIState use Env, State, Const, set
+from Mixer.AITransfer use known, combine
+from Mixer.FrameArena use Arena
+from Mixer.StageRules use Reads
+from Mixer.StageAddress use pointer
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Operand, copy, eq, add, mul, wrapping, local_types, Ty, Body
+from RattleDenotation.Expressions use Locals
+from native.Bool use eqb, leb
+from std.List use List
+from std.Bool use cond
+from std.Option use Option, some, none
+from std.Path use ◌≡◌
+
+abbrev pub ts : List Ty
+ts = local_types transfer-code
+
+abbrev pub code : ℕ → Body
+code n = advance n transfer-code.body
+
+abbrev pub value : ℕ → Option Const → Option Const → Option Const
+value t x y = cond (eqb t 0) x (cond (eqb t 1) (combine (add wrapping) x y)
+    (cond (eqb t 3) (combine (mul wrapping) x y) none))
+
+abbrev pub guard : Option Const → Option Const
+guard x = combine eq x (some (Const.word 0))
+
+abbrev pub step : Env → ℕ → ℕ → Operand → Operand → State
+step xs t d a b = cond (eqb t 11) none (cond (eqb t 9) (some xs)
+    (cond (leb 12 t) (some (set xs 3 (Compare.fact xs t a b)))
+    (cond (eqb t 4) (some (set (set xs 3 (guard (known xs b))) d none))
+     (some (set xs d (value t (known xs a) (known xs b)))))))
+
+abbrev pub Post : Arena → ℕ → ℕ → State → Arena → ℕ → Type 0
+Post o s j u z v = (v ≡ j) × Changed o s u z
+
+pub record Dest (d : ℕ) : Type 0 where
+  pub low : 1 ≤ d
+  pub high : d < 64
+  pub ordinary : ¬ (d ≡ 3)
+  pub scratch : ¬ (d ≡ 4)
+
+pub record Reg (l : Locals) (s j k i t d : ℕ) : Type 0 where
+  pub base : l 0 ≡ some (pointer 65536)
+  pub frame : Reads l (copy 2) s
+  pub b : Reads l (copy 5) i
+  pub a : Reads l (copy 6) k
+  pub index : Reads l (copy 8) j
+  pub tag : Reads l (copy 9) t
+  pub addr : Reads l (copy 11) (s + d)

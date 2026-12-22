@@ -183,5 +183,7 @@ one-bit loop solver. Generated installations check both solver outputs.
 The [direct proofs](STACK.md) cover copying, subtree boundaries, operand
 widths, the loop decision, cursor rollback and the exhaustion suffix.
 The [recursive execution theorem](EXECUTION.md) covers successful runs
-of the entire optimizer. Deriving success and agreement from input
-bounds alone remains open.
+of the entire optimizer. [Abstract transfer](OPTIMIZER_TOTAL.md)
+now derives the reference successor on every admitted instruction.
+For straight-line bodies the complete optimizer execution follows
+from the input. Packed branches and loops still need a resource bound.

@@ -41,18 +41,25 @@ importer, its rebuilt copy and the optimized importer have successful MIR
 paths for every fitting admitted table. The proof derives a caller bound,
 preserves input memory and recovers the original table from the final bytes.
 
+**[Abstract transfer and straight-line execution](OPTIMIZER_TOTAL.md)
+are proved.** Both 13-function tables implement the instruction and
+comparison contracts on all fitting admitted images. For straight-line
+bodies the proof also covers the entire pipeline from input alone.
+Run `make -C mir specialize-verify SOURCE=mvp/abstract/linear.mir BUDGET=16`.
+
 **Next proofs for the [optimizer](mvp/analyze.word) and native wrapper**
 
-1. Prove the operand, comparison and transfer routines against abstract
-   facts. Track the cursor, frame ownership, saved suffix and remaining
-   visits through each call.
-2. Derive a sufficient input condition for the 128-word frame stride
-   (base 16,400 through the check at 32,512) and 65,536 visits. The
-   16,000-word input limit alone does not enforce nesting depth. Include
-   speculative body visits and temporary writes before rollback.
-3. Compose branch splitting, loop retry and exhaustion with recursive
-   traversal. Derive caller and space bounds and agreement with the
-   reference solver, then transfer success to the self-optimized table.
+1. Bound frame depth, caller depth, peak output space and total visits
+   from the input and trial budget. Include speculative writes and
+   retries. [FrameLimit](mvp/abstract/FrameLimit.antt) proves that
+   126 nested unknown branches can exceed the frame guard even when
+   the input uses just 1,020 of 16,000 words.
+2. Extend the walk invariant through branch splitting. Prove both the
+   unknown case with two walks and a join and the known case with
+   suffix fusion or a dead continuation.
+3. Compose loop trials, retry and exhaustion with recursive traversal.
+   Derive agreement with the reference solver and successful execution
+   for both optimizer tables under the resource bound.
 4. Relocate the arena, account for statics and prove the wrapper's
    initialization, comparisons, launch safety and normal exit.
 

@@ -1,0 +1,95 @@
+-- Admission supplies all opcode, local, and operand conditions. The
+-- contracts apply to every occurrence, even in a dead branch or loop.
+use Mixer.ReflectCheck as C
+use Mixer.TransferTotal as T
+from Mixer.TransferCode use Linked
+from Mixer.TransferArg use Valid
+from Mixer.TransferSpec use Dest
+from Mixer.ImportAdmission use operands, Dst
+from Mixer.ReflectCodec use syntax, supported, both, domain
+from Mixer.StageProgram use Module, accepts
+from Mixer.Words use Code, op, branch, while, end, leave
+from Prim.Native.Nat use ℕ, ◌≤◌
+from RattleLanguage.Syntax use Function, Operand, copy, constant, int, u64
+from native.Bool use leb, ltb, ltb-eq-true_iff
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, true, false, false≢true
+from std.Path use refl, ◌≡◌
+
+abbrev Live : C.Live → Type 0
+Live l = (i : ℕ) → l i ≡ true → Dest i
+
+dest : (r d : ℕ) → r ≤ 59 → Dst r d ≡ true → Dest d
+dest r d size h = record { low = grind_qf; high = grind_qf;
+    ordinary = λ e. absurd grind_qf; scratch = λ e. absurd grind_qf }
+
+start : Live C.parameter
+start i h = record { low = grind_qf; high = grind_qf;
+    ordinary = λ e. absurd grind_qf; scratch = λ e. absurd grind_qf }
+
+update : (l : C.Live) (t d : ℕ) → Live l → Dest d → Live (C.updated l t d)
+update l t d h dst i ok = split (l i) refl
+  where
+    split : (v : Bool) → l i ≡ v → Dest i
+    split true e = h i e
+    split false e = rw (let u : i ≡ d = grind_qf in u) dst
+
+arg : (l : C.Live) → Live l → (a : Operand) → supported a ≡ true → C.readable l a ≡ true → Valid a
+arg l h (copy i) _ ok = let r = h i ok in (r.low, r.high, r.ordinary)
+arg l h (constant (int u64) x) _ ok = (refl, (ltb-eq-true_iff x _).0 ok)
+arg _ _ _ bad _ = absurd (false≢true bad)
+
+mod _ (fs : List Function) where
+  abbrev pub Body : Code → Type 1
+  Body end = Unit
+  Body leave = Unit
+  Body (op t d a b f k) = T.Transfer fs t d a b f × Body k
+  Body (branch t a b x y k) = T.Test fs t a b × Body x × Body y × Body k
+  Body (while t a b x k) = T.Test fs t a b × Body x × Body k
+
+  abbrev pub All : Module → Type 1
+  All [] = Unit
+  All ((_, c) ∷ ps) = Body c × All ps
+
+  mod _ (link : Linked fs) where
+    mod _ (size r : ℕ) (lo : r ≤ 59) where
+      tree : (c : Code) (l : C.Live) (inside : Bool) → Live l → syntax c ≡ true →
+          C.check size r c l inside ≡ true → Body c × Live (C.after c l)
+      tree end l _ h _ _ = (tt, h)
+      tree leave l _ h _ _ = (tt, h)
+      tree (op t d a b f k) l inside h syn ok =
+          let w = operands size r t d f a b k l inside ok in
+          let legal = w.0 in let dst = dest r d lo w.1 in
+          let u = tree k (C.updated l t d) inside (update l t d h dst) (both (both syn).1).1 w.5 in
+          ((T.transfer link t d a b f grind_qf dst (λ p. grind_qf)
+              (arg l h a (both syn).0 w.2) (arg l h b (both (both syn).1).0 w.3), u.0), u.1)
+      tree (branch t a b x y k) l inside h syn ok =
+          let v = (both ok).0 in let w = (both v).0 in let z = (both w).0 in let p = (both z).0 in
+          let test : C.test t ≡ true = (both p).0 in
+          let s = (both syn).1 in let two = (both s).1 in let tail = (both two).1 in
+          let left = tree x l inside h (both two).0 (both w).1 in
+          let right = tree y l inside h (both tail).0 (both v).1 in
+          let u = tree k _ inside (λ i e. left.1 i (both e).0) (both tail).1 (both ok).1 in
+          ((T.compare link t a b grind_qf grind_qf (arg l h a (both syn).0 (both p).1)
+              (arg l h b (both s).0 (both z).1), left.0, right.0, u.0), u.1)
+      tree (while t a b x k) l inside h syn ok =
+          let w = (both ok).0 in let z = (both w).0 in let p = (both z).0 in
+          let test : C.test t ≡ true = (both p).0 in let s = (both syn).1 in let tail = (both s).1 in
+          let child = tree x l true h (both tail).0 (both w).1 in
+          let u = tree k l inside h (both tail).1 (both ok).1 in
+          ((T.compare link t a b grind_qf grind_qf (arg l h a (both syn).0 (both p).1)
+              (arg l h b (both s).0 (both z).1), child.0, u.0), u.1)
+
+    all : (size : ℕ) (ps : Module) → domain ps ≡ true → C.functions size ps ≡ true → All ps
+    all _ [] _ _ = tt
+    all size ((r, c) ∷ ps) syn ok =
+        let h = (both {y = C.functions size ps} ok).0 in
+        let small : leb r 59 ≡ true = (both (both {y = C.check size r c C.parameter false} h).0).0 in
+        ( (tree size r grind_qf c C.parameter false start (both syn).0 (both h).1).0,
+          all size ps (both syn).1 (both ok).1 )
+
+    pub admitted : (ps : Module) → C.valid ps ≡ true → All ps
+    admitted ps ok =
+        let h = both {x = domain ps} ok in
+        all (length ps) ps h.0 (both {x = ltb 0 (length ps)} (both {x = accepts ps} h.1).1).1

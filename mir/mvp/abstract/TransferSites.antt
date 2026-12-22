@@ -1,0 +1,132 @@
+-- Instantiate the all-input contracts on the original and the returned
+-- 13-function tables. Equality checks the complete four bodies.
+use Execution.Raw as Raw
+use Execution.Analyzer as Analyzer
+use Mixer.TransferCode as Code
+use Mixer.TransferImage as Image
+use Mixer.FrameOps as Frames
+use Mixer.ReflectCodec as C
+use Mixer.ReflectCheck as Check
+use Mixer.ReflectMemory as M
+use Mixer.MIRWitness as W
+from Mixer.StageProgram use Module
+from Prim.Native.Nat use ◌≤◌
+from native.List use length
+from std.List use ◌∷◌
+from std.Bool use true
+from std.Path use refl, ◌≡◌
+
+use Mixer.TransferTotal as Total
+from Mixer.FrameArena use get, Arena
+from Mixer.Words use op, imm, end
+from Mixer.AIState use word, flag
+from RattleLanguage.Syntax use copy
+from std.List use []
+
+pub raw-link : Code.Linked Raw.output
+raw-link = record { prior = refl; read = refl; transfer = refl; compare = refl }
+
+pub optimized-link : Code.Linked Analyzer.output
+optimized-link = record { prior = refl; read = refl; transfer = refl; compare = refl }
+
+abbrev frames : Frames.Linked Raw.output
+frames = record { clear = refl; clone = refl; merge = refl }
+
+mod _ (ps : Module) (admitted : Check.valid ps ≡ true)
+      (hi : length (C.encode ps) ≤ 16000) (fits : M.fits (C.encode ps) ≡ true) where
+  pub original : Image.Prepared Raw.output (W.initial (0 ∷ C.encode ps)) ps (length (C.encode ps)) hi
+  original = Image.initial Raw.output raw-link (Frames.verified Raw.output frames) ps admitted hi fits
+
+  pub optimized : Image.Prepared Analyzer.output (W.initial (0 ∷ C.encode ps)) ps (length (C.encode ps)) hi
+  optimized = Image.initial Analyzer.output optimized-link Analyzer.frame-contracts ps admitted hi fits
+
+-- The returned analyzer can process its own admitted source image.
+pub self : Image.Prepared Analyzer.output (W.initial (0 ∷ Analyzer.image))
+    Analyzer.source (length Analyzer.image) omega
+self = optimized Analyzer.source Analyzer.accepted omega refl
+
+-- Execute successive transfer calls on the clear routine's actual
+-- output and each previous call's returned memory. There is no host
+-- state snapshot or expected optimizer output in this proof.
+abbrev ps-demo : Module
+ps-demo = [ (0, op 0 1 (imm 18446744073709551615) (imm 0) 0
+    (op 1 1 (copy 1) (imm 1) 0 (op 14 1 (copy 1) (imm 0) 0
+    (op 4 1 (copy 1) (copy 2) 0 (op 11 1 (copy 1) (imm 0) 0 end))))) ]
+
+abbrev demo : Image.Prepared Analyzer.output (W.initial (0 ∷ C.encode ps-demo)) ps-demo 48 omega
+demo = optimized ps-demo refl omega refl
+
+abbrev source : Arena
+source = W.initial (0 ∷ C.encode ps-demo)
+
+pub intact : Image.Intact source demo.clear.out
+intact j hi = demo.clear.spec.outside j (λ a b. absurd omega)
+
+abbrev load : Total.Result Analyzer.output demo.clear.out 16400 36 46
+    [] 0 1 (imm 18446744073709551615) (imm 0) 0
+load = demo.contracts.0.0 demo.clear.out 16400 36 46
+    []
+    demo.frame refl omega
+    (Image.reuse source demo.clear.out intact
+      (Total.instruction 0 1 (imm 18446744073709551615) (imm 0) 0) 36 46 omega
+      (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, refl)))))))))))
+
+pub load-intact : Image.Intact source load.run.out
+load-intact = Image.after source demo.clear.out load.run.out 16400 (omega, omega) intact load.run.spec.1.1
+
+abbrev add : Total.Result Analyzer.output load.run.out 16400 27 36
+    [ (1, word 18446744073709551615) ] 1 1 (copy 1) (imm 1) 0
+add = demo.contracts.0.1.0 load.run.out 16400 27 36
+    [ (1, word 18446744073709551615) ]
+    (record { base = (omega, omega); rep = load.run.spec.1.0 }) refl omega
+    (Image.reuse source load.run.out load-intact
+      (Total.instruction 1 1 (copy 1) (imm 1) 0) 27 36 omega
+      (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, refl))))))))))
+
+pub add-intact : Image.Intact source add.run.out
+add-intact = Image.after source load.run.out add.run.out 16400 (omega, omega) load-intact add.run.spec.1.1
+
+abbrev equal : Total.Result Analyzer.output add.run.out 16400 18 27
+    [ (1, word 0) ] 14 1 (copy 1) (imm 0) 0
+equal = demo.contracts.0.1.1.0 add.run.out 16400 18 27
+    [ (1, word 0) ]
+    (record { base = (omega, omega); rep = add.run.spec.1.0 }) refl omega
+    (Image.reuse source add.run.out add-intact
+      (Total.instruction 14 1 (copy 1) (imm 0) 0) 18 27 omega
+      (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, refl))))))))))
+
+pub equal-intact : Image.Intact source equal.run.out
+equal-intact = Image.after source add.run.out equal.run.out 16400 (omega, omega) add-intact equal.run.spec.1.1
+
+abbrev modulo : Total.Result Analyzer.output equal.run.out 16400 10 18
+    [ (3, flag true), (1, word 0) ] 4 1 (copy 1) (copy 2) 0
+modulo = demo.contracts.0.1.1.1.0 equal.run.out 16400 10 18
+    [ (3, flag true), (1, word 0) ]
+    (record { base = (omega, omega); rep = equal.run.spec.1.0 }) refl omega
+    (Image.reuse source equal.run.out equal-intact
+      (Total.instruction 4 1 (copy 1) (copy 2) 0) 10 18 omega
+      (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, refl)))))))))
+
+pub modulo-intact : Image.Intact source modulo.run.out
+modulo-intact = Image.after source equal.run.out modulo.run.out 16400 (omega, omega) equal-intact modulo.run.spec.1.1
+
+abbrev stop : Total.Result Analyzer.output modulo.run.out 16400 1 10
+    [] 11 1 (copy 1) (imm 0) 0
+stop = demo.contracts.0.1.1.1.1.0 modulo.run.out 16400 1 10
+    []
+    (record { base = (omega, omega); rep = modulo.run.spec.1.0 }) refl omega
+    (Image.reuse source modulo.run.out modulo-intact
+      (Total.instruction 11 1 (copy 1) (imm 0) 0) 1 10 omega
+      (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, refl))))))))))
+
+pub wrap : (get add.run.out 16401 ≡ 1) × (get add.run.out 16465 ≡ 0)
+wrap = let h = add.run.spec.1.0.1.1 1 omega omega in (h.0, h.1.0)
+
+pub chosen : (get equal.run.out 16403 ≡ 1) × (get equal.run.out 16467 ≡ 1)
+chosen = let h = equal.run.spec.1.0.1.1 3 omega omega in (h.0, h.1.0)
+
+pub forgotten : (get modulo.run.out 16401 ≡ 0) × (get modulo.run.out 16403 ≡ 0)
+forgotten = let slots = modulo.run.spec.1.0.1.1 in (slots 1 omega omega, slots 3 omega omega)
+
+pub dead : get stop.run.out 16400 ≡ 0
+dead = stop.run.spec.1.0

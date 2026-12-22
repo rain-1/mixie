@@ -7,6 +7,10 @@ The project uses upstream Rattle MIR syntax and denotation. The
 optimize its own Rattle code. See the [roadmap](ROADMAP.md) for milestone
 status and the [original plan](PLAN.md) for earlier acceptance tests.
 
+* [Optimizer execution](OPTIMIZER_TOTAL.md) proves abstract transfer
+  for all 16 opcodes and complete execution of both optimizer tables
+  on every fitting admitted straight-line client. A checked example
+  shows why nested control flow also needs a frame bound.
 * [Universal MIR import](IMPORT_TOTAL.md) proves successful execution
   and exact reconstruction for every fitting admitted table, including
   when the importer itself has been optimized.

@@ -102,6 +102,7 @@ writes a postfix image backwards into the high half of the arena.
 | Analyzer | 2,473 | 2,717 | 51 → 50 |
 | Relocated client | 43 | 58 | 1 → 0 |
 | Recursive client | 45 | 55 | 1 → 1 |
+| [Straight-line client](mvp/abstract/linear.mir) | 36 | 49 | 0 → 0 |
 | All 16 handlers | 172 | 159 | 3 → 3 |
 
 The [driver](mvp/stack.py) builds the second importer from its returned
@@ -150,6 +151,8 @@ The executable implementation also has direct proofs for these regions.
 | [Emitter](src/MIREmit.antt), function 1 | Copy the exact interval backwards, update the cursor and preserve unrelated words. |
 | [Balance](src/MIRBalance.antt) and [skip](src/MIRSkip.antt), function 2 | From one pending tree, consume exactly the encoded body including nested branches, loops, breaks and continuations. Return the lower boundary with memory unchanged. |
 | [Operand step](src/MIRPrior.antt), function 6 | Move back by the encoded width of a local or immediate, leaving memory untouched. |
+| [Abstract transfer](OPTIMIZER_TOTAL.md), functions 7–9 | Read operands, implement all 16 instruction transfers and evaluate control predicates on represented live frames. |
+| [Linear traversal](src/TransferBlock.antt), functions 12 and 0 | Run each straight-line body and the entire table with at most four additional callers from entry. |
 | [Retry](src/MIRRetry.antt), function 11 | After a successful walk, accept a stable header or restore the cursor and decrement the budget. The exhaustion suffix runs skip, emit and clear on the actual returned states. It restores the original body despite dirty speculative output, given intact input, saved suffix, cursor and enough room. |
 
 The generated link equations check the actual routines and both suffixes.
@@ -159,8 +162,11 @@ kernels construct that derivation and check the returned bytes against
 the pass. [MIRReuse](src/MIRReuse.antt) then transports returning
 executions of each rebuilt producer in both directions for every later
 input, preserving caller bounds and complete memory.
-For the optimizer, deriving success, space bounds and agreement with the pass
-from input conditions alone remains open.
+[TransferProgram.pipeline](src/TransferProgram.antt) derives success
+and pass agreement for every fitting admitted straight-line client.
+For control flow the input must also fit the frame and visit limits.
+[FrameLimit](mvp/abstract/FrameLimit.antt) proves that a 1,020-word
+admitted image can exceed the frame limit.
 
 ## 4. Compile the self-optimized analyzer
 

@@ -1,0 +1,65 @@
+-- Both full analyzer tables satisfy the entry-point theorem. The
+-- second example executes import + analysis with derived bounds only.
+use Execution.Raw as Raw
+use Execution.Analyzer as Analyzer
+use Execution.TransferSites as Sites
+use Mixer.TransferMain as Main
+use Mixer.TransferProgram as Program
+use Mixer.FrameOps as Frames
+use Mixer.MIRFront as Front
+use Mixer.MIRWire as Wire
+use Mixer.MIRProducer as P
+use Mixer.MIRWitness as W
+use Mixer.ImportTable as Seed
+use Mixer.ImportTotal as Import
+use Mixer.StageProgram as S
+use Mixer.ReflectCodec as C
+use Mixer.ReflectMemory as M
+from Execution.RunImporter use abi-Analyzer
+from Mixer.Words use op, imm, end
+from Prim.Native.Nat use ℕ, ◌≤◌
+from RattleLanguage.Syntax use Function, copy
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Bool use true
+from std.Path use refl, ◌≡◌
+
+abbrev frames : Frames.Linked Raw.output
+frames = record { clear = refl; clone = refl; merge = refl }
+
+pub raw : Main.Table Raw.output
+raw = record { entry = refl; frames = Frames.verified Raw.output frames;
+    walk = record { transfer = Sites.raw-link; emit = refl; skip-tree = refl; loop-code = refl } }
+
+pub optimized : Main.Table Analyzer.output
+optimized = record { entry = refl; frames = Analyzer.frame-contracts;
+    walk = record { transfer = Sites.optimized-link; emit = refl; skip-tree = refl; loop-code = refl } }
+
+mod _ (p : List Function) (xs : C.Stream) (h : Front.Admitted p xs) (lin : Main.Linear h.program)
+      (size : Import.count p ≤ 30000) (words : M.fits (Wire.encode p) ≡ true)
+      (hi : length xs ≤ 16000) (fits : M.fits xs ≡ true) (b : ℕ) (budget : b ≤ 16) where
+  pub original : P.Pipeline Seed.table Raw.output p (Import.depth p) 4 b xs xs
+  original = Program.pipeline Raw.output raw p xs h lin size words hi fits b budget
+
+  pub generated : P.Pipeline Seed.table Analyzer.output p (Import.depth p) 4 b xs xs
+  generated = Program.pipeline Analyzer.output optimized p xs h lin size words hi fits b budget
+
+-- A self-call is an instruction in the client. The optimizer must
+-- forget its result, never attempt to execute the recursive call.
+abbrev ps : S.Module
+ps = [ (0, op 10 1 (copy 1) (copy 2) 0 (op 11 1 (copy 1) (imm 0) 0 end)),
+       (0, op 9 1 (copy 1) (copy 2) 1 (op 8 2 (copy 1) (imm 0) 1
+          (op 4 1 (copy 1) (copy 2) 0 (op 11 1 (copy 1) (imm 0) 0 end)))) ]
+
+abbrev p : List Function
+p = S.compiled ps
+
+abbrev xs : C.Stream
+xs = C.encode ps
+
+pub complete : P.Pipeline Seed.table Analyzer.output p (Import.depth p) 4 16 xs xs
+complete = generated p xs (record { program = ps; parsed = refl; valid = refl; fed = refl; exact = refl })
+    (tt, (tt, tt)) omega refl omega refl 16 omega
+
+pub replay : P.analyzer Analyzer.output 4 16 xs xs
+replay = P.execute Analyzer.output (W.initial (0 ∷ xs)) (length xs) 16 abi-Analyzer 24000 4 omega omega xs refl
