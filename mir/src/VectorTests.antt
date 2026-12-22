@@ -1,0 +1,163 @@
+from Mixer.Closure use Normal, Term, app, cell, family, indexed, lam, nullary, unary, univ, var
+from Mixer.Dependent use verdict
+from Mixer.Eliminator use Indexed, infer-vector
+from Mixer.Globals use Declared, declare, sound
+from Mixer.Judgment use certify
+from Mixer.Packed use Image, address
+from Mixer.ProjectDependent use extract
+from Mixer.Readback use Certified, observe, validate
+from Mixer.Registry use key
+from Mixer.Resume use Resumed, resume
+from Mixer.Signature use vec
+from Mixer.VectorImage use applied, captured, copyMore, countMore, heap, nested, wide
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+pub checked-length : Declared heap 15
+checked-length = sound 192 heap 15 refl
+
+pub checked-rebuild : Declared heap 16
+checked-rebuild = sound 192 heap 16 refl
+
+pub induction : Indexed 5200 192 heap 60129542144 0
+induction = extract (infer-vector 5200 192 heap 60129542144 0)
+
+pub under-cons : Certified 5200 192 heap countMore
+under-cons = extract (validate 5200 192 heap countMore)
+
+pub rebuild-tail : Certified 5200 192 heap copyMore
+rebuild-tail = extract (validate 5200 192 heap copyMore)
+
+pub composed : Certified 5200 192 heap nested
+composed = extract (validate 5200 192 heap nested)
+
+pub extra : Certified 5200 192 heap applied
+extra = extract (validate 5200 192 heap applied)
+
+abbrev nat : Term
+nat = family 12884901888
+
+abbrev bit : Term
+bit = family 25769803776
+
+abbrev z : Term
+z = nullary 12884901888
+
+abbrev one : Term
+one = unary 12884901889 z
+
+abbrev empty : Term
+empty = nullary 60129542144
+
+abbrev cons : Term → Term → Term → Term
+cons = cell 60129542145
+
+abbrev low : Term
+low = nullary 25769803776
+
+abbrev target : Term → Term → Term
+target = vec 60129542144
+
+abbrev test : Term → Term → Option Bool
+test a t = verdict (certify heap 192 a t)
+
+pub zero : test (target bit z) empty ≡ some true
+zero = refl
+
+pub nonempty : test (target nat one) (cons z z empty) ≡ some true
+nonempty = refl
+
+pub element : test (target bit one) (cons z low empty) ≡ some true
+element = refl
+
+pub nil-index : test (target bit one) empty ≡ some false
+nil-index = refl
+
+pub head-type : test (target nat one) (cons z low empty) ≡ some false
+head-type = refl
+
+pub tail-index : test (target bit one) (cons z low (cons z low empty)) ≡ some false
+tail-index = refl
+
+pub wrong-length : test (target bit z) (cons z low empty) ≡ some false
+wrong-length = refl
+
+pub index-sort : test (target bit low) empty ≡ some false
+index-sort = refl
+
+pub param-sort : test (target (univ 0) z) empty ≡ some false
+param-sort = refl
+
+-- Reject a step with an invalid body even on an empty scrutinee.
+abbrev fold : Term → Term
+fold step =
+    app
+      (app
+        (app (app (app (app (indexed 60129542144 0) bit) (lam (lam nat))) z)
+          (lam (lam (lam (lam step)))))
+        z)
+      empty
+
+pub ih : test nat (fold (var 0)) ≡ some true
+ih = refl
+
+pub tail-not-ih : test nat (fold (var 1)) ≡ some false
+tail-not-ih = refl
+
+abbrev get : ℕ → ℕ
+get i = elim (heap i) [ some w ↦ w | _ ↦ 0 ]
+
+abbrev child : ℕ → ℕ → ℕ
+child w i = get (address w + 24 + 8 * i)
+
+abbrev row : ℕ
+row = get (key 1 14)
+
+abbrev succ : ℕ
+succ = child (child row 4) 1
+
+abbrev fields : ℕ
+fields = child succ 0
+
+abbrev mutate : ℕ → ℕ → ℕ → Image
+mutate w i v p = cond (eqb p (address w + 24 + 8 * i)) (some v) (heap p)
+
+abbrev check : Image → Option Bool
+check m = verdict (declare 192 m 16)
+
+pub bad-parameter : check (mutate row 2 7) ≡ some false
+bad-parameter = refl
+
+pub bad-index : check (mutate (child row 3) 0 7) ≡ some false
+bad-index = refl
+
+pub bad-target : check (mutate (child (child succ 1) 0) 0 2049) ≡ some false
+bad-target = refl
+
+pub bad-recursive-index : check (mutate (child (child fields 2) 1) 0 2049) ≡ some false
+bad-recursive-index = refl
+
+pub bad-external : check (mutate (child fields 1) 0 2049) ≡ some false
+bad-external = refl
+
+pub no-fuel : observe 72 192 heap nested ≡ none
+no-fuel = refl
+
+pub no-room : observe 5200 16 heap copyMore ≡ none
+no-room = refl
+
+pub open-tail : Normal
+open-tail = under-cons.result.normal
+
+pub compact : Resumed 5200 192 heap captured
+compact = extract (resume 5200 192 heap captured)
+
+pub sparse : Resumed 5200 192 heap wide
+sparse = extract (resume 5200 192 heap wide)
+
+pub nested-parameter :
+    test (target (target bit one) one) (cons z (cons z low empty) empty) ≡ some true
+nested-parameter = refl

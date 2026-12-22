@@ -1,0 +1,89 @@
+-- The actual wide Words program in mvp/reflect.word. The test driver
+-- checks this syntax against the frontend, then builds the returned code.
+use Mixer.Reflect as A
+use Mixer.ReflectRun as Run
+use Mixer.StageRules as R
+use Mixer.StageScalar as U
+from Mixer.StageMachine use bit
+from Mixer.StageProgram use Module, compiled, original, correct
+from Mixer.StageWords use produce
+from Mixer.Words use Code, Same, branch, op, end, imm, make
+from RattleLanguage.Syntax use copy
+from RattleLanguage.Value use bool
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool
+from std.List use [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, ◌∙◌
+
+abbrev done : Code
+done = op 11 1 (copy 8) (imm 0) 0 end
+
+abbrev loop : Code
+loop = op 8 5 (copy 1) (imm 0) 1 (
+    op 1 6 (copy 1) (imm 32768) 0 (
+    op 9 1 (copy 6) (copy 5) 1 (
+    op 1 7 (copy 1) (imm 1) 0 (
+    op 10 8 (copy 7) (copy 2) 0 (
+    branch 14 (copy 5) (imm 1) (op 1 8 (copy 8) (imm 65536) 0 end) end done)))))
+
+abbrev checked : Code
+checked = branch 13 (copy 2) (copy 1) (op 11 1 (imm 32768) (imm 0) 0 end) end loop
+
+abbrev body : Code
+body = branch 12 (imm 32768) (copy 2) (op 11 1 (imm 0) (imm 0) 0 end) end checked
+
+abbrev pub program : Module
+program = [ (4, body) ]
+
+pub fits : A.Fits program
+fits = (refl, refl, omega)
+
+pub compiled-correct : Same (original program) (compiled program)
+compiled-correct = correct program refl
+
+pub linked : Run.Linked (compiled program)
+linked a b ha hb =
+    let i = U.literal a ha in
+    let limit = U.literal b hb in
+    let half = U.literal 32768 omega in
+    let mask = U.literal 65535 omega in
+    let one = U.literal 1 omega in
+    let unit = U.literal 65536 omega in
+    let dst = U.sum i half in
+    let j = U.sum i one in
+    let test = λ (v : Bool). ap (λ z. some (bool z)) (R.yes v) in
+    R.begin {fs = compiled program} {j = 0} (make 4 (produce body)) a b
+      {e = Run.main a b} refl refl refl refl refl refl ha hb
+    (R.test half limit (bit (ltb 32768 b)) refl refl refl (U.less 32768 b ∙ test (ltb 32768 b)) refl
+    (R.dispatch (bit (ltb 32768 b)) refl
+      (R.finish (U.literal 0 omega) refl)
+    (R.pop {k = R.end} {r = produce checked}
+    (R.test limit i (bit (leb b a)) refl refl refl (U.below b a ∙ test (leb b a)) refl
+    (R.dispatch (bit (leb b a)) refl
+      (R.finish half refl)
+    (R.pop {k = R.end} {r = produce loop}
+    (R.math i mask (U.low16 i) refl refl refl (U.mask16 a ha) refl
+    (R.fetch (U.low16 i).0 refl refl refl omega λ token.
+    (R.math i half dst refl refl refl (U.plus a 32768) refl
+    (R.math dst mask (U.low16 dst) refl refl refl (U.mask16 dst.0 dst.1) refl
+    (R.write (U.low16 dst).0 token refl refl refl omega
+    (R.math i one j refl refl refl (U.plus a 1) refl
+    (R.invoke j limit refl refl refl refl omega λ child.
+    (R.test token one (bit (eqb token.0 1)) refl refl refl
+      (U.equal token.0 1 ∙ test (eqb token.0 1)) refl
+    (R.dispatch (bit (eqb token.0 1)) refl
+      (R.math child unit (U.sum child unit) refl refl refl (U.plus child.0 65536) refl
+        (R.pop {k = R.end} {r = produce done} (R.finish (U.sum child unit) refl)))
+      (R.pop {k = R.end} {r = produce done} (R.finish child refl)))))))))))))))))
+
+pub self : A.Copy (compiled program) program (A.initial program)
+self = A.first program fits linked
+
+pub universal : (ps : Module) → A.Fits ps → A.Copy (compiled program) ps (A.initial ps)
+universal = A.inspect (compiled program) linked
+
+pub second : (ps : Module) → A.Fits ps →
+    A.Copy (A.rebuild (A.size program) self.out (A.answer program)) ps (A.initial ps)
+unfolding self
+second = A.again program fits linked

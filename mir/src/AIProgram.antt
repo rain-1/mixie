@@ -1,0 +1,101 @@
+-- Lift equality of the open body trees to both directions of all
+-- machine outcomes. The candidate may come from an untrusted producer.
+from Mixer.AIAnalyze use Solver, reference, build, law
+from Mixer.Program use Equivalent
+from Mixer.Words use Same, link, outcomes
+from Mixer.StageProgram use Module, compiled
+from Mixer.ReflectCheck use decode
+from Mixer.ReflectCodec use Stream
+from Prim.Native.Nat use ℕ, suc, zero
+from RattleDenotation.Denotation use denotation, prologue, or_fault, context_of, goes_on,
+    check_result, run_function, aborting
+from RattleDenotation.Operations use call
+from RattleDenotation.Context use Context
+from RattleDenotation.Program use tree_for
+from RattleLanguage.Syntax use Function, local_types, type_overflow
+from RattleLanguage.Types use Concrete, Declarations
+from RattleLanguage.Value use Value
+from RattleTrees.Tree use ◌>>=◌
+from native.List use get_elem?
+from std.Bool use cond
+from std.List use List, [], ◌∷◌, map
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+abbrev pub load : Stream → List Function
+load xs = elim (decode xs) [ some ps ↦ compiled ps | none ↦ [] ]
+
+mod _ (solve : Solver) (fuel : ℕ) where
+  abbrev pub apply : Function → Function
+  apply f = record f { body = build solve fuel f.body }
+
+  pub function-proof : (f : Function) (ds : Declarations) (gs : List Concrete)
+      (args : List Value) (result : Concrete) →
+      denotation ds f gs args result ≡ denotation ds (apply f) gs args result
+  function-proof f ds gs args result = λ i. prologue f (
+      or_fault (context_of ds f gs) >>= λ c.
+      cond (goes_on c f args result)
+        (or_fault (check_result c f result) >>= λ _.
+           run c i)
+        (aborting type_overflow))
+    where
+      run : (c : Context) → run_function c f args ≡ run_function c (apply f) args
+      run c = rw (law solve fuel f.body c (local_types f)) refl
+
+  abbrev transform : Option Function → Option Function
+  transform none = none
+  transform (some f) = some (apply f)
+
+  lookup : (fs : List Function) (i : ℕ) → get_elem? (map apply fs) i ≡ transform (get_elem? fs i)
+  lookup [] _ = refl
+  lookup (_ ∷ _) zero = refl
+  lookup (_ ∷ fs) (suc i) = lookup fs i
+
+  pub links : (fs : List Function) →
+      Equivalent (link fs) (link fs).functions (link (map apply fs)).functions
+  links fs (call name args ty) = rw (lookup fs name.id) (cases (get_elem? fs name.id))
+    where
+      cases : (f : Option Function) →
+          tree_for (link fs) f (call name args ty) ≡
+          tree_for (link (map apply fs)) (transform f) (call name args ty)
+      cases none = refl
+      cases (some f) = function-proof f (link fs).declarations name.generic_args args ty
+
+  pub preserves : (fs : List Function) → Same fs (map apply fs)
+  preserves fs = outcomes _ _ (links fs)
+
+mod _ (fuel : ℕ) where
+  abbrev pub pass : Function → Function
+  pass = apply reference fuel
+
+  pub function-law : (f : Function) (ds : Declarations) (gs : List Concrete)
+      (args : List Value) (result : Concrete) →
+      denotation ds f gs args result ≡ denotation ds (pass f) gs args result
+  function-law = function-proof reference fuel
+
+  pub linked : (fs : List Function) →
+      Equivalent (link fs) (link fs).functions (link (map pass fs)).functions
+  linked = links reference fuel
+
+  pub correct : (fs : List Function) → Same fs (map pass fs)
+  correct = preserves reference fuel
+
+  pub verified : (input output : Stream) → map pass (load input) ≡ load output →
+      Same (load input) (load output)
+  verified input output h = rw (← h) (correct (load input))
+
+  -- A verified installation requires both successful decodes. The
+  -- comparison covers the complete function records, including the ABI.
+  pub record Checked (xs ys : Stream) : Type 0 where
+    pub before : Module
+    pub after : Module
+    pub source : decode xs ≡ some before
+    pub result : decode ys ≡ some after
+    pub matches : map pass (compiled before) ≡ compiled after
+
+  pub install : (xs ys : Stream) → Checked xs ys → Same (load xs) (load ys)
+  install xs ys h = verified xs ys (rw (h.source, h.result) h.matches)
+
+  pub entries : (xs ys : Stream) → Checked xs ys →
+      Equivalent (link (load xs)) (link (load xs)).functions (link (load ys)).functions
+  entries xs ys h = rw (h.source, h.result, ← h.matches) (linked (compiled h.before))

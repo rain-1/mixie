@@ -1,0 +1,218 @@
+-- Lower the very same update expressions used by the invariant.
+-- 1 = remaining length, 2 = item, 3/4 reserved by Words, 5/6 = biased
+-- comparison operands, then two banks of slots and expression scratch.
+use Mixer.StageProgram as Pipeline
+from Mixer.Phases use Schedule, steady, once
+from Mixer.StageProgram use check
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from Mixer.Summary use
+    Bin, Expr, Literal, Plan, ask, empty, head, present, below, bin, equal, flag, item, larger, lit, minus, mux, neg, plus,
+    pos, read, slot, smaller, times
+from Mixer.SummaryNumbers use bias, words64
+from Mixer.Words use Code, Same, branch, end, imm, op, source, while
+from Prim.Native.Nat use suc, max, zero, ℕ, ◌+◌
+from RattleLanguage.Syntax use Function, Operand, copy
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from native.Bool use ltb
+from std.List use List, [], ◌∷◌
+
+abbrev literal : Literal → Operand
+literal (pos n) = imm (words64.positive n)
+literal (neg n) = imm (words64.negative n)
+literal (flag b) = imm (cond b 1 0)
+
+abbrev move : ℕ → Operand → Code → Code
+move d a = op 0 d a (imm 0) 0
+
+abbrev choose : ℕ → Operand → Operand → ℕ → Operand → Operand → Code → Code
+choose test l r d a b = branch test l r (move d a end) (move d b end)
+
+-- Bias by 2^63 modulo 2^64 to use an unsigned less-than for signed order.
+abbrev signed : Operand → Operand → Code → Code
+signed a b k = op 1 5 a (imm bias) 0 (op 1 6 b (imm bias) 0 k)
+
+abbrev emit : Bin → ℕ → Operand → Operand → Code → Code
+emit plus d a b k = op 1 d a b 0 k
+emit minus d a b k = op 2 d a b 0 k
+emit times d a b k = op 3 d a b 0 k
+emit smaller d a b k = signed a b (choose 12 (copy 5) (copy 6) d a b k)
+emit larger d a b k = signed a b (choose 12 (copy 5) (copy 6) d b a k)
+emit below d a b k = signed a b (choose 12 (copy 5) (copy 6) d (imm 1) (imm 0) k)
+emit equal d a b k = choose 14 a b d (imm 1) (imm 0) k
+
+abbrev expr : Expr → ℕ → Code → Code
+expr (lit v) d = move d (literal v)
+expr (read item) d = move d (copy 2)
+expr (read (slot i)) d = move d (copy (7 + i))
+expr (read _) d = move d (imm 0)
+expr (bin f x y) d = λ k. expr x d (expr y (suc d) (emit f d (copy d) (copy (suc d)) k))
+expr (mux t y n) d = λ k.
+    expr t d (branch 15 (copy d) (imm 0) (expr y d end) (expr n d end) k)
+
+abbrev init : List Literal → ℕ → Code → Code
+init [] _ k = k
+init (v ∷ vs) d k = move d (literal v) (init vs (suc d) k)
+
+abbrev stage : List Expr → ℕ → Code → Code
+stage [] _ k = k
+stage (e ∷ es) d k = expr e d (stage es (suc d) k)
+
+abbrev commit : ℕ → ℕ → ℕ → Code
+commit zero _ _ = end
+commit (suc n) a b = move b (copy a) (commit n (suc a) (suc b))
+
+abbrev iteration : Plan → Code
+iteration p =
+    let size = length p.seed in
+    let dest = 7 + size in
+    op 2 1 (copy 1) (imm 1) 0
+      (op 8 2 (copy 1) (imm 0) 0 (stage p.updates dest (commit size dest 7)))
+
+-- Each startup iteration tests before decrementing the remaining length.
+-- An exhausted prefix returns slot zero immediately. This avoids charging
+-- short inputs for any of the later startup guards.
+abbrev result : Code
+result = op 11 1 (copy 7) (imm 0) 0 end
+
+abbrev phases : Schedule → Code → Code
+phases (steady p) k = while 15 (copy 1) (imm 0) (iteration p) k
+phases (once p q) k = branch 15 (copy 1) (imm 0) (iteration p) result (phases q k)
+
+abbrev pub lower-schedule : Plan → Schedule → Code
+lower-schedule p q = init p.seed 7 (phases q result)
+
+abbrev pub lower : Plan → Code
+lower p = lower-schedule p (steady p)
+
+-- Width counts the live destination and any scratch to its right.
+-- A select can reuse the destination after branching on the test.
+abbrev width : Expr → ℕ
+width (bin _ x y) = max (width x) (suc (width y))
+width (mux t y n) = max (width t) (max (width y) (width n))
+width _ = 1
+
+abbrev space : List Expr → ℕ
+space [] = 0
+space (e ∷ es) = max (width e) (suc (space es))
+
+abbrev pub locals : Plan → ℕ
+locals p = 2 + length p.seed + space p.updates
+
+-- Keep booleans and integers separate even though both occupy u64 locals.
+abbrev same : Bool → Bool → Bool
+same true b = b
+same false b = cond b false true
+
+abbrev kind : Literal → Bool
+kind (flag _) = true
+kind _ = false
+
+abbrev predicate : Bin → Bool
+predicate below = true
+predicate equal = true
+predicate _ = false
+
+abbrev lookup : List Literal → ℕ → Bool → Bool
+lookup [] _ _ = false
+lookup (x ∷ _) zero b = same (kind x) b
+lookup (_ ∷ xs) (suc i) b = lookup xs i b
+
+abbrev fits : List Literal → Expr → Bool → Bool
+fits _ (lit v) b = same (kind v) b
+fits _ (read item) b = same false b
+fits s (read (slot i)) b = lookup s i b
+fits _ (read _) _ = false
+fits s (bin f x y) b = same (predicate f) b && fits s x false && fits s y false
+fits s (mux t y n) b = fits s t true && fits s y b && fits s n b
+
+abbrev valid : List Literal → List Literal → List Expr → Bool
+valid _ [] [] = true
+valid s (v ∷ vs) (e ∷ es) = fits s e (kind v) && valid s vs es
+valid _ _ _ = false
+
+abbrev pub approved : Plan → Bool
+approved p = ltb 0 (length p.seed) && ltb (locals p) 60 && valid p.seed p.seed p.updates
+
+abbrev pub compile : Plan → Function
+compile p = source (locals p) (lower p)
+
+-- No closed input or empirical coverage assumption is needed to show
+-- that the generated compiler handles every program emitted above.
+abbrev accepts-bin : (f : Bin) (d : ℕ) (a b : Operand) (k : Code)
+    → check (emit f d a b k) ≡ check k
+accepts-bin plus _ _ _ _ = refl
+accepts-bin minus _ _ _ _ = refl
+accepts-bin times _ _ _ _ = refl
+accepts-bin smaller _ _ _ _ = refl
+accepts-bin larger _ _ _ _ = refl
+accepts-bin below _ _ _ _ = refl
+accepts-bin equal _ _ _ _ = refl
+
+abbrev accepts-expr : (e : Expr) (d : ℕ) (k : Code) → check (expr e d k) ≡ check k
+accepts-expr (lit _) _ _ = refl
+accepts-expr (read item) _ _ = refl
+accepts-expr (read (slot _)) _ _ = refl
+accepts-expr (read (head _)) _ _ = refl
+accepts-expr (read (empty _)) _ _ = refl
+accepts-expr (read (present _)) _ _ = refl
+accepts-expr (read (ask _ _)) _ _ = refl
+accepts-expr (bin f x y) d k =
+    let r = emit f d (copy d) (copy (suc d)) k in
+    accepts-expr x d (expr y (suc d) r) ∙ accepts-expr y (suc d) r
+      ∙ accepts-bin f d (copy d) (copy (suc d)) k
+accepts-expr (mux t y n) d k =
+    accepts-expr t d (branch 15 (copy d) (imm 0) (expr y d end) (expr n d end) k)
+      ∙ λ i. accepts-expr y d end i && (accepts-expr n d end i && check k)
+
+abbrev accepts-init : (s : List Literal) (d : ℕ) (k : Code) → check (init s d k) ≡ check k
+accepts-init [] _ _ = refl
+accepts-init (_ ∷ s) d k = accepts-init s (suc d) k
+
+abbrev accepts-stage : (es : List Expr) (d : ℕ) (k : Code) → check (stage es d k) ≡ check k
+accepts-stage [] _ _ = refl
+accepts-stage (e ∷ es) d k =
+    accepts-expr e d (stage es (suc d) k) ∙ accepts-stage es (suc d) k
+
+abbrev accepts-commit : (n a b : ℕ) → check (commit n a b) ≡ true
+accepts-commit zero _ _ = refl
+accepts-commit (suc n) a b = accepts-commit n (suc a) (suc b)
+
+iteration-ok : (p : Plan) → check (iteration p) ≡ true
+iteration-ok p =
+    let size = length p.seed in
+    let dest = 7 + size in
+    accepts-stage p.updates dest (commit size dest 7) ∙ accepts-commit size dest 7
+
+phases-ok : (q : Schedule) (k : Code) → check (phases q k) ≡ check k
+phases-ok (steady p) k = λ i. iteration-ok p i && check k
+phases-ok (once p q) k = λ i. iteration-ok p i && (true && phases-ok q k i)
+
+pub supported-schedule : (p : Plan) (q : Schedule) → check (lower-schedule p q) ≡ true
+supported-schedule p q =
+    let k = op 11 1 (copy 7) (imm 0) 0 end in
+    accepts-init p.seed 7 (phases q k) ∙ phases-ok q k
+
+pub supported : (p : Plan) → check (lower p) ≡ true
+supported p = supported-schedule p (steady p)
+
+-- A schedule uses the original register budget throughout. The optimizer
+-- only replaces subexpressions with leaves or their own descendants.
+abbrev pub fits-schedule : Plan → Schedule → Bool
+fits-schedule p (steady q) = approved q && ltb (locals q) (suc (locals p))
+fits-schedule p (once q rest) =
+    approved q && ltb (locals q) (suc (locals p)) && fits-schedule p rest
+
+abbrev pub staged-module : Plan → Schedule → Pipeline.Module
+staged-module p q = [ (locals p, lower-schedule p q) ]
+
+pub staged-correct : (p : Plan) (q : Schedule)
+    → Same (Pipeline.original (staged-module p q)) (Pipeline.compiled (staged-module p q))
+staged-correct p q = Pipeline.correct (staged-module p q)
+    (ap (λ b. b && true) (supported-schedule p q))
+
+abbrev pub module-of : Plan → Pipeline.Module
+module-of p = [ (locals p, lower p) ]
+
+pub generated-correct : (p : Plan) → Same [ compile p ] (Pipeline.compiled (module-of p))
+generated-correct p = Pipeline.correct (module-of p) (ap (λ b. b && true) (supported p))

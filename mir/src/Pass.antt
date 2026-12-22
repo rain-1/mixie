@@ -1,0 +1,104 @@
+from Prim.Native.Nat use suc, ℕ
+from RattleDenotation.Context use Context
+from RattleDenotation.Denotation use Flow, and_then, exiting, normally, returning, run_body
+from RattleDenotation.Expressions use Locals
+from RattleDenotation.Operations use Call, Op
+from RattleLanguage.Syntax use Body, Statement, Ty, copy, seq, skip
+from RattleLanguage.Value use bool
+from RattleTrees.Node use ◌⊕◌
+from RattleTrees.Proofs.Tree use bind-pure, pure-bind
+from RattleTrees.Tree use Tree, pure, ◌>>=◌
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Option use some
+from std.Path use ap, fun_ext, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub fork : ℕ → Body → Body → Body
+fork n a b = seq (Statement.cond (copy n) a b) skip
+
+abbrev pub trace : Context → List Ty → Locals → Body → Tree (Op ⊕ Call) Flow
+trace c ts l p = run_body c ts p l
+
+end-skip : (c : Context) (ts : List Ty) (f : Flow) → and_then (run_body c ts skip) f ≡ pure f
+end-skip c ts (normally l) = refl
+end-skip c ts (returning v) = refl
+end-skip c ts (exiting k l) = refl
+
+pub finish : (c : Context) (ts : List Ty) (t : Tree (Op ⊕ Call) Flow)
+    → (t >>= and_then (run_body c ts skip)) ≡ t
+finish c ts t = ap (λ k. t >>= k) (fun_ext (end-skip c ts)) ∙ bind-pure t
+
+pub choose : (c : Context) (ts : List Ty) (l : Locals) (n : ℕ) (v : Bool)
+    → l n ≡ some (bool v)
+    → (a b : Body) → trace c ts l (fork n a b) ≡ trace c ts l (cond v a b)
+choose c ts l n true h a b = rw h (simp (pure-bind, finish))
+choose c ts l n false h a b = rw h (simp (pure-bind, finish))
+
+-- Match precisely a final conditional on the requested local. No code
+-- crosses a write, scope, call or control transfer.
+abbrev pub cut : ℕ → Bool → Body → Body
+cut n v (seq (Statement.cond (copy j) a b) skip) = cond (eqb n j) (cond v a b) (fork j a b)
+cut n v p = p
+
+pub cut-fork : (n : ℕ) (v : Bool) (a b : Body) → cut n v (fork n a b) ≡ cond v a b
+cut-fork n v a b = rw ((eqb-eq-true_iff n n).1 refl) refl
+
+cut-law : (c : Context) (ts : List Ty) (l : Locals) (n : ℕ) (v : Bool)
+    → l n ≡ some (bool v)
+    → (p : Body) → trace c ts l p ≡ trace c ts l (cut n v p)
+cut-law c ts l n v h (seq (Statement.cond (copy j) a b) skip) = split (eqb n j) refl
+  where
+    split : (u : Bool)
+        → eqb n j ≡ u
+        → trace c ts l (fork j a b) ≡ trace c ts l (cond u (cond v a b) (fork j a b))
+    split false _ = refl
+    split true e = choose c ts l j v (ap l (sym ((eqb-eq-true_iff n j).0 e)) ∙ h) a b
+cut-law c ts l n v h p = refl
+
+-- A static argument occupies consecutive Boolean locals. A shape is a
+-- nonempty product, so the *same* routine can consume code as an argument.
+pub data Shape : Type 0 where
+  bit : Shape
+  both : Shape → Shape → Shape
+
+abbrev pub Val : Shape → Type 0
+Val bit = Bool
+Val (both a b) = Val a × Val b
+
+abbrev pub next : Shape → ℕ → ℕ
+next bit n = suc n
+next (both a b) n = next b (next a n)
+
+abbrev pub Holds : (s : Shape) → ℕ → Val s → Locals → Type 0
+Holds bit n v l = l n ≡ some (bool v)
+Holds (both a b) n v l = Holds a n v.0 l × Holds b (next a n) v.1 l
+
+abbrev pub mix : (s : Shape) → ℕ → Val s → Body → Body
+mix bit n v p = cut n v p
+mix (both a b) n v p = mix b (next a n) v.1 (mix a n v.0 p)
+
+pub preserve : (c : Context) (ts : List Ty) (l : Locals) (s : Shape) (n : ℕ) (v : Val s)
+    → Holds s n v l
+    → (p : Body) → trace c ts l p ≡ trace c ts l (mix s n v p)
+preserve c ts l bit n v h p = cut-law c ts l n v h p
+preserve c ts l (both a b) n v h p =
+    preserve c ts l a n v.0 h.0 p ∙ preserve c ts l b (next a n) v.1 h.1 (mix a n v.0 p)
+
+-- A complete nest of tests. Leaves may be arbitrary MIR.
+abbrev pub cases : (s : Shape) → ℕ → (Val s → Body) → Body
+cases bit n k = fork n (k true) (k false)
+cases (both a b) n k = cases a n λ x. cases b (next a n) λ y. k (x, y)
+
+pub eliminate : (s : Shape) (n : ℕ) (v : Val s) (k : Val s → Body) → mix s n v (cases s n k) ≡ k v
+eliminate bit n true k = cut-fork n true (k true) (k false)
+eliminate bit n false k = cut-fork n false (k true) (k false)
+eliminate (both a b) n v k =
+    ap (mix b (next a n) v.1) (eliminate a n v.0 λ x. cases b (next a n) λ y. k (x, y))
+    ∙ eliminate b (next a n) v.1 λ y. k (v.0, y)
+
+pub dispatch : (c : Context) (ts : List Ty) (l : Locals) (s : Shape) (n : ℕ) (v : Val s)
+    → Holds s n v l
+    → (k : Val s → Body) → trace c ts l (cases s n k) ≡ trace c ts l (k v)
+dispatch c ts l s n v h k =
+    preserve c ts l s n v h (cases s n k) ∙ ap (trace c ts l) (eliminate s n v k)

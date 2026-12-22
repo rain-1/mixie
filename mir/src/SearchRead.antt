@@ -1,0 +1,90 @@
+-- Byte-level readback. Outer none is an invalid observation, some none
+-- is a successfully observed exhausted search. A depth cannot exceed k.
+use Mixer.StageBytes as B
+use Mixer.StageRep as R
+use Mixer.StageTrace as D
+use Mixer.StageUpstream as U
+use Mixer.TransferRead as V
+use Mixer.SearchSpec as Q
+from Mixer.Arena use num
+from Mixer.Phases use Facts, next
+from Mixer.Search use encode, executes
+from Mixer.SearchCode use ticks, program, finish, width
+from Mixer.SearchSpec use Result, seek
+from Mixer.StageMachine use Mem, desc, left, right
+from Mixer.StageReplay use bind
+from Mixer.StageStore use Base
+from Mixer.StageRecover use Accepted
+from Mixer.Summary use Plan
+from Prim.Native.Nat use ℕ, suc, zero, ◌≤◌, ◌+◌
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from native.Bool use eqb
+from native.List use length
+from std.Bool use cond
+from std.List use List
+from std.Option use Option, some, none
+from std.Path use ap, refl, sym, subst, ◌∙◌, ◌≡◌
+
+abbrev count : ℕ → Bytes → ℕ → Option ℕ
+count zero bs h = bind (D.fetch bs h) λ w. cond (eqb (desc w) 0) (some 0) none
+count (suc k) bs h = bind (D.fetch bs h) λ w.
+    cond (eqb (desc w) 0) (some 0) (cond (eqb (desc w) 9)
+      (bind (count k bs (left w)) λ i. some (suc i)) none)
+
+abbrev pub read : ℕ → ℕ → Bytes → ℕ → Option Result
+read n k bs h = bind (D.fetch bs h) λ w.
+    cond (eqb (desc w) 0) (some none)
+      (cond (eqb (desc w) 9)
+        (bind (V.read n bs (left w)) λ f.
+          bind (count k bs (right w)) λ i. some (some (i, f))) none)
+
+size : (p : Plan) (f : Facts) (i : ℕ) (g : Facts) → Q.First p f i g
+    → length g ≡ length p.updates
+size p f zero g h = ap length (sym h.1 ∙ sym h.0) ∙ width p f
+size p f (suc i) g h = size p (next p f) i g h.1
+
+mod _ (m : Mem) (bs : Bytes) (ok : B.Words m) (at : B.At m bs) where
+  depth : (k i h : ℕ) → i ≤ k → R.Rep m h (ticks i) → count k bs h ≡ some i
+  depth zero zero h _ (R.slot z R.x) = rw (D.reads m bs h ok at z.live.1.0, R.head z) refl
+  depth zero (suc _) _ bad _ = absurd omega
+  depth (suc _) zero h _ (R.slot z R.x) = rw (D.reads m bs h ok at z.live.1.0, R.head z) refl
+  depth (suc _) (suc _) _ _ (R.slot _ q) = elim q [ ]
+  depth (suc k) (suc i) h le (R.later {a = a} z R.pair l _) =
+      rw (D.reads m bs h ok at z.live.1.0, R.head z, R.lhs z, depth k i a omega l) refl
+
+  result : (p : Plan) (f : Facts) (k h : ℕ) (r : Result) → Q.Certificate p k f r
+      → R.Rep m h (encode 0 r) → read (length p.updates) k bs h ≡ some r
+  result p f k h none _ (R.slot z R.x) = rw (D.reads m bs h ok at z.live.1.0, R.head z) refl
+  result _ _ _ _ (some _) _ (R.slot _ q) = elim q [ ]
+  result p f k h (some (i, g)) (le, path) (R.later {a = a} {b} z R.pair l r) =
+      let sz = size p f i g path in
+      let value = subst (λ n. V.read n bs a ≡ some g) sz (V.spine m bs ok at a g l) in
+      let d = depth k (0 + i) b omega r ∙ ap some (cancel i) in
+      rw (D.reads m bs h ok at z.live.1.0, R.head z, R.lhs z, R.rhs z, value, d) refl
+    where
+      cancel : (i : ℕ) → 0 + i ≡ i
+      cancel i = omega
+
+pub decoded : {m : Mem} {bs : Bytes} {h : ℕ} (p : Plan) (f : Facts) (k : ℕ)
+    → D.Holds m bs h (encode 0 (seek p k f))
+    → read (length p.updates) k bs h ≡ some (seek p k f)
+decoded {bs = bs} {h} p f k (o, (_, (ok, (at, tree)))) =
+    result o bs ok at p f k h (seek p k f) (Q.certified p k f) tree
+
+abbrev pub Correct : List Function → Type 1
+Correct fs = (p : Plan) (f : Facts) (k : ℕ) (m : Mem) (bs : Bytes) (code input : ℕ)
+    → B.Words m → B.At m bs → Base m → R.Rep m code (program p f)
+    → R.Rep m input (finish k) → m.ram 1 ≡ 0
+    → (v : Value) (w : Memory) → U.Returned fs 0 code input bs v w → Accepted w
+    → (out : Bytes) × ((h : ℕ) × ((v ≡ num h) × ((w ≡ B.block out)
+        × (read (length p.updates) k out h ≡ some (seek p k f)))))
+
+pub universal : (fs : List Function) → U.Sound fs → Correct fs
+universal fs sound p f k m bs code input ok at base prog datum mode v w run accepted =
+    let r = sound m bs code input (program p f) (finish k) none
+          ok at base prog datum mode v w run accepted in
+    let tree = subst (D.Holds m r.0 r.1.0) (executes p f k) r.1.1.1.1 in
+    (r.0, (r.1.0, (r.1.1.0, (r.1.1.1.0, decoded {m = m} p f k tree))))

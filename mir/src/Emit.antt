@@ -1,0 +1,47 @@
+from Mixer.Pass use Holds, Shape, Val, cases, dispatch, eliminate, mix, next, trace
+from Mixer.Tables use code, eval, get, lookup, specialize, tab
+from RattleDenotation.Context use Context
+from RattleDenotation.Denotation use returning
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Syntax use Body, Ty, constant, return, seq, skip
+from RattleLanguage.Target use x86_64
+from RattleLanguage.Value use bool
+from RattleLanguageTests.Layouts use declarations
+from RattleTrees.Proofs.Tree use pure-bind
+from RattleTrees.Tree use pure
+from std.Bool use Bool, false, true
+from std.List use List, []
+from std.Path use ap, fun_ext, sym, ◌∙◌, ◌≡◌
+
+abbrev pub ctx : Context
+ctx = record { declarations = declarations x86_64; environment = [] }
+
+abbrev pub literal : Bool → Body
+literal false = seq (return (constant Ty.bool 0)) skip
+literal true = seq (return (constant Ty.bool 1)) skip
+
+pub leaf :
+    (ts : List Ty) (l : Locals) (v : Bool) → trace ctx ts l (literal v) ≡ pure (returning (bool v))
+leaf ts l true = simp pure-bind
+leaf ts l false = simp pure-bind
+
+-- Scalarize multiple results. Each projection is one MIR Body. Dynamic
+-- inputs always start at local 0, static inputs immediately after them.
+abbrev pub residual : (d o : Shape) → Val (tab d o) → (Val o → Bool) → Body
+residual d o q out = cases d 0 λ x. literal (out (get d o q x))
+
+abbrev pub source : (s d o : Shape) → Val (code s d o) → (Val o → Bool) → Body
+source s d o p out = cases s (next d 0) λ a. cases d 0 λ x. literal (out (eval s d o p a x))
+
+pub specializes : (s d o : Shape) (p : Val (code s d o)) (a : Val s) (out : Val o → Bool)
+    → mix s (next d 0) a (source s d o p out) ≡ residual d o (specialize s d o p a) out
+specializes s d o p a out =
+    eliminate s (next d 0) a (λ b. cases d 0 λ x. literal (out (eval s d o p b x)))
+    ∙ ap (cases d 0) (fun_ext λ x. ap (λ v. literal (out v)) (sym (lookup d o (eval s d o p a) x)))
+
+pub returns :
+    (d o : Shape) (q : Val (tab d o)) (out : Val o → Bool) (ts : List Ty) (l : Locals) (x : Val d)
+    → Holds d 0 x l
+    → trace ctx ts l (residual d o q out) ≡ pure (returning (bool (out (get d o q x))))
+returns d o q out ts l x h =
+    dispatch ctx ts l d 0 x h (λ y. literal (out (get d o q y))) ∙ leaf ts l (out (get d o q x))

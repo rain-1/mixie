@@ -1,0 +1,181 @@
+# From a Rattle MIR table to a self-optimizing Linux executable
+
+The [importer](mvp/import.word) reconstructs its own executable image from
+MIR events. Its rebuilt copy imports the [optimizer](mvp/analyze.word).
+The optimizer removes a branch from itself, then optimizes the importer.
+A separate RattleMini build embeds the optimized analyzer in a Linux ELF
+and runs it on its own code and a second program.
+
+## Run it
+
+Use the [pinned Rattle checkout](README.md#reproduce), AnTT tools, GCC,
+Python 3.10+ and Linux x86-64. The native build uses Rattle's Bash and
+GNU utilities and generates the backend mounts if absent. Run the
+following commands from the Mixie root. A cold native build can take
+several minutes and several GB of RAM.
+
+```sh
+make -C mir specialize SOURCE=mvp/abstract/relocated.mir BUDGET=3
+cat out/stack/custom/client/optimized.mir
+
+make -C mir verify abstract-test
+make -C mir analyzer-native-verify
+out/analyzer-native/mixie
+echo "$?"  # 0 on this build
+```
+
+Use `make -C mir stack-test` to run just the importer, optimizer and
+client certificate suite. The native target includes that suite.
+`analyzer-native-test` stops after surface checking, byte comparison,
+a mutation test and execution. `analyzer-native-verify` also rechecks
+the complete generated project with both AnTT kernels. The generated
+projects live under `out/stack/<name>/src/Lib.antt` and
+`out/analyzer-native/src/`.
+
+The custom input is a **trusted AnTT expression** of type
+`List RattleLanguage.Syntax.Function`. It uses the
+[frontend ABI and instruction patterns](MIR_FRONT.md) with the local
+layout extension below. It is separate from rustc's printed MIR.
+Use paths relative to `mir/`. The custom command publishes the restored
+MIR only after proof checking. It does not invoke the client's entry point.
+The importer accepts up to 30,000 event words. The analyzer accepts
+up to 16,000 encoded words and a trial budget from 0 to 16. It also
+limits nested frames and total visits. A refusal fails the build.
+
+## 1. Normalize and restore locals
+
+The [example](mvp/abstract/relocated.mir) has ordinary word locals in
+slots 3 and 4. Its Boolean and address temporaries live in 5 and 6.
+Here is the effect of specialization in abbreviated MIR.
+
+```text
+input                                 installed
+r3 = 7                                r3 = 7
+r5 = (r3 == 7)                        r5 = (r3 == 7)
+if r5 then r4 = wrapping_add(y, 1)    r4 = wrapping_add(y, 1)
+      else r4 = 99
+r6 = x & 255                          r6 = x & 255
+store mem[r6], r4                     store mem[r6], r4
+return r4                             return r4
+```
+
+The host test runs the canonical output on (263, 41), checks the return
+value 42 and reads 42 at address 7. The kernel checks the exported
+table with the **original** numbering for every invocation.
+
+[MIRLayout](src/MIRLayout.antt) finds the first Boolean and first
+indexed memory temporary, then permutes the local types and references.
+It computes the inverse from the input even if a rewrite deletes the
+memory operation. `inverse` proves that every index survives the two
+permutations. For input F, canonical candidate G and budget n, installation
+requires these equations.
+
+```text
+restore F (lower F)       = F
+map (AI.pass n) (lower F) = G
+map (AI.pass n) F         = restore F G
+```
+
+The third equation lets `correct` and `runs` reuse the verified pass
+directly on F. This is translation validation for the combined
+transformation. It makes no claim that arbitrary register renamings
+preserve intermediate local maps. The final `exported` equality checks
+the actual rendered table against the restored records.
+
+## 2. Run the frontend on itself
+
+[MIRWire](src/MIRWire.antt) serializes structured MIR in prefix order.
+It emits separate events for assignments, operators, control, loads,
+stores and calls. Admission by [MIRFront](src/MIRFront.antt) fixes the
+types, memory places and ABI omitted from those events. The six-function
+importer runs in the supported MIR subset via Words. It traverses nested
+events, recognizes guards and masked memory, splits u64 constants and
+writes a postfix image backwards into the high half of the arena.
+
+| Input | Event words | Image words | Branches before → after |
+|---|---:|---:|---:|
+| Importer | 1,501 | 1,713 | 23 → 23 |
+| Analyzer | 2,473 | 2,717 | 51 → 50 |
+| Relocated client | 43 | 58 | 1 → 0 |
+| Recursive client | 45 | 55 | 1 → 1 |
+| All 16 handlers | 172 | 159 | 3 → 3 |
+
+The [driver](mvp/stack.py) builds the second importer from its returned
+words. It checks that this copy reproduces the same image, and that
+the optimized importer still imports the analyzer exactly. Each
+installation proves `sent` for the event list, `fed` for the recovered
+words and `imported` for all reconstructed MIR records. The regression
+suite corrupts each of the two streams and the exported table separately.
+
+The seed parser, host process and GCC execution are outside the proof.
+AnTT still performs admission and serialization. A universal execution
+proof of the six importer routines remains open.
+
+## 3. Prove the optimization and check its executable implementation
+
+[MIRSearch](src/MIRSearch.antt) instantiates the [recursive MIR
+traversal](src/AIAnalyze.antt) with the one-bit loop solver. Entry
+inclusion holds initially and survives each join. A zero change bit
+certifies back-edge inclusion. A nonzero bit retries with the joined
+header. Zero remaining trials selects the original loop body. Each
+choice builds a proof of the loop invariant and records its trace.
+
+For every budget n and function table F, `MIRSearch.correct` proves
+`Same F (optimize n F)`. The accompanying `states` theorem transports
+finite machine executions between identical endpoints in both directions
+under the Words link environment. The proof covers recursive calls and
+shared memory. The traversal keeps unrecognized bodies unchanged.
+No convergence or termination hypothesis is needed for program execution.
+
+For every generated installation the kernels check exact agreement with
+both this solver and the two-edge reference. On its own input the
+analyzer made 11 trials, removed the profiling decision and reached a
+checked MIR fixed point at budget 3.
+
+The executable implementation also has direct proofs for these regions.
+
+| Implementation | Universal execution guarantee under the stated bounds |
+|---|---|
+| [Frame operations](FRAMES.md), functions 3–5 | Clear, copy and join implement the abstract states and change bit. |
+| [Emitter](src/MIREmit.antt), function 1 | Copy the exact interval backwards, update the cursor and preserve unrelated words. |
+| [Balance](src/MIRBalance.antt) and [skip](src/MIRSkip.antt), function 2 | From one pending tree, consume exactly the encoded body including nested branches, loops, breaks and continuations. Return the lower boundary with memory unchanged. |
+| [Retry](src/MIRRetry.antt), function 11 | After a successful walk, accept a stable header or restore the cursor and decrement the budget. The exhaustion suffix runs skip, emit and clear on the actual returned states. It restores the original body despite dirty speculative output, given intact input, saved suffix, cursor and enough room. |
+
+The generated link equations check the actual routines and both suffixes.
+The universal AnTT pass proof and the proof of the 13-function producer
+have different scopes. Setup, operand decoding, transfer, comparisons,
+branch splitting, the rest of the loop driver and recursive traversal
+still need a compositional execution proof with space and visit bounds.
+
+## 4. Compile the self-optimized analyzer
+
+[The entry point](native/Analyzer.antt) appends function 13 to the
+optimized table. A writable 65,536-word arena holds the work. A separate
+read-only static holds exactly the returned analyzer image. The entry
+checks the cursor and every output word after optimizing that image.
+It then repeats the check for the canonical relocated client. Exit 1
+signals a cursor or client mismatch and exit 2 a self-image mismatch.
+
+[RattleMini](native/analyzer.py) compiled all 14 functions without
+overflow stubs. The file had 12 pieces and 65,536 bytes. The build
+compares every byte to the normalized proof term and checks that
+flipping a bit in the first function invalidates its piece equality.
+The Linux run returned 0.
+
+* `Build.Checked.executable` certifies the exact file via upstream
+  `IsCompiledFrom`.
+* [AnalyzerRuns](native/AnalyzerRuns.antt) proves that replacing the
+  original analyzer prefix with the optimized one preserves every
+  invocation in the backend program, retaining the wrapper, foreign
+  calls and statics. `replay` transports machine steps both ways.
+* `safe` transfers launch safety from that original program. `runs`
+  applies the backend theorem under that safety premise and Rattle's
+  host and start conditions. [The rechecker](native/recheck.py) requires
+  empty axiom lists for all eight selected conclusions. Both kernels
+  use the native natural, character and string extensions.
+
+**Remaining native obligation.** Prove launch safety and the allowed
+exit statuses of the original analyzer with this wrapper. The observed
+exit 0 is an execution test. The unconditional normal-exit results for
+the [arithmetic](NATIVE.md) and [packed](PACKED_NATIVE.md) examples
+apply only to their own binaries.

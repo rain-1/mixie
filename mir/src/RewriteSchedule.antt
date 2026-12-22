@@ -1,0 +1,68 @@
+-- Consume the decoded syntax as the steady loop. The depth determines
+-- only how many startup updates to prepend. A read failure stays none.
+use Mixer.Phases as P
+use Mixer.PhaseCost as C
+use Mixer.Transfer as T
+use Mixer.TransferOptimize as O
+use Mixer.SearchSpec as Q
+use Mixer.RewriteProof as R
+use Mixer.StageProgram as Pipeline
+use Mixer.SummaryWords as W
+from Mixer.Phases use Facts, Schedule, once, steady, start
+from Mixer.RewriteRun use Chain
+from Mixer.StageMachine use Table
+from Mixer.StageReplay use bind
+from Mixer.Summary use Expr, Ops, Plan, run
+from Prim.Native.Nat use ℕ, zero, suc, ◌≤◌
+from RattleLanguage.Syntax use Function
+from std.Bool use true, false, Bool, cond
+from std.List use List
+from std.Option use Option, some, none, some-injective
+from std.Path use ap, refl, sym, subst, ◌∙◌, ◌≡◌
+
+abbrev prefix : Plan → ℕ → Facts → List Expr → Schedule
+prefix p zero _ es = steady (record { seed = p.seed; updates = es })
+prefix p (suc k) f es = once (O.rewrite p f) (prefix p k (T.transfer p f) es)
+
+abbrev pub install : Plan → R.Observation → Schedule
+install p (some (i, _), (es, true)) = prefix p i (start p) es
+install p _ = steady p
+
+built : (p : Plan) (i : ℕ) (f g : Facts) → Q.First p f i g
+    → prefix p i f (P.rewrite p g).updates ≡ P.specialize p i f
+built p zero f g h = rw (← h.1) refl
+built p (suc i) f g h = rw (O.rewritten p f, T.correct p f, built p i (P.next p f) g h.1) refl
+
+pub assemble : (p : Plan) (k : ℕ) (a : Q.Result) → Q.Certificate p k (start p) a
+    → install p (R.expected p a) ≡ P.schedule p (Q.accept p a)
+assemble p k none _ = refl
+assemble p k (some (i, f)) h = choose (P.improves p f)
+  where
+    choose : (b : Bool) → install p (some (i, f), ((P.rewrite p f).updates, b))
+        ≡ P.schedule p (cond b (some i) none)
+    choose true = built p i (start p) f h.1
+    choose false = refl
+
+abbrev pub load : {t : Table} (p : Plan) (k : ℕ) → Chain t p k → Option Schedule
+load p k r = bind (R.observe p k r) λ a. some (install p a)
+
+mod _ (fs : List Function) (t : Table) (p : Plan) (k : ℕ) (r : Chain t p k) where
+  pub exact : R.Proof fs t p k r → load p k r ≡ some (P.optimize p k)
+  exact h = rw (R.observed fs t p k r h)
+      (ap some (assemble p k (R.answer p k) (Q.certified p k (start p))
+        ∙ ap (P.schedule p) (Q.agrees p k (start p))))
+
+  mod _ (h : R.Proof fs t p k r) (s : Schedule) (loaded : load p k r ≡ some s) where
+    pub same : s ≡ P.optimize p k
+    same = some-injective s (P.optimize p k) (sym loaded ∙ exact h)
+
+    pub value : {X : Type 0} (m : Ops X) (xs : List X) → P.answer m p s xs ≡ run m p xs
+    value m xs = ap (λ q. P.answer m p q xs) same ∙ P.optimized m p k xs
+
+    pub no-more : {X : Type 0} (m : Ops X) (xs : List X) → C.tests m p s xs ≤ C.tests m p (steady p) xs
+    no-more m xs = subst (λ q. C.tests m p q xs ≤ C.tests m p (steady p) xs)
+        (sym same) (C.no-more m p k xs)
+
+    pub mir : Pipeline.compiled (W.staged-module p s)
+        ≡ Pipeline.compiled (W.staged-module p (P.optimize p k))
+    mir = ap (λ q. Pipeline.compiled (W.staged-module p q)) same

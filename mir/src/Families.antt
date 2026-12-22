@@ -1,0 +1,92 @@
+from Mixer.Closure use Term, ann, app, empty, eval, lam, level, ok, pi, push, spine, univ, var
+from Mixer.Dependent use Accepted, certify, sound, verdict
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, cond, false, true
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+abbrev pub test : Term → Term → Option Bool
+test a t = verdict (certify 48 a t)
+
+-- I J : U, F G : I → U, f : (i : I) → F i, x y : I, z : J.
+-- The result has access to all eight locals. f's closure sees only four.
+abbrev pub telescope : Term → Term
+telescope result = pi (univ 0) (
+    pi (univ 0) (
+      pi (pi (var 1) (univ 0)) (
+        pi (pi (var 2) (univ 0))
+          (pi (pi (var 3) (app (var 2) (var 0))) (pi (var 4) (pi (var 5) (pi (var 5) result)))))))
+
+abbrev pub body : Term → Term
+body t = lam (lam (lam (lam (lam (lam (lam (lam t)))))))
+
+abbrev pub index : Bool → ℕ
+index y = cond y 1 2
+
+abbrev pub head : Bool → ℕ
+head g = cond g 4 5
+
+abbrev pub subject : Bool → Term
+subject y = body (app (var 3) (var (index y)))
+
+abbrev pub expected : Bool → Bool → Term
+expected g y = telescope (app (var (head g)) (var (index y)))
+
+-- The annotated lambda captures F or G and receives the chosen index.
+abbrev pub redex : Bool → Bool → Term
+redex g y =
+    telescope
+      (app (ann (pi (var 7) (univ 0)) (lam (app (var (cond g 5 6)) (var 0)))) (var (index y)))
+
+pub example : Accepted (expected false false) (subject false)
+example = sound 48 (expected false false) (subject false) refl
+
+pub beta : test (redex false true) (subject true) ≡ some true
+beta = refl
+
+pub distinct : test (redex false false) (subject true) ≡ some false
+distinct = refl
+
+pub other-family : test (expected true false) (subject false) ≡ some false
+other-family = refl
+
+pub wrong-domain : test (expected false false) (body (app (var 3) (var 0))) ≡ some false
+wrong-domain = refl
+
+pub bad-result : test (telescope (app (var 5) (var 0))) (subject true) ≡ some false
+bad-result = refl
+
+pub timeout : verdict (certify 6 (expected false false) (subject false)) ≡ none
+timeout = refl
+
+-- Equality under Pi must use a common fresh variable.
+abbrev identity : Term
+identity = pi (univ 0) (pi (var 0) (var 1))
+
+pub poly : test identity (lam (lam (var 0))) ≡ some true
+poly = refl
+
+pub under-pi : test (pi identity identity) (lam (var 0)) ≡ some true
+under-pi = refl
+
+pub capture :
+    test (pi (univ 0) (pi identity (pi (univ 0) (pi (var 0) (var 3))))) (lam (lam (var 0)))
+    ≡ some false
+capture = refl
+
+pub escaped : test identity (lam (lam (var 2))) ≡ some false
+escaped = refl
+
+pub ill-formed : test (pi (univ 0) (pi (var 0) (var 0))) (lam (lam (var 0))) ≡ some false
+ill-formed = refl
+
+pub hierarchy : test (univ 1) (univ 0) ≡ some true
+hierarchy = refl
+
+pub paradox : test (univ 0) (univ 0) ≡ some false
+paradox = refl
+
+pub instantiation :
+    eval 10 (push (level 3) (push (level 2) empty)) (app (var 1) (var 0))
+    ≡ ok (spine (level 2) (level 3))
+instantiation = refl

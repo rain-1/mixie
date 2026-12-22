@@ -1,0 +1,102 @@
+-- Execution of skip_tree on a complete encoded body. The tree theorem
+-- supplies the induction witness and rules out reading adjacent words.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+from Mixer.MIRBalance use Span, Trail, done, step, bound, adjusts, balanced
+from Mixer.MIREmit use minus, dec
+from Mixer.Arena use num
+from Mixer.FrameArena use Arena
+from Mixer.FrameCopy use mask-at, load-at
+from Mixer.FrameRules use Goal, Entry, cycle, Post
+from Mixer.StageBytes use Word
+from Mixer.StageAddress use pointer
+from Mixer.StageRules use Reads, end, K
+from Mixer.Words use word, make, imm, Code
+from Mixer.ReflectCodec use emit
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌≤◌
+from RattleDenotation.Expressions use Locals, update
+from RattleLanguage.Syntax use Function, Body, Ty, Statement, local_types, seq, assign, block, loop,
+    copy, binary, add, wrapping, return, skip, lt, eq, exit
+from RattleLanguage.Value use bool
+from native.Bool use eqb, ltb
+from native.List use get_elem?
+from std.Bool use cond, true, false
+from std.List use List, []
+from std.Option use some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev guard : ℕ → Statement → Body → Body
+guard v action k = seq (assign 3 (binary eq word (copy 5) (imm v)))
+    (seq (Statement.cond (copy 3) (seq action skip) skip) k)
+
+abbrev inc : ℕ → Statement
+inc x = assign 2 (binary (add wrapping) word (copy 2) (imm x))
+
+abbrev body : Body
+body = seq (assign 3 (binary lt word (imm 0) (copy 2)))
+    (seq (Statement.cond (copy 3)
+        (seq (mask-at 1) (seq (load-at 5) (guard 1 (inc 2) (guard 4 (inc 1)
+          (guard 0 (dec 2) (guard 2 (dec 2) (seq (dec 1) skip)))))))
+        (seq (exit 1) skip)) skip)
+
+abbrev tail : Body
+tail = seq (return (copy 1)) skip
+
+abbrev pub code : Function
+code = make 1 (seq (block (seq (loop body) skip)) tail)
+
+abbrev ts : List Ty
+ts = local_types code
+
+abbrev Live : Locals → ℕ → ℕ → ℕ → Type 0
+Live l i t n = (l 0 ≡ some (pointer 65536)) × Reads l (copy 1) i × Reads l (copy 5) t × Reads l (copy 2) n
+
+mod _ {fs : List Function} {m : Arena} {P : Post} {k : K} {r : Body} {l : Locals} where
+  up : (i t n v d : ℕ) → Reads l (imm v) v → ((q : Locals) → Reads q (imm d) d) → Word t → Word (n + d) → Live l i t n →
+      ((u : Locals) → Live u i t (cond (eqb t v) (n + d) n) → Goal fs 0 m ts r u k P) →
+      Goal fs 0 m ts (guard v (inc d) r) l k P
+  up i t n v d lit amount w sz a cont =
+      R.decide t v (eqb t v) w refl a.2 lit (U.equal t v) refl
+        (λ yes. R.plus n d omega sz refl a.3 (amount (update l 3 (bool true)))
+          (R.pop {k = k} {r = r} (cont _ (a.0, a.1, a.2, rw yes refl))))
+        (λ no. R.pop {k = k} {r = r} (cont _ (a.0, a.1, a.2, rw no a.3)))
+
+  down : (i t n v : ℕ) → Reads l (imm v) v → Word t → Word n → (eqb t v ≡ true → 1 ≤ n) → Live l i t n →
+      ((u : Locals) → Live u i t (cond (eqb t v) (n - 1) n) → Goal fs 0 m ts r u k P) →
+      Goal fs 0 m ts (guard v (dec 2) r) l k P
+  down i t n v lit w sz pos a cont =
+      R.decide t v (eqb t v) w refl a.2 lit (U.equal t v) refl
+        (λ yes. R.calc n 1 (num (n - 1)) word sz refl (U.typed (n - 1) omega) a.3 refl (minus n (pos yes) sz) refl
+          (R.pop {k = k} {r = r} (cont _ (a.0, a.1, a.2, rw yes refl))))
+        (λ no. R.pop {k = k} {r = r} (cont _ (a.0, a.1, a.2, rw no a.3)))
+
+abbrev pub Unchanged : Arena → ℕ → Post
+Unchanged m start z v = (z ≡ m) × (v ≡ start)
+
+mod _ (fs : List Function) (m : Arena) (start : ℕ) where
+
+  run : (i n : ℕ) → Trail m start i n → i ≤ 16000 →
+      (l : Locals) → l 0 ≡ some (pointer 65536) → Reads l (copy 1) i → Reads l (copy 2) n →
+      Goal fs 0 m ts body l (cycle ts body tail end) (Unchanged m start)
+  run _ _ done hi l base a b = R.calc 0 0 (bool false) Ty.bool omega refl refl refl b refl refl
+      (R.no refl (R.stop {b = body} {r = tail} {k = end} (R.finish start omega a (refl, refl))))
+  run _ _ (step i n t e h) hi l base a b =
+      let small = bound m start (suc i) (suc n) (step i n t e h) in
+      let w : Word t = rw (← e) (m.ok (suc i) omega) in
+      let yes : ltb 0 (suc n) ≡ true = grind_qf in
+      R.calc 0 (suc n) (bool true) Ty.bool omega refl refl refl b
+          (U.less 0 (suc n) ∙ ap (λ f. some (bool f)) yes) refl
+      (R.yes refl (R.mask (suc i) omega refl a (R.fetch (suc i) omega refl base refl
+      (up (suc i) t (suc n) 1 2 refl (λ _. refl) w omega (base, a, rw (← e) refl, b) λ u x.
+       up (suc i) t _ 4 1 refl (λ _. refl) w grind_qf x λ v y.
+       down (suc i) t _ 0 refl w grind_qf (λ _. grind_qf) y λ q z.
+       down (suc i) t _ 2 refl w grind_qf (λ hit. grind_qf) z λ r f.
+       R.calc (suc i) 1 (num i) word omega refl (U.typed i omega) f.1 refl
+          (minus (suc i) omega omega ∙ ap (λ j. some (num j)) (let p : suc i - 1 ≡ i = omega in p)) refl
+       (R.pop {k = cycle ts body tail end} {r = skip} (R.next {b = body} {r = tail} {k = end}
+         (run i _ h omega _ f.0 refl (rw (← adjusts t n) f.3))))))))
+
+  pub skip-tree : get_elem? fs 2 ≡ some code → (c : Code) (i : ℕ) → i ≤ 16000 →
+      Span m start (emit c []) i → Entry fs 0 m 2 i 1 (Unchanged m start)
+  skip-tree link c i hi span = R.begin code i 1 link refl refl refl refl refl omega omega
+      (R.start-loop (run i 1 (balanced m start c i span) hi _ refl refl refl))

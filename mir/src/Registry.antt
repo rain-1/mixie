@@ -1,0 +1,151 @@
+-- Byte addresses occupy the low 48 bits. Exported global rows occupy
+-- disjoint keys above that range, in globals::key order.
+from Mixer.Closure use Result, Term, ann, app, bind, cell, lam, mismatch, ok, pi, unary, var
+from Mixer.Packed use Image, child, guard, view
+from Prim.Native.Nat use max, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, ◌&&◌, ◌||◌
+from std.Option use none, some
+
+abbrev pub loose : Term → ℕ
+loose (var i) = suc i
+loose (lam t) = loose t - 1
+loose (pi a b) = max (loose a) (loose b - 1)
+loose (app f x) = max (loose f) (loose x)
+loose (ann a t) = max (loose a) (loose t)
+loose (cell _ j x xs) = max (loose j) (max (loose x) (loose xs))
+loose (unary _ t) = loose t
+loose _ = 0
+
+abbrev pub used : ℕ → Term → Bool
+used i (var j) = eqb i j
+used i (lam t) = used (suc i) t
+used i (pi a b) = used i a || used (suc i) b
+used i (app f x) = used i f || used i x
+used i (ann a t) = used i a || used i t
+used i (cell _ j x xs) = used i j || used i x || used i xs
+used i (unary _ t) = used i t
+used i _ = false
+
+abbrev pub key : ℕ → ℕ → ℕ
+key table id = 281474976710656 + 6 * id + table
+
+abbrev pub row : Image → ℕ → ℕ → Result ℕ
+row m table id = elim (m (key table id)) [ some w ↦ ok w | _ ↦ mismatch ]
+
+abbrev pub expect : Image → ℕ → ℕ → ℕ → ℕ → Result Unit
+expect m w k a n =
+    bind (view m w) λ h. bind (guard (eqb h.0 k && eqb h.1 a && eqb h.2 n)) λ _. ok tt
+
+abbrev pub field : Image → ℕ → ℕ → ℕ → ℕ → ℕ → Result ℕ
+field m w i k a n = bind (child m w i) λ x. bind (expect m x k a n) λ _. ok x
+
+-- Monomorphic, transparent, non-native definition. The source of a
+-- symbol or a sealed/late row must never be treated as an open body.
+abbrev pub entry : Image → ℕ → Result (ℕ × ℕ)
+entry m id = bind (row m 0 id) λ r. bind (expect m r 7 0 3) λ _. bind (child m r 0) λ ty.
+    bind (child m r 1) λ body. bind (child m r 2) λ seal.
+      bind (guard (ltb 0 ty && ltb 0 body && eqb seal 0))
+        λ _. elim (m (key 3 id)) [ none ↦ ok (ty, body) | _ ↦ mismatch ]
+
+abbrev pub definition : Image → ℕ → Result (ℕ × ℕ)
+definition m w = bind (view m w) λ h.
+    bind (expect m w 81 h.1 1)
+      λ _. bind (field m w 0 7 0 0) λ _. bind (entry m h.1) λ pair. ok (h.1, pair.1)
+
+-- Project the fields consumed by iota::iota and push_fields from the
+-- derived declaration. The second point may have one simple recursive
+-- field of this same sort. The first point always has no fields.
+abbrev point-fields : Image → ℕ → ℕ → Result ℕ
+point-fields m cs i = bind (field m cs i 7 0 13) λ c. bind (field m c 1 7 0 0) λ _.
+    bind (field m c 2 4 0 0) λ _. bind (child m c 0) λ fs. bind (view m fs) λ h.
+      bind (expect m fs 7 0 h.2) λ _. cond (eqb h.2 0) (ok 0) (
+        bind (guard (eqb i 1 && eqb h.2 1)) λ _.
+          bind (field m fs 0 7 1 2)
+            λ f. bind (field m f 0 7 0 0) λ _. bind (field m f 1 7 0 0) λ _. ok 1)
+
+abbrev pub shape : Image → ℕ → Result ℕ
+shape m id = bind (row m 1 id) λ d. bind (expect m d 7 id 10) λ _. bind (field m d 0 4 0 0) λ _.
+    bind (field m d 2 7 0 0) λ _. bind (field m d 3 7 0 1) λ sorts.
+      bind (field m sorts 0 7 0 0) λ _. bind (field m d 5 4 1 0) λ _.
+        bind (field m d 6 4 1 0)
+          λ _. bind (field m d 4 7 0 2) λ cs. bind (point-fields m cs 0) λ _. point-fields m cs 1
+
+-- The two unindexed signatures are U : Type 0 with two points,
+-- or U : Type 0 with a point and a single recursive constructor.
+-- Reconstruct the type rules instead of trusting cached telescopes.
+abbrev pub schema : Image → ℕ → Result ℕ
+schema m k =
+    let id = k / 4294967296 in
+    bind (guard (eqb (k % 4294967296) 0)) λ _. bind (shape m id) λ arity. bind (row m 1 id) λ d.
+      bind (field m d 1 80 0 1) λ u. bind (field m u 0 7 0 1) λ ls. bind (field m ls 0 8 0 0) λ _.
+        bind (field m d 4 7 0 2) λ cs. bind (field m cs 0 7 0 13) λ a.
+          bind (field m a 3 17 0 0)
+            λ _. bind (field m cs 1 7 0 13) λ b. bind (field m b 3 17 0 0) λ _. ok arity
+
+-- Recognize a vector declaration by its actual rows. The result is
+-- the natural sort used for lengths, independent of declaration IDs.
+abbrev universe-zero : Image → ℕ → ℕ → Result Unit
+universe-zero m w i =
+    bind (field m w i 80 0 1)
+      λ u. bind (field m u 0 7 0 1) λ ls. bind (field m ls 0 8 0 0) λ _. ok tt
+
+-- Packed #1. In the head field the scope is A,n. For the tail
+-- index and the constructor target it is A,n,x.
+abbrev previous : Image → ℕ → Result Unit
+previous m w = bind (child m w 0) λ v. bind (guard (eqb v 67585)) λ _. ok tt
+
+abbrev vector-index : Image → ℕ → Result ℕ
+vector-index m d = bind (field m d 3 7 0 1) λ sorts. bind (field m sorts 0 7 0 1) λ ix.
+    bind (child m ix 0) λ ty. bind (view m ty) λ h. bind (expect m ty 83 h.1 1) λ _.
+      bind (field m ty 0 7 0 0) λ _. bind (schema m h.1) λ r. bind (guard (eqb r 1)) λ _. ok h.1
+
+abbrev vector-fields : Image → ℕ → ℕ → Result Unit
+vector-fields m b nat = bind (field m b 0 7 0 3) λ fs. bind (field m fs 0 7 0 1) λ f.
+    bind (field m f 0 83 nat 1) λ n. bind (field m n 0 7 0 0) λ _. bind (field m fs 1 7 0 1) λ x.
+      bind (previous m x) λ _.
+        bind (field m fs 2 7 1 2)
+          λ tail. bind (field m tail 0 7 0 0) λ _. bind (field m tail 1 7 0 1) λ at. previous m at
+
+abbrev vector-points : Image → ℕ → ℕ → Result Unit
+vector-points m cs nat = bind (field m cs 0 7 0 13) λ a. bind (field m a 2 4 0 0) λ _.
+    bind (field m a 3 17 0 0) λ _. bind (field m a 0 7 0 0) λ _. bind (field m a 1 7 0 1) λ z.
+      bind (field m z 0 45 nat 0) λ _. bind (field m cs 1 7 0 13) λ b. bind (field m b 2 4 0 0) λ _.
+        bind (field m b 3 17 0 0) λ _. bind (vector-fields m b nat) λ _.
+          bind (field m b 1 7 0 1)
+            λ result. bind (field m result 0 45 (nat + 1) 1) λ s. previous m s
+
+abbrev pub vector : Image → ℕ → Result ℕ
+vector m k =
+    let id = k / 4294967296 in
+    bind (guard (eqb (k % 4294967296) 0)) λ _. bind (row m 1 id) λ d. bind (expect m d 7 id 10) λ _.
+      bind (field m d 0 4 0 0) λ _. bind (universe-zero m d 1) λ _. bind (field m d 2 7 0 1) λ ps.
+        bind (universe-zero m ps 0) λ _. bind (field m d 5 4 0 0) λ _. bind (field m d 6 4 0 0) λ _.
+          bind (vector-index m d)
+            λ nat. bind (field m d 4 7 0 2) λ cs. bind (vector-points m cs nat) λ _. ok nat
+
+abbrev fields : Image → ℕ → Result ℕ
+fields m id = elim (shape m id) [ ok r ↦ ok r | _ ↦ bind (vector m (id * 4294967296)) λ _. ok 3 ]
+
+abbrev pub constructor : Image → ℕ → Result (ℕ × ℕ)
+constructor m w = bind (view m w) λ h.
+    let i = h.1 % 4294967296 in
+    bind (guard (eqb h.0 45 && ltb i 2)) λ _.
+      bind (fields m (h.1 / 4294967296))
+        λ arity. bind (guard (eqb h.2 (cond (eqb i 0) 0 arity))) λ _. ok (h.1, h.2)
+
+abbrev pub data-type : Image → ℕ → Result ℕ
+data-type m w = bind (view m w) λ h. bind (expect m w 83 h.1 1) λ _.
+    bind (guard (eqb (h.1 % 4294967296) 0))
+      λ _. bind (field m w 0 7 0 0) λ _. bind (fields m (h.1 / 4294967296)) λ _. ok h.1
+
+abbrev select : Image → ℕ → Result (ℕ × ℕ)
+select m w = bind (view m w) λ h. bind (expect m w 85 h.1 1) λ _.
+    bind (guard (eqb (h.1 % 4294967296) 0)) λ _. bind (field m w 0 7 0 1) λ ls.
+      bind (child m ls 0) λ l. bind (view m l) λ u. bind (expect m l 8 u.1 0) λ _. ok (h.1, u.1)
+
+abbrev pub elimination : Image → ℕ → Result (ℕ × ℕ)
+elimination m w = bind (select m w) λ h. bind (shape m (h.0 / 4294967296)) λ _. ok h
+
+abbrev pub indexed-elim : Image → ℕ → Result (ℕ × ℕ)
+indexed-elim m w = bind (select m w) λ h. bind (vector m h.0) λ _. ok h

@@ -1,0 +1,69 @@
+from Build.Execution use entry, p
+from Build.Safety use Ready, Clean
+use Build.Memory as B
+use Build.Trace as T
+from Build.Follow use access, frame, follow
+from Mixer.Arena use num
+from Mixer.StageBytes use Words
+from Mixer.Solo use world, Seen, initial
+from Prim.Native.Nat use suc, zero
+from RattleDenotation.Program use enter
+use RattleDenotation.Operations as O
+from RattleMachine.Thread use Computation
+from RattleMachine.World use World
+from std.Logic use inl
+from RattleLanguage.Bytes use Bytes
+use RattleLanguage.MemoryOp as Op
+from RattleMachine.Thread use new_thread, at_node, Caller
+from RattleMachine.History use History, empty_history
+from RattleMemory.Memory use Memory, pointer_into
+from RattleTrees.Node use op
+from RattleTrees.Proofs.Tree use root-node, pure-bind, node-bind
+from RattleTrees.Tree use pure, root
+from std.List use [], ◌∷◌
+from std.Logic use inr
+from std.Path use refl
+
+reserve : {w : World} (k : Unit → Computation) → Ready w (at_node (root (k tt)) [ pure ])
+    → Ready w (at_node (op (inl (O.reserve O.for_frame)) k) [ pure ])
+reserve k a = (suc a.0, a.1)
+
+mod _ (b : B.Base) (tail : Memory) where
+  use Mixer.StageLinkAt (B.location b) as L
+
+  call : (bs : Bytes) (h : History) → Seen h → Words T.start → B.At b T.start bs →
+      (k : Caller) → ((new : Bytes) (j : History) → Seen j → Words T.result.0 → B.At b T.result.0 new
+        → Ready (world (B.block b tail new) j) (at_node (root (k (num 15))) [ pure ]))
+      → Ready (world (B.block b tail bs) h) (at_node (op (inr (L.invoke 0 12 11)) k) [ pure ])
+  call bs h s ok at k next =
+      let g = frame b tail 0 12 11 omega omega omega in
+      let run = follow b tail T.result.1.1 bs h s ok at g.0 g.1.1 [ k, pure ] λ new j sj valid fresh _.
+          let last = next new j sj valid fresh in
+          (suc last.0, rw T.root-id last.1) in
+      (suc (suc run.0), rw g.1.0 (simp root-node run.1))
+
+  keep : (bs new : Bytes) → Clean (B.block b tail bs) → Clean (B.block b tail new)
+  keep _ _ _ zero _ = refl
+  keep _ _ clean (suc i) j = clean (suc i) j
+
+  initial-call : (bs : Bytes) → Words T.start → B.At b T.start bs → Clean (B.block b tail bs)
+      → Ready (world (B.block b tail bs) empty_history) (at_node (root (enter p entry)) [ pure ])
+  initial-call bs ok at clean =
+      let m = B.block b tail bs in
+      simp (root-node, pure-bind, node-bind)
+        (reserve _ (simp root-node (access {m = m} {u = m} {h = empty_history} initial (Op.find_static 0)
+          tt (λ _. refl) (pointer_into 0 b.a) _ [ pure ] refl refl refl
+          λ j s. simp ((B.location b).typed, root-node, pure-bind, node-bind)
+            (call bs j s ok at _ λ new h seen valid fresh.
+              let u = B.block b tail new in
+              simp (root-node, pure-bind, node-bind)
+                (access {m = u} {u = u} {h = h} seen (Op.load (B.ptr b 15) 8 8)
+                  tt (λ _. refl) (B.slice b new 15) _ [ pure ]
+                  (rw (B.load b tail new 15 omega) refl) refl refl λ _ _.
+                    (2, rw (B.decoded b T.result.0 new 15 valid fresh omega, T.last)
+                      (simp (root-node, pure-bind) (simp root-node (refl, keep bs new clean, tt)))))))))
+
+  pub begin : (bs : Bytes) → B.At b T.start bs → Clean (B.block b tail bs)
+      → Ready (world (B.block b tail bs) empty_history) (new_thread entry)
+  begin bs at clean =
+      let a = initial-call bs T.bounded at clean in (suc a.0, a.1)

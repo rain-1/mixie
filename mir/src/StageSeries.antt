@@ -1,0 +1,82 @@
+-- Transport all four accepted calls through the reverse theorem. Only
+-- the initial roots have assumed meanings. The mode store uses D.write.
+use Mixer.Stage as S
+use Mixer.StageBytes as B
+use Mixer.StageTrace as D
+from Mixer.StageCode use Exact
+from Mixer.StageGuard use Live
+from Mixer.StageLift use Executes
+from Mixer.StageLink use All
+from Mixer.StageMachine use Mem, Table, store
+from Mixer.StageRecover use Accepted, good, reverse
+from Mixer.StageRep use Rep, bounded
+from Mixer.StageStore use Base, cursor
+from Prim.Native.Nat use ℕ
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value, int
+from RattleMemory.Memory use Memory
+from std.List use List, [], ◌∷◌
+from std.Option use some, some-injective
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev bits : Value → ℕ
+bits (int _ (pos n)) = n
+bits _ = 0
+
+abbrev first : Bytes → Memory → Bytes
+first _ (b ∷ []) = b.contents
+first bs _ = bs
+
+abbrev pub Run : List Function → Bytes → ℕ → ℕ → Bytes → ℕ → Type 1
+Run fs bs p x w v = Executes fs 0 p x bs w v × Accepted (B.block w)
+
+pub record Step (tab : Table) (bs : Bytes) (p x : ℕ) (w : Bytes) (v : ℕ) : Type 0 where
+  pub mem : Mem
+  pub ok : B.Words mem
+  pub at : B.At mem w
+  pub live : Live mem
+  pub size : B.Word v
+  pub trace : D.Runs tab bs p x w v
+
+abbrev pub Projections : List Function → Type 1
+Projections fs = (m : Mem) (start b reset c r w : Bytes)
+    (p i a x g h e v : ℕ) (lang src datum : S.Tree)
+    → B.Words m → B.At m start → Base m → Rep m p S.M → m.ram 1 ≡ p
+    → Rep m i lang → Rep m a src → Rep m x datum
+    → Run fs start p p b g → D.write b 1 0 ≡ some reset
+    → Run fs reset g i c h → Run fs c h a r e → Run fs r e x w v
+    → D.Holds m b g S.generator × (D.Holds m c h (S.compiler lang)
+        × (D.Holds m r e (S.mix lang src) × D.Holds m w v (S.interpret lang src datum)))
+
+mod _ (fs : List Function) (tab : Table) (exact : Exact tab) (all : All fs tab) where
+  pub step : (bs : Bytes) (p x : ℕ) (w : Bytes) (v : ℕ) (m : Mem)
+      → B.Words m → B.At m bs → Live m → B.Word p → B.Word x
+      → Run fs bs p x w v → Step tab bs p x w v
+  step bs p x w v m ok at live a b (run, gate) =
+      let h = reverse fs tab exact all 0 p x omega a b m ok at live run in
+      let r = h.1 in
+      let val : v ≡ r.x = ap bits r.value in
+      let heap : w ≡ r.bytes = ap (first w) r.heap in
+      record { mem = r.mem; ok = r.ok; live = r.live; size = rw val r.size;
+        at = subst (B.At r.mem) (sym heap) r.at;
+        trace = subst (D.Runs tab bs p x w) (sym val)
+          (subst (λ o. D.Runs tab bs p x o r.x) (sym heap) (h.0, (r.accept (good r gate)).1)) }
+
+  pub series : Projections fs
+  series m start b reset c r w p i a x g h e v lang src datum ok at base rp mode ri ra rx
+      boot clear generate compile execute =
+      let ps = bounded rp in
+      let is = bounded ri in
+      let asz = bounded ra in
+      let xs = bounded rx in
+      let u = step start p p b g m ok at (cursor base) omega omega boot in
+      let same = some-injective (B.update b 1 0) reset (sym (D.writes b 1 0 omega) ∙ clear) in
+      let image = subst (B.At (store u.mem 1 0)) same (B.change u.mem b 1 0 u.at) in
+      let j = step reset g i c h (store u.mem 1 0) (B.updated u.mem 1 0 u.ok omega)
+          image u.live u.size omega generate in
+      let k = step c h a r e j.mem j.ok j.at j.live j.size omega compile in
+      let l = step r e x w v k.mem k.ok k.at k.live k.size omega execute in
+      D.projections tab exact m start b reset c r w p i a x g h e v lang src datum
+          ok at base rp mode ri ra rx u.trace clear j.trace k.trace l.trace

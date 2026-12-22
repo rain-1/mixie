@@ -1,0 +1,74 @@
+mod StageLinkAt (loc : Mixer.StageAddress.Location) where
+from Mixer.StageAddress use pointer
+-- An open correspondence. Each path exposes the actual next node of
+-- the upstream tree, and continues for every legal reply to that node.
+from Mixer.Arena use num
+from Mixer.Effects use T
+use Mixer.StageCode as C
+from Mixer.StageBytes use Word, encode
+from RattleMemory.Memory use pointer_into
+from Mixer.StageMachine use Code, Table, bad, call, get, put, ret
+from Mixer.StageNumbers use small
+from Mixer.Words use link, word
+from Prim.Native.Nat use zero, suc, ℕ, ◌<◌
+from RattleDenotation.Operations use Invocation, for_frame, on_world, plain, reserve
+from RattleDenotation.Program use enter
+from RattleLanguage.Bytes use Bytes, read_number
+from RattleLanguage.MemoryOp use load, store
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Target use little_endian
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value
+from RattleTrees.Node use op
+from RattleTrees.Tree use node, pure
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub Tree : Type 0
+Tree = T Value
+
+abbrev pub invoke : ℕ → ℕ → ℕ → Invocation
+invoke i a b = Invocation.call (record { id = i; generic_args = [] })
+    [ pointer loc.base, num a, num b ] (scalar word)
+
+abbrev pub read : ℕ → (Bytes → Tree) → Tree
+read i k = node (op (inl (on_world (plain (load (pointer_into 0 (loc.at i)) 8 8)))) k)
+
+abbrev pub write : ℕ → ℕ → Tree → Tree
+write i x t = node (op (inl (on_world (plain (store (pointer_into 0 (loc.at i)) 8 8 (encode x))))) λ _. t)
+
+abbrev pub enter-at : ℕ → ℕ → ℕ → (Value → Tree) → Tree
+enter-at i a b k = node (op (inr (invoke i a b)) k)
+
+abbrev pub frame : Tree → Tree
+frame t = node (op (inl (reserve for_frame)) λ _. t)
+
+abbrev pub Link : Code → Tree → Type 0
+Link bad _ = ⊥
+Link (ret x) t = Word x × (t ≡ pure (num x))
+Link (get i f) t = small i × ((k : Bytes → Tree) × ((t ≡ read i k) ×
+    ((bs : Bytes) (x : ℕ) → Word x → read_number little_endian 8 bs ≡ some x → Link (f x) (k bs))))
+Link (put i x e) t = small i × (Word x × ((u : Tree) × ((t ≡ write i x u) × Link e u)))
+Link (call i a b f) t = (i < 6) × (Word a × (Word b × ((k : Value → Tree) ×
+    ((t ≡ enter-at i a b k) × ((x : ℕ) → Word x → Link (f x) (k (num x)))))))
+
+abbrev pub Entry : List Function → Table → ℕ → Type 0
+Entry fs tab i = (a b : ℕ) → Word a → Word b →
+    (t : Tree) × ((enter (link fs) (invoke i a b) ≡ frame t) × Link (tab i a b) t)
+
+abbrev pub All : List Function → Table → Type 0
+All fs tab = (i : ℕ) → i < 6 → Entry fs tab i
+
+pub bundle : (fs : List Function) (tab : Table) → C.Exact tab
+    → Entry fs (λ _. C.main) 0 → Entry fs (λ _. C.static) 1
+    → Entry fs (λ _. C.evaluate) 2 → Entry fs (λ _. C.hits) 3
+    → Entry fs (λ _. C.apply) 4 → Entry fs (λ _. C.alloc) 5 → All fs tab
+bundle fs tab e a _ _ _ _ _ zero h = rw e.dynamic a
+bundle fs tab e _ a _ _ _ _ (suc zero) h = rw e.fixed a
+bundle fs tab e _ _ a _ _ _ (suc (suc zero)) h = rw e.eval a
+bundle fs tab e _ _ _ a _ _ (suc (suc (suc zero))) h = rw e.test a
+bundle fs tab e _ _ _ _ a _ (suc (suc (suc (suc zero)))) h = rw e.op a
+bundle fs tab e _ _ _ _ _ a (suc (suc (suc (suc (suc zero))))) h = rw e.allocate a
+bundle fs tab _ _ _ _ _ _ _ (suc (suc (suc (suc (suc (suc n)))))) h = absurd omega

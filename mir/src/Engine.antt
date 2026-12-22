@@ -1,0 +1,190 @@
+-- Direct, monomorphic calls in a table of Boolean functions.
+from Mixer.Arena use fn, program
+from Mixer.Effects use T
+from Mixer.Emit use ctx
+from Mixer.Execute use Run, chain, compose, invoke, lift, reads, ret, space, value, written
+from Mixer.ReadOnly use result
+from Mixer.Reduce use head, option, statement
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleDenotation.Context use Action, as_bool, concrete, have_types
+from RattleDenotation.Denotation use
+    Flow, aborting, and_then, check_result, choose_nans, finish_with, goes_on, normally, or_fault,
+    returned_value, run_action, run_body, run_function, write
+from RattleDenotation.Expressions use Locals, holds_of, read, store_action
+from RattleDenotation.Operations use Invocation, for_frame, on_world, plain
+from RattleDenotation.Program use Program, enter, tree_for
+from RattleLanguage.MemoryOp use MemoryOp
+from RattleLanguage.Options use bind, only_if, traverse
+from RattleLanguage.Syntax use
+    Body, Function, Statement, Ty, call, function, local_types, seq, skip, store, type_overflow
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Value, has_nan
+from RattleMemory.Memory use Memory, store_bytes
+from RattleMemory.Result use Result, done
+from RattleTrees.Node use choose, op, ω
+from RattleTrees.Tree use node, pure, trigger, ◌>>=◌
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, true
+from std.List use List, []
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+pub record Def : Type 0 where
+  pub params : List Ty
+  pub vars : List Ty
+  pub body : Body
+
+abbrev pub function-of : Def → Function
+function-of f = fn f.params f.vars f.body
+
+abbrev pub Defs : Type 0
+Defs = ℕ → Option Def
+
+abbrev to-function : Option Def → Option Function
+to-function none = none
+to-function (some f) = some (function-of f)
+
+abbrev pub link : Defs → Program
+link fs = program λ i. to-function (fs i)
+
+abbrev pub request : ℕ → List Value → Concrete → Invocation
+request id args ty = Invocation.call (record { id = id; generic_args = [] }) args ty
+
+mod _ (fs : Defs) where
+  abbrev p : Program
+  p = link fs
+
+  abbrev Exec : Type 1
+  Exec = (ts : List Ty) (b : Body) (l : Locals) (m : Memory) → Run p m (run_body ctx ts b l)
+
+  abbrev run-fn :
+      Exec → (f : Function) (args : List Value) (m : Memory) → Run p m (run_function ctx f args)
+  run-fn go f args m =
+      let ts = local_types f in
+      let finish = λ (flow : Flow). or_fault (returned_value ctx f.result flow) in
+      chain p {k = λ l. run_body ctx ts f.body l >>= finish}
+        (value p m (only_if (have_types ctx args f.parameters) (get_elem? args)))
+        λ l u.
+          chain p {k = finish} (go ts f.body l u)
+            λ flow w. value p w (returned_value ctx f.result flow)
+
+  abbrev start :
+      Exec
+      → (id : ℕ) (args : List Value) (ty : Concrete) (m : Memory)
+      → Run p m (enter p (request id args ty))
+  start go id args ty m = dispatch (fs id)
+    where
+      dispatch : (o : Option Def) → Run p m (tree_for p (to-function o) (request id args ty))
+      dispatch none = none
+      dispatch (some d) = reserve (check (goes_on ctx (function-of d) args ty))
+        where
+          f : Function
+          f = function-of d
+
+          inside : T Value
+          inside =
+              cond (goes_on ctx f args ty)
+                (or_fault (check_result ctx f ty) >>= λ _. run_function ctx f args)
+                (aborting type_overflow)
+
+          check : (b : Bool)
+              → Run p m (
+                  cond b
+                    (or_fault (check_result ctx f ty) >>= λ _. run_function ctx f args)
+                    (aborting type_overflow))
+          check false = none
+          check true =
+              chain p {k = λ _. run_function ctx f args} (value p m (check_result ctx f ty))
+                λ _ w. run-fn go f args w
+
+          reserve : Run p m inside → Run p m (tree_for p (some f) (request id args ty))
+          reserve none = none
+          reserve (some (v, w, h)) = some (v, w,
+              space for_frame (
+                compose
+                  {k = λ c.
+                    cond (goes_on c f args ty)
+                      (or_fault (check_result c f ty) >>= λ _. run_function c f args)
+                      (aborting type_overflow)}
+                  (reads (result ctx)) h))
+
+  abbrev write-action : (m : Memory) (a : Option Action) → Run p m (run_action a)
+  write-action m (some (op (inl (on_world (plain (MemoryOp.store ptr n a bs)))) k)) =
+      put (store_bytes m ptr n a bs) refl
+    where
+      put : (r : Result Memory)
+          → store_bytes m ptr n a bs ≡ r
+          → Run p m (run_action (some (op (inl (on_world (plain (MemoryOp.store ptr n a bs)))) k)))
+      put (done w) eq = elim (option w (k tt)) [
+        | some (v, h) ↦ some (v, w, written ptr n a bs (λ u. or_fault (k u)) eq h)
+        | none ↦ none
+      ]
+      put _ _ = none
+  write-action _ _ = none
+
+  abbrev nans : (m : Memory) (o : Option Value) → Run p m (choose_nans o)
+  nans m o = test (holds_of o has_nan)
+    where
+      test : (b : Bool) → Run p m (cond b (node (choose ω pure)) (pure 0))
+      test true = none
+      test false = ret p m 0
+
+  abbrev invoke-at :
+      Exec
+      → (id : ℕ) (args : List Value) (ty : Concrete) (m : Memory)
+      → Run p m (trigger (inr (request id args ty)))
+  invoke-at go id args ty m = elim (start go id args ty m) [
+    | none ↦ none
+    | some (v, w, h) ↦ some (v, w, invoke (request id args ty) h)
+  ]
+
+  abbrev prepend :
+      {A B : Type 0} (m : Memory) (a : A) {k : A → T B} → Run p m (k a) → Run p m (pure a >>= k)
+  prepend m a none = none
+  prepend m a {k} (some (b, w, h)) = some (b, w, compose {k = k} (reads (result a)) h)
+
+  abbrev first :
+      Exec → (ts : List Ty) (s : Statement) (l : Locals) (m : Memory) → Run p m (head m ts s l)
+  first go ts (Statement.cond v a b) l m =
+      chain p {k = λ d. cond d (run_body ctx ts a l) (run_body ctx ts b l)}
+        (value p m (bind (read ctx l v) as_bool)) branch
+    where
+      branch :
+          (d : Bool) (w : Memory) → Run p w (cond d (run_body ctx ts a l) (run_body ctx ts b l))
+      branch true = go ts a l
+      branch false = go ts b l
+  first go ts (store place source) l m =
+      chain p {k = λ n. run_action (store_action ctx l place source n) >>= λ _. pure (normally l)}
+        (nans m (read ctx l source))
+        λ n u.
+          chain p {k = λ _. pure (normally l)} (write-action u (store_action ctx l place source n))
+            λ _ w. ret p w (normally l)
+  first go ts (call n (function id []) args) l m =
+      prepend m (record { id = id; generic_args = [] })
+        (chain p (value p m (traverse (read ctx l) args)) λ values w.
+          chain p (value p w (bind (get_elem? ts n) (concrete ctx))) λ ty z.
+            chain p {k = finish_with ctx ts l n} (invoke-at go id values ty z)
+              λ v y. value p y (bind (write ctx ts l n v) λ r. some (normally r)))
+  first go ts s l m = lift p (statement m ts (λ _ _. none) (λ _ _. none) s l)
+
+  abbrev rest :
+      Exec
+      → (ts : List Ty) (r : Body) (f : Flow) (m : Memory) → Run p m (and_then (run_body ctx ts r) f)
+  rest go ts r (normally l) m = go ts r l m
+  rest go ts r f m = ret p m f
+
+  abbrev advance : Exec → Exec
+  advance go ts skip l m = ret p m (normally l)
+  advance go ts (seq s r) l m =
+      chain p {k = and_then (run_body ctx ts r)} (first go ts s l m) (rest go ts r)
+
+  abbrev exec : ℕ → Exec
+  exec zero = λ _ _ _ _. none
+  exec (suc n) = advance (exec n)
+
+  abbrev pub run :
+      ℕ
+      → (id : ℕ) (args : List Value) (ty : Concrete) (m : Memory)
+      → Run p m (enter p (request id args ty))
+  run fuel = start (exec fuel)

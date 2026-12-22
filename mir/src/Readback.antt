@@ -1,0 +1,114 @@
+-- Translation validation for a complete packed-to-MIR normalization run.
+from Mixer.Closure use Env, Normal, Result, Term, V, bind, empty, eval, inspect, mismatch, ok, quote
+from Mixer.Conversion use number
+from Mixer.Effects use T
+from Mixer.Engine use link, request, run
+from Mixer.Execute use Run
+from Mixer.Normalize use arguments, functions, initial, output-of
+from Mixer.Packed use Image, guard
+from Mixer.Place use Placed, Translation, emit, translate, verify
+from Mixer.Postfix use decode, encode, roundtrip
+from Mixer.Replay use Replay, replay
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Program use enter
+from RattleLanguage.Syntax use Ty
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, bool
+from RattleMemory.Memory use Memory
+from native.Bool use ltb
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev words : (a b : List ℕ) → Result (a ≡ b)
+words [] [] = ok refl
+words (a ∷ xs) (b ∷ ys) = bind (number a b) λ p. bind (words xs ys) λ q. ok λ i. p i ∷ q i
+words _ _ = mismatch
+
+pub record AgreesAt (n d : ℕ) (e : Env) (t : Term) (w : Memory) : Type 0 where
+  pub value : V
+  pub normal : Normal
+  pub evaluated : eval n e t ≡ ok value
+  pub quoted : quote n d value ≡ ok normal
+  pub written : output-of w ≡ some (encode normal [])
+
+abbrev pub compare-at : (n d : ℕ) (e : Env) (t : Term) (w : Memory) → Result (AgreesAt n d e t w)
+compare-at n d e t w = read (output-of w) refl
+  where
+    read : (o : Option (List ℕ)) → output-of w ≡ o → Result (AgreesAt n d e t w)
+    read none _ = mismatch
+    read (some xs) path = inspect (eval n e t) λ v p. inspect (quote n d v) λ u q.
+        bind (words xs (encode u [])) λ r.
+          ok (record {
+            value = v;
+            normal = u;
+            evaluated = p;
+            quoted = q;
+            written = path ∙ ap some r;
+          })
+
+abbrev pub Agrees : ℕ → Term → Memory → Type 0
+Agrees n t w = AgreesAt n 0 empty t w
+
+abbrev pub read : Memory → Option Normal
+read w = elim (output-of w) [ some xs ↦ decode xs | _ ↦ none ]
+
+pub agrees :
+    {n d : ℕ} {e : Env} {t : Term} {w : Memory} (c : AgreesAt n d e t w) → read w ≡ some c.normal
+agrees c = ap (λ o. elim o [ some xs ↦ decode xs | _ ↦ none ]) c.written ∙ roundtrip c.normal
+
+abbrev pub tree : T Value
+tree = enter (link functions) (request 0 arguments (scalar Ty.bool))
+
+pub record Certified (n room : ℕ) (m : Image) (root : ℕ) : Type 1 where
+  pub input : Translation m root
+  pub final : Memory
+  pub executed : Replay (link functions) Value (initial room input.columns) tree (bool true) final
+  pub result : Agrees n input.term final
+
+mod _ (n room : ℕ) (m : Image) (root : ℕ) where
+  abbrev check : (c : Translation m root)
+      → Run (link functions) (initial room c.columns) tree
+      → Option (Certified n room m root)
+  check c (some (bool true, w, h)) = elim (compare-at n 0 empty c.term w) [
+    | ok r ↦
+        some (record { input = c; final = w; executed = replay (link functions) h; result = r })
+    | _ ↦ none
+  ]
+  check _ _ = none
+
+  abbrev pub validate : Option (Certified n room m root)
+  validate = elim (translate n m root) [
+    | ok c ↦ check c (run functions n 0 arguments (scalar Ty.bool) (initial room c.columns))
+    | _ ↦ none
+  ]
+
+  abbrev pub observe : Option Normal
+  observe = elim validate [ some c ↦ read c.final | none ↦ none ]
+
+-- Closed obligations synthesized by the checker have no packed root.
+-- Validate their placement, execution and entire normal form directly.
+pub record Normalized (n room : ℕ) (t : Term) : Type 1 where
+  pub placed : Placed (emit 0 t) 0 t
+  pub buffer : Memory
+  pub executed : Replay (link functions) Value (initial room (emit 0 t)) tree (bool true) buffer
+  pub result : Agrees n t buffer
+
+mod _ (n room : ℕ) (t : Term) where
+  abbrev finish :
+      Placed (emit 0 t) 0 t
+      → Run (link functions) (initial room (emit 0 t)) tree
+      → Option (Normalized n room t)
+  finish p (some (bool true, w, h)) = elim (compare-at n 0 empty t w) [
+    | ok r ↦
+        some (record { placed = p; buffer = w; executed = replay (link functions) h; result = r })
+    | _ ↦ none
+  ]
+  finish _ _ = none
+
+  abbrev pub normalize : Option (Normalized n room t)
+  normalize = elim (bind (guard (ltb (emit 0 t).next 8193)) λ _. verify (emit 0 t) 0 t) [
+    | ok p ↦ finish p (run functions n 0 arguments (scalar Ty.bool) (initial room (emit 0 t)))
+    | _ ↦ none
+  ]

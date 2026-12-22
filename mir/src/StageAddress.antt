@@ -1,0 +1,28 @@
+-- MIR computes element addresses modulo the target word size. Clients
+-- separately justify the smaller set of offsets they actually access.
+from Mixer.Emit use ctx
+from Mixer.StageBytes use address, Word
+from Mixer.StageNumbers use small
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌*◌
+from RattleDenotation.Context use has_type
+from RattleLanguage.Syntax use raw_pointer
+from RattleLanguage.Value use Value, ptr
+from RattleMemory.Memory use pointer_into
+from std.Bool use true
+from std.Path use refl, ◌≡◌
+
+abbrev pub pointer : ℕ → Value
+pointer a = ptr (pointer_into 0 a)
+
+pub record Location : Type 0 where
+  pub base : ℕ
+  pub typed : has_type ctx (pointer base) raw_pointer ≡ true
+  pub at : ℕ → ℕ
+  pub offset : (i : ℕ) → small i → (base + i * 8) % 18446744073709551616 ≡ at i
+
+abbrev pub fixed : Location
+fixed = record { base = 65536; typed = refl; at = address; offset = λ i h. omega }
+
+abbrev pub relocated : (a : ℕ) → Word a → Location
+relocated a h = record { base = a; typed = grind_qf;
+    at = λ i. (a + i * 8) % 18446744073709551616; offset = λ _ _. refl }

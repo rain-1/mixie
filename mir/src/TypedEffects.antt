@@ -1,0 +1,66 @@
+-- Erasing a Copy of the protected Boolean needs no dynamic read.
+-- Other discriminants and every call operand, including Move vs Copy,
+-- must survive unchanged even if the graph can abstract them away.
+from Mixer.Typed use Function, Operand, Slot, Term, UnitTable, function, invoke, mode, switchInt
+from Mixer.TypedCheck use protected
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleDenotation.Expressions use Locals
+from native.Bool use eqb
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], map, ◌∷◌
+from std.Option use none, some
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+pub data Payload : Type 0 where
+  plain : Payload
+  discriminate : Operand → Payload
+  arguments : List Operand → ℕ → Payload
+
+abbrev effect : Slot → Term → Payload
+effect s (switchInt x _ _) = cond (mode s x) plain (discriminate x)
+effect _ (invoke _ xs t _ _) = arguments xs t
+effect _ _ = plain
+
+abbrev summary : Function → Slot × List ℕ × List (ℕ × Payload)
+summary (function _ s _ _ bad xs) = (s, bad, map (λ x. (x.0, effect s x.1)) xs)
+
+abbrev pub effects : UnitTable → List (Slot × List ℕ × List (ℕ × Payload))
+effects = map summary
+
+-- A bulk update may change any local in the compiler's access set,
+-- including clearing it. Outside the set the old value must survive.
+abbrev pub Writes : List ℕ → Locals → Locals → Type 0
+Writes bad l r = (i : ℕ) → protected (some i) bad ≡ true → l (suc i) ≡ r (suc i)
+
+abbrev pub Stable : UnitTable → ℕ → Type 0
+Stable [] _ = Unit
+Stable (function _ none _ _ _ _ ∷ _) zero = Unit
+Stable (function _ (some i) _ _ bad _ ∷ _) zero =
+    (l r : Locals) → Writes bad l r → l (suc i) ≡ r (suc i)
+Stable (_ ∷ xs) (suc j) = Stable xs j
+
+abbrev pub safe : UnitTable → Bool
+safe [] = true
+safe (function _ s _ _ bad _ ∷ xs) = protected s bad && safe xs
+
+pub stable : (xs : UnitTable) → safe xs ≡ true → (j : ℕ) → Stable xs j
+stable [] _ _ = tt
+stable (function _ none _ _ _ _ ∷ _) _ zero = tt
+stable (function _ (some i) _ _ bad _ ∷ xs) h zero =
+    λ l r w. w i ((and-eq-true_iff (protected (some i) bad) (safe xs)).0 h).0
+stable (function _ s _ _ bad _ ∷ xs) h (suc j) =
+    stable xs ((and-eq-true_iff (protected s bad) (safe xs)).0 h).1 j
+
+abbrev pub patch : List ℕ → Locals → Locals → Locals
+patch [] l _ = l
+patch (j ∷ xs) l r = λ i. cond (eqb i j) (r j) (patch xs l r i)
+
+pub writes : (bad : List ℕ) (l r : Locals) → Writes bad l (patch bad l r)
+writes [] l r i _ = refl
+writes (j ∷ xs) l r i h =
+    let k = (and-eq-true_iff (not (eqb (suc i) j)) (protected (some i) xs)).0 h in
+    writes xs l r i k.1 ∙ skip (eqb (suc i) j) k.0
+  where
+    skip : (b : Bool) → not b ≡ true → patch xs l r (suc i) ≡ cond b (r j) (patch xs l r (suc i))
+    skip false _ = refl
+    skip true e = absurd (false≢true e)

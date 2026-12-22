@@ -1,0 +1,67 @@
+-- Proof-producing implementation of the one-bit solver. It never tests
+-- the entry edge at runtime. Entry inclusion is preserved by construction.
+use Mixer.AIProgram as A
+use Mixer.Simulation as S
+from Mixer.AIAnalyze use Solver
+from Mixer.AIPlan use Run, Plan
+from Mixer.AILoop use wrap, invariant
+from Mixer.AIState use State, Le, top, join, left
+from Mixer.FrameJoin use changed, stable
+from Mixer.Words use Same, link
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleLanguage.Syntax use Function, Body
+use RattleMachine.Machine as M
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, true, false
+from std.List use List, map
+from std.Path use refl, sym, ◌≡◌
+
+mod _ (p r : Body) (body : Run p) (tail : Plan top r) (entry : State) where
+  -- The trace distinguishes failure to stabilize from accepting an
+  -- unchanged body. Every rejection discards the speculative code.
+  pub data Trace : ℕ → State → Body → Type 0 where
+    exhausted : (h : State) → Trace 0 h (wrap p tail.code)
+    accepted : (n : ℕ) (h : State) → Le entry h → changed h (body h).out ≡ 0 →
+        Trace (suc n) h (wrap (body h).code tail.code)
+    retry : (n : ℕ) (h : State) (out : Body) → ¬ (changed h (body h).out ≡ 0) →
+        Trace n (join h (body h).out) out → Trace (suc n) h out
+
+  pub record Trial (n : ℕ) (h : State) : Type 0 where
+    pub plan : Plan entry (wrap p r)
+    pub trace : Trace n h plan.code
+
+  abbrev select : (n : ℕ) (h : State) → Le entry h →
+      Trial n (join h (body h).out) → (b : Bool) → eqb (changed h (body h).out) 0 ≡ b → Trial (suc n) h
+  select n h e next false bit = record { plan = next.plan;
+      trace = retry n h _ (λ q. absurd grind_qf) next.trace }
+  select n h e next true bit =
+      let ok = (eqb-eq-true_iff _ _).0 bit in
+      record { plan = record { out = tail.out; code = wrap (body h).code tail.code;
+         law = invariant e (body h).law (stable h (body h).out ok) tail.law };
+         trace = accepted n h e ok }
+
+  abbrev pub run : (n : ℕ) (h : State) → Le entry h → Trial n h
+  run zero h e = record { trace = exhausted h;
+      plan = record { out = tail.out; code = wrap p tail.code;
+        law = invariant {h = top} {back = (body top).out} (λ _ _. tt)
+          (λ c ts l v. let a = (body top).law c ts l v in record { tree = a.tree; src = a.src; dst = a.src })
+          (λ _ _. tt) tail.law } }
+  run (suc n) h e = select n h e
+      (run n (join h (body h).out) (λ l u. left h (body h).out l (e l u))) _ refl
+
+abbrev pub solve : Solver
+solve p r body tail entry n = (run p r body tail entry n entry (λ l h. h)).plan
+
+abbrev pub optimize : ℕ → List Function → List Function
+optimize n = map (A.apply solve n)
+
+-- No oracle, producer agreement or admission hypothesis here.
+pub correct : (n : ℕ) (fs : List Function) → Same fs (optimize n fs)
+correct = A.preserves solve
+
+pub states : (n : ℕ) (fs : List Function) (a b : M.State) →
+    (M.Steps (link fs) a b → M.Steps (link (optimize n fs)) a b) ×
+    (M.Steps (link (optimize n fs)) a b → M.Steps (link fs) a b)
+states n fs a b =
+    let p = link fs in let t = (link (optimize n fs)).functions in
+    (S.steps p p.functions t (A.links solve n fs), S.steps p t p.functions (λ i. sym (A.links solve n fs i)))

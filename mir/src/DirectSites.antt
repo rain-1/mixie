@@ -1,0 +1,463 @@
+-- Generated from the two rustc MIR listings by direct/validate.py.
+from Mixer.Direct use Edge, Jump, edge, forward, jump, literal
+from std.Bool use false, true
+from std.Path use refl
+
+pub site-advice-code-mixie0-is-warm-b3 : Jump 1 false 15 4 15
+site-advice-code-mixie0-is-warm-b3 = jump 1 false 15 4 15 refl
+
+pub site-advice-code-mixie1-is-warm-b3 : Jump 1 true 15 4 4
+site-advice-code-mixie1-is-warm-b3 = jump 1 true 15 4 4 refl
+
+pub site-advice-eval-mixie0-accumulator-b0 : Jump 2 false 14 1 14
+site-advice-eval-mixie0-accumulator-b0 = jump 2 false 14 1 14 refl
+
+pub site-advice-eval-mixie1-accumulator-b0 : Jump 2 true 14 1 1
+site-advice-eval-mixie1-accumulator-b0 = jump 2 true 14 1 1 refl
+
+pub site-advice-eval-mixie0-first-looked-at-b0 : Jump 0 false 3 1 3
+site-advice-eval-mixie0-first-looked-at-b0 = jump 0 false 3 1 3 refl
+
+pub site-advice-eval-mixie1-first-looked-at-b0 : Jump 0 true 3 1 1
+site-advice-eval-mixie1-first-looked-at-b0 = jump 0 true 3 1 1 refl
+
+pub site-advice-eval-mixie0-is-operation-b0 : Jump 1 false 15 1 15
+site-advice-eval-mixie0-is-operation-b0 = jump 1 false 15 1 15 refl
+
+pub site-advice-eval-mixie1-is-operation-b0 : Jump 1 true 15 1 1
+site-advice-eval-mixie1-is-operation-b0 = jump 1 true 15 1 1 refl
+
+pub site-advice-eval-mixie0-is-direct-b0 : Jump 1 false 6 1 6
+site-advice-eval-mixie0-is-direct-b0 = jump 1 false 6 1 6 refl
+
+pub site-advice-eval-mixie1-is-direct-b0 : Jump 1 true 6 1 1
+site-advice-eval-mixie1-is-direct-b0 = jump 1 true 6 1 1 refl
+
+pub site-advice-eval-mixie0-needed-first-b0 : Jump 3 false 1 2 1
+site-advice-eval-mixie0-needed-first-b0 = jump 3 false 1 2 1 refl
+
+pub site-advice-eval-mixie1-needed-first-b0 : Jump 3 true 1 2 2
+site-advice-eval-mixie1-needed-first-b0 = jump 3 true 1 2 2 refl
+
+pub site-advice-eval-mixie0-computes-b0 : Jump 0 false 4 1 4
+site-advice-eval-mixie0-computes-b0 = jump 0 false 4 1 4 refl
+
+pub site-advice-eval-mixie1-computes-b0 : Jump 0 true 4 1 1
+site-advice-eval-mixie1-computes-b0 = jump 0 true 4 1 1 refl
+
+pub site-advice-eval-mixie0-shared-cases-b0 : Jump 1 false 2 1 2
+site-advice-eval-mixie0-shared-cases-b0 = jump 1 false 2 1 2 refl
+
+pub site-advice-eval-mixie1-shared-cases-b0 : Jump 1 true 2 1 1
+site-advice-eval-mixie1-shared-cases-b0 = jump 1 true 2 1 1 refl
+
+pub site-knot-mixie0-eval-force-b1 : Edge (forward 3 false) 3 18 18 false
+site-knot-mixie0-eval-force-b1 = edge (forward 3 false) 3 18 18 false refl refl
+
+pub site-knot-mixie1-eval-force-b1 : Edge (forward 3 true) 3 18 18 true
+site-knot-mixie1-eval-force-b1 = edge (forward 3 true) 3 18 18 true refl refl
+
+pub site-knot-mixie0-eval-head-b1 : Edge (forward 3 false) 3 23 23 false
+site-knot-mixie0-eval-head-b1 = edge (forward 3 false) 3 23 23 false refl refl
+
+pub site-knot-mixie1-eval-head-b1 : Edge (forward 3 true) 3 23 23 true
+site-knot-mixie1-eval-head-b1 = edge (forward 3 true) 3 23 23 true refl refl
+
+pub site-code-mixie0-by-code-b0 : Edge (forward 3 false) 1 0 0 false
+site-code-mixie0-by-code-b0 = edge (forward 3 false) 1 0 0 false refl refl
+
+pub site-code-mixie1-by-code-b0 : Edge (forward 3 true) 1 0 0 true
+site-code-mixie1-by-code-b0 = edge (forward 3 true) 1 0 0 true refl refl
+
+pub site-eval-opened-b0 : Edge (literal false) 3 24 24 false
+site-eval-opened-b0 = edge (literal false) 3 24 24 false refl refl
+
+pub site-eval-whnf-b0 : Edge (literal true) 3 24 24 true
+site-eval-whnf-b0 = edge (literal true) 3 24 24 true refl refl
+
+pub site-eval-known-b0 : Edge (literal true) 2 13 13 true
+site-eval-known-b0 = edge (literal true) 2 13 13 true refl refl
+
+pub site-eval-operation-b13 : Edge (literal true) 3 12 12 true
+site-eval-operation-b13 = edge (literal true) 3 12 12 true refl refl
+
+pub site-eval-operation-b16 : Edge (literal true) 3 12 12 true
+site-eval-operation-b16 = edge (literal true) 3 12 12 true refl refl
+
+pub site-eval-applied-b0 : Edge (literal true) 3 11 11 true
+site-eval-applied-b0 = edge (literal true) 3 11 11 true refl refl
+
+pub site-eval-frame-b0 : Edge (literal false) 3 20 20 false
+site-eval-frame-b0 = edge (literal false) 3 20 20 false refl refl
+
+pub site-eval-frame-b3 : Edge (literal true) 3 20 20 true
+site-eval-frame-b3 = edge (literal true) 3 20 20 true refl refl
+
+pub site-eval-fire-b5 : Edge (literal false) 3 14 14 false
+site-eval-fire-b5 = edge (literal false) 3 14 14 false refl refl
+
+pub site-eval-fire-b16 : Edge (literal false) 3 11 11 false
+site-eval-fire-b16 = edge (literal false) 3 11 11 false refl refl
+
+pub site-eval-step-anew-b3 : Edge (literal true) 3 29 29 true
+site-eval-step-anew-b3 = edge (literal true) 3 29 29 true refl refl
+
+pub site-eval-mixie0-cell-kind-b0 : Jump 0 false 2 1 2
+site-eval-mixie0-cell-kind-b0 = jump 0 false 2 1 2 refl
+
+pub site-eval-mixie1-cell-kind-b0 : Jump 0 true 2 1 1
+site-eval-mixie1-cell-kind-b0 = jump 0 true 2 1 1 refl
+
+pub site-eval-mixie0-at-hand-b3 : Edge (forward 2 false) 0 15 15 false
+site-eval-mixie0-at-hand-b3 = edge (forward 2 false) 0 15 15 false refl refl
+
+pub site-eval-mixie1-at-hand-b3 : Edge (forward 2 true) 0 15 15 true
+site-eval-mixie1-at-hand-b3 = edge (forward 2 true) 0 15 15 true refl refl
+
+pub site-eval-mixie0-normal-b0 : Edge (forward 3 false) 2 13 13 false
+site-eval-mixie0-normal-b0 = edge (forward 3 false) 2 13 13 false refl refl
+
+pub site-eval-mixie0-normal-b5 : Edge (forward 3 false) 3 35 35 false
+site-eval-mixie0-normal-b5 = edge (forward 3 false) 3 35 35 false refl refl
+
+pub site-eval-mixie1-normal-b0 : Edge (forward 3 true) 2 13 13 true
+site-eval-mixie1-normal-b0 = edge (forward 3 true) 2 13 13 true refl refl
+
+pub site-eval-mixie1-normal-b5 : Edge (forward 3 true) 3 35 35 true
+site-eval-mixie1-normal-b5 = edge (forward 3 true) 3 35 35 true refl refl
+
+pub site-eval-mixie0-hand-out-b3 : Edge (forward 2 false) 0 15 15 false
+site-eval-mixie0-hand-out-b3 = edge (forward 2 false) 0 15 15 false refl refl
+
+pub site-eval-mixie1-hand-out-b3 : Edge (forward 2 true) 0 15 15 true
+site-eval-mixie1-hand-out-b3 = edge (forward 2 true) 0 15 15 true refl refl
+
+pub site-eval-mixie0-rests-b5 : Edge (forward 2 false) 0 15 15 false
+site-eval-mixie0-rests-b5 = edge (forward 2 false) 0 15 15 false refl refl
+
+pub site-eval-mixie1-rests-b5 : Edge (forward 2 true) 0 15 15 true
+site-eval-mixie1-rests-b5 = edge (forward 2 true) 0 15 15 true refl refl
+
+pub site-eval-mixie0-chase-b5 : Edge (forward 3 false) 3 27 27 false
+site-eval-mixie0-chase-b5 = edge (forward 3 false) 3 27 27 false refl refl
+
+pub site-eval-mixie0-chase-b7 : Edge (forward 3 false) 2 30 30 false
+site-eval-mixie0-chase-b7 = edge (forward 3 false) 2 30 30 false refl refl
+
+pub site-eval-mixie0-chase-b9 : Edge (forward 3 false) 2 13 13 false
+site-eval-mixie0-chase-b9 = edge (forward 3 false) 2 13 13 false refl refl
+
+pub site-eval-mixie0-chase-b18 : Edge (forward 3 false) 3 24 24 false
+site-eval-mixie0-chase-b18 = edge (forward 3 false) 3 24 24 false refl refl
+
+pub site-eval-mixie1-chase-b5 : Edge (forward 3 true) 3 27 27 true
+site-eval-mixie1-chase-b5 = edge (forward 3 true) 3 27 27 true refl refl
+
+pub site-eval-mixie1-chase-b7 : Edge (forward 3 true) 2 30 30 true
+site-eval-mixie1-chase-b7 = edge (forward 3 true) 2 30 30 true refl refl
+
+pub site-eval-mixie1-chase-b9 : Edge (forward 3 true) 2 13 13 true
+site-eval-mixie1-chase-b9 = edge (forward 3 true) 2 13 13 true refl refl
+
+pub site-eval-mixie1-chase-b18 : Edge (forward 3 true) 3 24 24 true
+site-eval-mixie1-chase-b18 = edge (forward 3 true) 3 24 24 true refl refl
+
+pub site-eval-mixie0-force-b1 : Edge (forward 3 false) 3 16 16 false
+site-eval-mixie0-force-b1 = edge (forward 3 false) 3 16 16 false refl refl
+
+pub site-eval-mixie0-force-b5 : Edge (forward 3 false) 2 22 22 false
+site-eval-mixie0-force-b5 = edge (forward 3 false) 2 22 22 false refl refl
+
+pub site-eval-mixie1-force-b1 : Edge (forward 3 true) 3 16 16 true
+site-eval-mixie1-force-b1 = edge (forward 3 true) 3 16 16 true refl refl
+
+pub site-eval-mixie1-force-b5 : Edge (forward 3 true) 2 22 22 true
+site-eval-mixie1-force-b5 = edge (forward 3 true) 2 22 22 true refl refl
+
+pub site-eval-mixie0-directly-b1 : Edge (forward 3 false) 3 26 26 false
+site-eval-mixie0-directly-b1 = edge (forward 3 false) 3 26 26 false refl refl
+
+pub site-eval-mixie0-directly-b3 : Edge (forward 3 false) 3 34 34 false
+site-eval-mixie0-directly-b3 = edge (forward 3 false) 3 34 34 false refl refl
+
+pub site-eval-mixie0-directly-b4 : Edge (forward 3 false) 3 11 11 false
+site-eval-mixie0-directly-b4 = edge (forward 3 false) 3 11 11 false refl refl
+
+pub site-eval-mixie1-directly-b1 : Edge (forward 3 true) 3 26 26 true
+site-eval-mixie1-directly-b1 = edge (forward 3 true) 3 26 26 true refl refl
+
+pub site-eval-mixie1-directly-b3 : Edge (forward 3 true) 3 34 34 true
+site-eval-mixie1-directly-b3 = edge (forward 3 true) 3 34 34 true refl refl
+
+pub site-eval-mixie1-directly-b4 : Edge (forward 3 true) 3 11 11 true
+site-eval-mixie1-directly-b4 = edge (forward 3 true) 3 11 11 true refl refl
+
+pub site-eval-mixie0-head-b2 : Edge (forward 3 false) 3 34 34 false
+site-eval-mixie0-head-b2 = edge (forward 3 false) 3 34 34 false refl refl
+
+pub site-eval-mixie0-head-b3 : Edge (forward 3 false) 1 5 5 false
+site-eval-mixie0-head-b3 = edge (forward 3 false) 1 5 5 false refl refl
+
+pub site-eval-mixie0-head-b8 : Edge (forward 3 false) 1 4 4 false
+site-eval-mixie0-head-b8 = edge (forward 3 false) 1 4 4 false refl refl
+
+pub site-eval-mixie0-head-b10 : Edge (forward 3 false) 3 17 17 false
+site-eval-mixie0-head-b10 = edge (forward 3 false) 3 17 17 false refl refl
+
+pub site-eval-mixie0-head-b16 : Edge (forward 3 false) 3 24 24 false
+site-eval-mixie0-head-b16 = edge (forward 3 false) 3 24 24 false refl refl
+
+pub site-eval-mixie1-head-b2 : Edge (forward 3 true) 3 34 34 true
+site-eval-mixie1-head-b2 = edge (forward 3 true) 3 34 34 true refl refl
+
+pub site-eval-mixie1-head-b3 : Edge (forward 3 true) 1 5 5 true
+site-eval-mixie1-head-b3 = edge (forward 3 true) 1 5 5 true refl refl
+
+pub site-eval-mixie1-head-b8 : Edge (forward 3 true) 1 4 4 true
+site-eval-mixie1-head-b8 = edge (forward 3 true) 1 4 4 true refl refl
+
+pub site-eval-mixie1-head-b10 : Edge (forward 3 true) 3 17 17 true
+site-eval-mixie1-head-b10 = edge (forward 3 true) 3 17 17 true refl refl
+
+pub site-eval-mixie1-head-b16 : Edge (forward 3 true) 3 24 24 true
+site-eval-mixie1-head-b16 = edge (forward 3 true) 3 24 24 true refl refl
+
+pub site-eval-mixie0-principal-b4 : Edge (forward 3 false) 3 24 24 false
+site-eval-mixie0-principal-b4 = edge (forward 3 false) 3 24 24 false refl refl
+
+pub site-eval-mixie0-principal-b6 : Edge (forward 3 false) 3 36 36 false
+site-eval-mixie0-principal-b6 = edge (forward 3 false) 3 36 36 false refl refl
+
+pub site-eval-mixie1-principal-b4 : Edge (forward 3 true) 3 24 24 true
+site-eval-mixie1-principal-b4 = edge (forward 3 true) 3 24 24 true refl refl
+
+pub site-eval-mixie1-principal-b6 : Edge (forward 3 true) 3 36 36 true
+site-eval-mixie1-principal-b6 = edge (forward 3 true) 3 36 36 true refl refl
+
+pub site-eval-mixie0-argument-b1 : Edge (forward 3 false) 3 25 25 false
+site-eval-mixie0-argument-b1 = edge (forward 3 false) 3 25 25 false refl refl
+
+pub site-eval-mixie0-argument-b2 : Edge (forward 3 false) 1 5 5 false
+site-eval-mixie0-argument-b2 = edge (forward 3 false) 1 5 5 false refl refl
+
+pub site-eval-mixie1-argument-b1 : Edge (forward 3 true) 3 25 25 true
+site-eval-mixie1-argument-b1 = edge (forward 3 true) 3 25 25 true refl refl
+
+pub site-eval-mixie1-argument-b2 : Edge (forward 3 true) 1 5 5 true
+site-eval-mixie1-argument-b2 = edge (forward 3 true) 1 5 5 true refl refl
+
+pub site-eval-mixie0-push-arguments-b0 : Edge (forward 3 false) 3 6 6 false
+site-eval-mixie0-push-arguments-b0 = edge (forward 3 false) 3 6 6 false refl refl
+
+pub site-eval-mixie0-push-arguments-b5 : Edge (forward 3 false) 3 12 12 false
+site-eval-mixie0-push-arguments-b5 = edge (forward 3 false) 3 12 12 false refl refl
+
+pub site-eval-mixie1-push-arguments-b0 : Edge (forward 3 true) 3 6 6 true
+site-eval-mixie1-push-arguments-b0 = edge (forward 3 true) 3 6 6 true refl refl
+
+pub site-eval-mixie1-push-arguments-b5 : Edge (forward 3 true) 3 12 12 true
+site-eval-mixie1-push-arguments-b5 = edge (forward 3 true) 3 12 12 true refl refl
+
+pub site-eval-mixie0-scrutinize-b8 : Edge (forward 3 false) 3 24 24 false
+site-eval-mixie0-scrutinize-b8 = edge (forward 3 false) 3 24 24 false refl refl
+
+pub site-eval-mixie1-scrutinize-b8 : Edge (forward 3 true) 3 24 24 true
+site-eval-mixie1-scrutinize-b8 = edge (forward 3 true) 3 24 24 true refl refl
+
+pub site-eval-mixie0-stop-b3 : Edge (forward 3 false) 3 25 25 false
+site-eval-mixie0-stop-b3 = edge (forward 3 false) 3 25 25 false refl refl
+
+pub site-eval-mixie1-stop-b3 : Edge (forward 3 true) 3 25 25 true
+site-eval-mixie1-stop-b3 = edge (forward 3 true) 3 25 25 true refl refl
+
+pub site-eval-mixie0-run-b3 : Edge (forward 3 false) 1 5 5 false
+site-eval-mixie0-run-b3 = edge (forward 3 false) 1 5 5 false refl refl
+
+pub site-eval-mixie0-run-b7 : Edge (forward 3 false) 3 26 26 false
+site-eval-mixie0-run-b7 = edge (forward 3 false) 3 26 26 false refl refl
+
+pub site-eval-mixie0-run-b21 : Edge (forward 3 false) 3 33 33 false
+site-eval-mixie0-run-b21 = edge (forward 3 false) 3 33 33 false refl refl
+
+pub site-eval-mixie0-run-b43 : Edge (forward 3 false) 3 34 34 false
+site-eval-mixie0-run-b43 = edge (forward 3 false) 3 34 34 false refl refl
+
+pub site-eval-mixie1-run-b3 : Edge (forward 3 true) 1 5 5 true
+site-eval-mixie1-run-b3 = edge (forward 3 true) 1 5 5 true refl refl
+
+pub site-eval-mixie1-run-b7 : Edge (forward 3 true) 3 26 26 true
+site-eval-mixie1-run-b7 = edge (forward 3 true) 3 26 26 true refl refl
+
+pub site-eval-mixie1-run-b21 : Edge (forward 3 true) 3 33 33 true
+site-eval-mixie1-run-b21 = edge (forward 3 true) 3 33 33 true refl refl
+
+pub site-eval-mixie1-run-b43 : Edge (forward 3 true) 3 34 34 true
+site-eval-mixie1-run-b43 = edge (forward 3 true) 3 34 34 true refl refl
+
+pub site-eval-mixie0-run-value-b0 : Edge (forward 3 false) 3 8 8 false
+site-eval-mixie0-run-value-b0 = edge (forward 3 false) 3 8 8 false refl refl
+
+pub site-eval-mixie0-run-value-b6 : Edge (forward 3 false) 3 31 31 false
+site-eval-mixie0-run-value-b6 = edge (forward 3 false) 3 31 31 false refl refl
+
+pub site-eval-mixie1-run-value-b0 : Edge (forward 3 true) 3 8 8 true
+site-eval-mixie1-run-value-b0 = edge (forward 3 true) 3 8 8 true refl refl
+
+pub site-eval-mixie1-run-value-b6 : Edge (forward 3 true) 3 31 31 true
+site-eval-mixie1-run-value-b6 = edge (forward 3 true) 3 31 31 true refl refl
+
+pub site-eval-mixie0-cases-b1 : Edge (forward 3 false) 3 33 33 false
+site-eval-mixie0-cases-b1 = edge (forward 3 false) 3 33 33 false refl refl
+
+pub site-eval-mixie0-cases-b12 : Edge (forward 3 false) 3 8 8 false
+site-eval-mixie0-cases-b12 = edge (forward 3 false) 3 8 8 false refl refl
+
+pub site-eval-mixie0-cases-b19 : Edge (forward 3 false) 3 31 31 false
+site-eval-mixie0-cases-b19 = edge (forward 3 false) 3 31 31 false refl refl
+
+pub site-eval-mixie1-cases-b1 : Edge (forward 3 true) 3 33 33 true
+site-eval-mixie1-cases-b1 = edge (forward 3 true) 3 33 33 true refl refl
+
+pub site-eval-mixie1-cases-b12 : Edge (forward 3 true) 3 8 8 true
+site-eval-mixie1-cases-b12 = edge (forward 3 true) 3 8 8 true refl refl
+
+pub site-eval-mixie1-cases-b19 : Edge (forward 3 true) 3 31 31 true
+site-eval-mixie1-cases-b19 = edge (forward 3 true) 3 31 31 true refl refl
+
+pub site-eval-mixie0-accumulate-b0 : Edge (forward 3 false) 2 1 1 false
+site-eval-mixie0-accumulate-b0 = edge (forward 3 false) 2 1 1 false refl refl
+
+pub site-eval-mixie0-accumulate-b2 : Edge (forward 3 false) 0 3 3 false
+site-eval-mixie0-accumulate-b2 = edge (forward 3 false) 0 3 3 false refl refl
+
+pub site-eval-mixie1-accumulate-b0 : Edge (forward 3 true) 2 1 1 true
+site-eval-mixie1-accumulate-b0 = edge (forward 3 true) 2 1 1 true refl refl
+
+pub site-eval-mixie1-accumulate-b2 : Edge (forward 3 true) 0 3 3 true
+site-eval-mixie1-accumulate-b2 = edge (forward 3 true) 0 3 3 true refl refl
+
+pub site-eval-mixie0-function-b3 : Edge (forward 3 false) 3 24 24 false
+site-eval-mixie0-function-b3 = edge (forward 3 false) 3 24 24 false refl refl
+
+pub site-eval-mixie1-function-b3 : Edge (forward 3 true) 3 24 24 true
+site-eval-mixie1-function-b3 = edge (forward 3 true) 3 24 24 true refl refl
+
+pub site-eval-mixie0-advance-b3 : Edge (forward 3 false) 3 32 32 false
+site-eval-mixie0-advance-b3 = edge (forward 3 false) 3 32 32 false refl refl
+
+pub site-eval-mixie0-advance-b7 : Edge (forward 3 false) 3 9 9 false
+site-eval-mixie0-advance-b7 = edge (forward 3 false) 3 9 9 false refl refl
+
+pub site-eval-mixie0-advance-b8 : Edge (forward 3 false) 1 7 7 false
+site-eval-mixie0-advance-b8 = edge (forward 3 false) 1 7 7 false refl refl
+
+pub site-eval-mixie0-advance-b11 : Edge (forward 3 false) 3 14 14 false
+site-eval-mixie0-advance-b11 = edge (forward 3 false) 3 14 14 false refl refl
+
+pub site-eval-mixie0-advance-b15 : Jump 3 false 17 16 17
+site-eval-mixie0-advance-b15 = jump 3 false 17 16 17 refl
+
+pub site-eval-mixie0-advance-b24 : Edge (forward 3 false) 3 21 21 false
+site-eval-mixie0-advance-b24 = edge (forward 3 false) 3 21 21 false refl refl
+
+pub site-eval-mixie1-advance-b3 : Edge (forward 3 true) 3 32 32 true
+site-eval-mixie1-advance-b3 = edge (forward 3 true) 3 32 32 true refl refl
+
+pub site-eval-mixie1-advance-b7 : Edge (forward 3 true) 3 9 9 true
+site-eval-mixie1-advance-b7 = edge (forward 3 true) 3 9 9 true refl refl
+
+pub site-eval-mixie1-advance-b8 : Edge (forward 3 true) 1 7 7 true
+site-eval-mixie1-advance-b8 = edge (forward 3 true) 1 7 7 true refl refl
+
+pub site-eval-mixie1-advance-b11 : Edge (forward 3 true) 3 14 14 true
+site-eval-mixie1-advance-b11 = edge (forward 3 true) 3 14 14 true refl refl
+
+pub site-eval-mixie1-advance-b15 : Jump 3 true 17 16 16
+site-eval-mixie1-advance-b15 = jump 3 true 17 16 16 refl
+
+pub site-eval-mixie1-advance-b24 : Edge (forward 3 true) 3 21 21 true
+site-eval-mixie1-advance-b24 = edge (forward 3 true) 3 21 21 true refl refl
+
+pub site-eval-mixie0-apply-b6 : Edge (forward 3 false) 3 10 10 false
+site-eval-mixie0-apply-b6 = edge (forward 3 false) 3 10 10 false refl refl
+
+pub site-eval-mixie1-apply-b6 : Edge (forward 3 true) 3 10 10 true
+site-eval-mixie1-apply-b6 = edge (forward 3 true) 3 10 10 true refl refl
+
+pub site-eval-mixie0-frame-on-b2 : Edge (forward 3 false) 3 24 24 false
+site-eval-mixie0-frame-on-b2 = edge (forward 3 false) 3 24 24 false refl refl
+
+pub site-eval-mixie1-frame-on-b2 : Edge (forward 3 true) 3 24 24 true
+site-eval-mixie1-frame-on-b2 = edge (forward 3 true) 3 24 24 true refl refl
+
+pub site-eval-mixie0-frame-b0 : Edge (literal false) 3 20 20 false
+site-eval-mixie0-frame-b0 = edge (literal false) 3 20 20 false refl refl
+
+pub site-eval-mixie0-frame-b1 : Jump 3 false 4 2 4
+site-eval-mixie0-frame-b1 = jump 3 false 4 2 4 refl
+
+pub site-eval-mixie0-frame-b3 : Edge (literal true) 3 20 20 true
+site-eval-mixie0-frame-b3 = edge (literal true) 3 20 20 true refl refl
+
+pub site-eval-mixie1-frame-b0 : Edge (literal false) 3 20 20 false
+site-eval-mixie1-frame-b0 = edge (literal false) 3 20 20 false refl refl
+
+pub site-eval-mixie1-frame-b1 : Jump 3 true 4 2 2
+site-eval-mixie1-frame-b1 = jump 3 true 4 2 2 refl
+
+pub site-eval-mixie1-frame-b3 : Edge (literal true) 3 20 20 true
+site-eval-mixie1-frame-b3 = edge (literal true) 3 20 20 true refl refl
+
+pub site-eval-mixie0-reduce-cube-b10 : Edge (forward 3 false) 3 19 19 false
+site-eval-mixie0-reduce-cube-b10 = edge (forward 3 false) 3 19 19 false refl refl
+
+pub site-eval-mixie0-reduce-cube-b16 : Edge (forward 3 false) 0 2 2 false
+site-eval-mixie0-reduce-cube-b16 = edge (forward 3 false) 0 2 2 false refl refl
+
+pub site-eval-mixie1-reduce-cube-b10 : Edge (forward 3 true) 3 19 19 true
+site-eval-mixie1-reduce-cube-b10 = edge (forward 3 true) 3 19 19 true refl refl
+
+pub site-eval-mixie1-reduce-cube-b16 : Edge (forward 3 true) 0 2 2 true
+site-eval-mixie1-reduce-cube-b16 = edge (forward 3 true) 0 2 2 true refl refl
+
+pub site-eval-mixie0-reduce-other-b3 : Edge (forward 3 false) 3 24 24 false
+site-eval-mixie0-reduce-other-b3 = edge (forward 3 false) 3 24 24 false refl refl
+
+pub site-eval-mixie0-reduce-other-b8 : Jump 3 false 15 9 15
+site-eval-mixie0-reduce-other-b8 = jump 3 false 15 9 15 refl
+
+pub site-eval-mixie0-reduce-other-b19 : Edge (forward 3 false) 3 19 19 false
+site-eval-mixie0-reduce-other-b19 = edge (forward 3 false) 3 19 19 false refl refl
+
+pub site-eval-mixie0-reduce-other-b20 : Edge (forward 3 false) 3 28 28 false
+site-eval-mixie0-reduce-other-b20 = edge (forward 3 false) 3 28 28 false refl refl
+
+pub site-eval-mixie1-reduce-other-b3 : Edge (forward 3 true) 3 24 24 true
+site-eval-mixie1-reduce-other-b3 = edge (forward 3 true) 3 24 24 true refl refl
+
+pub site-eval-mixie1-reduce-other-b8 : Jump 3 true 15 9 9
+site-eval-mixie1-reduce-other-b8 = jump 3 true 15 9 9 refl
+
+pub site-eval-mixie1-reduce-other-b19 : Edge (forward 3 true) 3 19 19 true
+site-eval-mixie1-reduce-other-b19 = edge (forward 3 true) 3 19 19 true refl refl
+
+pub site-eval-mixie1-reduce-other-b20 : Edge (forward 3 true) 3 28 28 true
+site-eval-mixie1-reduce-other-b20 = edge (forward 3 true) 3 28 28 true refl refl
+
+pub site-eval-mixie0-reduce-b4 : Edge (forward 3 false) 3 29 29 false
+site-eval-mixie0-reduce-b4 = edge (forward 3 false) 3 29 29 false refl refl
+
+pub site-eval-mixie0-reduce-b12 : Edge (forward 3 false) 3 32 32 false
+site-eval-mixie0-reduce-b12 = edge (forward 3 false) 3 32 32 false refl refl
+
+pub site-eval-mixie0-reduce-b15 : Edge (forward 3 false) 3 11 11 false
+site-eval-mixie0-reduce-b15 = edge (forward 3 false) 3 11 11 false refl refl
+
+pub site-eval-mixie1-reduce-b4 : Edge (forward 3 true) 3 29 29 true
+site-eval-mixie1-reduce-b4 = edge (forward 3 true) 3 29 29 true refl refl
+
+pub site-eval-mixie1-reduce-b12 : Edge (forward 3 true) 3 32 32 true
+site-eval-mixie1-reduce-b12 = edge (forward 3 true) 3 32 32 true refl refl
+
+pub site-eval-mixie1-reduce-b15 : Edge (forward 3 true) 3 11 11 true
+site-eval-mixie1-reduce-b15 = edge (forward 3 true) 3 11 11 true refl refl

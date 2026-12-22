@@ -1,0 +1,77 @@
+-- The search supplies a candidate. Mixie decides profitability and
+-- constructs every startup and loop update. Only scheduling stays here.
+use Mixer.Phases as P
+use Mixer.PhaseCost as C
+use Mixer.Rewrite as R
+use Mixer.Transfer as T
+use Mixer.Search as Search
+use Mixer.SearchSpec as Q
+use Mixer.StageProgram as Pipeline
+use Mixer.SummaryWords as W
+from Mixer.Summary use Ops, Plan, run
+from Prim.Native.Nat use ℕ, zero, suc, ◌≤◌
+from std.List use List
+from std.Bool use cond
+from std.Option use Option, some, none
+from std.Path use ap, refl, sym, subst, ◌∙◌, ◌≡◌
+
+abbrev pub accept : Plan → Q.Result → Option ℕ
+accept _ none = none
+accept p (some (i, f)) = cond (R.apply p f).1 (some i) none
+
+pub gate : (p : Plan) (r : Q.Result) → accept p r ≡ Q.accept p r
+gate _ none = refl
+gate p (some (i, f)) = rw (R.correct p f) refl
+
+abbrev pub analyze : Plan → ℕ → Option ℕ
+analyze p k = accept p (Search.find p (P.start p) k)
+
+pub decision : (p : Plan) (k : ℕ) → analyze p k ≡ P.analyze p k
+decision p k = gate p (Search.find p (P.start p) k)
+    ∙ ap (Q.accept p) (Search.exact p (P.start p) k) ∙ Q.agrees p k (P.start p)
+
+abbrev pub rewrite : Plan → P.Facts → Plan
+rewrite p f = record { seed = p.seed; updates = (R.apply p f).0 }
+
+pub rewritten : (p : Plan) (f : P.Facts) → rewrite p f ≡ P.rewrite p f
+rewritten p f = rw (R.correct p f) refl
+
+abbrev build : Plan → ℕ → P.Facts → P.Schedule
+build p zero f = P.steady (rewrite p f)
+build p (suc k) f = P.once (rewrite p f) (build p k (T.transfer p f))
+
+built : (p : Plan) (k : ℕ) (f : P.Facts) → build p k f ≡ P.specialize p k f
+built p zero f = ap P.steady (rewritten p f)
+built p (suc k) f = rw (rewritten p f, T.correct p f, built p k (P.next p f)) refl
+
+abbrev schedule : Plan → Option ℕ → P.Schedule
+schedule p none = P.steady p
+schedule p (some k) = build p k (P.start p)
+
+scheduled : (p : Plan) (k : Option ℕ) → schedule p k ≡ P.schedule p k
+scheduled p none = refl
+scheduled p (some k) = built p k (P.start p)
+
+abbrev pub optimize : Plan → ℕ → P.Schedule
+optimize p k = schedule p (analyze p k)
+
+pub analyzed : (p : Plan) (k : ℕ) → P.Safe p (analyze p k)
+analyzed p k = subst (P.Safe p)
+    (sym (decision p k)) (P.analyzed p k)
+
+pub schedules : (p : Plan) (k : ℕ) → optimize p k ≡ P.optimize p k
+schedules p k = scheduled p (analyze p k) ∙ ap (P.schedule p) (decision p k)
+
+pub optimized : {X : Type 0} (m : Ops X) (p : Plan) (k : ℕ) (xs : List X)
+    → P.answer m p (optimize p k) xs ≡ run m p xs
+optimized m p k xs = ap (λ q. P.answer m p q xs) (schedules p k) ∙ P.optimized m p k xs
+
+pub no-more : {X : Type 0} (m : Ops X) (p : Plan) (k : ℕ) (xs : List X)
+    → C.tests m p (optimize p k) xs ≤ C.tests m p (P.steady p) xs
+no-more m p k xs = subst (λ q. C.tests m p q xs ≤ C.tests m p (P.steady p) xs)
+    (sym (schedules p k)) (C.no-more m p k xs)
+
+pub mir : (p : Plan) (k : ℕ)
+    → Pipeline.compiled (W.staged-module p (optimize p k))
+      ≡ Pipeline.compiled (W.staged-module p (P.optimize p k))
+mir p k = ap (λ q. Pipeline.compiled (W.staged-module p q)) (schedules p k)

@@ -1,0 +1,124 @@
+-- A concrete bootstrap. The whole initial arena consists of the
+-- header and M. Its three inputs all point to the same node.
+use Mixer.Stage as S
+use Mixer.StageAnalysis as Analysis
+use Mixer.StageBytes as B
+use Mixer.StageReplay as Replay
+use Mixer.StageTrace as Trace
+from Mixer.StageCode use Exact, alloc
+from Mixer.StageMachine use Mem, Table, store, wide
+from Mixer.StageRep use Rep, Row, branch, form, later, pair, rebuild, select, slot, wrap, x, s, l, r, u, v
+from Prim.Native.Nat use ℕ
+from native.List use get_elem?
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use refl, subst, ◌≡◌
+
+abbrev pub start : Mem
+start = record { ram = λ i. wide (elim (get_elem? [
+    24, 23, 0, 0,
+    0, 0, 0, 0,
+    0, 2251834173423641, 4, 5,
+    1, 2, 3, 3940705508524041,
+    4222159010398217, 4503651166978105, 4222176190267433, 3377777029941512,
+    5348097571948552, 5629546778854152, 5911017460597256, 6192488142340360 ] i) [
+      some a ↦ a | none ↦ 0 ]); pool = [] }
+
+pub words : B.Words start
+words i _ = size _
+  where
+    size : (w : ℕ) → B.Word (wide w)
+    size w = omega
+
+row8 : Row start 8 0 0 0
+row8 = record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }
+
+row9 : Row start 9 25 8 8
+row9 = record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }
+
+row10 : Row start 10 4 0 0
+row10 = record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }
+
+row11 : Row start 11 5 0 0
+row11 = record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }
+
+row12 : Row start 12 1 0 0
+row12 = record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }
+
+row13 : Row start 13 2 0 0
+row13 = record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }
+
+row14 : Row start 14 3 0 0
+row14 = record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }
+
+row15 : Row start 15 9 13 14
+row15 = record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }
+
+row16 : Row start 16 9 8 15
+row16 = record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }
+
+row17 : Row start 17 57 12 16
+row17 = record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }
+
+row18 : Row start 18 41 12 15
+row18 = record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }
+
+row19 : Row start 19 2312 18 12
+row19 = record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }
+
+row20 : Row start 20 2056 17 19
+row20 = record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }
+
+row21 : Row start 21 776 11 20
+row21 = record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }
+
+row22 : Row start 22 520 10 21
+row22 = record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }
+
+row23 : Row start 23 264 9 22
+row23 = record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }
+
+pub analyzer : Rep start 20 Analysis.A
+analyzer =
+    branch row20 (form 8)
+      (later row17 select (slot row12 s)
+        (later row16 pair (slot row8 x) (later row15 pair (slot row13 l) (slot row14 r))))
+      (branch row19 (form 9)
+        (later row18 rebuild (slot row12 s) (later row15 pair (slot row13 l) (slot row14 r)))
+        (slot row12 s))
+
+pub loaded : Rep start 23 S.M
+loaded =
+    branch row23 (form 1)
+      (later row9 wrap (slot row8 x) (slot row8 x))
+      (branch row22 (form 2) (slot row10 u)
+        (branch row21 (form 3) (slot row11 v)
+          analyzer))
+
+abbrev pub attempt : (t : Table) → Option (Replay.Result t 48 (B.contents start) (t 0 23 23))
+attempt t = Replay.replay 256 t 48 (B.contents start) (t 0 23 23)
+
+abbrev pub Ran : Table → Type 0
+Ran t = Replay.succeeds (attempt t) ≡ true
+
+abbrev pub result : (t : Table) → Ran t → Replay.Result t 48 (B.contents start) (t 0 23 23)
+result t = Replay.extract (attempt t)
+
+pub bootstrap : (t : Table) → Exact t → (proof : Ran t)
+    → Trace.Holds start (result t proof).0 (result t proof).1.0 S.generator
+bootstrap t exact proof =
+    subst (Trace.Holds start (result t proof).0 (result t proof).1.0) S.bootstrap
+      (Trace.universal t exact start (B.contents start) (result t proof).0 23 23 (result t proof).1.0
+        S.M S.M (some S.M) words (B.initial start) (slot row8 x) loaded loaded loaded
+        (48, (result t proof).1.1))
+
+-- The last legal allocation must succeed. The next one must not
+-- authorize a result, even though the machine returns handle 8.
+pub last-slot : (t : Table) →
+    Replay.succeeds (Replay.replay 5 t 0 (B.contents (store start 0 65535)) (alloc 7 8)) ≡ true
+last-slot t = refl
+
+pub full : (t : Table) →
+    Replay.succeeds (Replay.replay 5 t 0 (B.contents (store start 0 65536)) (alloc 7 8)) ≡ false
+full t = refl

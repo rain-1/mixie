@@ -1,0 +1,23 @@
+-- Reduce actual code, keeping a depth-zero hit distinct from no match.
+use Mixer.UnifiedPlan as U
+use Mixer.RewriteChecks as R
+use Mixer.TransferExamples as E
+use Mixer.Phases as P
+from Mixer.Stage use arg, here
+from Mixer.SearchEqual use cell
+from std.Path use refl, ◌≡◌
+
+pub exhausted : U.execute U.gate (cell arg (cell arg here)) ≡ arg
+exhausted = refl
+
+pub rejected : U.select R.copy 0 ≡ arg
+rejected = refl
+
+pub profitable : (U.optimize R.nested 0) ≡ P.steady (record { seed = R.nested.seed; updates = R.simplified })
+profitable = refl
+
+pub too-early : U.select E.strides 1 ≡ arg
+too-early = refl
+
+pub loop : U.optimize E.strides 2 ≡ P.specialize E.strides 2 (P.start E.strides)
+loop = refl

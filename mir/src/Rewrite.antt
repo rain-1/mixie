@@ -1,0 +1,161 @@
+use Mixer.Stage as S
+use Mixer.Phases as P
+use Mixer.RewriteCost as C
+use Mixer.Transfer as T
+use Mixer.TransferData as D
+use Mixer.RewriteData as R
+from Mixer.Phases use Facts, count, simplify, tests
+from Mixer.RewriteCode use generate, identical, program
+from Mixer.SearchEqual use bit, cell
+from Mixer.Stage use Tree, here, later, label
+from Mixer.Summary use Bin, Expr, Plan, ask, bin, empty, flag, get, head, item, lit, mux,
+    neg, pos, present, read, slot, plus, minus, times, smaller, larger, below, equal
+from Prim.Native.Nat use ℕ, zero, suc, ◌≤◌, ◌+◌
+from native.Bool use ltb
+from std.Bool use Bool, cond, true, false, ◌||◌
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, some, none
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev report : Tree → Bool → Tree
+report t b = cell t (bit b)
+
+abbrev union : Bool → Bool → Tree
+union b c = cond (S.hits (S.form 0) (bit b)) (bit c) here
+
+either : (b c : Bool) → union b c ≡ bit (b || c)
+either true _ = refl
+either false _ = refl
+
+mod _ (f : Facts) where
+  abbrev run : Tree → Tree
+  run = S.run (program f)
+
+  offset : (i : ℕ) → run (D.index i) ≡ D.vector (T.drop i f)
+  offset zero = refl
+  offset (suc i) = ap (T.pick false) (offset i) ∙ T.rest (T.drop i f)
+
+  join : (x y a b : Tree) (c d : Bool)
+      → run x ≡ report a c → run y ≡ report b d
+      → run (cell x y) ≡ report (cell a b) (c || d)
+  join x y a b c d h k = rw (h, k, either c d) refl
+
+  arithmetic : (k : Bin) (x y a b : Tree) (c d : Bool)
+      → run x ≡ report a c → run y ≡ report b d
+      → run (later (label (suc (suc (suc (D.op k))))) x y)
+          ≡ report (later (label (suc (suc (suc (D.op k))))) a b) (c || d)
+  arithmetic plus x y a b c d h k = rw (h, k, either c d) refl
+  arithmetic minus x y a b c d h k = rw (h, k, either c d) refl
+  arithmetic times x y a b c d h k = rw (h, k, either c d) refl
+  arithmetic smaller x y a b c d h k = rw (h, k, either c d) refl
+  arithmetic larger x y a b c d h k = rw (h, k, either c d) refl
+  arithmetic below x y a b c d h k = rw (h, k, either c d) refl
+  arithmetic equal x y a b c d h k = rw (h, k, either c d) refl
+
+  slot-ok : (i : ℕ) → run (R.expr (read (slot i)))
+      ≡ report (R.expr (simplify f (read (slot i)))) (C.gain f (read (slot i)))
+  slot-ok i = solve f i (ap (T.pick true) (offset i) ∙ T.first (T.drop i f) ∙ ap D.fact (T.at-zero i f))
+    where
+      solve : (g : Facts) (j : ℕ) → T.pick true (S.run (program g) (D.index j)) ≡ D.fact (get none g j)
+          → S.run (program g) (R.expr (read (slot j)))
+            ≡ report (R.expr (simplify g (read (slot j)))) (C.gain g (read (slot j)))
+      solve [] j _ = refl
+      solve (b ∷ g) j h = rw h (resolve j (get none (b ∷ g) j))
+        where
+          resolve : (n : ℕ) (v : Option Bool)
+              → report (cond (S.hits (S.form 0) (D.fact v)) (R.expr (read (slot n))) (D.fact v)) false
+                ≡ report (R.expr (P.lookup n v)) (ltb (tests (P.lookup n v)) 0)
+          resolve _ none = refl
+          resolve _ (some true) = refl
+          resolve _ (some false) = refl
+
+  -- The guard can itself be the result of simplifying nested muxes.
+  conditional : (x w : Tree) (t y n : Expr) (a b c : ℕ)
+      → tests t ≤ a → tests y ≤ b → tests n ≤ c
+      → run x ≡ report (R.expr t) (ltb (tests t) a)
+      → run w ≡ report (cell (R.expr y) (R.expr n)) (ltb (tests y) b || ltb (tests n) c)
+      → run (later (label 2) x w) ≡ report (R.expr (P.choose t y n))
+          (ltb (tests (P.choose t y n)) (suc (a + b + c)))
+  conditional x w (lit (flag true)) y n a b c _ j _ h k =
+      rw (h, k, C.remove (tests y) a b c j) refl
+  conditional x w (lit (flag false)) y n a b c _ _ l h k =
+      rw (h, k, C.remove-right (tests n) a b c l) refl
+  conditional x w (lit (pos p)) y n a b c i j l h k =
+      rw (h, k, either (ltb (tests (lit (pos p))) a) (ltb (tests y) b || ltb (tests n) c),
+          C.keep (tests (lit (pos p))) a (tests y) b (tests n) c i j l) refl
+  conditional x w (lit (neg p)) y n a b c i j l h k =
+      rw (h, k, either (ltb (tests (lit (neg p))) a) (ltb (tests y) b || ltb (tests n) c),
+          C.keep (tests (lit (neg p))) a (tests y) b (tests n) c i j l) refl
+  conditional x w (read item) y n a b c i j l h k =
+      rw (h, k, either (ltb (tests (read item)) a) (ltb (tests y) b || ltb (tests n) c),
+          C.keep (tests (read item)) a (tests y) b (tests n) c i j l) refl
+  conditional x w (read (slot p)) y n a b c i j l h k =
+      rw (h, k, either (ltb (tests (read (slot p))) a) (ltb (tests y) b || ltb (tests n) c),
+          C.keep (tests (read (slot p))) a (tests y) b (tests n) c i j l) refl
+  conditional x w (read (ask p q)) y n a b c i j l h k =
+      rw (h, k, either (ltb (tests (read (ask p q))) a) (ltb (tests y) b || ltb (tests n) c),
+          C.keep (tests (read (ask p q))) a (tests y) b (tests n) c i j l) refl
+  conditional x w (read (head p)) y n a b c i j l h k =
+      rw (h, k, either (ltb (tests (read (head p))) a) (ltb (tests y) b || ltb (tests n) c),
+          C.keep (tests (read (head p))) a (tests y) b (tests n) c i j l) refl
+  conditional x w (read (empty p)) y n a b c i j l h k =
+      rw (h, k, either (ltb (tests (read (empty p))) a) (ltb (tests y) b || ltb (tests n) c),
+          C.keep (tests (read (empty p))) a (tests y) b (tests n) c i j l) refl
+  conditional x w (read (present p)) y n a b c i j l h k =
+      rw (h, k, either (ltb (tests (read (present p))) a) (ltb (tests y) b || ltb (tests n) c),
+          C.keep (tests (read (present p))) a (tests y) b (tests n) c i j l) refl
+  conditional x w (bin op p q) y n a b c i j l h k =
+      rw (h, k, either (ltb (tests (bin op p q)) a) (ltb (tests y) b || ltb (tests n) c),
+          C.keep (tests (bin op p q)) a (tests y) b (tests n) c i j l) refl
+  conditional x w (mux p q r) y n a b c i j l h k =
+      rw (h, k, either (ltb (tests (mux p q r)) a) (ltb (tests y) b || ltb (tests n) c),
+          C.keep (tests (mux p q r)) a (tests y) b (tests n) c i j l) refl
+
+  pub expression : (e : Expr) → run (R.expr e) ≡ report (R.expr (simplify f e)) (C.gain f e)
+  expression (lit (flag true)) = refl
+  expression (lit (flag false)) = refl
+  expression (lit (pos _)) = refl
+  expression (lit (neg _)) = refl
+  expression (read item) = refl
+  expression (read (head _)) = refl
+  expression (read (empty _)) = refl
+  expression (read (present _)) = refl
+  expression (read (ask _ _)) = refl
+  expression (read (slot i)) = slot-ok i
+  expression (bin k a b) =
+      let x = simplify f a in
+      let y = simplify f b in
+      arithmetic k (R.expr a) (R.expr b) (R.expr x) (R.expr y) (C.gain f a) (C.gain f b)
+          (expression a) (expression b)
+        ∙ ap (report (R.expr (bin k x y)))
+          (C.merge (tests x) (tests a) (tests y) (tests b) (C.smaller f a) (C.smaller f b))
+  expression (mux t y n) =
+      let a = simplify f t in
+      let b = simplify f y in
+      let c = simplify f n in
+      conditional (R.expr t) (cell (R.expr y) (R.expr n)) a b c (tests t) (tests y) (tests n)
+        (C.smaller f t) (C.smaller f y) (C.smaller f n) (expression t)
+        (join (R.expr y) (R.expr n) (R.expr b) (R.expr c) (C.gain f y) (C.gain f n)
+          (expression y) (expression n))
+
+  pub rows : (es : List Expr) → run (R.rows es) ≡ R.output (map (simplify f) es) (C.saves f es)
+  rows [] = refl
+  rows (e ∷ es) =
+      let x = simplify f e in
+      let xs = map (simplify f) es in
+      join (R.expr e) (R.rows es) (R.expr x) (R.rows xs) (C.gain f e) (C.saves f es)
+          (expression e) (rows es)
+        ∙ ap (R.output (x ∷ xs)) (C.merge (tests x) (tests e) (count xs) (count es)
+            (C.smaller f e) (C.total f es))
+
+abbrev pub expected : Plan → Facts → Tree
+expected p f = R.output (P.rewrite p f).updates (P.improves p f)
+
+pub generated : (p : Plan) (f : Facts) → S.run (generate f) (R.rows p.updates) ≡ expected p f
+generated p f = ap (λ e. S.run e (R.rows p.updates)) (identical f) ∙ rows f p.updates
+
+abbrev pub apply : Plan → Facts → List Expr × Bool
+apply p f = R.result (S.run (program f) (R.rows p.updates))
+
+pub correct : (p : Plan) (f : Facts) → apply p f ≡ ((P.rewrite p f).updates, P.improves p f)
+correct p f = ap R.result (rows f p.updates) ∙ R.complete (P.rewrite p f).updates (P.improves p f)

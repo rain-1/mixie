@@ -1,0 +1,113 @@
+-- Proof that a single Mixie fold computes the bounded first fixed point.
+use Mixer.Stage as S
+use Mixer.Phases as P
+use Mixer.SearchSpec as Q
+from Mixer.Phases use Facts, next
+from Mixer.SearchCode use answer, base, finish, last, program, state, tick, ticks
+from Mixer.SearchSpec use Result, seek
+from Mixer.Stage use Tree, arg, later, pair
+from Mixer.Summary use Plan
+from Mixer.TransferData use unpack, vector-ok
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from std.Bool use Bool, cond, true, false
+from std.Option use some, none
+from std.Path use ap, refl, sym, subst, ◌∙◌, ◌≡◌
+
+abbrev pub encode : ℕ → Result → Tree
+encode _ none = arg
+encode d (some (i, f)) = answer f (d + i)
+
+abbrev steps : Tree → ℕ
+steps (later pair t _) = suc (steps t)
+steps _ = 0
+
+abbrev pub decode : Tree → Result
+decode (later pair f d) = some (steps d, unpack f)
+decode _ = none
+
+clock : (i : ℕ) → steps (ticks i) ≡ i
+clock zero = refl
+clock (suc i) = ap suc (clock i)
+
+pub roundtrip : (r : Result) → decode (encode 0 r) ≡ r
+roundtrip none = refl
+roundtrip (some (i, f)) =
+    let same : 0 + i ≡ i = omega in
+    λ j. some ((clock (0 + i) ∙ same) j, vector-ok f j)
+
+offset : (d : ℕ) (r : Result) → encode (suc d) r ≡ encode d (Q.bump r)
+offset d none = refl
+offset d (some (i, f)) = ap (answer f) (show d i)
+  where
+    show : (x y : ℕ) → suc x + y ≡ x + suc y
+    show x y = omega
+
+mod _ (p : Plan) (seed : Facts) where
+  abbrev code : Tree
+  code = program p seed
+
+  abbrev right : Tree
+  right = S.run code arg
+
+  -- A continuation of the object fold at clock i, with k ticks left.
+  abbrev resume : ℕ → ℕ → Tree → Tree
+  resume zero i u = S.execute code (finish i) u right
+  resume (suc k) i u = resume k (suc i) (S.execute code (ticks (suc i)) u right)
+
+  fold : (k i : ℕ) → resume k i (S.run code (ticks i)) ≡ S.run code (finish (i + k))
+  fold zero i = rw (end i) refl
+    where
+      end : (i : ℕ) → i + 0 ≡ i
+      end i = omega
+  fold (suc k) i = fold k (suc i) ∙ ap (λ n. S.run code (finish n)) (shift i k)
+    where
+      shift : (i k : ℕ) → suc i + k ≡ i + suc k
+      shift i k = omega
+
+  -- Frozen states survive every remaining clock tick with the original
+  -- depth, even when the caller supplied more budget than necessary.
+  frozen : (k i d : ℕ) (f : Facts) → P.equal (next p f) f ≡ true
+      → resume k i (state p f d) ≡ answer f d
+  frozen zero i d f h = last p seed f d i right ∙ rw h refl
+  frozen (suc k) i d f h =
+      ap (resume k (suc i)) (tick p seed f d i right ∙ rw h refl)
+      ∙ frozen k (suc i) d f h
+
+  path : (k d : ℕ) (f : Facts) → resume k d (state p f d) ≡ encode d (seek p k f)
+  path zero d f = last p seed f d d right ∙ split (P.equal (next p f) f)
+    where
+      split : (b : Bool) → cond b (answer f d) arg ≡ encode d (cond b (some (0, f)) none)
+      split true = ap (answer f) (show d)
+        where
+          show : (i : ℕ) → i ≡ i + 0
+          show i = omega
+      split false = refl
+  path (suc k) d f =
+      ap (resume k (suc d)) (tick p seed f d d right)
+      ∙ split (P.equal (next p f) f) refl (path k (suc d) (next p f))
+    where
+      split : (b : Bool) → P.equal (next p f) f ≡ b
+          → resume k (suc d) (state p (next p f) (suc d)) ≡ encode (suc d) (seek p k (next p f))
+          → resume k (suc d) (cond b (state p f d) (state p (next p f) (suc d)))
+            ≡ encode d (cond b (some (0, f)) (Q.bump (seek p k (next p f))))
+      split true h _ = frozen k (suc d) d f h ∙ ap (answer f) (show d)
+        where
+          show : (i : ℕ) → i ≡ i + 0
+          show i = omega
+      split false _ ih = ih ∙ offset d (seek p k (next p f))
+
+  pub executes : (k : ℕ) → S.run code (finish k) ≡ encode 0 (seek p k seed)
+  executes k = ap (λ i. S.run code (finish i)) (show k) ∙ sym (fold k 0)
+      ∙ ap (resume k 0) (base p seed) ∙ path k 0 seed
+    where
+      show : (k : ℕ) → k ≡ 0 + k
+      show k = omega
+
+  abbrev pub find : ℕ → Result
+  find k = decode (S.run code (finish k))
+
+  pub exact : (k : ℕ) → find k ≡ seek p k seed
+  exact k = ap decode (executes k) ∙ roundtrip (seek p k seed)
+
+  pub certified : (k : ℕ) → Q.Certificate p k seed (find k)
+  certified k = subst (Q.Certificate p k seed) (sym (exact k)) (Q.certified p k seed)

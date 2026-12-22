@@ -1,0 +1,103 @@
+-- Machine-level contracts for the actual frame routines. Linking checks
+-- only the three required entries, so clients may change the rest.
+use Mixer.AIState as A
+use Mixer.FrameCopy as C
+use Mixer.FrameMerge as M
+use Mixer.FrameJoin as J
+use Mixer.FrameRep as R
+use Mixer.ReflectEffects as E
+use Mixer.ReflectFlow as F
+use Mixer.SoloSteps as S
+use Mixer.StageBytes as B
+use RattleMachine.Machine as Machine
+from Mixer.Arena use num
+from Mixer.FrameArena use Arena, Apart, Room, Outside, Same, separate
+from Mixer.FrameRules use Post, Entry, weaken
+from Mixer.Replay use Replay
+from Mixer.StageLink use invoke
+from Mixer.Words use link
+from Prim.Native.Nat use ℕ, suc, ◌+◌
+from RattleDenotation.Program use enter
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from native.List use get_elem?
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+pub record Linked (fs : List Function) : Type 0 where
+  pub clear : get_elem? fs 3 ≡ some C.clear-code
+  pub clone : get_elem? fs 4 ≡ some C.clone-code
+  pub merge : get_elem? fs 5 ≡ some M.merge-code
+
+pub record Checked (fs : List Function) (n : ℕ) (m : Arena) (j d s : ℕ) (P : Post) : Type 1 where
+  pub out : Arena
+  pub result : ℕ
+  pub spec : P out result
+  pub exact : E.Exact fs n m.bs (enter (link fs) (invoke j d s)) result out.bs
+  pub machine : S.Returned (link fs) (suc n) (B.block m.bs) (invoke j d s) (num result) (B.block out.bs)
+  pub safe : (t : Machine.State) → Machine.Steps (link fs) (S.start (B.block m.bs) (invoke j d s)) t →
+      F.Safe fs result out.bs t
+  pub only : (x : Value) (w : Memory) →
+      Replay (link fs) Value (B.block m.bs) (enter (link fs) (invoke j d s)) x w →
+      (x ≡ num result) × (w ≡ B.block out.bs)
+
+check : {fs : List Function} {n : ℕ} {m : Arena} {j d s : ℕ} {P : Post} →
+    Entry fs n m j d s P → Checked fs n m j d s P
+check {fs} {n} {m} {j} {d} {s} h = record {
+    out = h.out; result = h.result; spec = h.spec; exact = h.proof;
+    machine = S.run (invoke j d s) h.proof.path;
+    safe = F.invariant fs h.result h.out.bs m.bs (invoke j d s) (h.proof.flow _ _);
+    only = E.unique fs h.proof }
+
+pub record Empty (d : ℕ) (m z : Arena) (v : ℕ) : Type 0 where
+  pub result : v ≡ d
+  pub state : R.Rep z d A.top
+  pub outside : Outside m z d (d + 64)
+
+pub record Copy (d s : ℕ) (m : Arena) (y : A.State) (z : Arena) (v : ℕ) : Type 0 where
+  pub result : v ≡ d
+  pub state : R.Rep z d y
+  pub right : R.Rep z s y
+  pub source : Same z s m s
+  pub copied : Same z d m s
+  pub outside : Outside m z d (d + 128)
+
+mod _ (fs : List Function) (linked : Linked fs) where
+  pub clear : (m : Arena) (d arg : ℕ) → Room d → B.Word arg →
+      Checked fs 0 m 3 d arg (Empty d m)
+  clear m d arg hd w = check (weaken (C.clear d hd fs linked.clear m arg w) empty)
+    where
+      empty : (z : Arena) (v : ℕ) → C.Cleared d m 1 z v → Empty d m z v
+      empty z v h = record { result = h.result; state = (h.live, (tt, h.empty));
+          outside = λ j away. h.outside j (λ e. away omega omega) (λ a b. away omega b) }
+
+  pub clone : (m : Arena) (d s : ℕ) → Room d → Room s → Apart d s →
+      (y : A.State) → R.Rep m s y → Checked fs 0 m 4 d s (Copy d s m y)
+  clone m d s hd hs sep y r = check (weaken (C.clone d s hd hs sep fs linked.clone m) copy)
+    where
+      copy : (z : Arena) (v : ℕ) → C.Copied d s m 0 z v → Copy d s m y z v
+      copy z v h =
+          let away : Outside m z d (d + 128) = λ j a. h.outside j (λ lo hi. a omega hi) in
+          let src = separate m z d s sep away in
+          let dst : Same z d m s = λ j a. h.copied j omega a in
+          record { result = h.result; state = R.transport m z s d y dst r; copied = dst;
+              right = R.transport m z s s y src r; source = src; outside = away }
+
+  pub merge : (m : Arena) (d s : ℕ) → Room d → Room s → Apart d s →
+      (x y : A.State) → R.Rep m d x → R.Rep m s y →
+      Checked fs 1 m 5 d s (J.Joined d s m x y)
+  merge m d s hd hs sep x y l r = check (weaken
+      (M.merge d s hd hs sep fs linked.clone linked.merge m) (J.correct d s m sep x y l r))
+
+-- A single result to instantiate on each generated analyzer table.
+pub record Verified (fs : List Function) : Type 1 where
+  pub clear : (m : Arena) (d arg : ℕ) → Room d → B.Word arg → Checked fs 0 m 3 d arg (Empty d m)
+  pub clone : (m : Arena) (d s : ℕ) → Room d → Room s → Apart d s →
+      (y : A.State) → R.Rep m s y → Checked fs 0 m 4 d s (Copy d s m y)
+  pub merge : (m : Arena) (d s : ℕ) → Room d → Room s → Apart d s →
+      (x y : A.State) → R.Rep m d x → R.Rep m s y → Checked fs 1 m 5 d s (J.Joined d s m x y)
+
+pub verified : (fs : List Function) → Linked fs → Verified fs
+verified fs h = record { clear = clear fs h; clone = clone fs h; merge = merge fs h }

@@ -1,0 +1,108 @@
+-- Control-relevant typed Rust MIR. Physical IDs are local DefIndex
+-- values. Type zero is Bool. Other types are interned in one TyCtxt.
+from Mixer.Control use select
+from Mixer.Graph use
+    Arg, Block, Exit, Image, Table, Tag, block, branch, call, dynamic, fixed, inherit, invalid,
+    jump, other, resume, ret, switch, tables
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub Slot : Type 0
+Slot = Option ℕ
+
+-- A version pair gives the zero-based formal slot and two physical IDs.
+pub data Decl : Type 0 where
+  decl : ℕ → Option (ℕ × ℕ × ℕ) → ℕ → List ℕ → Decl
+
+abbrev pub Directory : Type 0
+Directory = List Decl
+
+pub data Target : Type 0 where
+  target : ℕ → Tag → Slot → ℕ → List ℕ → Target
+  absent : Target
+
+abbrev pub resolve : Directory → ℕ → ℕ → Target
+resolve [] _ _ = absent
+resolve (decl f none t ts ∷ ds) i k =
+    cond (eqb f k) (target i none none t ts) (resolve ds (suc i) k)
+resolve (decl f (some p) t ts ∷ ds) i k =
+    let hit = λ (v : Tag). target i v (some p.0) t ts in
+    cond (eqb f k) (hit none) (
+      cond (eqb p.1 k) (hit (some false))
+        (cond (eqb p.2 k) (hit (some true)) (resolve ds (suc i) k)))
+
+pub data Operand : Type 0 where
+  literal : Bool → Operand
+  copy move : ℕ → ℕ → Operand
+  computed : ℕ → Operand
+
+abbrev pub Cases : Type 0
+Cases = List (ℕ × ℕ)
+
+pub data Term : Type 0 where
+  goto : ℕ → Term
+  switchInt : Operand → Cases → ℕ → Term
+  invoke : ℕ → List Operand → ℕ → ℕ → Option ℕ → Term
+  returned unwind external malformed : Term
+
+abbrev pub Code : Type 0
+Code = List (ℕ × Term)
+
+-- ID, mode slot, return type, argument types, locals used in contexts
+-- other than copy/move/debug, then the numbered blocks in rustc order.
+pub data Function : Type 0 where
+  function : ℕ → Slot → ℕ → List ℕ → List ℕ → Code → Function
+
+abbrev pub UnitTable : Type 0
+UnitTable = List Function
+
+pub data Program : Type 0 where
+  program : UnitTable → UnitTable → UnitTable → Program
+
+abbrev pub reads : Slot → ℕ → Bool
+reads none _ = false
+reads (some i) j = eqb (suc i) j
+
+abbrev pub mode : Slot → Operand → Bool
+mode s (copy j _) = reads s j
+mode s (move j _) = reads s j
+mode _ _ = false
+
+abbrev pub selected : Slot → List Operand → Operand
+selected none _ = computed 0
+selected _ [] = computed 0
+selected (some zero) (a ∷ _) = a
+selected (some (suc i)) (_ ∷ xs) = selected (some i) xs
+
+abbrev pub classify : Slot → Operand → Arg
+classify _ (literal b) = fixed b
+classify s x = cond (mode s x) inherit dynamic
+
+abbrev pub link : Slot → List Operand → ℕ → Option ℕ → Target → Exit
+link _ _ _ _ absent = invalid
+link s xs r u (target i v a _ _) = call i (classify s (selected a xs)) v r u
+
+abbrev pub lower : Directory → Slot → Term → Exit
+lower _ _ (goto j) = jump j
+lower _ s (switchInt x arms d) =
+    cond (mode s x) (branch (select 0 arms d) (select 1 arms d)) (switch arms d)
+lower ds s (invoke f xs _ r u) = link s xs r u (resolve ds 0 f)
+lower _ _ returned = ret
+lower _ _ unwind = resume
+lower _ _ external = other
+lower _ _ malformed = invalid
+
+abbrev pub translate : Directory → Slot → ℕ × Term → Block
+translate ds s x = block x.0 (lower ds s x.1)
+
+abbrev pub project : Directory → UnitTable → Table
+project ds = map body
+  where
+    body : Function → List Block
+    body (function _ s _ _ _ xs) = map (translate ds s) xs
+
+abbrev pub image : Directory → Program → Image
+image ds (program p f t) = tables (project ds p) (project ds f) (project ds t)

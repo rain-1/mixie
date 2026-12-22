@@ -1,0 +1,80 @@
+from Mixer.Closure use Term, ann, app, lam, pi, univ, var
+-- Static choice of projection body, dynamic choice of result type.
+-- Both the expected type and proof term are roots of a Rust heap image.
+from Mixer.Dependent use Accepted
+from Mixer.PackedCheck use Decision, decide, typed
+from Mixer.Pass use bit, both
+from Mixer.ProjectBits use computes
+from Mixer.ProjectDependent use extract, sweep
+from Mixer.Run use invoke
+from Mixer.Snapshot use bodyX, bodyY, goalA, goalB, heap
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use bool
+from RattleTrees.Tree use pure
+from std.Bool use Bool, cond, false, true
+from std.Path use sym, ◌∙◌, ◌≡◌
+
+abbrev goal : Bool → ℕ
+goal b = cond b goalB goalA
+
+abbrev term : Bool → ℕ
+term b = cond b bodyY bodyX
+
+abbrev Case : Bool × Bool → Type 1
+Case x = Decision 640 32 heap (goal x.1) (term x.0)
+
+abbrev pub coverage : (x : Bool × Bool) → Case x
+coverage = extract (sweep (both bit bit) Case λ x. decide 640 32 heap (goal x.1) (term x.0))
+
+abbrev answer : Bool → Bool → Bool
+answer i x = (coverage (i, x)).answer
+
+abbrev pub residual : Bool → Function
+residual = Mixer.ProjectBits.residual bit bit answer
+
+pub end-to-end :
+    (i x : Bool) → (c : Case (i, x)) × (invoke bit (residual i).body x ≡ pure (bool c.answer))
+end-to-end i x = (coverage (i, x), computes bit bit answer i x λ v. v)
+
+abbrev pub result : Bool → Bool → Bool
+result = Mixer.ProjectBits.result bit bit answer
+
+pub agreement : (i x : Bool) → result i x ≡ answer i x
+agreement = Mixer.ProjectBits.agreement bit bit answer
+
+pub accepts : (i x : Bool)
+    → result i x ≡ true
+    → Accepted (coverage (i, x)).goal.input.term (coverage (i, x)).subject.term
+accepts i x h = typed 640 32 heap (goal x) (term i) (coverage (i, x)) (sym (agreement i x) ∙ h)
+
+pub proof-x : result false false ≡ true
+proof-x = agreement false false
+
+pub reject-y : result false true ≡ false
+reject-y = agreement false true
+
+pub reject-x : result true false ≡ false
+reject-x = agreement true false
+
+pub proof-y : result true true ≡ true
+proof-y = agreement true true
+
+pub use-x : Function
+use-x = residual false
+
+pub use-y : Function
+use-y = residual true
+
+-- State the decoded positive judgments explicitly, independently of
+-- the snapshot addresses, column allocator and compiler.
+abbrev declared : ℕ → Term
+declared i =
+    let u = univ 0 in
+    let id = ann (pi u u) (lam (var 0)) in pi u (pi u (pi (var 1) (pi (var 1) (app id (var i)))))
+
+pub left-projection : Accepted (declared 3) (lam (lam (lam (lam (var 1)))))
+left-projection = accepts false false proof-x
+
+pub right-projection : Accepted (declared 2) (lam (lam (lam (lam (var 0)))))
+right-projection = accepts true true proof-y

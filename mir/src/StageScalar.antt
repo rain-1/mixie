@@ -1,0 +1,116 @@
+-- Arithmetic used by the direct evaluator, in upstream integer semantics.
+from Mixer.Arena use num
+from Mixer.Emit use ctx
+from Mixer.StageBytes use Word
+from Mixer.StageMachine use low, tag, wide, desc
+from Mixer.Words use word
+from Prim.Native.Nat use suc, ℕ, ◌/◌, ◌%◌, ◌*◌, ◌+◌, ◌-◌
+from RattleDenotation.Context use has_type
+from RattleIntegers.Integer use pos, negsuc, difference, modulo
+from RattleLanguage.Operators use binary_value
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use BinaryOp, add, mul, sub, u64, wrapping
+from RattleLanguage.Value use Value, bool, fits, from_bits
+from native.Bits use bit_and-two-pow-sub-one
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, not, true, false
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev pub W : Type 0
+W = (x : ℕ) × Word x
+
+pub valid : (x : ℕ) → Word x → fits u64 (pos x) ≡ true
+valid x h = grind_qf
+
+pub typed : (x : ℕ) → Word x → has_type ctx (num x) word ≡ true
+typed x h = rw (valid x h) refl
+
+pub decode : (x : ℕ) → Word x → from_bits u64 x ≡ pos x
+decode x h = rw (valid x h) refl
+
+pub truncate : (x : ℕ) → Word x → wide x ≡ x
+truncate x h = omega
+
+pub bound : (x : ℕ) → Word (wide x)
+bound x = omega
+
+abbrev pub Calc : BinaryOp → ℕ → ℕ → Value → Type 0
+Calc op a b v = binary_value op (num a) (num b) ≡ some v
+
+pub plus : (a b : ℕ) → Calc (add wrapping) a b (num (wide (a + b)))
+plus a b = rw (decode (wide (a + b)) (bound _)) refl
+
+pub times : (a b : ℕ) → Calc (mul wrapping) a b (num (wide (a * b)))
+times a b = rw (decode (wide (a * b)) (bound _)) refl
+
+pub minus : (a : ℕ) → Calc (sub wrapping) a 1 (num (wide ((a + 18446744073709551616) - 1)))
+minus a = rw (diff a, decode (wide ((a + 18446744073709551616) - 1)) (bound _)) refl
+  where
+    diff : (a : ℕ) → modulo (difference a 1) 18446744073709551616
+        ≡ wide ((a + 18446744073709551616) - 1)
+    diff a = split (leb 1 a) refl
+      where
+        split : (b : Bool) → leb 1 a ≡ b → modulo (cond b (pos (a - 1)) (negsuc (1 - suc a))) 18446744073709551616 ≡ wide ((a + 18446744073709551616) - 1)
+        split true h = grind_qf
+        split false h = grind_qf
+
+pub mask4 : (a : ℕ) → Word a → Calc M.bit_and a 15 (num (tag a))
+mask4 a h = rw (truncate a h, bit_and-two-pow-sub-one 4 a, decode (tag a) omega) refl
+
+pub mask8 : (a : ℕ) → Word a → Calc M.bit_and a 255 (num (a % 256))
+mask8 a h = rw (truncate a h, bit_and-two-pow-sub-one 8 a, decode (a % 256) omega) refl
+
+pub mask16 : (a : ℕ) → Word a → Calc M.bit_and a 65535 (num (low a))
+mask16 a h = rw (truncate a h, bit_and-two-pow-sub-one 16 a, decode (low a) omega) refl
+
+pub mask32 : (a : ℕ) → Word a → Calc M.bit_and a 4294967295 (num (desc a))
+mask32 a h = rw (truncate a h, bit_and-two-pow-sub-one 32 a, decode (desc a) omega) refl
+
+pub equal : (a b : ℕ) → Calc M.eq a b (bool (eqb a b))
+equal a b = grind_qf
+
+pub less : (a b : ℕ) → Calc M.lt a b (bool (ltb a b))
+less a b = grind_qf
+
+pub below : (a b : ℕ) → Calc M.le a b (bool (leb a b))
+below a b = grind_qf
+
+pub different : (a b : ℕ) → Calc M.ne a b (bool (not (eqb a b)))
+different a b = grind_qf
+
+abbrev pub literal : (n : ℕ) → Word n → W
+literal n w = (n, w)
+
+abbrev pub sum : W → W → W
+sum x y = (wide (x.0 + y.0), bound _)
+
+abbrev pub product : W → W → W
+product x y = (wide (x.0 * y.0), bound _)
+
+abbrev pub pred : W → W
+pred x = (wide ((x.0 + 18446744073709551616) - 1), bound _)
+
+abbrev pub low4 : W → W
+low4 x = (x.0 % 16, omega)
+
+abbrev pub low8 : W → W
+low8 x = (x.0 % 256, omega)
+
+abbrev pub low16 : W → W
+low16 x = (x.0 % 65536, omega)
+
+abbrev pub low32 : W → W
+low32 x = (x.0 % 4294967296, omega)
+
+abbrev pub shr8 : W → W
+shr8 (x, h) = (x / 256, omega)
+
+abbrev pub shr16 : W → W
+shr16 (x, h) = (x / 65536, omega)
+
+abbrev pub shr32 : W → W
+shr32 (x, h) = (x / 4294967296, omega)
+
+abbrev pub shr48 : W → W
+shr48 (x, h) = (x / 281474976710656, omega)

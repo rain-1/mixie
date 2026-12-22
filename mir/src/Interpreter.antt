@@ -1,0 +1,26 @@
+-- Interpret four-bit opcodes over a pair of run-time input bits.
+-- The four instruction bits specify the result on 00, 01, 10 and 11.
+from Mixer.Import use Checked, check, shortcut
+from Mixer.Pass use Shape, bit, both, fork
+from Mixer.Run use fn
+from RattleLanguage.Syntax use Function, copy, return, seq, skip
+from std.Bool use false, true
+from std.Option use Option, none, some
+
+abbrev pair : Shape
+pair = both bit bit
+
+abbrev opcode : Shape
+opcode = both pair pair
+
+abbrev pub interpreter : Function
+interpreter = fn (both pair opcode) (
+    fork 0 (fork 1 (seq (return (copy 5)) skip) (seq (return (copy 4)) skip))
+      (fork 1 (seq (return (copy 3)) skip) (seq (return (copy 2)) skip)))
+
+pub exclusive-or : Option Function
+exclusive-or = finish (check opcode pair interpreter)
+  where
+    finish : Option (Checked opcode pair interpreter) → Option Function
+    finish none = none
+    finish (some h) = some (shortcut opcode pair interpreter ((false, true), (true, false)) h).0

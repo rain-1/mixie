@@ -1,0 +1,71 @@
+use Mixer.SearchCompile as Compiler
+-- Each search is one call to the existing linked evaluator. All
+-- comparisons, transitions and decisions happen inside the tree program.
+use Mixer.Stage as S
+use Mixer.StageTrace as D
+use Mixer.TransferPack as K
+use Mixer.Search as Search
+from Mixer.Phases use Facts
+from Mixer.SearchCode use program, finish
+from Mixer.SearchSpec use seek
+from Mixer.StageCode use Exact
+from Mixer.StageLink use All
+from Mixer.StageMachine use Table
+from Mixer.StageRep use Rep, bounded, frame
+from Mixer.StageReplay use bind
+from Mixer.StageRun use Arena, Result, InvocationProof, invocation, run, initial, clear
+from Mixer.Summary use Plan
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Function
+from std.List use List
+from std.Option use Option, some, none
+from std.Path use refl, subst, ◌≡◌
+
+pub record Input (p : Plan) (f : Facts) (k : ℕ) : Type 0 where
+  pub arena : Arena
+  pub code : ℕ
+  pub clock : ℕ
+  pub base : Rep arena.mem 8 S.arg
+  pub mode : arena.mem.ram 1 ≡ 0
+  pub compiled : Rep arena.mem code (program p f)
+  pub datum : Rep arena.mem clock (finish k)
+
+abbrev pub pack : (p : Plan) (f : Facts) (k : ℕ) → Option (Input p f k)
+pack p f k =
+    bind (K.encode K.start (Compiler.generate p f)) λ c.
+    bind (K.encode c.next (finish k)) λ d.
+      let m = d.next in
+      let grow = frame m.mem 1 0 omega omega in
+      some (record {
+        arena = clear (initial m.mem m.words m.room); code = c.root; clock = d.root;
+        base = grow _ _ m.base; mode = refl;
+        compiled = grow _ _ (d.keep.old _ _ (subst (Rep c.next.mem c.root) (Compiler.identical p f) c.tree));
+        datum = grow _ _ d.tree })
+
+pub record Run (t : Table) (p : Plan) (f : Facts) (k : ℕ) : Type 0 where
+  pub input : Input p f k
+  pub result : Result t 96 input.arena (t 0 input.code input.clock)
+
+abbrev pub attempt : (t : Table) (p : Plan) (f : Facts) (k : ℕ) → Option (Run t p f k)
+attempt t p f k =
+    bind (pack p f k) λ i.
+    bind (run 1024 t 96 i.arena (t 0 i.code i.clock)) λ r. some (record { input = i; result = r })
+
+pub record Proof (fs : List Function) (t : Table) (p : Plan) (f : Facts) (k : ℕ)
+    (r : Run t p f k) : Type 1 where
+  pub machine : InvocationProof fs t r.input.arena 96 0 r.input.code r.input.clock r.result
+  pub returned : D.Holds r.input.arena.mem r.result.next.bytes r.result.root (Search.encode 0 (seek p k f))
+
+pub prove : (fs : List Function) (t : Table) → Exact t → All fs t
+    → (p : Plan) (f : Facts) (k : ℕ) (r : Run t p f k) → Proof fs t p f k r
+prove fs t exact all p f k r =
+    let i = r.input in
+    let m = i.arena in
+    let a = bounded i.compiled in
+    let b = bounded i.datum in
+    let v = r.result in
+    let h = D.universal t exact m.mem m.bytes v.next.bytes i.code i.clock v.root
+        (program p f) (finish k) none m.ok m.at i.base i.compiled i.datum i.mode (96, v.trace) in
+    record {
+      machine = invocation fs t exact all m 96 0 i.code i.clock omega omega omega v;
+      returned = subst (D.Holds m.mem v.next.bytes v.root) (Search.executes p f k) h }

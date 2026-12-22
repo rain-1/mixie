@@ -1,0 +1,83 @@
+-- Refinement of the changed bit as well as the new state.
+use Mixer.AIState as A
+use Mixer.FrameFacts as F
+use Mixer.FrameSweep as S
+use Mixer.FrameRep as R
+from Mixer.FrameArena use Arena, Apart, Outside, Same, get, separate
+from Mixer.FrameCopy use Copied
+from Mixer.FrameMerge use Merged, dead, copied, swept
+from Mixer.FrameRep use Rep
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from std.Bool use Bool, cond, true, false, false≢true
+from std.Option use some, none
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub changed : A.State → A.State → ℕ
+changed x y = cond (A.below y x) 0 1
+
+pub record Joined (d s : ℕ) (m : Arena) (x y : A.State) (z : Arena) (v : ℕ) : Type 0 where
+  pub result : v ≡ changed x y
+  pub state : Rep z d (A.join x y)
+  pub right : Rep z s y
+  pub source : Same z s m s
+  pub outside : Outside m z d (d + 128)
+
+-- The loop need only retry when it has lost information.
+pub stable : (x y : A.State) → changed x y ≡ 0 → A.Le y x
+stable x y e = A.weaken y x (check (A.below y x) e)
+  where
+    check : (b : Bool) → cond {A = ℕ} b 0 1 ≡ 0 → b ≡ true
+    check true _ = refl
+    check false p = absurd omega
+
+mod _ (d s : ℕ) (m z : Arena) (v : ℕ) (sep : Apart d s) where
+  pack : (x y : A.State) → Rep m s y → v ≡ changed x y → Rep z d (A.join x y) →
+      Outside m z d (d + 128) → Joined d s m x y z v
+  pack x y r bit state away = let h = separate m z d s sep away in record {
+      result = bit; state = state; right = R.transport m z s s y h r; source = h; outside = away }
+
+  live : (xs ys : A.Env) → Rep m d (some xs) → Rep m s (some ys) →
+      S.Scanned d s m 1 0 z v → Joined d s m (some xs) (some ys) z v
+  live xs ys l r h = pack (some xs) (some ys) r (bit (A.subset ys xs) refl)
+      (h.outside d (λ a b. absurd omega) ∙ l.0, (F.joined xs ys l.1.0, slot))
+      (λ j away. h.outside j (λ a b. away omega omega))
+    where
+      slot : (i : ℕ) → 1 ≤ i → i < 64 →
+          R.Slot i (A.find (A.common xs ys) i) (get z (d + i)) (get z (d + i + 64))
+      slot i a b = rw (F.lookup xs ys i l.1.0, h.outside (d + i + 64) (λ u w. absurd omega))
+          (R.combine i _ _ _ _ (A.find xs i) (A.find ys i) (l.1.1 i a b) (r.1.1 i a b)
+              _ (h.lost i a b) (h.kept i a b))
+      bit : (t : Bool) → A.subset ys xs ≡ t → v ≡ cond t 0 1
+      bit true e = h.unchanged refl (λ i a b. R.intact i _ _ _ _ (A.find xs i) (A.find ys i)
+          (l.1.1 i a b) (r.1.1 i a b) (F.all xs ys e i a b))
+      bit false e =
+          let ne : ¬ (v ≡ 0) = λ zero. false≢true (sym e ∙ F.test xs ys l.1.0
+              (λ i a b. R.covered i _ _ _ _ (A.find xs i) (A.find ys i)
+                (l.1.1 i a b) (r.1.1 i a b) ((h.stable zero).1 i a b))) in
+          let small = h.bit in omega
+
+mod _ (d s : ℕ) (m : Arena) (sep : Apart d s) where
+  idle : (x y : A.State) → Rep m d x → Rep m s y → get m s ≡ 0 → Joined d s m x y m 0
+  idle none none l r e = pack d s m m 0 sep none none r refl l (λ j _. refl)
+  idle (some xs) none l r e = pack d s m m 0 sep (some xs) none r refl l (λ j _. refl)
+  idle x (some ys) l r e = let t = r.0 in absurd omega
+
+  revive : (x y : A.State) → Rep m d x → Rep m s y → ¬ (get m s ≡ 0) → get m d ≡ 0 →
+      (z : Arena) (v : ℕ) → Copied d s m 0 z v → Joined d s m x y z 1
+  revive x none l r a b z v h = absurd (a r)
+  revive (some xs) (some ys) l r a b z v h = let t = l.0 in absurd omega
+  revive none (some ys) l r a b z v h = pack d s m z 1 sep none (some ys) r refl
+      (R.transport m z s d (some ys) (λ j t. h.copied j omega t) r)
+      (λ j away. h.outside j (λ u w. away omega w))
+
+  scan : (x y : A.State) → Rep m d x → Rep m s y → ¬ (get m s ≡ 0) → ¬ (get m d ≡ 0) →
+      (z : Arena) (v : ℕ) → S.Scanned d s m 1 0 z v → Joined d s m x y z v
+  scan none _ l r a b z v h = absurd (b l)
+  scan (some xs) none l r a b z v h = absurd (a r)
+  scan (some xs) (some ys) l r a b z v h = live d s m z v sep xs ys l r h
+
+  pub correct : (x y : A.State) → Rep m d x → Rep m s y →
+      (z : Arena) (v : ℕ) → Merged d s m z v → Joined d s m x y z v
+  correct x y l r _ _ (dead e) = idle x y l r e
+  correct x y l r _ _ (copied {z} {v} a b h) = revive x y l r a b z v h
+  correct x y l r _ _ (swept {z} {v} a b h) = scan x y l r a b z v h

@@ -1,0 +1,134 @@
+-- Thread the byte-level representation through the entire optimization
+-- trial, retaining the original search result in the final block.
+use Mixer.Stage as S
+use Mixer.StageChain as H
+use Mixer.StageTrace as D
+use Mixer.Search as Search
+use Mixer.SearchSpec as Q
+use Mixer.SearchCompile as SC
+use Mixer.SearchRead as SR
+use Mixer.RewriteCode as C
+use Mixer.RewriteData as Data
+use Mixer.RewriteRead as Read
+use Mixer.Rewrite as W
+use Mixer.Phases as P
+from Mixer.Phases use Facts, start
+from Mixer.RewriteRun use Call, Chain, arena
+from Mixer.SearchCode use finish
+from Mixer.SearchEqual use fst
+from Mixer.StageCode use Exact
+from Mixer.StageLink use All
+from Mixer.StageMachine use Table
+from Mixer.StageRep use Ext, bounded
+from Mixer.StageReplay use bind
+from Mixer.StageRun use Arena, InvocationProof, clear, reset, invocation
+from Mixer.Summary use Expr, Plan
+from Mixer.TransferData use vector
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Function
+from native.List use length
+from std.Bool use Bool, cond
+from std.List use List, []
+from std.Option use Option, some, none
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev pub facts : Q.Result → Facts
+facts none = []
+facts (some (_, f)) = f
+
+project : (r : Q.Result) → S.run (fst S.arg) (Search.encode 0 r) ≡ vector (facts r)
+project none = refl
+project (some (_, _)) = refl
+
+abbrev pub answer : Plan → ℕ → Q.Result
+answer p k = Q.seek p k (start p)
+
+abbrev Check : List Function → (t : Table) (m : Arena) (a b : ℕ) → Call t m a b → Type 1
+Check fs t m a b = InvocationProof fs t m 96 0 a b
+
+mod _ (fs : List Function) (t : Table) (p : Plan) (k : ℕ) (r : Chain t p k) where
+  pub record Proof : Type 1 where
+    pub bootstrap : Check fs t (arena r.input) 23 23 r.boot
+    pub switch : D.write r.boot.next.bytes 1 0 ≡ some (clear r.boot.next).bytes
+    pub generate : Check fs t (clear r.boot.next) r.boot.root r.input.lang r.compiler
+    pub search : Check fs t r.compiler.next r.input.code r.input.clock r.search
+    pub extract : Check fs t r.search.next r.input.project r.search.root r.facts
+    pub specialize : Check fs t r.facts.next r.compiler.root r.facts.root r.program
+    pub execute : Check fs t r.program.next r.program.root r.input.data-root r.rewrite
+    pub generator : D.Holds r.input.image.mem r.boot.next.bytes r.boot.root S.generator
+    pub compiler : D.Holds r.input.image.mem r.compiler.next.bytes r.compiler.root (S.compiler C.language)
+    pub program : D.Holds r.input.image.mem r.program.next.bytes r.program.root (C.program (facts (answer p k)))
+    pub found : D.Holds r.input.image.mem r.rewrite.next.bytes r.search.root (Search.encode 0 (answer p k))
+    pub result : D.Holds r.input.image.mem r.rewrite.next.bytes r.rewrite.root (W.expected p (facts (answer p k)))
+
+  pub prove : Exact t → All fs t → Proof
+  prove exact all =
+      let x = r.input in
+      let g = H.start t exact 96 (arena x) 23 x.image.base x.mixie x.mode r.boot in
+      let go = H.apply t exact {origin = x.image.mem} 96 in
+      let c = go (clear r.boot.next) g.view r.boot.root x.lang S.generator C.language (S.compiler C.language)
+          g.tree (g.old _ _ x.language) (S.third C.language) r.compiler in
+      let old : Ext x.image.mem c.view.mem = λ i a z. c.old i a (g.old i a z) in
+      let a = answer p k in
+      let f = facts a in
+      let s = go r.compiler.next c.view x.code x.clock (SC.generate p (start p)) (finish k)
+          (Search.encode 0 a) (old _ _ x.search) (old _ _ x.budget) (SC.executes p (start p) k) r.search in
+      let v = go r.search.next s.view x.project r.search.root (fst S.arg) (Search.encode 0 a)
+          (vector f) (s.old _ _ (old _ _ x.first)) s.tree (project a) r.facts in
+      let e = go r.facts.next v.view r.compiler.root r.facts.root (S.compiler C.language) (vector f)
+          (C.program f) (v.old _ _ (s.old _ _ c.tree)) v.tree
+          (S.second C.language (vector f) ∙ C.mixed f) r.program in
+      let src = e.old _ _ (v.old _ _ (s.old _ _ (old _ _ x.syntax))) in
+      let w = go r.program.next e.view r.program.root x.data-root (C.program f) (Data.rows p.updates)
+          (W.expected p f) e.tree src (W.rows f p.updates) r.rewrite in
+      let saved = w.old _ _ (e.old _ _ (v.old _ _ s.tree)) in
+      let verify = λ (m : Arena). invocation fs t exact all m 96 0 in
+      let lang = bounded x.language in
+      let code = bounded x.search in
+      let clock = bounded x.budget in
+      let proj = bounded x.first in
+      let datum = bounded x.syntax in
+      record {
+        bootstrap = verify (arena x) 23 23 omega omega omega r.boot;
+        switch = reset r.boot.next;
+        generate = verify (clear r.boot.next) r.boot.root x.lang omega r.boot.size omega r.compiler;
+        search = verify r.compiler.next x.code x.clock omega omega omega r.search;
+        extract = verify r.search.next x.project r.search.root omega omega r.search.size r.facts;
+        specialize = verify r.facts.next r.compiler.root r.facts.root omega r.compiler.size r.facts.size r.program;
+        execute = verify r.program.next r.program.root x.data-root omega r.program.size omega r.rewrite;
+        generator = g.generator; compiler = H.readback c; program = H.readback e;
+        found = (w.view.mem, (w.view.pool, (w.view.ok, (w.view.at, saved))));
+        result = H.readback w }
+
+-- Both observations use the *same* final byte block. On exhaustion
+-- projection yields the empty vector, and the rewrite is ignored.
+abbrev pub Observation : Type 0
+Observation = Q.Result × (List Expr × Bool)
+
+abbrev pub observe : {t : Table} (p : Plan) (k : ℕ) → Chain t p k → Option Observation
+observe p k r =
+    let bs = r.rewrite.next.bytes in
+    bind (SR.read (length p.updates) k bs r.search.root) λ s.
+    bind (Read.observe p r.input.image.mem.pool bs r.rewrite.root) λ v. some (s, v)
+
+abbrev pub decide : Observation → Option ℕ
+decide (none, _) = none
+decide (some (i, _), (_, b)) = cond b (some i) none
+
+abbrev pub expected : Plan → Q.Result → Observation
+expected p a = (a, ((P.rewrite p (facts a)).updates, P.improves p (facts a)))
+
+gate : (p : Plan) (a : Q.Result) → decide (expected p a) ≡ Q.accept p a
+gate p none = refl
+gate p (some _) = refl
+
+mod _ (fs : List Function) (t : Table) (p : Plan) (k : ℕ) (r : Chain t p k) where
+  pub observed : Proof fs t p k r → observe p k r ≡ some (expected p (answer p k))
+  observed h =
+      let m = r.input.image.mem in
+      rw (SR.decoded {m = m} p (start p) k h.found,
+          Read.decoded {m = m} p (facts (answer p k)) h.result) refl
+
+  pub decision : Proof fs t p k r
+      → bind (observe p k r) (λ v. some (decide v)) ≡ some (P.analyze p k)
+  decision h = rw (observed h) (ap some (gate p (answer p k) ∙ Q.agrees p k (start p)))

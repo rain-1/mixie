@@ -1,0 +1,72 @@
+-- Proof-relevant results. A single annotated tree erases to both MIR
+-- executions. Only fallthrough carries facts to the next instruction.
+from Mixer.AIState use State, Valid, Le
+from Mixer.Effects use T
+from RattleDenotation.Denotation use Flow, normally, returning, exiting, and_then, run_body
+from RattleDenotation.Expressions use Locals
+from RattleDenotation.Context use Context
+from RattleLanguage.Syntax use Body, Ty
+from RattleLanguage.Value use Value
+from RattleTrees.Node use fault
+from RattleTrees.Tree use node, pure, ◌>>=◌
+from RattleTrees.Proofs.Tree use bind_assoc, pure-bind, fault-bind
+from std.List use List
+from std.Path use ap, fun_ext, sym, ◌∙◌, ◌≡◌
+
+pub data Exit (s : State) : Type 0 where
+  next : (l : Locals) → Valid s l → Exit s
+  stop : Locals → Exit s
+  done : Value → Exit s
+
+abbrev pub erase : {s : State} → Exit s → T Flow
+erase (next l _) = pure (normally l)
+erase (stop l) = pure (exiting 1 l)
+erase (done v) = pure (returning v)
+
+pub record Both (s : State) (x y : T Flow) : Type 0 where
+  pub tree : T (Exit s)
+  pub src : (tree >>= erase) ≡ x
+  pub dst : (tree >>= erase) ≡ y
+
+abbrev pub Law : State → State → Body → Body → Type 0
+Law a b p q = (c : Context) (ts : List Ty) (l : Locals) → Valid a l →
+    Both b (run_body c ts p l) (run_body c ts q l)
+
+mod _ {s : State} where
+  pub one : (z : Exit s) → Both s (erase z) (erase z)
+  one z = record { tree = pure z; src = pure-bind z erase; dst = pure-bind z erase }
+
+  pub bad : Both s (node fault) (node fault)
+  bad = record { tree = node fault; src = fault-bind erase; dst = fault-bind erase }
+
+  pub along : {x y u v : T Flow} → x ≡ u → y ≡ v → Both s x y → Both s u v
+  along a b t = record { tree = t.tree; src = t.src ∙ a; dst = t.dst ∙ b }
+
+  pub through : {A : Type 0} (t : T A) (f g : A → T Flow) → ((a : A) → Both s (f a) (g a)) →
+      Both s (t >>= f) (t >>= g)
+  through t f g h = record {
+    tree = t >>= λ a. (h a).tree;
+    src = bind_assoc t _ erase ∙ ap (λ k. t >>= k) (fun_ext λ a. (h a).src);
+    dst = bind_assoc t _ erase ∙ ap (λ k. t >>= k) (fun_ext λ a. (h a).dst) }
+
+mod _ {s u : State} {x y : T Flow} where
+  pub then : Both s x y → (f g : Locals → T Flow) →
+      ((l : Locals) → Valid s l → Both u (f l) (g l)) →
+      Both u (x >>= and_then f) (y >>= and_then g)
+  then h f g k = along
+      (sym (bind_assoc h.tree erase (and_then f)) ∙ ap (λ t. t >>= and_then f) h.src)
+      (sym (bind_assoc h.tree erase (and_then g)) ∙ ap (λ t. t >>= and_then g) h.dst)
+      (through h.tree _ _ part)
+    where
+      part : (z : Exit s) → Both u (erase z >>= and_then f) (erase z >>= and_then g)
+      part (next l v) = simp pure-bind (k l v)
+      part (stop l) = simp pure-bind (one (stop l))
+      part (done v) = simp pure-bind (one (done v))
+
+  pub widen : Le s u → Both s x y → Both u x y
+  widen sub h = along h.src h.dst (through h.tree erase erase part)
+    where
+      part : (z : Exit s) → Both u (erase z) (erase z)
+      part (next l v) = one (next l (sub l v))
+      part (stop l) = one (stop l)
+      part (done v) = one (done v)

@@ -1,0 +1,10 @@
+def main(x, y):
+    k = 7
+    while x != 0:
+        if k == 7:
+            y = y + 1
+        else:
+            y = y + 10
+        x = x - 1
+        k = 8
+    return y

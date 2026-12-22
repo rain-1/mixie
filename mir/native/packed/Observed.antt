@@ -1,0 +1,33 @@
+-- One claim about the exact file and the high-level interpreter.
+from Build.Checked use image
+from Build.EndToEnd use locals
+from Build.Exit use normal_exit
+from Build.Launch use source
+from Build.Trace use result, input, program, meaning, root-id, last
+from Mixer.Stage use interpret
+from Mixer.StageMachine use left
+from Mixer.StageRep use Rep
+from Prim.Native.Nat use ℕ
+from Rattle.link.specs.Loading use file_of
+from Rattle.linux.specs.Executable use IsHost, IsStart, Process, linux_with, outside, snapshot
+from Rattle.linux.specs.Settings use launched
+from RattleBehavior.Behavior use HangingCalls, exited
+from X86.Isa use x86Isa
+from X86User.Linux.Execve.Loaded use Launch, Launch-valid
+from X86User.Linux.Host use Host
+from X86User.Linux.Mm.Allocator use Allocator
+from X86User.Machine.Properties use Reachable
+from std.Bool use true
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub observed : (h : Host) (l : Launch) (hang : HangingCalls) (start : Process)
+    → Launch-valid l ≡ true
+    → IsHost (launched l locals source) h l
+    → IsStart h hang (file_of image) l start
+    → (alloc : Allocator) (now : Process)
+    → Reachable x86Isa h.config (linux_with alloc) (outside hang) start now
+    → (n : ℕ) → (snapshot now).status ≡ exited n →
+    Rep result.0 result.1.0 (interpret program input input) × (n ≡ left (result.0.ram result.1.0))
+observed h l hang start valid host first alloc now reached n eq =
+    (meaning, normal_exit h l hang start valid host first alloc now reached n eq
+      ∙ ap left (sym (ap result.0.ram root-id ∙ last)))

@@ -1,0 +1,105 @@
+-- An aligned writable block, 65536 little-endian u64 words. Prove the
+-- read and update laws for RattleMemory's actual operations.
+from Mixer.StageMachine use Mem, store
+from Mixer.StageNumbers use small
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
+from RattleLanguage.Bytes use
+    Bytes, digits, from_offset, in_range, is_inside, overwrite, range, read_number
+from RattleLanguage.Target use little_endian
+from RattleLanguage.Value use Pointer, no_provenance, uninit
+from RattleMemory.Memory use Memory, load_bytes, new_block, pages, pointer_into, store_bytes
+from RattleMemory.Result use done
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, ◌≡◌
+
+abbrev pub address : ℕ → ℕ
+address i = 65536 + i * 8
+
+abbrev pub ptr : ℕ → Pointer
+ptr i = pointer_into 0 (address i)
+
+abbrev pub block : Bytes → Memory
+block bs = [ new_block pages (range 65536 524288) bs ]
+
+abbrev pub encode : ℕ → Bytes
+encode x = digits x no_provenance
+
+abbrev pub At : Mem → Bytes → Type 0
+At m bs = (i j : ℕ) → small i → j < 8 → bs (address i + j) ≡ encode (m.ram i) j
+
+abbrev pub contents : Mem → Bytes
+contents m i = encode (m.ram ((i - 65536) / 8)) ((i - 65536) % 8)
+
+pub initial : (m : Mem) → At m (contents m)
+initial m i j a b = rw (word i j b, offset i j b) refl
+  where
+    word : (i j : ℕ) → j < 8 → (address i + j - 65536) / 8 ≡ i
+    word i j h = omega
+    offset : (i j : ℕ) → j < 8 → (address i + j - 65536) % 8 ≡ j
+    offset i j h = omega
+
+aligned : (i : ℕ) → eqb (address i % 8) 0 ≡ true
+aligned i = grind_qf
+inside : (i : ℕ) → small i → is_inside (range (address i) 8) (range 65536 524288) ≡ true
+inside i h = grind_qf
+
+abbrev pub slice : Bytes → ℕ → Bytes
+slice bs i = overwrite (range 0 8) (from_offset (address i) bs) (λ _. uninit)
+
+abbrev pub update : Bytes → ℕ → ℕ → Bytes
+update bs i x = overwrite (range (address i) 8) (encode x) bs
+
+pub load : (bs : Bytes) (i : ℕ) → small i
+    → load_bytes (block bs) (ptr i) 8 8 ≡ done (slice bs i)
+load bs i h = rw (aligned i, inside i h) refl
+
+pub write : (bs : Bytes) (i x : ℕ) → small i
+    → store_bytes (block bs) (ptr i) 8 8 (encode x) ≡ done (block (update bs i x))
+write bs i x h = rw (aligned i, inside i h) refl
+
+covers : (i j k : ℕ) → k < 8 → in_range (range (address i) 8) (address j + k) ≡ eqb i j
+covers i j k h = grind_qf
+
+pub change : (m : Mem) (bs : Bytes) (i x : ℕ) → At m bs → At (store m i x) (update bs i x)
+change m bs i x at j k a b = rw (covers i j k b) (split (eqb i j) refl)
+  where
+    offset : eqb i j ≡ true → address j + k - address i ≡ k
+    offset h = grind_qf
+    split : (flag : Bool) → eqb i j ≡ flag
+        → elim flag [ true ↦ encode x (address j + k - address i) | false ↦ bs (address j + k) ]
+          ≡ encode (cond flag x (m.ram j)) k
+    split true h = ap (encode x) (offset h)
+    split false _ = at j k a b
+
+abbrev pub Word : ℕ → Type 0
+Word x = x < 18446744073709551616
+
+abbrev pub Words : Mem → Type 0
+Words m = (i : ℕ) → small i → Word (m.ram i)
+
+pub updated : (m : Mem) (i x : ℕ) → Words m → Word x → Words (store m i x)
+updated m i x ok sz j h = choose (eqb i j)
+  where
+    choose : (b : Bool) → Word (cond b x (m.ram j))
+    choose true = sz
+    choose false = ok j h
+
+pub roundtrip : (x : ℕ) → Word x → read_number little_endian 8 (encode x) ≡ some x
+roundtrip x h = ap some (digits-ok x h)
+  where
+    digits-ok : (x : ℕ) → Word x →
+        x % 256 + 256 * ((x / 256) % 256 + 256 * ((x / 256 / 256) % 256 +
+        256 * ((x / 256 / 256 / 256) % 256 + 256 * ((x / 256 / 256 / 256 / 256) % 256 +
+        256 * ((x / 256 / 256 / 256 / 256 / 256) % 256 + 256 * ((x / 256 / 256 / 256 / 256 / 256 / 256) % 256 +
+        256 * ((x / 256 / 256 / 256 / 256 / 256 / 256 / 256) % 256 + 256 * 0))))))) ≡ x
+    digits-ok x h = omega
+
+pub decoded : (m : Mem) (bs : Bytes) (i : ℕ) → Words m → At m bs → small i →
+    read_number little_endian 8 (slice bs i) ≡ some (m.ram i)
+decoded m bs i ok at h =
+    rw (at i 0 h omega, at i 1 h omega, at i 2 h omega, at i 3 h omega,
+        at i 4 h omega, at i 5 h omega, at i 6 h omega, at i 7 h omega)
+      (roundtrip (m.ram i) (ok i h))

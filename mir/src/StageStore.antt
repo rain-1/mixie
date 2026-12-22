@@ -1,0 +1,91 @@
+use Mixer.Stage as S
+use Mixer.StageCode as C
+from Mixer.StageMachine use Calls, Mem, Post, link, low, pack, put, ret, store, wide, wp
+from Mixer.StageRep use Ext, Live, live, Rep, Row, extend
+use Mixer.StageNumbers as N
+from Mixer.StageNumbers use fits, small
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from native.Bool use leb, leb-eq-false_iff
+from std.Bool use Bool, cond, false, true
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+abbrev pub Base : Mem → Type 0
+Base m = Rep m 8 S.arg
+
+-- The stronger relation for calls which preserve every environment slot.
+pub record Frozen (m n : Mem) : Type 0 where
+  pub old : Ext m n
+  pub slots : (i : ℕ) → 0 < i → i < 8 → m.ram i ≡ n.ram i
+
+pub still : (m : Mem) → Frozen m m
+still m = record { old = λ _ _ p. p; slots = λ _ _ _. refl }
+
+pub join : {m n o : Mem} → Frozen m n → Frozen n o → Frozen m o
+join p q = record { old = λ h t a. q.old h t (p.old h t a);
+  slots = λ i a b. p.slots i a b ∙ q.slots i a b }
+
+abbrev pub Next : Mem → S.Tree → Post → Type 0
+Next m t k = (n : Mem) (v : ℕ) → Frozen m n → Rep n v t → k n v
+
+abbrev pub fresh : Mem → ℕ → Mem
+fresh m w = store (store m (m.ram 0) w) 0 (m.ram 0 + 1)
+
+before : (i h : ℕ) → 8 < i → h < 8 → h < i
+before i h x y = omega
+
+pub cursor : {m : Mem} → Base m → 8 < m.ram 0
+cursor b = (live b).1.1
+
+pub growing : (m : Mem) (w : ℕ) → Base m → Frozen m (fresh m w)
+growing m w b = record { old = λ h t a. extend (record { pool = refl; keep = keep }) a; slots = slots }
+  where
+    incr : (i h : ℕ) → h < i → h < i + 1
+    incr i h p = omega
+    pos : (h : ℕ) → 7 < h → 0 < h
+    pos h a = omega
+    keep : (h : ℕ) → Live m h → Live (fresh m w) h × (m.ram h ≡ (fresh m w).ram h)
+    keep h (a, (x, p)) =
+        rw (N.other 0 h (pos h a), N.diff (m.ram 0) h p)
+          ((a, (x, incr (m.ram 0) h p)), refl)
+    slots : (i : ℕ) → 0 < i → i < 8 → m.ram i ≡ (fresh m w).ram i
+    slots i x y = rw (N.other 0 i x, N.diff (m.ram 0) i (before (m.ram 0) i (cursor b) y)) refl
+
+pub placed : (m : Mem) (d a b : ℕ) → Base m → small (m.ram 0)
+    → fits d → small a → small b → Row (fresh m (pack d (link a b))) (m.ram 0) d a b
+placed m d a b root limit size lo hi = record {
+    live = (large (m.ram 0) (cursor root), (limit, step (m.ram 0)));
+    size = size; lo = lo; hi = hi;
+    word = rw (N.other 0 (m.ram 0) (positive (m.ram 0) (cursor root)), N.reflex (m.ram 0)) refl }
+  where
+    step : (i : ℕ) → i < i + 1
+    step i = omega
+    large : (i : ℕ) → 8 < i → 7 < i
+    large i p = omega
+    positive : (i : ℕ) → 8 < i → 0 < i
+    positive i p = omega
+
+abbrev pub Allocation : Calls → Type 1
+Allocation c = (m : Mem) (d a b : ℕ) (k : Post)
+    → Base m → fits d → small a → small b
+    → ((n : Mem) (h : ℕ) → Frozen m n → Row n h d a b → k n h)
+    → c 5 d (link a b) m k
+
+pub allocate : (c : Calls) (m : Mem) (d a b : ℕ) (k : Post)
+    → Base m → fits d → small a → small b
+    → ((n : Mem) (h : ℕ) → Frozen m n → Row n h d a b → k n h)
+    → wp c (C.alloc d (link a b)) m k
+allocate c m d a b k root size lo hi cont = split (leb 65536 (m.ram 0)) refl
+  where
+    w : ℕ
+    w = pack d (link a b)
+    impossible : 65537 < 65537 → ⊥
+    impossible h = omega
+    split : (flag : Bool) → leb 65536 (m.ram 0) ≡ flag
+        → wp c (cond (C.yes flag) (put 0 65537 (ret 8))
+          (put (low (m.ram 0)) w
+            (put 0 (wide (m.ram 0 + 1)) (ret (C.back (m.ram 0)))))) m k
+    split true _ = λ h. absurd (impossible (h refl))
+    split false p =
+        let h = (leb-eq-false_iff 65536 (m.ram 0)).0 p in
+        rw (N.mask (m.ram 0) h, N.undo (m.ram 0) h, N.plus (m.ram 0) h)
+          (λ _ _. cont (fresh m w) (m.ram 0) (growing m w root) (placed m d a b root h size lo hi))

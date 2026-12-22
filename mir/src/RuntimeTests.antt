@@ -1,0 +1,102 @@
+from Mixer.Closure use Normal, type-name
+from Mixer.Packed use Image, address
+from Mixer.Registry use key
+from Mixer.Resume use observe
+from Mixer.RuntimeImage use heap, pickThree, pickTwo
+from Prim.Native.Nat use ℕ, ◌+◌
+from native.Bool use eqb
+from std.Bool use cond
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+abbrev get : ℕ → ℕ
+get i = elim (heap i) [ some w ↦ w | _ ↦ 0 ]
+
+abbrev changed : ℕ → Option ℕ → Image
+changed i v p = cond (eqb i p) v (heap p)
+
+abbrev rerun : ℕ → Option ℕ → Option Normal
+rerun i v = observe 2800 128 (changed i v) pickTwo
+
+abbrev definition : ℕ
+definition = address (get (key 0 10))
+
+abbrev declaration : ℕ
+declaration = address (get (key 1 3))
+
+abbrev text : ℕ
+text = address (get (address pickTwo + 24))
+
+abbrev argument : ℕ
+argument = address (get (address pickTwo + 40))
+
+abbrev pub two : Option Normal
+two = observe 2800 128 heap pickTwo
+
+abbrev pub three : Option Normal
+three = observe 2800 128 heap pickThree
+
+pub even : two ≡ some (type-name 12884901888)
+even = refl
+
+pub odd : three ≡ some (type-name 25769803776)
+odd = refl
+
+pub no-capture : rerun (address pickTwo + 40) none ≡ none
+no-capture = refl
+
+pub bad-mask : rerun (address pickTwo + 8) (some 0) ≡ none
+bad-mask = refl
+
+pub extra-mask-bit : rerun (address pickTwo + 8) (some 3) ≡ none
+extra-mask-bit = refl
+
+pub extra-slot : rerun (address pickTwo + 16) (some 4) ≡ none
+extra-slot = refl
+
+pub pending-levels : rerun (address pickTwo + 32) (some 2049) ≡ none
+pending-levels = refl
+
+pub no-type : rerun (definition + 24) none ≡ none
+no-type = refl
+
+pub missing-global : rerun (key 0 8) none ≡ none
+missing-global = refl
+
+pub native-global : rerun (key 3 10) (some 7) ≡ none
+native-global = refl
+
+pub no-body : rerun (definition + 32) (some 0) ≡ none
+no-body = refl
+
+pub sealed : rerun (definition + 40) (some 23) ≡ none
+sealed = refl
+
+pub level-arity : rerun (definition + 8) (some 1) ≡ none
+level-arity = refl
+
+-- Replace the closed body by #0. The containing closure does bind #0.
+pub capture-leak : rerun (definition + 32) (some 2049) ≡ none
+capture-leak = refl
+
+-- Redirect the global's body to its own DEF node.
+pub cycle : observe 48 128 (changed (definition + 32) (some (get (text + 24)))) pickTwo ≡ none
+cycle = refl
+
+pub missing-data : rerun (key 1 6) none ≡ none
+missing-data = refl
+
+pub wrong-arity : rerun (argument + 16) (some 0) ≡ none
+wrong-arity = refl
+
+pub wrong-sort : rerun (argument + 8) (some 12884901890) ≡ none
+wrong-sort = refl
+
+pub non-plain : rerun (declaration + 64) (some 4) ≡ none
+non-plain = refl
+
+pub limited : observe 60 128 heap pickThree ≡ none
+limited = refl
+
+pub no-room : observe 2800 8 heap pickThree ≡ none
+no-room = refl

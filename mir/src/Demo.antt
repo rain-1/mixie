@@ -1,0 +1,56 @@
+from Mixer.Emit use source
+from Mixer.Pass use Val, bit
+from Mixer.Projections use compile, compiler, generated, generator, stage
+from Mixer.Run use run
+from Mixer.Self use self
+from Mixer.Tables use build, code, tab
+from RattleLanguage.Syntax use Body
+from std.Bool use Bool, false, true
+
+-- Static opcode 0 means return true. Opcode 1 negates its dynamic input.
+-- Columns are indexed by opcode, rows by dynamic input.
+abbrev pub example : Val (code bit bit bit)
+example = ((true, true), (true, false))
+
+pub original : Body
+original = source bit bit bit example λ x. x
+
+pub direct : Body
+direct = stage bit bit bit example true λ x. x
+
+pub low : Body
+low = compiler bit bit bit example λ t. t.0
+
+pub high : Body
+high = compiler bit bit bit example λ t. t.1
+
+pub compiler-result : Val (tab bit bit)
+compiler-result = run bit (tab bit bit) (compiler bit bit bit example) true
+
+pub generator-component : Body
+generator-component = generator bit bit bit λ t. t.0.0
+
+pub generated-high : Body
+generated-high = generated bit bit bit example λ t. t.1
+
+pub final-body : Body
+final-body = compile bit bit bit example true λ x. x
+
+pub answer : Bool
+answer = run bit bit (compile bit bit bit example true) true
+
+-- Execute every 1+1 bit interpreter through the same compiler generator.
+pub sweep : Val (tab (code bit bit bit) (tab bit (tab bit bit)))
+sweep =
+    build (code bit bit bit) (tab bit (tab bit bit))
+      λ p. build bit (tab bit bit) λ a. build bit bit λ x. run bit bit (compile bit bit bit p a) x
+
+pub self-high : Body
+self-high = self bit bit bit example λ t. t.1
+
+-- Execute M with its own code for all interpreters and both opcodes.
+-- Each returned pair is the full code of a one-argument program.
+pub self-sweep : Val (tab (code bit bit bit) (tab bit (tab bit bit)))
+self-sweep =
+    build (code bit bit bit) (tab bit (tab bit bit))
+      λ p. build bit (tab bit bit) λ a. run bit (tab bit bit) (self bit bit bit p) a

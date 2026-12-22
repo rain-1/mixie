@@ -1,0 +1,73 @@
+-- Lift the per-body self-application theorem to an entire recursive
+-- function table. The output list is supplied independently by the
+-- consumer of the normal-form printer, not assumed to be accurate.
+from Mixer.Effects use blank
+from Mixer.Program use version
+from Mixer.Stage use Tree, run
+from Mixer.StageWords use Supported, decode, encode, exact, generated, ok, produce
+from Mixer.Words use Code, Same, branch, certify, end, leave, make, op, outcomes, source, while
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Body, Function
+from std.Bool use Bool, and-eq-true_iff, true, ◌&&◌
+from std.List use List, [], map, ◌∷◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Module : Type 0
+Module = List (ℕ × Code)
+
+abbrev pub check : Code → Bool
+check end = true
+check leave = true
+check (op n _ _ _ _ k) = ok n && check k
+check (branch n _ _ x y k) = ok n && (check x && (check y && check k))
+check (while n _ _ x k) = ok n && (check x && check k)
+
+abbrev both : {x y : Bool} → (x && y) ≡ true → (x ≡ true) × (y ≡ true)
+both {x} {y} = (and-eq-true_iff x y).0
+
+pub valid : (p : Code) → check p ≡ true → Supported p
+valid end _ = tt
+valid leave _ = tt
+valid (op n d a b f k) h = ((both h).0, valid k (both h).1)
+valid (branch n a b x y k) h =
+    let r = both (both h).1 in
+    ((both h).0, (valid x r.0, (valid y (both r.1).0, valid k (both r.1).1)))
+valid (while n a b x k) h =
+    let r = both (both h).1 in ((both h).0, (valid x r.0, valid k r.1))
+
+abbrev pub accepts : Module → Bool
+accepts [] = true
+accepts ((_, p) ∷ ps) = check p && accepts ps
+
+abbrev pub original : Module → List Function
+original = map (λ a. source a.0 a.1)
+
+abbrev pub compiled : Module → List Function
+compiled = map (λ a. make a.0 (produce a.1))
+
+pub agreement : (ps : Module) → accepts ps ≡ true
+    → compiled ps ≡ map (version blank) (original ps)
+agreement [] _ = refl
+agreement ((n, p) ∷ ps) h =
+    λ i. make n (exact p (valid p (both h).0) i) ∷ agreement ps (both h).1 i
+
+pub checked : (ps : Module) (fs : List Function)
+    → accepts ps ≡ true → compiled ps ≡ fs → Same (original ps) fs
+checked ps fs h proof =
+    outcomes (original ps) fs (certify (original ps) fs (sym (agreement ps h) ∙ proof))
+
+pub correct : (ps : Module) → accepts ps ≡ true → Same (original ps) (compiled ps)
+correct ps h = checked ps (compiled ps) h refl
+
+abbrev pub bodies : Module → List Body
+bodies ps = map (λ f. f.body) (compiled ps)
+
+-- A stored compiler is first-order code. Running it reads no source
+-- interpreter or self-application term. Its provenance proof links the
+-- produced module back to the same semantic theorem.
+abbrev pub load : Tree → Module → List Function
+load c = map (λ a. make a.0 (decode (run c (encode a.1))))
+
+pub saved : (c : Tree) → c ≡ generated → (ps : Module) → accepts ps ≡ true
+    → Same (original ps) (load c ps)
+saved c h ps ok = checked ps (load c ps) ok (λ i. load (sym h i) ps)

@@ -1,0 +1,151 @@
+mod SoloSafe (p : RattleDenotation.Program.Program) (answer : RattleLanguage.Value.Value)
+    (post : RattleMemory.Memory.Memory → Type 0) where
+-- Single-thread invariant shared by the packed native harness and the
+-- inspector. A successful return must also satisfy the memory postcondition.
+from Mixer.Solo use Seen, world, perform-one
+from Prim.Native.Nat use ℕ, suc, zero
+from RattleDenotation.Operations use abort, end_of_scope, for_frame, for_scope, for_tables,
+    on_world, reserve, spawn, system_call, RequestAnswer, plain
+from RattleDenotation.Program use enter
+use RattleLanguage.MemoryOp as Op
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use AbortKind, stack_overflow
+from RattleLanguage.Value use Value
+from RattleMachine.History use History
+use RattleMachine.Machine as M
+use RattleMachine.Thread as T
+from RattleMachine.Thread use Caller, Computation, Thread, at_node
+from RattleMachine.World use World, RequestChoice, perform, refusals
+from RattleMemory.Memory use Memory, MemoryChoice, perform_memory
+from RattleMemory.Result use done
+from RattleMemory.ThreadLocals use cleanup
+from RattleTrees.Node use choose, Choice, fault, op, ret
+from RattleTrees.Tree use root
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, none-ne-some, some, some-injective
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Clean : Memory → Type 0
+Clean m = (id index : ℕ) → bind (get_elem? m id) (cleanup 0 index) ≡ none
+
+abbrev pub Good : ℕ → World → Thread → Type 0
+Good zero _ _ = ⊥
+Good (suc _) w (at_node (ret v) []) = (v ≡ answer) × Clean w.memory × post w.memory
+Good (suc n) w (at_node (ret v) (k ∷ ks)) = Good n w (at_node (root (k v)) ks)
+Good (suc n) w (at_node (op (inr i) k) ks) = Good n w (at_node (root (enter p i)) (k ∷ ks))
+Good (suc n) w (at_node (op (inl (reserve for_frame)) k) ks) = Good n w (at_node (root (k tt)) ks)
+Good (suc n) w (at_node (op (inl (on_world r)) k) ks) =
+    (M.runs_out (at_node (op (inl (on_world r)) k) ks) ≡ none) ×
+    ((c : RequestChoice r) → (v : RequestAnswer r) × (u : World) ×
+      (perform p.declarations.target 0 r c w ≡ done (v, u)) × (u.sleepers ≡ []) ×
+        Good n u (at_node (root (k v)) ks))
+Good (suc n) w (at_node (choose a k) ks) = (x : Choice a) → Good n w (at_node (root (k x)) ks)
+Good (suc _) _ _ = ⊥
+
+abbrev pub Ready : World → Thread → Type 0
+Ready w t = (n : ℕ) × Good n w t
+
+abbrev pub Allowed : M.Outcome → Type 0
+Allowed a = (a ≡ M.returned answer) ⊎ (a ≡ M.aborted stack_overflow)
+
+abbrev pub Safe : M.State → Type 0
+Safe (M.running ts w) = (t : Thread) × (ts ≡ [ t ]) × Ready w t × (w.sleepers ≡ [])
+Safe (M.halted a _) = Allowed a
+
+progress : {w : World} {t u : Thread} → T.ThreadStep p t u → (n : ℕ) → Good n w t → Ready w u
+progress _ zero bad = absurd bad
+progress (T.chooses _ _ _ x) (suc n) h = (n, h x)
+progress (T.reserves for_frame _ _) (suc n) h = (n, h)
+progress (T.reserves (for_scope _) _ _) (suc _) bad = absurd bad
+progress (T.reserves for_tables _ _) (suc _) bad = absurd bad
+progress (T.reserves end_of_scope _ _) (suc _) bad = absurd bad
+progress (T.calls _ _ _) (suc n) h = (n, h)
+progress (T.returns _ _ _) (suc n) h = (n, h)
+
+halt : {w : World} (t : Thread) (o : M.Outcome) (n : ℕ) → Good (suc n) w t → M.ending 0 t ≡ some o → Allowed o
+halt (at_node (ret v) []) o _ eq h =
+    inl (sym (some-injective _ _ h) ∙ ap M.returned eq.0)
+halt (at_node (ret _) (_ ∷ _)) o _ _ h = absurd (none-ne-some o h)
+halt (at_node (op (inr _) _) _) o _ _ h = absurd (none-ne-some o h)
+halt (at_node (op (inl (reserve _)) _) _) o _ _ h = absurd (none-ne-some o h)
+halt (at_node (op (inl (abort _)) _) _) _ _ bad _ = absurd bad
+halt (at_node (op (inl (on_world _)) _) _) o _ _ h = absurd (none-ne-some o h)
+halt (at_node (op (inl (spawn _ _)) _) _) _ _ bad _ = absurd bad
+halt (at_node (op (inl (system_call _ _)) _) _) _ _ bad _ = absurd bad
+halt (at_node fault _) _ _ bad _ = absurd bad
+halt (at_node (choose _ _) _) o _ _ h = absurd (none-ne-some o h)
+
+denied : {w : World} (t : Thread) (a : AbortKind) (n : ℕ) → Good (suc n) w t
+    → M.runs_out t ≡ some a → Allowed (M.aborted a)
+denied (at_node (op (inl (reserve for_frame)) _) _) a _ _ h =
+    inr (ap M.aborted (sym (some-injective _ _ h)))
+denied (at_node (op (inl (reserve for_tables)) _) _) _ _ bad _ = absurd bad
+denied (at_node (op (inl (reserve (for_scope _))) _) _) _ _ bad _ = absurd bad
+denied (at_node (op (inl (reserve end_of_scope)) _) _) _ _ bad _ = absurd bad
+denied (at_node (op (inl (on_world _)) _) _) a _ ok h = absurd (none-ne-some a (sym ok.0 ∙ h))
+denied (at_node (op (inl (abort _)) _) _) _ _ bad _ = absurd bad
+denied (at_node (op (inl (spawn _ _)) _) _) _ _ bad _ = absurd bad
+denied (at_node (op (inl (system_call _ _)) _) _) _ _ bad _ = absurd bad
+denied (at_node (op (inr _) _) _) a _ _ h = absurd (none-ne-some a h)
+denied (at_node (ret _) _) a _ _ h = absurd (none-ne-some a h)
+denied (at_node fault _) _ _ bad _ = absurd bad
+denied (at_node (choose _ _) _) a _ _ h = absurd (none-ne-some a h)
+
+one : {ts : List Thread} {w : World} {t : Thread} {y : M.State}
+    → M.StepBy p ts w 0 t y → ts ≡ [ t ] → w.sleepers ≡ [] → (n : ℕ) → Good n w t → Safe y
+one _ _ _ zero bad = absurd bad
+one {w = w} (M.moves {after = u} move) eq empty (suc n) h =
+    (u, rw eq refl, progress {w = w} move (suc n) h, empty)
+one {w = w} (M.halts t o eq) _ _ (suc n) h = halt {w = w} t o n h eq
+one {w = w} (M.exhausts t eq) _ _ (suc n) h = denied {w = w} t _ n h eq
+one (M.cleans_up _ id o eq) _ _ (suc _) h = absurd (none-ne-some o (sym (h.1 id id) ∙ eq))
+one (M.performs r k ks c v u actual) eq _ (suc n) h =
+    let ok = h.1 c in
+    let same = sym actual ∙ ok.2 in
+    let value : v ≡ ok.0 = cc only same in
+    let after : u ≡ ok.1 = cc only same in
+    (at_node (root (k v)) ks, rw eq refl,
+      (n, rw (value, after) ok.4), ap (λ w. w.sleepers) after ∙ ok.3)
+one (M.violates _ _ _ c actual) _ _ (suc _) h =
+    let ok = (h.1 c).2 in absurd (cc only (ok, actual))
+one (M.calls_platform _ _ _ _ _ _ _ _) _ _ (suc _) bad = absurd bad
+one (M.misuses_platform _ _ _ _ _ _) _ _ (suc _) bad = absurd bad
+one (M.spawns _ _ _) _ _ (suc _) bad = absurd bad
+one (M.spawn_fails _ _ _) _ _ (suc _) bad = absurd bad
+
+step : {x y : M.State} → M.Step p x y → Safe x → Safe y
+step (M.pauses _) h = h
+step (M.wakes_up ts w id asleep) (_, _, _, clear) = absurd (cc only (asleep, clear))
+step (M.schedules ts w (suc i) t found _ _) (u, eq, _, _) =
+    absurd (none-ne-some t (sym (ap (λ xs. get_elem? xs (suc i)) eq) ∙ found))
+step (M.schedules ts w zero t found _ move) (u, eq, (n, h), empty) =
+    let same = some-injective u t (sym (ap (λ xs. get_elem? xs 0) eq) ∙ found) in
+    one move (eq ∙ ap (λ v. [ v ]) same) empty n (rw (sym same) h)
+
+pub steps : {x y : M.State} → M.Steps p x y → Safe x → Safe y
+steps (M.no_steps _) h = h
+steps (M.first_step a rest) h = steps rest (step a h)
+
+pub access : {m u : Memory} {h : History} (seen : Seen h) (o : Op.MemoryOp)
+    (c : MemoryChoice o) → ((d : MemoryChoice o) → d ≡ c) →
+    (v : Op.MemoryAnswer o) (k : Op.MemoryAnswer o → Computation) (ks : List Caller)
+    → perform_memory p.declarations.target o c m ≡ done (v, u) → refusals o v [] ≡ []
+    → M.runs_out (at_node (op (inl (on_world (plain o))) k) ks) ≡ none
+    → ((j : History) → Seen j → Ready (world u j) (at_node (root (k v)) ks))
+    → Ready (world m h) (at_node (op (inl (on_world (plain o))) k) ks)
+access {m} {u} {h} seen o c unique v k ks eq silent room next =
+    let step = perform-one p.declarations.target m u o c v h seen eq silent in
+    let a = next step.0 step.1.0 in
+    (suc a.0, (room, λ d. (v, world u step.0, rw (unique d) step.1.1, refl, a.1)))
+
+finish : (w : World) (v : Value) → Ready w (at_node (ret v) []) → (v ≡ answer) × post w.memory
+finish _ _ (zero, bad) = absurd bad
+finish _ _ (suc _, h) = (h.0, h.2)
+
+pub ready : (w : World) (v : Value) → Safe (M.running [ at_node (ret v) [] ] w) →
+    (v ≡ answer) × post w.memory
+ready w v (t, eq, h, _) =
+    let same = some-injective (at_node (ret v) []) t (ap (λ ts. get_elem? ts 0) eq) in
+    finish w v (rw same h)

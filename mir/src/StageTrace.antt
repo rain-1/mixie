@@ -1,0 +1,136 @@
+-- Execution on a Rattle block. No ghost tree, word arena or expected
+-- result appears in the operational rules. Only plain accesses are used.
+use Mixer.Stage as S
+use Mixer.StageBytes as B
+use Mixer.StageRefine as R
+from Mixer.Emit use ctx
+from Mixer.StageCode use Exact
+from Mixer.StageMachine use Code, Table, Mem, call, get, put, ret, store
+from Mixer.StageNumbers use small
+from Mixer.StageStore use Base
+from Mixer.StageRep use Rep
+from Mixer.StageMain use Mode, meaning
+from Mixer.StageFold use Flow
+from Prim.Native.Nat use ℕ, suc, ◌<◌
+from RattleLanguage.Bytes use Bytes, read_number
+use RattleLanguage.MemoryOp as Op
+from RattleLanguage.Target use little_endian
+from RattleMemory.Memory use perform_memory
+from RattleMemory.Result use done
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none, some-injective
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub fetch : Bytes → ℕ → Option ℕ
+fetch bs i = elim (perform_memory ctx.declarations.target (Op.load (B.ptr i) 8 8) tt (B.block bs)) [
+    done result ↦ read_number little_endian 8 result.0 | _ ↦ none ]
+
+abbrev pub write : Bytes → ℕ → ℕ → Option Bytes
+write bs i x =
+    elim (perform_memory ctx.declarations.target (Op.store (B.ptr i) 8 8 (B.encode x)) tt (B.block bs)) [
+      done (_, b ∷ []) ↦ some b.contents | _ ↦ none ]
+
+pub reads : (m : Mem) (bs : Bytes) (i : ℕ) → B.Words m → B.At m bs → small i
+    → fetch bs i ≡ some (m.ram i)
+reads m bs i ok at h = rw (B.load bs i h) (B.decoded m bs i ok at h)
+
+pub writes : (bs : Bytes) (i x : ℕ) → small i → write bs i x ≡ some (B.update bs i x)
+writes bs i x h = rw (B.write bs i x h) refl
+
+pub data Trace (t : Table) : ℕ → Bytes → Code → Bytes → ℕ → Type 0 where
+  finish : {n : ℕ} {m : Bytes} {x : ℕ} → Trace t n m (ret x) m x
+  load : {n i x v : ℕ} {m w : Bytes} {f : ℕ → Code}
+      → small i → fetch m i ≡ some x
+      → Trace t n m (f x) w v → Trace t n m (get i f) w v
+  store-at : {n i x v : ℕ} {m u w : Bytes} {e : Code}
+      → small i → B.Word x → (i ≡ 0 → x < 65537) → write m i x ≡ some u
+      → Trace t n u e w v → Trace t n m (put i x e) w v
+  enter : {n i x y a v : ℕ} {m u w : Bytes} {f : ℕ → Code}
+      → Trace t n m (t i x y) u a → Trace t (suc n) u (f a) w v
+      → Trace t (suc n) m (call i x y f) w v
+
+abbrev pub Simulation : Table → ℕ → Mem → Code → Bytes → ℕ → Type 0
+Simulation t n m e w v =
+    (o : Mem) × (B.Words o × (B.At o w × R.Steps t n m e o v))
+
+pub simulate : {t : Table} {n : ℕ} {bs w : Bytes} {e : Code} {v : ℕ}
+    → Trace t n bs e w v → (m : Mem) → B.Words m → B.At m bs → Simulation t n m e w v
+simulate finish m ok at = (m, (ok, (at, R.finish)))
+simulate {t} (load {n} {i} {x} {v} {m = bs} {w} {f} bound proof rest) m ok at =
+    let same = some-injective x (m.ram i) (sym proof ∙ reads m bs i ok at bound) in
+    let r = simulate rest m ok at in
+    let child = subst (λ y. R.Steps t n m (f y) r.0 v) same r.1.1.1 in
+    (r.0, (r.1.0, (r.1.1.0, R.load child)))
+simulate (store-at {n} {i} {x} {v} {m = bs} {u} bound size safe proof rest) m ok at =
+    let same = some-injective (B.update bs i x) u (sym (writes bs i x bound) ∙ proof) in
+    let image = subst (B.At (store m i x)) same (B.change m bs i x at) in
+    let r = simulate rest (store m i x) (B.updated m i x ok size) image in
+    (r.0, (r.1.0, (r.1.1.0, R.write safe r.1.1.1)))
+simulate (enter child rest) m ok at =
+    let a = simulate child m ok at in
+    let b = simulate rest a.0 a.1.0 a.1.1.0 in
+    (b.0, (b.1.0, (b.1.1.0, R.enter a.1.1.1 b.1.1.1)))
+
+abbrev pub Runs : Table → Bytes → ℕ → ℕ → Bytes → ℕ → Type 0
+Runs t bs p x w v = (n : ℕ) × Trace t n bs (t 0 p x) w v
+
+pub refine : (t : Table) → Exact t → (m : Mem) (bs w : Bytes) (p x v : ℕ)
+    (prog a : S.Tree) (mode : Option S.Tree)
+    → B.Words m → B.At m bs → Base m → Rep m p prog → Rep m x a → Mode m mode
+    → Runs t bs p x w v
+    → (o : Mem) × (B.Words o × (B.At o w × (Flow m o × Rep o v (meaning prog mode a))))
+refine t exact m bs w p x v prog a mode ok at root rp rx md (n, trace) =
+    let r = simulate trace m ok at in
+    (r.0, (r.1.0, (r.1.1.0, R.refine t exact mode root rp rx md (n, r.1.1.1))))
+
+-- Operand payloads live in a separate read-only side table.
+pub pool : {t : Table} {n : ℕ} {m o : Mem} {e : Code} {v : ℕ}
+    → R.Steps t n m e o v → m.pool ≡ o.pool
+pool R.finish = refl
+pool (R.load rest) = pool rest
+pool (R.write _ rest) = pool rest
+pool (R.enter child rest) = pool child ∙ pool rest
+
+abbrev pub Holds : Mem → Bytes → ℕ → S.Tree → Type 0
+Holds start bs h a = (m : Mem) × ((start.pool ≡ m.pool) × (B.Words m × (B.At m bs × Rep m h a)))
+
+abbrev pub Refines : Table → Type 0
+Refines t = (m : Mem) (bs w : Bytes) (p x v : ℕ) (prog a : S.Tree) (mode : Option S.Tree)
+    → B.Words m → B.At m bs → Base m → Rep m p prog → Rep m x a → Mode m mode
+    → Runs t bs p x w v → Holds m w v (meaning prog mode a)
+
+pub universal : (t : Table) → Exact t → Refines t
+universal t exact m bs w p x v prog a mode ok at root rp rx md (n, trace) =
+    let r = simulate trace m ok at in
+    let proof = R.refine t exact mode root rp rx md (n, r.1.1.1) in
+    (r.0, (pool r.1.1.1, (r.1.0, (r.1.1.0, proof.1))))
+
+abbrev pub Projections : Table → Type 0
+Projections t = (m : Mem) (start b reset c r w : Bytes)
+    (p i a x g h e v : ℕ) (lang src datum : S.Tree)
+    → B.Words m → B.At m start → Base m → Rep m p S.M → m.ram 1 ≡ p
+    → Rep m i lang → Rep m a src → Rep m x datum
+    → Runs t start p p b g → write b 1 0 ≡ some reset
+    → Runs t reset g i c h → Runs t c h a r e → Runs t r e x w v
+    → Holds m b g S.generator × (Holds m c h (S.compiler lang)
+        × (Holds m r e (S.mix lang src) × Holds m w v (S.interpret lang src datum)))
+
+pub projections : (t : Table) → Exact t → Projections t
+projections t exact m start b reset c r w p i a x g h e v lang src datum ok at root rp mode ri ra rx
+    (n1, boot) clear (n2, generate) (n3, compile) (n4, execute) =
+    let a1 = simulate boot m ok at in
+    let same = some-injective (B.update b 1 0) reset (sym (writes b 1 0 omega) ∙ clear) in
+    let image = subst (B.At (store a1.0 1 0)) same (B.change a1.0 b 1 0 a1.1.1.0) in
+    let a2 = simulate generate (store a1.0 1 0) (B.updated a1.0 1 0 a1.1.0 omega) image in
+    let a3 = simulate compile a2.0 a2.1.0 a2.1.1.0 in
+    let a4 = simulate execute a3.0 a3.1.0 a3.1.1.0 in
+    let answers = R.projections t exact root rp mode ri ra rx
+          (n1, a1.1.1.1) (n2, a2.1.1.1) (n3, a3.1.1.1) (n4, a4.1.1.1) in
+    let p1 = pool a1.1.1.1 in
+    let p2 = p1 ∙ pool a2.1.1.1 in
+    let p3 = p2 ∙ pool a3.1.1.1 in
+    let p4 = p3 ∙ pool a4.1.1.1 in
+    ((a1.0, (p1, (a1.1.0, (a1.1.1.0, answers.0)))),
+      ((a2.0, (p2, (a2.1.0, (a2.1.1.0, answers.1.0)))),
+        ((a3.0, (p3, (a3.1.0, (a3.1.1.0, answers.1.1.0)))),
+          (a4.0, (p4, (a4.1.0, (a4.1.1.0, answers.1.1.1)))))))

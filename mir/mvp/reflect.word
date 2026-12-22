@@ -1,0 +1,15 @@
+# The wide Words frontend masks memory indices to 16 bits.
+# Entry arguments are 0 and the word length. Zero means no space.
+def main(i, limit):
+    if 32768 < limit:
+        return 0
+    if limit <= i:
+        return 32768
+    token = mem[i]
+    dst = i + 32768
+    mem[dst] = token
+    j = i + 1
+    result = main(j, limit)
+    if token == 1:
+        result = result + 65536
+    return result

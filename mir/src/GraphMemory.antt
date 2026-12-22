@@ -1,0 +1,59 @@
+-- Instantiate the control proof with Rattle's byte memory. An unchanged
+-- block can issue a dependent sequence of operations before dispatch.
+from Mixer.Control use Action, Model, Request, halt, start
+from Mixer.Graph use original
+from Mixer.KernelGraph use checker, emitted, input
+from Mixer.Lockstep use observe, run
+from Prim.Native.Nat use ℕ
+from RattleLanguage.MemoryOp use MemoryAnswer, MemoryOp
+from RattleLanguage.Target use x86_64
+from RattleMemory.Memory use Memory, MemoryChoice, perform_memory
+from RattleMemory.Result use done, impossible, undefined
+from std.Bool use Bool, false
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+pub data Event : Type 0 where
+  answered : (o : MemoryOp) → MemoryChoice o → MemoryAnswer o → Event
+  fault excluded : (o : MemoryOp) → MemoryChoice o → Event
+
+pub data Effects (L : Type 0) : Type 0 where
+  finish : L → L → Bool → Action → ℕ → Effects L
+  ask : (o : MemoryOp) → MemoryChoice o → (MemoryAnswer o → Effects L) → Effects L
+
+abbrev pub Handler : Type 0 → Type 0 → Type 0
+Handler L C = C → Request → L → L → Effects L
+
+mod _ (L : Type 0) where
+  abbrev Reply : Type 0
+  Reply = Memory × L × L × Bool × List Event × Option ℕ × Action × ℕ
+
+  abbrev prepend : Event → Reply → Reply
+  prepend e r = (r.0, r.1, r.2, r.3, e ∷ r.4, r.5, r.6, r.7)
+
+  abbrev pub execute : Effects L → Memory → L → Reply
+  execute (finish l a d z n) h _ = (h, l, a, d, [], none, z, n)
+  execute (ask o c k) h l = elim (perform_memory x86_64 o c h) [
+    | done p ↦ prepend (answered o c p.0) (execute (k p.0) p.1 l)
+    | undefined ↦ (h, l, l, false, [ fault o c ], some 1, halt 1, 0)
+    | impossible ↦ (h, l, l, false, [ excluded o c ], some 2, halt 2, 0)
+  ]
+
+  abbrev pub machine : (C : Type 0) → Handler L C → Model
+  machine C code = record {
+    Heap = Memory;
+    Local = L;
+    Event = Event;
+    Choice = C;
+    perform = λ c r h l a. execute (code c r l a) h l;
+  }
+
+  pub kernel-memory :
+      (C : Type 0) (code : Handler L C) (schedule : ℕ → C) (id : ℕ) (b : Bool) (h : Memory) (l : L)
+      (n : ℕ)
+      → let m = machine C code in
+        let init = start m id b h l in
+        observe m (run m (original input) schedule init n)
+        ≡ observe m (run m emitted schedule init n)
+  kernel-memory C code = checker (machine C code)

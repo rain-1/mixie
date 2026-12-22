@@ -1,0 +1,74 @@
+from Mixer.Closure use Result, empty, indexed, ok, recursor
+from Mixer.Judgment use Formation, Synth, form, induction, vector-induction
+from Mixer.Normalize use output-of
+from Mixer.Packed use Image
+from Mixer.Readback use Normalized, normalize
+from Mixer.Registry use vector
+from Mixer.Signature use schema, telescope, vector-rule
+from Prim.Native.Nat use ℕ
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- The value used for synthesis is the one whose quotation MIR wrote.
+pub record Inferred (n room : ℕ) (m : Image) (k u : ℕ) : Type 1 where
+  pub arity : ℕ
+  pub shape : schema m k ≡ ok arity
+  pub formed : Formation m empty (telescope k u arity)
+  pub reduced : Normalized n room (telescope k u arity)
+  pub rule : Synth m empty (recursor k u) reduced.result.value
+
+mod _ (n room : ℕ) (m : Image) (k u : ℕ) where
+  abbrev build : (r : Result ℕ) → schema m k ≡ r → Option (Inferred n room m k u)
+  build (ok a) p = elim (form m n (telescope k u a)) [
+    | ok f ↦ elim (normalize n room (telescope k u a)) [
+      | some s ↦ some (record {
+        arity = a;
+        shape = p;
+        formed = f;
+        reduced = s;
+        rule = induction n p f.1 s.result.evaluated;
+      })
+      | none ↦ none
+    ]
+    | _ ↦ none
+  ]
+  build _ _ = none
+
+  abbrev pub infer : Option (Inferred n room m k u)
+  infer = build (schema m k) refl
+
+  abbrev pub observe : Option (List ℕ)
+  observe = elim infer [ some c ↦ output-of c.reduced.buffer | _ ↦ none ]
+
+-- For Vec the schema witness supplies a natural sort. Both the
+-- parameter and index occur in the motive and the induction step.
+pub record Indexed (n room : ℕ) (m : Image) (k u : ℕ) : Type 1 where
+  pub nat : ℕ
+  pub shape : vector m k ≡ ok nat
+  pub formed : Formation m empty (vector-rule k nat u)
+  pub reduced : Normalized n room (vector-rule k nat u)
+  pub rule : Synth m empty (indexed k u) reduced.result.value
+
+mod _ (n room : ℕ) (m : Image) (k u : ℕ) where
+  abbrev derive : (r : Result ℕ) → vector m k ≡ r → Option (Indexed n room m k u)
+  derive (ok nat) p = elim (form m n (vector-rule k nat u)) [
+    | ok f ↦ elim (normalize n room (vector-rule k nat u)) [
+      | some s ↦ some (record {
+        nat = nat;
+        shape = p;
+        formed = f;
+        reduced = s;
+        rule = vector-induction n p f.1 s.result.evaluated;
+      })
+      | none ↦ none
+    ]
+    | _ ↦ none
+  ]
+  derive _ _ = none
+
+  abbrev pub infer-vector : Option (Indexed n room m k u)
+  infer-vector = derive (vector m k) refl
+
+  abbrev pub vector-type : Option (List ℕ)
+  vector-type = elim infer-vector [ some c ↦ output-of c.reduced.buffer | _ ↦ none ]

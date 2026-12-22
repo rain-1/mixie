@@ -1,0 +1,110 @@
+-- Refinement of reflect.word for every stream in the lower half of
+-- the arena. The only parameter is a checked open MIR entry equation.
+use Mixer.ReflectEffects as E
+use Mixer.ReflectMemory as M
+use Mixer.StageBytes as B
+use Mixer.StageLink as L
+from Mixer.ReflectCodec use Stream, count, bump
+from Mixer.StageMachine use Code, Mem, get, put, call, ret, bit, low, wide, store
+from Mixer.Words use link
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌<◌, ◌≤◌, ◌/◌
+from RattleDenotation.Program use enter
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Syntax use Function
+from native.Bool use eqb, leb, ltb
+from native.List use length
+from std.Bool use cond, true, false
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub result : ℕ → ℕ
+result n = 32768 + n * 65536
+
+abbrev combine : ℕ → ℕ → Code
+combine x v = cond (eqb (bit (eqb x 1)) 1) (ret (wide (v + 65536))) (ret v)
+
+abbrev pub main : ℕ → ℕ → Code
+main i limit =
+    cond (eqb (bit (ltb 32768 limit)) 1) (ret 0)
+    (cond (eqb (bit (leb limit i)) 1) (ret 32768)
+      (get (low i) λ x. put (low (wide (M.dst i))) x
+        (call 0 (wide (i + 1)) limit (combine x))))
+
+abbrev pub Linked : List Function → Type 0
+Linked fs = L.Entry fs (λ _. main) 0
+
+pub address : (n : ℕ) → low (result n) ≡ 32768
+address n = omega
+
+pub tally : (n : ℕ) → result n / 65536 ≡ n
+tally n = omega
+
+bound : (xs : Stream) → count xs ≤ length xs
+bound [] = omega
+bound (zero ∷ xs) = omega (bound xs)
+bound (suc zero ∷ xs) = omega (bound xs)
+bound (suc (suc _) ∷ xs) = omega (bound xs)
+
+combine-ok : (x n : ℕ) → n ≤ 32768 → combine x (result n) ≡ ret (result (bump x n))
+combine-ok zero n h = refl
+combine-ok (suc zero) n h =
+    let eq : wide (result n + 65536) ≡ result (suc n) = omega in rw eq refl
+combine-ok (suc (suc x)) n h =
+    let eq : eqb (suc (suc x)) 1 ≡ false = grind_qf in rw eq refl
+
+step : (i limit : ℕ) → i < limit → limit ≤ 32768 →
+    main i limit ≡ get i (λ x. put (M.dst i) x (call 0 (i + 1) limit (combine x)))
+step i limit h room =
+    let a : ltb 32768 limit ≡ false = grind_qf in
+    let b : leb limit i ≡ false = grind_qf in
+    let c : low i ≡ i = omega in
+    let d : low (wide (M.dst i)) ≡ M.dst i = omega in
+    let e : wide (i + 1) ≡ i + 1 = omega in
+    rw (a, b, c, d, e) refl
+
+stop : (i limit : ℕ) → limit ≤ i → limit ≤ 32768 → main i limit ≡ ret 32768
+stop i limit h room =
+    let a : ltb 32768 limit ≡ false = grind_qf in
+    let b : leb limit i ≡ true = grind_qf in
+    rw (a, b) refl
+
+mod _ (fs : List Function) where
+  abbrev pub entry : ℕ → ℕ → L.Tree
+  entry i limit = enter (link fs) (L.invoke 0 i limit)
+
+mod _ (fs : List Function) (proof : Linked fs) where
+  pub reject : (bs : Bytes) (limit : ℕ) → 32768 < limit → B.Word limit →
+      E.Exact fs 0 bs (entry fs 0 limit) 0 bs
+  reject bs limit big size =
+      let g = proof 0 limit omega size in
+      let h : ltb 32768 limit ≡ true = grind_qf in
+      let e : L.Link (ret 0) g.0 = rw h at g.1.1 in
+      rw g.1.0 (E.frame fs g.0 (rw e.1 (E.finish fs)))
+
+  pub run : (xs : Stream) (i limit : ℕ) (m : Mem) (bs : Bytes) →
+      i + length xs ≡ limit → limit ≤ 32768 → B.Words m → B.At m bs → M.Span m i xs →
+      E.Exact fs (length xs) bs (entry fs i limit) (result (count xs)) (M.bytes xs i bs)
+  run [] i limit m bs eq room ok at input =
+      let g = proof i limit omega omega in
+      let e = rw (stop i limit omega room) at g.1.1 in
+      rw g.1.0 (E.frame fs g.0 (rw e.1 (E.finish fs)))
+  run (x ∷ xs) i limit m bs eq room ok at input =
+      let g = proof i limit omega omega in
+      let r = rw (step i limit omega room) at g.1.1 in
+      let size : B.Word x = rw (← input.0) (ok i omega) in
+      let loaded = B.slice bs i in
+      let w = r.1.1.1 loaded x size (rw (← input.0) (B.decoded m bs i ok at omega)) in
+      let j = M.dst i in
+      let mid = B.update bs j x in
+      let child = run xs (i + 1) limit (store m j x) mid omega room
+          (B.updated m j x ok size) (B.change m bs j x at) (M.pending xs i x m omega input.1) in
+      let c = w.1.1.1.1 in
+      let k = c.1.1.1.0 in
+      let v = result (count xs) in
+      let small = bound xs in
+      let last = rw (combine-ok x (count xs) omega) at (c.1.1.1.1.1 v omega) in
+      rw g.1.0 (E.frame fs g.0
+        (rw r.1.1.0 (E.read fs i r.1.0 omega
+          (rw w.1.1.1.0 (E.write fs j x w.1.1.0 omega
+            (rw c.1.1.1.1.0 (E.call fs 0 (i + 1) limit v k (M.bytes xs (i + 1) mid)
+              child (rw last.1 (E.finish fs)))))))))

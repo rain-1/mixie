@@ -1,0 +1,30 @@
+-- RattleMini requires a no-argument main returning u8. Words functions
+-- take the shared pointer and two u64s. This kernel never reads memory.
+use Mixer.UnifiedCompiler as Compiler
+from Mixer.Emit use ctx
+from Mixer.Words use Code, op, end, imm, make, word
+from RattleLanguage.Syntax use Function, Ty, Statement, function, constant, copy, raw_pointer,
+    u8, seq, skip, return, assign, truncating_cast
+from RattleMini.Source use Source
+from native.List use get_elem?
+from std.List use [], ◌∷◌
+from std.Option use none
+
+abbrev pub input : Code
+input = op 1 5 (copy 1) (copy 2) 0 (op 11 0 (copy 5) (imm 0) 0 end)
+
+abbrev pub kernel : Function
+kernel = make 1 (Compiler.produce input)
+
+abbrev pub main : Function
+main = record {
+  generics = record { parameter_count = 0; terms = [] };
+  parameters = [];
+  variables = [ word, Ty.int u8 ];
+  result = Ty.int u8;
+  body = seq (Statement.call 0 (function 1 []) [ constant raw_pointer 0, imm 19, imm 23 ])
+      (seq (assign 1 (truncating_cast word (Ty.int u8) (copy 0))) (seq (return (copy 1)) skip)) }
+
+abbrev pub value : Source
+value = record { declarations = ctx.declarations; functions = get_elem? [ main, kernel ];
+    statics = λ _. none; main = 0 }

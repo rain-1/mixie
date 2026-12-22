@@ -1,0 +1,69 @@
+-- Eliminate the compositional proof rules. A replay visits actual tree
+-- nodes and performs each access with the upstream memory semantics.
+from Mixer.Effects use T
+from Mixer.Execute use Executes, compose, invoke, reads, space, written
+from Mixer.ReadOnly use Reads, fetched, result, silent
+from RattleDenotation.Operations use Invocation, Room, on_world, plain, reserve
+from RattleDenotation.Program use Program, enter
+from RattleLanguage.MemoryOp use MemoryAnswer, MemoryOp, load, store
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory, MemoryChoice, perform_memory
+from RattleMemory.Result use done
+from RattleTrees.Node use op
+from RattleTrees.Proofs.Tree use node-bind, pure-bind, step-bind
+from RattleTrees.Tree use node, pure, step, ◌>>=◌
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌≡◌
+
+pub data Replay (p : Program) : (A : Type 0) → Memory → T A → A → Memory → Type 1 where
+  finish : {A : Type 0} (m : Memory) (a : A) → Replay p A m (pure a) a m
+  tick :
+      {A : Type 0} {m w : Memory} {t : T A} {a : A} → Replay p A m t a w → Replay p A m (step t) a w
+  frame : {A : Type 0} {m w : Memory} (r : Room) (k : Unit {0} → T A) {a : A}
+      → Replay p A m (k tt) a w
+      → Replay p A m (node (op (inl (reserve r)) k)) a w
+  access :
+      {A : Type 0} {m u w : Memory} (o : MemoryOp) (c : MemoryChoice o) (v : MemoryAnswer o)
+      (k : MemoryAnswer o → T A) {a : A}
+      → perform_memory p.declarations.target o c m ≡ done (v, u)
+      → Replay p A u (k v) a w
+      → Replay p A m (node (op (inl (on_world (plain o))) k)) a w
+  call : {A : Type 0} {m u w : Memory} (i : Invocation) (v : Value) (k : Value → T A) {a : A}
+      → Replay p Value m (enter p i) v u
+      → Replay p A u (k v) a w
+      → Replay p A m (node (op (inr i) k)) a w
+
+mod _ (p : Program) where
+  pub continue : {A B : Type 0} {m u w : Memory} {t : T A} {a : A} {b : B} (k : A → T B)
+      → Replay p A m t a u
+      → Replay p B u (k a) b w
+      → Replay p B m (t >>= k) b w
+  continue {m = m} {w = w} {b = b} k (finish _ a) h =
+      subst (λ t. Replay p _ m t b w) (sym (pure-bind a k)) h
+  continue {m = m} {w = w} {b = b} k (tick {t = t} e) h =
+      subst (λ t. Replay p _ m t b w) (sym (step-bind t k)) (tick (continue k e h))
+  continue {m = m} {w = w} {b = b} k (frame r f e) h =
+      subst (λ t. Replay p _ m t b w) (sym (node-bind (op (inl (reserve r)) f) k))
+        (frame r (λ v. f v >>= k) (continue k e h))
+  continue {m = m} {w = w} {b = b} k (access o c v f eq e) h =
+      subst (λ t. Replay p _ m t b w) (sym (node-bind (op (inl (on_world (plain o))) f) k))
+        (access o c v (λ y. f y >>= k) eq (continue k e h))
+  continue {m = m} {w = w} {b = b} k (call i v f child e) h =
+      subst (λ t. Replay p _ m t b w) (sym (node-bind (op (inr i) f) k))
+        (call i v (λ y. f y >>= k) child (continue k e h))
+
+  pub replay-reads :
+      {A : Type 0} {m : Memory} {t : T A} {a : A} → Reads m A t a → Replay p A m t a m
+  replay-reads {m = m} (result x) = finish m x
+  replay-reads (silent h) = tick (replay-reads h)
+  replay-reads (fetched ptr n align k bs eq h) =
+      access (load ptr n align) tt bs k (rw eq refl) (replay-reads h)
+
+  pub replay :
+      {A : Type 0} {m w : Memory} {t : T A} {a : A} → Executes p A m t a w → Replay p A m t a w
+  replay (reads r) = replay-reads r
+  replay (compose {k = k} e h) = continue k (replay e) (replay h)
+  replay (space {t = t} r h) = frame r (λ _. t) (replay h)
+  replay (invoke {w = w} i {v} h) = call i v pure (replay h) (finish w v)
+  replay (written ptr n align bs k eq h) =
+      access (store ptr n align bs) tt tt k (rw eq refl) (replay-reads h)

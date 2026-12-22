@@ -1,0 +1,96 @@
+-- Invariance under all machine steps, including stuttering and refusal.
+from Build.Execution use Good, answer, p
+use RattleMachine.Machine as M
+use RattleMachine.Thread as T
+from Prim.Native.Nat use ℕ, suc, zero
+from RattleDenotation.Operations use abort, end_of_scope, for_frame, for_scope, for_tables,
+    on_world, reserve, spawn, system_call
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use AbortKind, stack_overflow
+from RattleMachine.Thread use Thread, at_node
+from RattleMachine.World use World
+from RattleMemory.Memory use Memory
+from RattleMemory.ThreadLocals use cleanup
+from RattleTrees.Node use choose, fault, op, ret
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, none-ne-some, some, some-injective
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Clean : Memory → Type 0
+Clean m = (id index : ℕ) → bind (get_elem? m id) (cleanup 0 index) ≡ none
+
+abbrev pub Allowed : M.Outcome → Type 0
+Allowed a = (a ≡ M.returned answer) ⊎ (a ≡ M.aborted stack_overflow)
+
+abbrev pub Safe : M.State → Type 0
+Safe (M.running ts w) = (t : Thread) × (ts ≡ [ t ]) × ((n : ℕ) × Good n t) × Clean w.memory
+Safe (M.halted a _) = Allowed a
+
+progress : {t u : Thread} → T.ThreadStep p t u → (n : ℕ) → Good n t → (k : ℕ) × Good k u
+progress _ zero bad = absurd bad
+progress (T.chooses _ _ _ _) (suc _) bad = absurd bad
+progress (T.reserves for_frame _ _) (suc n) h = (n, h)
+progress (T.reserves (for_scope _) _ _) (suc _) bad = absurd bad
+progress (T.reserves for_tables _ _) (suc _) bad = absurd bad
+progress (T.reserves end_of_scope _ _) (suc _) bad = absurd bad
+progress (T.calls _ _ _) (suc n) h = (n, h)
+progress (T.returns _ _ _) (suc n) h = (n, h)
+
+halt : (t : Thread) (o : M.Outcome) (n : ℕ) → Good (suc n) t → M.ending 0 t ≡ some o → Allowed o
+halt (at_node (ret v) []) o _ eq h =
+    inl (sym (some-injective _ _ h) ∙ ap M.returned eq)
+halt (at_node (ret _) (_ ∷ _)) o _ _ h = absurd (none-ne-some o h)
+halt (at_node (op (inr _) _) _) o _ _ h = absurd (none-ne-some o h)
+halt (at_node (op (inl (reserve _)) _) _) o _ _ h = absurd (none-ne-some o h)
+halt (at_node (op (inl (abort _)) _) _) _ _ bad _ = absurd bad
+halt (at_node (op (inl (on_world _)) _) _) _ _ bad _ = absurd bad
+halt (at_node (op (inl (spawn _ _)) _) _) _ _ bad _ = absurd bad
+halt (at_node (op (inl (system_call _ _)) _) _) _ _ bad _ = absurd bad
+halt (at_node fault _) _ _ bad _ = absurd bad
+halt (at_node (choose _ _) _) _ _ bad _ = absurd bad
+
+denied : (t : Thread) (a : AbortKind) (n : ℕ) → Good (suc n) t
+    → M.runs_out t ≡ some a → Allowed (M.aborted a)
+denied (at_node (op (inl (reserve for_frame)) _) _) a _ _ h =
+    inr (ap M.aborted (sym (some-injective _ _ h)))
+denied (at_node (op (inl (reserve for_tables)) _) _) _ _ bad _ = absurd bad
+denied (at_node (op (inl (reserve (for_scope _))) _) _) _ _ bad _ = absurd bad
+denied (at_node (op (inl (reserve end_of_scope)) _) _) _ _ bad _ = absurd bad
+denied (at_node (op (inl (on_world _)) _) _) _ _ bad _ = absurd bad
+denied (at_node (op (inl (abort _)) _) _) _ _ bad _ = absurd bad
+denied (at_node (op (inl (spawn _ _)) _) _) _ _ bad _ = absurd bad
+denied (at_node (op (inl (system_call _ _)) _) _) _ _ bad _ = absurd bad
+denied (at_node (op (inr _) _) _) a _ _ h = absurd (none-ne-some a h)
+denied (at_node (ret _) _) a _ _ h = absurd (none-ne-some a h)
+denied (at_node fault _) _ _ bad _ = absurd bad
+denied (at_node (choose _ _) _) _ _ bad _ = absurd bad
+
+one : {ts : List Thread} {w : World} {t : Thread} {y : M.State}
+    → M.StepBy p ts w 0 t y → ts ≡ [ t ] → Clean w.memory → (n : ℕ) → Good n t → Safe y
+one _ _ _ zero bad = absurd bad
+one (M.moves {after = u} move) eq clean (suc n) h =
+    (u, rw eq refl, progress move (suc n) h, clean)
+one (M.halts t o eq) _ _ (suc n) h = halt t o n h eq
+one (M.exhausts t eq) _ _ (suc n) h = denied t _ n h eq
+one (M.cleans_up _ id o eq) _ clean (suc _) _ = absurd (none-ne-some o (sym (clean id id) ∙ eq))
+one (M.performs _ _ _ _ _ _ _) _ _ (suc _) bad = absurd bad
+one (M.violates _ _ _ _ _) _ _ (suc _) bad = absurd bad
+one (M.calls_platform _ _ _ _ _ _ _ _) _ _ (suc _) bad = absurd bad
+one (M.misuses_platform _ _ _ _ _ _) _ _ (suc _) bad = absurd bad
+one (M.spawns _ _ _) _ _ (suc _) bad = absurd bad
+one (M.spawn_fails _ _ _) _ _ (suc _) bad = absurd bad
+
+step : {x y : M.State} → M.Step p x y → Safe x → Safe y
+step (M.pauses _) h = h
+step (M.wakes_up _ _ _ _) h = h
+step (M.schedules ts w (suc i) t found _ _) (u, eq, _, _) =
+    absurd (none-ne-some t (sym (ap (λ xs. get_elem? xs (suc i)) eq) ∙ found))
+step (M.schedules ts w zero t found _ move) (u, eq, (n, h), clean) =
+    let same = some-injective u t (sym (ap (λ xs. get_elem? xs 0) eq) ∙ found) in
+    one move (eq ∙ ap (λ v. [ v ]) same) clean n (rw (sym same) h)
+
+pub steps : {x y : M.State} → M.Steps p x y → Safe x → Safe y
+steps (M.no_steps _) h = h
+steps (M.first_step a rest) h = steps rest (step a h)

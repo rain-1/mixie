@@ -23,7 +23,7 @@ Read the first row as one optimization run. Read A, B and C as separate experime
 
 ## Where the laws come from
 
-**Upstream Rattle** supplies the [MIR language](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/logic/semantics), effect-tree semantics, byte memory operations, machine transitions, AnTT kernels and verified backend. These define what execution and proof checking mean. The backend theorem requires a source safety argument and relates modeled target executions to source behavior. Mixie discharges those obligations for the particular native examples.
+**Upstream Rattle** supplies the [MIR language](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/logic/semantics), effect-tree semantics, byte memory operations, machine transitions, AnTT kernels and verified backend. These define what execution and proof checking mean. The backend theorem requires a source safety argument and relates modeled target executions to source behavior. Mixie discharges those obligations for the arithmetic and packed evaluator examples.
 
 **Mixie** supplies these application-specific proofs. The names below point to the formal statements or their proof guides.
 
@@ -37,6 +37,12 @@ Read the first row as one optimization run. Read A, B and C as separate experime
 | Repeating a merge with unchanged source returns zero | [FrameChecks.twice](../src/FrameChecks.antt) uses the first call's actual memory. A fresh loop iteration may change the source. |
 | The Rust checker transformation preserves control and effects | [Typed translation](../TYPED.md) and [lockstep](../LOCKSTEP.md) cover the exported model under operand, alias and shared-effect assumptions. Extraction from rustc and native code generation remain trusted. |
 
-**Open connection.** The [analyzer driver](../mvp/abstract.py) checks each candidate against the reference. A universal implementation proof still needs the speculative cursor, retry protocol, recursive traversal and resource bounds. A native theorem for that analyzer would then require its own backend and launch proof. The six-function ELF theorem cannot be reused as a claim about the thirteen-function analyzer.
+**Update since the chart.** The [executable importer and analyzer](../STACK.md)
+now bootstrap from MIR events and the optimized analyzer runs in a
+certified ELF. The one-bit solver has a universal semantic proof.
+The analyzer's copy, skip, retry and exhaustion proofs cover specific
+routines and suffixes. The full recursive walk and launch safety remain
+open. [AnalyzerRuns](../native/AnalyzerRuns.antt) transfers safety from
+the original analyzer with the same Linux wrapper.
 
 Regenerate the diagram with `python3 mir/architecture/draw.py` from the repository root using Inkscape.

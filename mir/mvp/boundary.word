@@ -1,0 +1,15 @@
+# Exercise distinct call targets, memory shared with a child, masked
+# addresses, a shift past the word width and the zero divisor rule.
+def record(index, value):
+    mem[index] = value
+    return value
+
+def main(x, y):
+    divisor = y % y
+    zero = x % divisor
+    value = x + 1
+    old = record(257, value)
+    new = mem[1]
+    result = new >> y
+    answer = result + zero
+    return answer

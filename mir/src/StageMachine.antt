@@ -1,0 +1,134 @@
+-- Symbolic execution of the direct MIR subset used by mixie.word.
+-- Registers disappear by substitution. Effects retain their order.
+from Prim.Native.Nat use zero, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
+use RattleLanguage.Syntax as M
+from Mixer.Stage use Fields
+from RattleLanguage.Syntax use Body, Function, Operand, copy, seq, skip, constant, u64, wrapping
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use ◌≡◌
+
+abbrev pub wide : ℕ → ℕ
+wide x = x % 18446744073709551616
+
+abbrev pub low : ℕ → ℕ
+low x = x % 65536
+
+abbrev pub link : ℕ → ℕ → ℕ
+link a b = wide (wide (b * 65536) + a)
+
+abbrev pub pack : ℕ → ℕ → ℕ
+pack d k = wide (wide (k * 4294967296) + d)
+
+abbrev pub tag : ℕ → ℕ
+tag w = w % 16
+
+abbrev pub desc : ℕ → ℕ
+desc w = w % 4294967296
+
+abbrev pub left : ℕ → ℕ
+left w = low (w / 4294967296)
+
+abbrev pub right : ℕ → ℕ
+right w = w / 281474976710656
+
+pub data Code : Type 0 where
+  bad : Code
+  ret : ℕ → Code
+  get : ℕ → (ℕ → Code) → Code
+  put : ℕ → ℕ → Code → Code
+  call : ℕ → ℕ → ℕ → (ℕ → Code) → Code
+
+abbrev Reg : Type 0
+Reg = ℕ → Option ℕ
+
+abbrev set : Reg → ℕ → ℕ → Reg
+set r i x j = cond (eqb i j) (some x) (r j)
+
+abbrev arg : Reg → Operand → Option ℕ
+arg r (copy i) = r i
+arg r (constant (M.int u64) n) = some n
+arg _ _ = none
+
+abbrev pub bit : Bool → ℕ
+bit b = cond b 1 0
+
+abbrev calc : M.BinaryOp → ℕ → ℕ → Option ℕ
+calc (M.add wrapping) a b = some (wide (a + b))
+calc (M.sub wrapping) a b = some (wide ((a + 18446744073709551616) - b))
+calc (M.mul wrapping) a b = some (wide (a * b))
+calc M.bit_and a b =
+    cond (eqb b 15) (some (tag a))
+    (cond (eqb b 255) (some (a % 256))
+    (cond (eqb b 65535) (some (low a))
+    (cond (eqb b 4294967295) (some (desc a)) none)))
+calc (M.shr wrapping) a b =
+    cond (eqb b 8) (some (a / 256))
+    (cond (eqb b 16) (some (a / 65536))
+    (cond (eqb b 32) (some (a / 4294967296))
+    (cond (eqb b 48) (some (right a)) none)))
+calc M.eq a b = some (bit (eqb a b))
+calc M.ne a b = some (cond (eqb a b) 0 1)
+calc M.lt a b = some (bit (ltb a b))
+calc M.le a b = some (bit (leb a b))
+calc _ _ _ = none
+
+abbrev bind : Option ℕ → (ℕ → Code) → Code
+bind none _ = bad
+bind (some a) k = k a
+
+abbrev exec : Body → Reg → (Reg → Code) → Code
+exec skip r k = k r
+exec (seq (M.assign i (M.operand a)) t) r k =
+    bind (arg r a) λ x. exec t (set r i x) k
+exec (seq (M.assign i (M.binary op (M.int u64) a b)) t) r k =
+    bind (arg r a) λ x. bind (arg r b) λ y. bind (calc op x y) λ z. exec t (set r i z) k
+exec (seq (M.assign i (M.load (M.further (M.deref (copy zero) (M.int u64)) j))) t) r k =
+    bind (arg r j) λ x. get x λ v. exec t (set r i v) k
+exec (seq (M.store (M.further (M.deref (copy zero) (M.int u64)) j) a) t) r k =
+    bind (arg r j) λ x. bind (arg r a) λ y. put x y (exec t r k)
+exec (seq (M.call i (M.function f []) (copy zero ∷ a ∷ b ∷ [])) t) r k =
+    bind (arg r a) λ x. bind (arg r b) λ y. call f x y λ z. exec t (set r i z) k
+exec (seq (M.cond a p q) t) r k =
+    bind (arg r a) λ x. cond (eqb x 1) (exec p r (λ s. exec t s k)) (exec q r (λ s. exec t s k))
+exec (seq (M.return a) _) r _ = bind (arg r a) ret
+exec _ _ _ = bad
+
+abbrev pub body : Function → ℕ → ℕ → Code
+body f x y = exec f.body (set (set (λ _. none) 1 x) 2 y) (λ _. bad)
+
+abbrev pub Table : Type 0
+Table = ℕ → ℕ → ℕ → Code
+
+abbrev pub program : List Function → Table
+program [] _ = λ _ _. bad
+program (f ∷ _) zero = body f
+program (_ ∷ fs) (suc n) = program fs n
+
+pub record Mem : Type 0 where
+  pub ram : ℕ → ℕ
+  pub pool : List Fields
+
+abbrev pub store : Mem → ℕ → ℕ → Mem
+store m i v = record m { ram = λ j. cond (eqb i j) v (m.ram j) }
+
+abbrev pub Post : Type 1
+Post = Mem → ℕ → Type 0
+
+abbrev pub Calls : Type 1
+Calls = ℕ → ℕ → ℕ → Mem → Post → Type 0
+
+-- Partial correctness. A depth cutoff has no return. Unsupported syntax
+-- is a failed proof obligation, not a way to discharge a postcondition.
+abbrev pub wp : Calls → Code → Mem → Post → Type 0
+wp _ bad _ _ = ⊥
+wp _ (ret x) m k = k m x
+wp c (get i f) m k = wp c (f (m.ram i)) m k
+wp c (put i x t) m k = (i ≡ 0 → x < 65537) → wp c t (store m i x) k
+wp c (call i x y f) m k = c i x y m (λ u z. wp c (f z) u k)
+
+abbrev pub run : Table → ℕ → Calls
+run _ zero _ _ _ _ _ = Unit
+run t (suc n) i x y m k = wp (run t n) (t i x y) m k

@@ -1,0 +1,54 @@
+-- Expose the next node of any finite upstream replay. The budget is
+-- derived from the evidence, never assumed of a candidate execution.
+use Mixer.Replay as R
+from Mixer.Effects use T
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌<◌
+from RattleDenotation.Operations use Call, Op, on_world, plain, reserve
+from RattleDenotation.Program use Program, enter
+from RattleLanguage.MemoryOp use MemoryAnswer
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory, MemoryChoice, perform_memory
+from RattleMemory.Result use done
+from RattleTrees.Node use Node, choose, fin, op, ret, ◌⊕◌
+from RattleTrees.Tree use root
+from RattleTrees.Proofs.Tree use root-node
+from native.Nat use zero-lt-suc
+from std.Logic use inl, inr
+from std.Path use refl, ◌≡◌
+
+abbrev pub Check : Type 1
+Check = (A : Type 0) → Memory → T A → A → Memory → Type 0
+
+mod _ (p : Program) where
+  abbrev pub view : Check → (A : Type 0) → Memory → Node (Op ⊕ Call) A (T A) → A → Memory → Type 0
+  view go A m (ret v) a w = (v ≡ a) × (m ≡ w)
+  view go A m (op (inl (reserve r)) k) a w = go A m (k tt) a w
+  view go A m (op (inl (on_world (plain o))) k) a w =
+      (c : MemoryChoice o) × ((v : MemoryAnswer o) × ((u : Memory) ×
+        ((perform_memory p.declarations.target o c m ≡ done (v, u)) × go A u (k v) a w)))
+  view go A m (op (inr i) k) a w = (v : Value) × ((u : Memory) ×
+      (go Value m (enter p i) v u × go A u (k v) a w))
+  view go A m (choose (fin zero) k) a w = go A m (k (0, zero-lt-suc 0)) a w
+  view _ _ _ _ _ _ = ⊥
+
+  abbrev pub seen : ℕ → Check
+  seen zero _ _ _ _ _ = ⊥
+  seen (suc n) A m t a w = view (seen n) A m (root t) a w
+
+  abbrev pub cost : {A : Type 0} {m w : Memory} {t : T A} {a : A} → R.Replay p A m t a w → ℕ
+  cost (R.finish _ _) = 0
+  cost (R.tick h) = suc (cost h)
+  cost (R.frame _ _ h) = suc (cost h)
+  cost (R.access _ _ _ _ _ h) = suc (cost h)
+  cost (R.call _ _ _ h g) = suc (cost h + cost g)
+
+  pub expose : (n : ℕ) {A : Type 0} {m w : Memory} {t : T A} {a : A}
+      → (h : R.Replay p A m t a w) → cost h < n → seen n A m t a w
+  expose zero h z = absurd (omega)
+  expose (suc n) (R.finish m v) z = simp root-node (refl, refl)
+  expose (suc n) (R.tick h) z = simp root-node (expose n h omega)
+  expose (suc n) (R.frame r k h) z = simp root-node (expose n h omega)
+  expose (suc n) (R.access {u = u} o c v k eq h) z =
+      simp root-node (c, (v, (u, (eq, expose n h omega))))
+  expose (suc n) (R.call {u = u} i v k h g) z =
+      simp root-node (v, (u, (expose n h omega, expose n g omega)))

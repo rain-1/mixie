@@ -1,0 +1,72 @@
+-- Compare the type selected by a linked recursive definition with a
+-- fixed data type. The dynamic bit selects one of two packed closures.
+from Mixer.Closure use data-sort, type-name
+from Mixer.Conversion use Converts
+from Mixer.Pass use bit, both
+from Mixer.ProjectBits use agreement, computes, residual, result
+from Mixer.ProjectDependent use extract, sweep
+from Mixer.Run use invoke
+from Mixer.RuntimeCheck use Conversion, accepts, convert, converts, rejects
+from Mixer.RuntimeImage use heap, pickThree, pickTwo
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use bool
+from RattleTrees.Tree use pure
+from std.Bool use Bool, cond, false, true
+from std.Logic use ◌≢◌
+from std.Path use sym, ◌∙◌, ◌≡◌
+
+abbrev goal : Bool → ℕ
+goal b = cond b 25769803776 12884901888
+
+abbrev input : Bool → ℕ
+input b = cond b pickThree pickTwo
+
+abbrev Case : Bool × Bool → Type 1
+Case x = Conversion 2800 128 heap (input x.1) (goal x.0)
+
+abbrev pub coverage : (x : Bool × Bool) → Case x
+coverage = extract (sweep (both bit bit) Case λ x. convert 2800 128 heap (input x.1) (goal x.0))
+
+abbrev answer : Bool → Bool → Bool
+answer i x = (coverage (i, x)).answer
+
+pub end-to-end : (i x : Bool)
+    → (c : Case (i, x)) × (invoke bit (residual bit bit answer i).body x ≡ pure (bool c.answer))
+end-to-end i x = (coverage (i, x), computes bit bit answer i x λ v. v)
+
+pub positive : (i x : Bool)
+    → result bit bit answer i x ≡ true
+    → (coverage (i, x)).source.result.normal ≡ type-name (goal i)
+positive i x h = accepts (coverage (i, x)) (sym (agreement bit bit answer i x) ∙ h)
+
+pub conversion-proof : (i x : Bool)
+    → result bit bit answer i x ≡ true
+    → Converts
+        (coverage (i, x)).source.state.frames.fresh
+        (coverage (i, x)).source.result.value
+        (data-sort (goal i))
+conversion-proof i x h = converts (coverage (i, x)) (sym (agreement bit bit answer i x) ∙ h)
+
+pub negative : (i x : Bool)
+    → result bit bit answer i x ≡ false
+    → (coverage (i, x)).source.result.normal ≢ type-name (goal i)
+negative i x h = rejects (coverage (i, x)) (sym (agreement bit bit answer i x) ∙ h)
+
+pub is-nat : Function
+is-nat = residual bit bit answer false
+
+pub is-bit : Function
+is-bit = residual bit bit answer true
+
+pub even-is-nat : (coverage (false, false)).source.result.normal ≡ type-name 12884901888
+even-is-nat = positive false false (agreement bit bit answer false false)
+
+pub odd-not-nat : (coverage (false, true)).source.result.normal ≢ type-name 12884901888
+odd-not-nat = negative false true (agreement bit bit answer false true)
+
+pub odd-is-bit : (coverage (true, true)).source.result.normal ≡ type-name 25769803776
+odd-is-bit = positive true true (agreement bit bit answer true true)
+
+pub even-not-bit : (coverage (true, false)).source.result.normal ≢ type-name 25769803776
+even-not-bit = negative true false (agreement bit bit answer true false)

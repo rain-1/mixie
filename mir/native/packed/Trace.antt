@@ -1,0 +1,133 @@
+-- Replay the concrete input at word level. Every constructor carries the
+-- bounds needed by the small native arena, independently of placement.
+use Build.Evaluator as E
+from Build.Whole use words
+use Mixer.Stage as S
+use Mixer.StageRep as R
+use Mixer.StageRefine as F
+from Mixer.StageMachine use Code, Table, Mem, bad, call, get, put, ret, store, pack, link, wide, bit
+from Mixer.StageReplay use bind, below, safe, succeeds, extract
+from Mixer.StageBytes use Word, Words
+from Prim.Native.Nat use zero, suc, ℕ, ◌<◌, ◌+◌
+from native.Bool use eqb
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+pub data Steps (t : Table) : ℕ → Mem → Code → Mem → ℕ → Type 0 where
+  finish : {n : ℕ} {m : Mem} {x : ℕ} → Steps t n m (ret x) m x
+  load : {n i v : ℕ} {m w : Mem} {f : ℕ → Code}
+      → i < 16 → Steps t n m (f (m.ram i)) w v → Steps t n m (get i f) w v
+  write : {n i x v : ℕ} {m w : Mem} {e : Code}
+      → i < 16 → Word x → (i ≡ 0 → x < 65537) → Steps t n (store m i x) e w v → Steps t n m (put i x e) w v
+  enter : {n i x y a v : ℕ} {m u w : Mem} {f : ℕ → Code}
+      → Steps t n m (t i x y) u a → Steps t (suc n) u (f a) w v
+      → Steps t (suc n) m (call i x y f) w v
+
+erase : {t : Table} {n : ℕ} {m w : Mem} {e : Code} {v : ℕ}
+    → Steps t n m e w v → F.Steps t n m e w v
+erase finish = F.finish
+erase (load _ rest) = F.load (erase rest)
+erase (write _ _ ok rest) = F.write ok (erase rest)
+erase (enter child rest) = F.enter (erase child) (erase rest)
+
+abbrev Result : Table → ℕ → Mem → Code → Type 0
+Result t n m e = (w : Mem) × ((v : ℕ) × Steps t n m e w v)
+
+abbrev replay : ℕ → (t : Table) (n : ℕ) (m : Mem) (e : Code) → Option (Result t n m e)
+replay zero _ _ _ _ = none
+replay (suc fuel) t n m bad = none
+replay (suc fuel) t n m (ret x) = some (m, (x, finish))
+replay (suc fuel) t n m (get i f) =
+    bind (below i 16) λ bound.
+      bind (replay fuel t n m (f (m.ram i))) λ next.
+        some (next.0, (next.1.0, load bound next.1.1))
+replay (suc fuel) t n m (put i x tail) =
+    bind (below i 16) λ bound.
+      bind (below x 18446744073709551616) λ sz.
+        bind (safe i x) λ valid.
+          bind (replay fuel t n (store m i x) tail) λ next.
+            some (next.0, (next.1.0, write bound sz valid next.1.1))
+replay (suc fuel) t zero m (call _ _ _ _) = none
+replay (suc fuel) t (suc n) m (call i x y f) =
+    bind (replay fuel t n m (t i x y)) λ child.
+      bind (replay fuel t (suc n) child.0 (f child.1.0)) λ next.
+        some (next.0, (next.1.0, enter child.1.1 next.1.1))
+
+abbrev nth : List ℕ → ℕ → ℕ
+nth [] _ = 0
+nth (a ∷ _) zero = a
+nth (_ ∷ xs) (suc i) = nth xs i
+
+abbrev pub start : Mem
+start = record { ram = λ i. wide (nth words i); pool = [] }
+
+pub bounded : Words start
+bounded i _ = size (nth words i)
+  where
+    size : (w : ℕ) → Word (wide w)
+    size w = omega
+
+abbrev attempt : Option (Result E.table 16 start (E.table 0 12 11))
+attempt = replay 128 E.table 16 start (E.table 0 12 11)
+
+pub completed : succeeds attempt ≡ true
+completed = refl
+
+abbrev pub result : Result E.table 16 start (E.table 0 12 11)
+result = extract attempt completed
+
+pub root-id : result.1.0 ≡ 15
+root-id = refl
+
+pub cursor : result.0.ram 0 ≡ 16
+cursor = refl
+
+pub last : result.0.ram 15 ≡ pack 9 (link 11 11)
+last = refl
+
+abbrev pub input : S.Tree
+input = S.later S.pair S.walkL S.walkR
+
+abbrev pub program : S.Tree
+program = S.branch (S.form 9) input S.arg
+
+row : (h d a b : ℕ) → 7 < h → h < 13 → d < 4294967296 → a < 65536 → b < 65536
+    → start.ram h ≡ pack d (link a b) → R.Row start h d a b
+row h d a b lo hi size l r eq = record { live = (lo, (omega, hi)); size = size; lo = l; hi = r; word = eq }
+
+base : R.Rep start 8 S.arg
+base = R.slot (row 8 0 0 0 omega omega omega omega omega refl) R.x
+
+data-tree : R.Rep start 11 input
+data-tree = R.later (row 11 9 9 10 omega omega omega omega omega refl) R.pair
+    (R.slot (row 9 2 0 0 omega omega omega omega omega refl) R.l)
+    (R.slot (row 10 3 0 0 omega omega omega omega omega refl) R.r)
+
+code : R.Rep start 12 program
+code = R.branch (row 12 2312 11 8 omega omega omega omega omega refl) (R.form 9) data-tree base
+
+pub meaning : R.Rep result.0 result.1.0 (S.interpret program input input)
+meaning = (F.refine E.table E.matches {p = 12} {x = 11} (some input)
+    base code data-tree data-tree (16, erase result.1.1)).1
+
+pub output : S.interpret program input input ≡ S.later S.pair input input
+output = refl
+
+-- Count recursive calls in the very derivation used by Follow. The
+-- outermost invocation is supplied by the wrapper.
+abbrev calls : {t : Table} {n : ℕ} {m w : Mem} {e : Code} {v : ℕ}
+    → Steps t n m e w v → ℕ → ℕ
+calls finish _ = 0
+calls (load _ rest) i = calls rest i
+calls (write _ _ _ rest) i = calls rest i
+calls (enter {i = j} child rest) i =
+    bit (eqb i j) + calls child i + calls rest i
+
+abbrev counts : ℕ → ℕ
+counts i = bit (eqb i 0) + calls result.1.1 i
+
+pub coverage : (counts 0 ≡ 3) × (counts 1 ≡ 9) × (counts 2 ≡ 24)
+    × (counts 3 ≡ 9) × (counts 4 ≡ 3) × (counts 5 ≡ 3)
+coverage = (refl, refl, refl, refl, refl, refl)

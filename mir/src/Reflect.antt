@@ -1,0 +1,131 @@
+-- Public theorem for the inspecting copier. The return packs the
+-- destination in the low 16 bits and the branch count above it.
+use Mixer.ReflectFlow as F
+use RattleMachine.Machine as Machine
+use Mixer.ReflectEffects as E
+use Mixer.ReflectMemory as M
+use Mixer.ReflectRun as R
+use Mixer.StageProgram as P
+use Mixer.StageBytes as B
+use Mixer.SoloSteps as S
+from Mixer.ReflectCheck use valid, decode, complete, sound
+from Mixer.ReflectCodec use Stream, both, branches, encode, structural
+from Mixer.StageMachine use Mem, low
+from Mixer.StageTrace use fetch, reads
+from Mixer.StageLink use invoke
+from Mixer.StageProgram use Module, compiled
+from Mixer.Words use link, Same
+from Mixer.Arena use num
+from Mixer.Replay use Replay
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌<◌, ◌≤◌
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from native.List use length
+from std.Bool use true
+from std.List use List, []
+from std.Option use Option, some, none, none-ne-some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub size : Module → ℕ
+size ps = length (encode ps)
+
+abbrev pub answer : Module → ℕ
+answer ps = R.result (branches ps)
+
+abbrev pub recover : ℕ → Bytes → ℕ → Option Module
+recover n out v = elim (M.read n out (low v)) [ some xs ↦ decode xs | none ↦ none ]
+
+abbrev pub rebuild : ℕ → Bytes → ℕ → List Function
+rebuild n out v = elim (recover n out v) [ some ps ↦ compiled ps | none ↦ [] ]
+
+pub record Copy (fs : List Function) (ps : Module) (bs : Bytes) : Type 1 where
+  pub out : Bytes
+  pub machine : S.Returned (link fs) (suc (size ps)) (B.block bs)
+      (invoke 0 0 (size ps)) (num (answer ps)) (B.block out)
+  pub safe : (s : Machine.State) → Machine.Steps (link fs)
+      (S.start (B.block bs) (invoke 0 0 (size ps))) s → F.Safe fs (answer ps) out s
+  pub only : (v : Value) (w : Memory) →
+      Replay (link fs) Value (B.block bs) (R.entry fs 0 (size ps)) v w →
+      (v ≡ num (answer ps)) × (w ≡ B.block out)
+  pub source : M.read (size ps) out 0 ≡ some (encode ps)
+  pub lower : (j : ℕ) → j < 32768 → fetch out j ≡ fetch bs j
+  pub upper : (j : ℕ) → 32768 + size ps ≤ j → j < 65536 → fetch out j ≡ fetch bs j
+  pub image : M.read (size ps) out (low (answer ps)) ≡ some (encode ps)
+  pub decoded : recover (size ps) out (answer ps) ≡ some ps
+  pub behavior : Same (P.original ps) (rebuild (size ps) out (answer ps))
+  pub executable : rebuild (size ps) out (answer ps) ≡ compiled ps
+
+mod _ (fs : List Function) (linked : R.Linked fs) where
+  pub correct : (ps : Module) → valid ps ≡ true → size ps ≤ 32768 →
+      (m : Mem) (bs : Bytes) → B.Words m → B.At m bs → M.Span m 0 (encode ps) → Copy fs ps bs
+  correct ps good room m bs ok at input =
+      let xs = encode ps in
+      let out = M.bytes xs 0 bs in
+      let end = M.place xs 0 m in
+      let result : E.Exact fs (size ps) bs (R.entry fs 0 (size ps)) (answer ps) out =
+          rw (← structural ps) (R.run fs linked xs 0 (size ps) m bs omega room ok at input) in
+      let valid-end = M.final xs 0 m bs omega ok at input in
+      let loaded = M.preserve xs 0 m end omega (M.before xs 0 m) input in
+      let image : M.read (size ps) out (low (answer ps)) ≡ some xs =
+          rw (R.address (branches ps))
+            (M.readback xs 32768 end out omega valid-end.0 valid-end.1 (M.copied xs 0 m)) in
+      let decoded : recover (size ps) out (answer ps) ≡ some ps = rw image (complete ps good) in
+      record {
+        out = out;
+        machine = S.run (invoke 0 0 (size ps)) result.path;
+        safe = F.invariant fs (answer ps) out bs (invoke 0 0 (size ps)) (result.flow _ _);
+        only = E.unique fs result;
+        source = M.readback xs 0 end out omega valid-end.0 valid-end.1 loaded;
+        lower = λ j h. reads end out j valid-end.0 valid-end.1 omega
+            ∙ ap some (M.before xs 0 m j h) ∙ sym (reads m bs j ok at omega);
+        upper = λ j h b. reads end out j valid-end.0 valid-end.1 b
+            ∙ ap some (M.untouched xs 0 m j h) ∙ sym (reads m bs j ok at b);
+        image = image;
+        decoded = decoded;
+        behavior = rw decoded (P.correct ps (both (both good).1).0);
+        executable = rw decoded refl }
+
+  -- Entry for a checked stream that does not assume a source syntax tree.
+  pub admitted : (xs : Stream) (ps : Module) → decode xs ≡ some ps → length xs ≤ 32768 →
+      (m : Mem) (bs : Bytes) → B.Words m → B.At m bs → M.Span m 0 xs → Copy fs ps bs
+  admitted xs ps accepted room m bs ok at h =
+      let law = sound xs ps accepted in
+      correct ps law.0 (rw (← law.1) room) m bs ok at (rw (← law.1) h)
+
+  -- Direct entry from a successful decoder on the initial Rattle bytes.
+  pub from-bytes : (n : ℕ) (ps : Module) (m : Mem) (bs : Bytes) →
+      n ≤ 32768 → B.Words m → B.At m bs → recover n bs 0 ≡ some ps →
+      (size ps ≡ n) × Copy fs ps bs
+  from-bytes n ps m bs room ok at h = check (M.read n bs 0) refl h
+    where
+      check : (r : Option Stream) → M.read n bs 0 ≡ r →
+          elim r [ some xs ↦ decode xs | none ↦ none ] ≡ some ps →
+          (size ps ≡ n) × Copy fs ps bs
+      check none _ bad = absurd (none-ne-some ps bad)
+      check (some xs) eq good =
+          let input = M.stored n 0 m bs xs omega ok at eq in
+          (rw (← (sound xs ps good).1) input.0, admitted xs ps good omega m bs ok at input.1)
+
+abbrev pub initial : Module → Bytes
+initial ps = B.contents (M.initial (encode ps))
+
+abbrev pub Fits : Module → Type 0
+Fits ps = (valid ps ≡ true) × (M.fits (encode ps) ≡ true) × (size ps ≤ 32768)
+
+pub inspect : (fs : List Function) → R.Linked fs → (ps : Module) → Fits ps → Copy fs ps (initial ps)
+inspect fs linked ps h =
+    let xs = encode ps in
+    correct fs linked ps h.0 h.2 (M.initial xs) (initial ps)
+       (M.words xs) (B.initial (M.initial xs)) (M.loaded xs h.1)
+
+-- Explicit build boundary. A second execution is justified for the
+-- function table decoded from the first return, on any other module.
+mod _ (self : Module) (h : Fits self) (linked : R.Linked (compiled self)) where
+  pub first : Copy (compiled self) self (initial self)
+  first = inspect (compiled self) linked self h
+
+  pub again : (ps : Module) → Fits ps →
+      Copy (rebuild (size self) first.out (answer self)) ps (initial ps)
+  again ps fit = rw first.executable (inspect (compiled self) linked ps fit)

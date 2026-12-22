@@ -1,0 +1,86 @@
+-- Proof obligations for the mode-sensitive projection of rustc MIR.
+-- A jump selects either of two arbitrary continuations. A call transfers
+-- a Boolean entry fact, possibly between different local numbers.
+from Mixer.Effects use Valid, assume, blank, put
+from Mixer.Pass use choose, fork, trace
+from Mixer.Program use at-entry, version
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Context use Context, as_bool
+from RattleDenotation.Denotation use run_function
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use Body, Function, Ty
+from RattleLanguage.Value use Value, bool
+from native.List use get_elem?
+from std.Bool use Bool, cond
+from std.List use List
+from std.Option use Option, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- The two successors are indexed by their original block numbers.
+abbrev pub Jump : ℕ → Bool → ℕ → ℕ → ℕ → Type 0
+Jump local b lo hi target =
+    (c : Context) (ts : List Ty) (l : Locals) (block : ℕ → Body)
+    → l local ≡ some (bool b)
+    → trace c ts l (fork local (block hi) (block lo)) ≡ trace c ts l (block target)
+
+pub jump :
+    (local : ℕ) (b : Bool) (lo hi target : ℕ) → cond b hi lo ≡ target → Jump local b lo hi target
+jump local b lo hi target h c ts l block p =
+    choose c ts l local b p (block hi) (block lo) ∙ ap (trace c ts l) (distribute b ∙ ap block h)
+  where
+    distribute : (v : Bool) → cond v (block hi) (block lo) ≡ block (cond v hi lo)
+    distribute std.Bool.false = refl
+    distribute std.Bool.true = refl
+
+pub data Source : Type 0 where
+  literal : Bool → Source
+  forward : ℕ → Bool → Source
+
+abbrev known : Source → Bool
+known (literal b) = b
+known (forward _ b) = b
+
+abbrev value : Source → Locals → Option Value
+value (literal b) _ = some (bool b)
+value (forward i _) l = l i
+
+abbrev available : Source → Locals → Type 0
+available (literal _) _ = Unit
+available (forward i b) l = l i ≡ some (bool b)
+
+abbrev supplied : (s : Source) (l : Locals) → available s l → value s l ≡ some (bool (known s))
+supplied (literal _) _ _ = refl
+supplied (forward _ _) _ h = h
+
+-- A target is a pair of the base function ID and its version bit.
+-- The callee need not start with the Boolean parameter.
+pub record Edge (s : Source) (slot base dest : ℕ) (b : Bool) : Type 0 where
+  pub identity : base ≡ dest
+  pub mode : known s ≡ b
+  pub valid : (l : Locals) (args : List Value)
+      → available s l
+      → get_elem? args slot ≡ value s l
+      → Valid (put blank slot (some b)) (get_elem? args)
+
+pub edge : (s : Source) (slot base dest : ℕ) (b : Bool)
+    → base ≡ dest
+    → known s ≡ b
+    → Edge s slot base dest b
+edge s slot base dest b id p = record {
+  identity = id;
+  mode = p;
+  valid = λ l args ok h.
+      assume blank (get_elem? args) slot b (λ _. tt)
+        (ap (λ o. bind o as_bool) (h ∙ supplied s l ok ∙ ap (λ x. some (bool x)) p));
+}
+
+pub call-safe : {s : Source} {slot base dest : ℕ} {b : Bool}
+    → Edge s slot base dest b
+    → (table : ℕ → Function) (c : Context) (l : Locals) (args : List Value) → available s l
+    → get_elem? args slot ≡ value s l
+    → run_function c (table base) args
+      ≡ run_function c (version (put blank slot (some b)) (table dest)) args
+call-safe {slot = slot} {dest = dest} {b = b} e table c l args ok h =
+    ap (λ i. run_function c (table i) args) e.identity
+    ∙ at-entry (put blank slot (some b)) (table dest) c args (e.valid l args ok h)

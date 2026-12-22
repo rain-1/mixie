@@ -1,0 +1,163 @@
+-- Execution of analyze.word's merge, including its non-tail call to clone.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.FrameSweep as S
+from Mixer.Arena use index
+from Mixer.FrameArena use Arena, Apart, Room, get
+from Mixer.FrameCopy use scan, inc, sum, mask-at, load-at, Copied, clone-code, clone
+from Mixer.FrameRules use Goal, Entry, cycle
+from Mixer.StageAddress use pointer
+from Mixer.StageBytes use Word
+from Mixer.StageRules use Reads, end, more, K
+from Mixer.Words use word, make, imm
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌, ◌<◌
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Syntax use Function, Body, Operand, BinaryOp, Ty, Statement, local_types, seq, assign,
+    block, loop, copy, binary, operand, add, wrapping, store, return, skip, eq, ne, function
+from RattleLanguage.Value use bool
+from native.Bool use ltb, eqb, eqb-eq-true_iff
+from native.List use get_elem?
+from std.Bool use true, false, not
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev test : BinaryOp → ℕ → Operand → Body → Body → Body
+test op i y p r = seq (assign 3 (binary op word (copy i) y)) (seq (Statement.cond (copy 3) p skip) r)
+
+abbrev set : ℕ → ℕ → Statement
+set i x = assign i (operand (imm x))
+
+abbrev forget : Body
+forget = seq (mask-at 10) (seq (store (index 0 (copy 4)) (imm 0)) (seq (set 9 1) skip))
+
+abbrev check : Body
+check = test eq 13 (imm 0) forget skip
+
+abbrev payloads : Body
+payloads = seq (sum 12 2 8) (seq (mask-at 12) (seq (load-at 13)
+    (seq (assign 14 (binary (add wrapping) word (copy 10) (imm 64)))
+    (seq (assign 15 (binary (add wrapping) word (copy 12) (imm 64)))
+    (seq (mask-at 14) (seq (load-at 16) (seq (mask-at 15) (seq (load-at 17)
+    (test ne 16 (copy 17) (seq (set 13 0) skip) check)))))))))
+
+abbrev body : Body
+body = scan 8 64 (seq (sum 10 1 8) (seq (mask-at 10) (seq (load-at 11)
+    (test eq 11 (imm 1) payloads (inc 8)))))
+
+abbrev tail : Body
+tail = seq (return (copy 9)) skip
+
+abbrev revive : Body
+revive = seq (Statement.call 7 (function 4 []) [ copy 0, copy 1, copy 2 ]) (seq (return (imm 1)) skip)
+
+abbrev both : Body
+both = seq (set 8 1) (seq (set 9 0) (seq (block (seq (loop body) skip)) tail))
+
+abbrev right-live : Body
+right-live = seq (mask-at 1) (seq (load-at 6) (test eq 6 (imm 0) revive both))
+
+abbrev pub merge-code : Function
+merge-code = make 13 (seq (mask-at 2) (seq (load-at 5)
+    (test eq 5 (imm 0) (seq (return (imm 0)) skip) right-live)))
+
+abbrev ts : List Ty
+ts = local_types merge-code
+
+abbrev outer : K
+outer = more ts skip (cycle ts body tail end)
+
+abbrev inner : K
+inner = more ts (inc 8) outer
+
+pub data Merged (d s : ℕ) (m : Arena) : Arena → ℕ → Type 0 where
+  dead : get m s ≡ 0 → Merged d s m m 0
+  copied : {z : Arena} {v : ℕ} → ¬ (get m s ≡ 0) → get m d ≡ 0 → Copied d s m 0 z v → Merged d s m z 1
+  swept : {z : Arena} {v : ℕ} → ¬ (get m s ≡ 0) → ¬ (get m d ≡ 0) → S.Scanned d s m 1 0 z v → Merged d s m z v
+
+mod _ (d s : ℕ) (hd : Room d) (hs : Room s) (sep : Apart d s) (fs : List Function) where
+  abbrev Iter : ℕ → Type 1
+  Iter i = (m : Arena) (c : ℕ) → c ≤ 1 → (l : Locals) →
+      l 0 ≡ some (pointer 65536) → Reads l (copy 1) d → Reads l (copy 2) s →
+      Reads l (copy 8) i → Reads l (copy 9) c →
+      Goal fs 1 m ts body l (cycle ts body tail end) (S.Scanned d s m i c)
+
+  mod _ (i : ℕ) (hi : i < 64) (ih : Iter (i + 1)) (m : Arena) (c : ℕ) (hc : c ≤ 1) where
+    retain : ¬ S.lose m d s i → (l : Locals) → l 0 ≡ some (pointer 65536) →
+        Reads l (copy 1) d → Reads l (copy 2) s → Reads l (copy 8) i → Reads l (copy 9) c →
+        Goal fs 1 m ts skip l inner (S.Scanned d s m i c)
+    retain safe l base a b j v =
+        R.pop {k = outer} {r = inc 8} (R.plus i 1 omega omega refl j refl
+        (R.pop {k = cycle ts body tail end} {r = skip} (R.next {b = body} {r = tail} {k = end}
+        (R.promote {Q = S.Scanned d s m (i + 1) c} (ih m c hc _ base a b refl v)
+            (S.keep d s m i c hi safe)))))
+
+    remove : S.lose m d s i → (l : Locals) → l 0 ≡ some (pointer 65536) →
+        Reads l (copy 1) d → Reads l (copy 2) s → Reads l (copy 8) i → Reads l (copy 10) (d + i) →
+        Goal fs 1 m ts forget l (more ts skip inner) (S.Scanned d s m i c)
+    remove bad l base a b j addr = R.mask (d + i) omega refl addr
+        (R.write (d + i) 0 omega omega base refl refl (R.move 1 omega refl refl
+        (R.pop {k = inner} {r = skip} (R.pop {k = outer} {r = inc 8}
+        (R.plus i 1 omega omega refl j refl
+        (R.pop {k = cycle ts body tail end} {r = skip} (R.next {b = body} {r = tail} {k = end}
+        (R.promote {Q = S.Scanned d s (S.invalidate m d i) (i + 1) 1}
+            (ih _ 1 omega _ base a b refl refl) (S.drop d s m i c sep hi bad)))))))))
+
+    inspect : get m (d + i) ≡ 1 → (l : Locals) → l 0 ≡ some (pointer 65536) →
+        Reads l (copy 1) d → Reads l (copy 2) s → Reads l (copy 8) i → Reads l (copy 9) c →
+        Reads l (copy 10) (d + i) → Goal fs 1 m ts payloads l inner (S.Scanned d s m i c)
+    inspect known l base a b j v addr =
+        let x = get m (d + i + 64) in let y = get m (s + i + 64) in let f = get m (s + i) in
+        R.plus s i omega omega refl b j (R.mask (s + i) omega refl refl (R.fetch (s + i) omega refl base refl
+        (R.plus (d + i) 64 omega omega refl addr refl (R.plus (s + i) 64 omega omega refl refl refl
+        (R.mask (d + i + 64) omega refl refl (R.fetch (d + i + 64) omega refl base refl
+        (R.mask (s + i + 64) omega refl refl (R.fetch (s + i + 64) omega refl base refl
+        (R.decide x y (not (eqb x y)) (m.ok _ omega) refl refl refl (U.different x y) refl
+          (λ diff. R.move 0 omega refl refl (R.pop {k = inner} {r = check}
+             (R.calc 0 0 (bool true) Ty.bool omega refl refl refl refl (U.equal 0 0) refl
+             (R.yes refl (remove (known, inr (λ e. absurd grind_qf)) _ base a b j addr)))))
+          (λ same. R.pop {k = inner} {r = check}
+             (R.decide f 0 (eqb f 0) (m.ok _ omega) refl refl refl (U.equal f 0) refl
+               (λ gone. remove (known, inl ((eqb-eq-true_iff f 0).0 gone)) _ base a b j addr)
+               (λ here. R.pop {k = inner} {r = skip}
+                   (retain (λ p. safe x y f same here p.1) _ base a b j v)))))))))))))
+      where
+        safe : (x y f : ℕ) → not (eqb x y) ≡ false → eqb f 0 ≡ false →
+            (f ≡ 0) ⊎ ¬ (x ≡ y) → ⊥
+        safe x y f same here (inl p) = absurd grind_qf
+        safe x y f same here (inr p) = p grind_qf
+
+  run : (n i : ℕ) → i + n ≡ 64 → Iter i
+  run zero i e m c hc l base a b j v =
+      let done : ltb i 64 ≡ false = grind_qf in
+      R.calc i 64 (bool false) Ty.bool omega refl refl j refl (U.less i 64 ∙ ap (λ f. some (bool f)) done) refl
+      (R.no refl (R.stop {b = body} {r = tail} {k = end} (R.finish c omega v (S.done d s m i c omega hc))))
+  run (suc n) i e m c hc l base a b j v =
+      let ih = run n (i + 1) omega in let f = get m (d + i) in
+      let yes : ltb i 64 ≡ true = grind_qf in
+      R.calc i 64 (bool true) Ty.bool omega refl refl j refl (U.less i 64 ∙ ap (λ t. some (bool t)) yes) refl
+      (R.yes refl (R.plus d i omega omega refl a j (R.mask (d + i) omega refl refl
+      (R.fetch (d + i) omega refl base refl
+      (R.decide f 1 (eqb f 1) (m.ok _ omega) refl refl refl (U.equal f 1) refl
+          (λ known. inspect i omega ih m c hc ((eqb-eq-true_iff f 1).0 known) _ base a b j v refl)
+          (λ absent. retain i omega ih m c hc (λ p. let t = p.0 in absurd grind_qf) _ base a b j v))))))
+
+  pub merge : get_elem? fs 4 ≡ some clone-code → get_elem? fs 5 ≡ some merge-code → (m : Arena) →
+      Entry fs 1 m 5 d s (Merged d s m)
+  merge copy-at merge-at m =
+      let child = clone d s hd hs sep fs copy-at m in
+      let result : Word child.result = rw child.spec.result omega in
+      let x = get m s in let y = get m d in
+      R.begin merge-code d s merge-at refl refl refl refl refl omega omega
+      (R.mask s omega refl refl (R.fetch s omega refl refl refl
+      (R.decide x 0 (eqb x 0) (m.ok _ omega) refl refl refl (U.equal x 0) refl
+        (λ zeroS. R.finish 0 omega refl (dead ((eqb-eq-true_iff x 0).0 zeroS)))
+        (λ liveS. R.pop {k = end} {r = right-live} (R.mask d omega refl refl (R.fetch d omega refl refl refl
+        (R.decide y 0 (eqb y 0) (m.ok _ omega) refl refl refl (U.equal y 0) refl
+          (λ zeroD. R.invoke {Q = Copied d s m 0} d s refl refl refl refl child result
+            (R.finish 1 omega refl (copied {v = child.result} (λ e. absurd grind_qf)
+                ((eqb-eq-true_iff y 0).0 zeroD) child.spec)))
+          (λ liveD. R.pop {k = end} {r = both} (R.move 1 omega refl refl (R.move 0 omega refl refl (R.start-loop
+             (R.promote {Q = S.Scanned d s m 1 0} (run 63 1 refl m 0 omega _ refl refl refl refl refl)
+                (λ z v. swept (λ e. absurd grind_qf) (λ e. absurd grind_qf))))))))))))))

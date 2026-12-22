@@ -1,0 +1,175 @@
+-- An object-language abstract interpreter for the control decisions of
+-- one evaluator step. The fact is a representative: only the answers
+-- to Key tests are observable. The payload and recursive results stay open.
+use Mixer.Stage as S
+from Mixer.Stage use
+    Tree, arg, atom, branch, form, here, label, later, loopL, loopR, pair,
+    quote, rebuild, select, symbol, walkL, walkR
+from std.Bool use Bool, cond, true, false, ◌&&◌
+from std.Option use Option, some, none
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev pub Matches : Tree → Tree → Type 0
+Matches fact node = (k : S.Key) → S.hits k fact ≡ S.hits k node
+
+-- No substitution of here, walkL or walkR. All three are needed by
+-- the specialized handler on new nodes with the same abstract shape.
+abbrev pub prune : Tree → Tree → Tree
+prune f (branch k y n) = cond (S.hits k f) (prune f y) (prune f n)
+prune f (later k a b) = later k (prune f a) (prune f b)
+prune _ p = p
+
+distribute : (g : Tree → Tree) (b : Bool) (x y : Tree)
+    → g (cond b x y) ≡ cond b (g x) (g y)
+distribute _ true _ _ = refl
+distribute _ false _ _ = refl
+
+-- Locality is essential. The child steps have their own facts.
+pub sound : (p f x u v s l r : Tree) → Matches f s
+    → S.eval (prune f p) x u v s l r ≡ S.eval p x u v s l r
+sound (branch k a b) f x u v s l r h =
+    distribute (λ t. S.eval t x u v s l r) (S.hits k f) (prune f a) (prune f b)
+    ∙ λ i. cond (h k i) (sound a f x u v s l r h i) (sound b f x u v s l r h i)
+sound (later k a b) f x u v s l r h =
+    λ i. S.apply k (sound a f x u v s l r h i) (sound b f x u v s l r h i)
+sound arg _ _ _ _ _ _ _ _ = refl
+sound here _ _ _ _ _ _ _ _ = refl
+sound walkL _ _ _ _ _ _ _ _ = refl
+sound walkR _ _ _ _ _ _ _ _ = refl
+sound loopL _ _ _ _ _ _ _ _ = refl
+sound loopR _ _ _ _ _ _ _ _ = refl
+sound (atom _) _ _ _ _ _ _ _ _ = refl
+sound (quote _) _ _ _ _ _ _ _ _ = refl
+
+-- This exact tree already occurs at address 20 inside M.
+abbrev pub A : Tree
+A = branch (form 8) (later select here (later pair arg (later pair walkL walkR)))
+      (branch (form 9) (later rebuild here (later pair walkL walkR)) here)
+
+step : (p f u v : Tree) → S.source A p f u v ≡ prune f p
+step (branch k a b) f u v = λ i. cond (S.hits k f) (step a f u v i) (step b f u v i)
+step (later k a b) f u v = λ i. later k (step a f u v i) (step b f u v i)
+step arg _ _ _ = refl
+step here _ _ _ = refl
+step walkL _ _ _ = refl
+step walkR _ _ _ = refl
+step loopL _ _ _ = refl
+step loopR _ _ _ = refl
+step (atom _) _ _ _ = refl
+step (quote _) _ _ _ = refl
+
+pub representation : (p f : Tree) → S.interpret A p f ≡ prune f p
+representation p (branch k a b) = step p (branch k a b) (S.interpret A p a) (S.interpret A p b)
+representation p (later k a b) = step p (later k a b) (S.interpret A p a) (S.interpret A p b)
+representation p arg = step p arg arg arg
+representation p here = step p here arg arg
+representation p walkL = step p walkL arg arg
+representation p walkR = step p walkR arg arg
+representation p loopL = step p loopL arg arg
+representation p loopR = step p loopR arg arg
+representation p (atom n) = step p (atom n) arg arg
+representation p (quote q) = step p (quote q) arg arg
+
+-- No call to prune or mix in these definitions. Compile A with the
+-- bootstrapped generator, passing A itself as the source to analyze.
+abbrev pub self : Tree
+self = S.run (S.generate A) A
+
+abbrev pub handler : Tree → Tree
+handler = S.run self
+
+pub self-applied : (f : Tree) → handler f ≡ prune f A
+self-applied f = S.executes A A f ∙ representation A f
+
+-- Precompute three specializations once. A only distinguishes branch,
+-- later and everything else. The actual discriminant remains the node.
+abbrev pub on-branch : Tree
+on-branch = handler A
+
+abbrev pub on-later : Tree
+on-later = handler (later pair arg arg)
+
+abbrev pub on-leaf : Tree
+on-leaf = handler arg
+
+abbrev pub dispatch : Tree → Tree
+dispatch (branch _ _ _) = on-branch
+dispatch (later _ _ _) = on-later
+dispatch _ = on-leaf
+
+pub version : (s : Tree) → dispatch s ≡ prune s A
+version (branch _ _ _) = self-applied A
+version (later _ _ _) = self-applied (later pair arg arg)
+version arg = self-applied arg
+version here = self-applied arg
+version walkL = self-applied arg
+version walkR = self-applied arg
+version loopL = self-applied arg
+version loopR = self-applied arg
+version (atom _) = self-applied arg
+version (quote _) = self-applied arg
+
+abbrev pub fast : Tree → S.Step
+fast f s l r = S.eval (dispatch s) f arg arg s l r
+
+pub handler-correct : (f s l r : Tree) → fast f s l r ≡ S.eval A f arg arg s l r
+handler-correct f s l r = ap (λ p. S.eval p f arg arg s l r) (version s)
+    ∙ sound A s f arg arg s l r (λ _. refl)
+
+abbrev pub analyze : Tree → Tree → Tree
+analyze p f = S.fold (fast f) f p
+
+pub recursive : (p f : Tree) → analyze p f ≡ prune f p
+recursive p f = S.fusion (λ t. t) (fast f) (S.eval A f arg arg) f (handler-correct f) p
+    ∙ step p f arg arg
+
+-- Run the generated handlers on a three-way decision from the DP pass.
+-- A true fact selects the left child, false the right. Unknown keeps
+-- the original conditional. The tokens are syntax, never slot values.
+abbrev pub policy : Tree
+policy = branch (symbol 0) walkL (branch (symbol 1) walkR here)
+
+abbrev pub encode : Option Bool → Tree
+encode (some true) = later (label 0) arg arg
+encode (some false) = later (label 1) arg arg
+encode none = arg
+
+abbrev pub action : Option Bool → Tree
+action b = analyze policy (encode b)
+
+pub yes : action (some true) ≡ walkL
+yes = recursive policy (encode (some true))
+
+pub no : action (some false) ≡ walkR
+no = recursive policy (encode (some false))
+
+pub unknown : action none ≡ here
+unknown = recursive policy (encode none)
+
+-- Check only executable shape tests. Quoted syntax is data and select
+-- may still test the object program's key. Dispatch itself has a cost.
+abbrev pub straight : Tree → Bool
+straight (branch _ _ _) = false
+straight (later _ a b) = straight a && straight b
+straight _ = true
+
+pub pruned : (f p : Tree) → straight (prune f p) ≡ true
+pruned f (branch k a b) =
+    distribute-bool (S.hits k f) (prune f a) (prune f b) (pruned f a) (pruned f b)
+  where
+    distribute-bool : (c : Bool) (x y : Tree) → straight x ≡ true → straight y ≡ true
+        → straight (cond c x y) ≡ true
+    distribute-bool true _ _ h _ = h
+    distribute-bool false _ _ _ h = h
+pruned f (later k a b) = λ i. pruned f a i && pruned f b i
+pruned f arg = refl
+pruned f here = refl
+pruned f walkL = refl
+pruned f walkR = refl
+pruned f loopL = refl
+pruned f loopR = refl
+pruned f (atom _) = refl
+pruned f (quote _) = refl
+
+pub specialized : (s : Tree) → straight (dispatch s) ≡ true
+specialized s = ap straight (version s) ∙ pruned s A

@@ -1,0 +1,47 @@
+-- Variants of the packed declarations choose and witness. Resolve
+-- the three editable pairs of slots through the original fixture.
+from Mixer.Packed use Image, address
+from Mixer.Registry use key
+from Mixer.RuntimeImage use heap
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+from native.Bool use eqb
+from std.Bool use Bool, cond
+from std.Option use some
+
+abbrev pub get : ℕ → ℕ
+get i = elim (heap i) [ some w ↦ w | _ ↦ 0 ]
+
+abbrev pub child : ℕ → ℕ → ℕ
+child w i = get (address w + 24 + 8 * i)
+
+abbrev pub entry : ℕ → ℕ
+entry id = get (key 0 id)
+
+abbrev pub body : ℕ → ℕ
+body id = child (entry id) 1
+
+abbrev pub choose : ℕ
+choose = child (body 10) 0
+
+abbrev pub methods : ℕ
+methods = child (child (body 12) 0) 0
+
+abbrev pub family : ℕ
+family = child (child methods 1) 0
+
+abbrev pub put : Image → ℕ → ℕ → Image
+put m i w p = cond (eqb p i) (some w) (m p)
+
+abbrev pub edit : Image → ℕ → ℕ → ℕ → Image
+edit m w i v = put m (address w + 24 + 8 * i) v
+
+abbrev swap : Image → ℕ → Image
+swap m w = edit (edit m w 2 (child w 3)) w 3 (child w 2)
+
+abbrev pub branch : Bool → ℕ
+branch b = cond b (child methods 3) (child methods 2)
+
+abbrev pub candidate : Bool → Bool × Bool → Image
+candidate reversed x =
+    let m = cond reversed (swap (swap heap choose) family) heap in
+    edit (edit m methods 2 (branch x.0)) methods 3 (branch x.1)

@@ -1,0 +1,217 @@
+from Mixer.Dispatch use Known, literal, select, selected
+from Mixer.Effects use
+    Facts, Leads, T, Valid, agrees, assigned, assume, blank, called, copied, known, put,
+    reserve-tables, stored
+from Mixer.Pass use trace
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Context use Context, as_bits, as_bool
+from RattleDenotation.Denotation use
+    Flow, after_block, after_iteration, and_then, exiting, normally, or_fault, reserving, returning,
+    run_arms, run_body, run_statement
+from RattleDenotation.Expressions use Locals, read
+from RattleDenotation.Operations use for_tables
+from RattleDenotation.Tables use late_method
+from RattleLanguage.Options use bind, find, is_some
+from RattleLanguage.Syntax use
+    Arms, Body, Statement, Ty, arm, assign, block, call, constant, copy, loop, operand, otherwise,
+    seq, skip, store, switch, u8, with_storage
+from RattleTrees.Proofs.Tree use bind_assoc, fault-bind, pure-bind
+from RattleTrees.Tree use iterate, pure, ◌>>=◌
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use ap, fun_ext, refl, ◌∙◌, ◌≡◌
+
+abbrev pub Plan : Facts → Body → Type 0
+Plan e p =
+    (q : Body) × ((c : Context) (ts : List Ty) (l : Locals)
+      → Valid e l
+      → trace c ts l p ≡ trace c ts l q)
+
+abbrev pub append : Body → Body → Body
+append skip r = r
+append (seq s p) r = seq s (append p r)
+
+abbrev head : Context → List Ty → Locals → Statement → T Flow
+head c ts l s = reserving (is_some (late_method s)) for_tables (run_statement c ts s l)
+
+pub join : (c : Context) (ts : List Ty) (l : Locals) (p r : Body)
+    → (trace c ts l p >>= and_then (run_body c ts r)) ≡ trace c ts l (append p r)
+join c ts l skip r = pure-bind (normally l) (and_then (run_body c ts r))
+join c ts l (seq s p) r =
+    bind_assoc (head c ts l s) (and_then (run_body c ts p)) (and_then (run_body c ts r))
+    ∙ ap (λ k. head c ts l s >>= k) (fun_ext (flow λ m. join c ts m p r))
+  where
+    flow :
+        ((m : Locals) → (trace c ts m p >>= and_then (run_body c ts r)) ≡ trace c ts m (append p r))
+        → (f : Flow)
+        → (and_then (run_body c ts p) f >>= and_then (run_body c ts r))
+          ≡ and_then (run_body c ts (append p r)) f
+    flow ih (normally m) = ih m
+    flow _ (returning v) = pure-bind (returning v) (and_then (run_body c ts r))
+    flow _ (exiting d m) = pure-bind (exiting d m) (and_then (run_body c ts r))
+
+abbrev branch : ℕ → Body → Body → Body → Body
+branch n a b r = seq (Statement.cond (copy n) a b) r
+
+abbrev pick : ℕ → Option Bool → Body → Body → Body → Body
+pick n none a b r = branch n a b r
+pick n (some v) a b r = append (cond v a b) r
+
+abbrev split-plan : (e : Facts) (n : ℕ) (a b r : Body)
+    → Plan (put e n (some true)) a
+    → Plan (put e n (some false)) b
+    → Plan blank r
+    → Plan e (branch n a b r)
+split-plan e n a b r x y z = (pick n (e n) x.0 y.0 z.0, proof)
+  where
+    proof : (c : Context) (ts : List Ty) (l : Locals)
+        → Valid e l
+        → trace c ts l (branch n a b r) ≡ trace c ts l (pick n (e n) x.0 y.0 z.0)
+    proof c ts l h =
+        ap (λ t. t >>= and_then (run_body c ts r)) (branches (bind (l n) as_bool) refl)
+        ∙ ap (λ t. test (bind (l n) as_bool) x.0 y.0 >>= and_then t)
+            (fun_ext λ m. z.1 c ts m λ _. tt)
+        ∙ simplify (e n) (h n)
+      where
+        test : Option Bool → Body → Body → T Flow
+        test v u w = or_fault v >>= λ d. cond d (trace c ts l u) (trace c ts l w)
+
+        branches : (v : Option Bool) → bind (l n) as_bool ≡ v → test v a b ≡ test v x.0 y.0
+        branches none _ = simp fault-bind
+        branches (some true) eq = simp (pure-bind, x.1 c ts l (assume e l n true h eq))
+        branches (some false) eq = simp (pure-bind, y.1 c ts l (assume e l n false h eq))
+
+        simplify : (v : Option Bool)
+            → agrees v (l n)
+            → trace c ts l (branch n x.0 y.0 z.0) ≡ trace c ts l (pick n v x.0 y.0 z.0)
+        simplify none _ = refl
+        simplify (some v) eq =
+            ap (λ t. test t x.0 y.0 >>= and_then (run_body c ts z.0)) eq
+            ∙ ap (λ t. t >>= and_then (run_body c ts z.0))
+                (pure-bind v λ d. cond d (trace c ts l x.0) (trace c ts l y.0))
+            ∙ tail v
+          where
+            tail : (d : Bool)
+                → (cond d (trace c ts l x.0) (trace c ts l y.0) >>= and_then (run_body c ts z.0))
+                  ≡ trace c ts l (append (cond d x.0 y.0) z.0)
+            tail true = join c ts l x.0 z.0
+            tail false = join c ts l y.0 z.0
+
+abbrev follow : (e f : Facts) (s : Statement) (p : Body)
+    → ((c : Context) (ts : List Ty) (l : Locals) → Valid e l → Leads f (run_statement c ts s l))
+    → Plan f p
+    → Plan e (seq s p)
+follow e f s p h r = (seq s r.0,
+    λ c ts l v.
+      reserve-tables f (is_some (late_method s)) (run_statement c ts s l) (h c ts l v)
+        (run_body c ts p) (run_body c ts r.0) (r.1 c ts))
+
+abbrev nest : (e : Facts) (s t : Statement) (p : Body)
+    → ((c : Context) (ts : List Ty) (l : Locals) → Valid e l → head c ts l s ≡ head c ts l t)
+    → Plan blank p
+    → Plan e (seq s p)
+nest e s t p h r = (seq t r.0,
+    λ c ts l v.
+      ap (λ tree. tree >>= and_then (run_body c ts p)) (h c ts l v)
+      ∙ ap (λ k. head c ts l t >>= and_then k) (fun_ext λ m. r.1 c ts m λ _. tt))
+
+pub universal :
+    (p : Body) (r : Plan blank p) (c : Context) (ts : List Ty) → run_body c ts p ≡ run_body c ts r.0
+universal p r c ts = fun_ext λ m. r.1 c ts m λ _. tt
+
+abbrev repeat : (e : Facts) (p r : Body) → Plan blank p → Plan blank r → Plan e (seq (loop p) r)
+repeat e p r x y =
+    nest e (loop p) (loop x.0) r
+      (λ c ts l _.
+        ap (λ f. iterate (λ m. f m >>= λ flow. pure (after_iteration flow)) l) (universal p x c ts))
+      y
+
+abbrev scoped : (e : Facts) (n : ℕ) (ty : Ty) (p r : Body)
+    → Plan blank p
+    → Plan blank r
+    → Plan e (seq (with_storage n ty p) r)
+scoped e n ty p r x y = nest e (with_storage n ty p) (with_storage n ty x.0) r proof y
+  where
+    proof : (c : Context) (ts : List Ty) (l : Locals)
+        → Valid e l
+        → head c ts l (with_storage n ty p) ≡ head c ts l (with_storage n ty x.0)
+    proof c ts l _ = rw (universal p x c ts) refl
+
+abbrev pub ArmPlan : Facts → Arms → Type 0
+ArmPlan e a =
+    (b : Arms) × ((c : Context) (ts : List Ty) (l : Locals)
+      → Valid e l
+      → (k : ℕ) → run_arms c ts a k l ≡ run_arms c ts b k l)
+
+-- Use the selected arm only when the literal itself has a checked
+-- interpretation. Other switches retain their original dispatch.
+abbrev frozen : (e : Facts) (n : ℕ) (a : Arms) (r : Body)
+    → ArmPlan e a
+    → Plan blank r
+    → Option (Known n)
+    → Plan e (seq (switch (constant (Ty.int u8) n) a) r)
+frozen e n a r x y none =
+    let src = constant (Ty.int u8) n in
+    nest e (switch src a) (switch src x.0) r
+      (λ c ts l h. ap (λ k. or_fault (bind (read c l src) as_bits) >>= k) (fun_ext (x.1 c ts l h)))
+      y
+frozen e n a r x y (some h) = (append (select n x.0) y.0, proof)
+  where
+    proof : (c : Context) (ts : List Ty) (l : Locals)
+        → Valid e l
+        → trace c ts l (seq (switch (constant (Ty.int u8) n) a) r)
+          ≡ trace c ts l (append (select n x.0) y.0)
+    proof c ts l v =
+        ap (λ b. b >>= and_then (run_body c ts r)) (head-law c ts l v)
+        ∙ ap (λ f. trace c ts l (select n x.0) >>= and_then f) (universal r y c ts)
+        ∙ join c ts l (select n x.0) y.0
+      where
+        head-law : (d : Context) (us : List Ty) (m : Locals)
+            → Valid e m
+            → run_statement d us (switch (constant (Ty.int u8) n) a) m ≡ trace d us m (select n x.0)
+        head-law d us m w =
+            rw (h d)
+              (pure-bind n (λ k. run_arms d us a k m) ∙ x.1 d us m w n ∙ selected n x.0 d us m)
+
+-- Recur on syntax only. A call stays a call even if it is recursive.
+abbrev mutual
+  pub drive : (e : Facts) (p : Body) → Plan e p
+  drive e skip = (skip, λ _ _ _ _. refl)
+  drive e (seq (Statement.cond (copy n) a b) r) =
+      split-plan e n a b r (drive (put e n (some true)) a) (drive (put e n (some false)) b)
+        (drive blank r)
+  drive e (seq (assign n (operand a)) r) =
+      follow e (put e n (known e a)) (assign n (operand a)) r (λ c ts l. copied c ts e l n a)
+        (drive (put e n (known e a)) r)
+  drive e (seq (assign n v) r) =
+      follow e (put e n none) (assign n v) r (λ c ts l. assigned c ts e l n v)
+        (drive (put e n none) r)
+  drive e (seq (call n f args) r) =
+      follow e (put e n none) (call n f args) r (λ c ts l. called c ts e l n f args)
+        (drive (put e n none) r)
+  drive e (seq (store p v) r) = follow e e (store p v) r (λ c ts l. stored c ts e l p v) (drive e r)
+  drive e (seq (block p) r) =
+      let x = drive e p in
+      nest e (block p) (block x.0) r
+        (λ c ts l h. ap (λ t. t >>= λ f. pure (after_block f)) (x.1 c ts l h)) (drive blank r)
+  drive e (seq (loop p) r) = repeat e p r (drive blank p) (drive blank r)
+  drive e (seq (with_storage n ty p) r) = scoped e n ty p r (drive blank p) (drive blank r)
+  drive e (seq (switch (constant (Ty.int u8) n) a) r) =
+      frozen e n a r (arms e a) (drive blank r) (literal n)
+  drive e (seq (switch src a) r) =
+      let y = arms e a in
+      nest e (switch src a) (switch src y.0) r
+        (λ c ts l h.
+          ap (λ k. or_fault (bind (read c l src) as_bits) >>= k) (fun_ext (y.1 c ts l h)))
+        (drive blank r)
+  drive e (seq s r) = nest e s s r (λ _ _ _ _. refl) (drive blank r)
+
+  pub arms : (e : Facts) (a : Arms) → ArmPlan e a
+  arms e (otherwise p) = let x = drive e p in (otherwise x.0, λ c ts l h _. x.1 c ts l h)
+  arms e (arm keys p rest) =
+      let x = drive e p in
+      let y = arms e rest in
+      (arm keys x.0 y.0,
+        λ c ts l h k i. cond (is_some (find (eqb k) keys)) (x.1 c ts l h i) (y.1 c ts l h k i))

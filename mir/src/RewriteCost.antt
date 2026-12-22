@@ -1,0 +1,68 @@
+-- Static mux counts. Combining two child results needs only one bit
+-- because simplification can never increase either count.
+use Mixer.Phases as P
+from Mixer.Phases use Facts, count, tests, simplify
+from Mixer.Summary use Expr, get, bin, flag, lit, mux, neg, pos, read, slot, item, ask, head, empty, present
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use Bool, true, false, ◌||◌
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+pub merge : (a b c d : ℕ) → a ≤ b → c ≤ d
+    → (ltb a b || ltb c d) ≡ ltb (a + c) (b + d)
+merge a b c d h k = grind_qf
+
+pub keep : (a b c d e g : ℕ) → a ≤ b → c ≤ d → e ≤ g
+    → (ltb a b || (ltb c d || ltb e g)) ≡ ltb (suc (a + c + e)) (suc (b + d + g))
+keep a b c d e g h k l = grind_qf
+
+pub remove : (a b c d : ℕ) → a ≤ c → ltb a (suc (b + c + d)) ≡ true
+remove a b c d h = grind_qf
+
+pub remove-right : (a b c d : ℕ) → a ≤ d → ltb a (suc (b + c + d)) ≡ true
+remove-right a b c d h = grind_qf
+
+drop : (t y n : Expr) → tests (P.choose t y n) ≤ tests (mux t y n)
+drop (lit (flag true)) _ _ = omega
+drop (lit (flag false)) _ _ = omega
+drop (lit (pos _)) _ _ = omega
+drop (lit (neg _)) _ _ = omega
+drop (read _) _ _ = omega
+drop (bin _ _ _) _ _ = omega
+drop (mux _ _ _) _ _ = omega
+
+mod _ (f : Facts) where
+  abbrev pub gain : Expr → Bool
+  gain e = ltb (tests (simplify f e)) (tests e)
+
+  abbrev pub saves : List Expr → Bool
+  saves es = ltb (count (map (simplify f) es)) (count es)
+
+  pub smaller : (e : Expr) → tests (simplify f e) ≤ tests e
+  smaller (bin k a b) =
+      let h = smaller a in
+      let g = smaller b in omega
+  smaller (mux t y n) =
+      let a = smaller t in
+      let b = smaller y in
+      let c = smaller n in
+      let d = drop (simplify f t) (simplify f y) (simplify f n) in omega
+  smaller (lit _) = omega
+  smaller (read (slot i)) = leaf i (get none f i)
+    where
+      leaf : (j : ℕ) (b : Option Bool) → tests (P.lookup j b) ≤ 0
+      leaf _ none = omega
+      leaf _ (some _) = omega
+  smaller (read item) = omega
+  smaller (read (ask _ _)) = omega
+  smaller (read (head _)) = omega
+  smaller (read (empty _)) = omega
+  smaller (read (present _)) = omega
+
+  pub total : (es : List Expr) → count (map (simplify f) es) ≤ count es
+  total [] = omega
+  total (e ∷ es) =
+      let a = smaller e in
+      let b = total es in omega

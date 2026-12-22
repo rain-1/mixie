@@ -1,0 +1,120 @@
+-- Proof-producing forward analysis on the actual compiled Rattle bodies.
+from Mixer.AIState use Const, Env, State, Valid, Agrees, flag, join, left, right, set
+from Mixer.AITrace use Both, Law, next, stop, done, one, bad, along, then, widen
+from Mixer.AITransfer use known, reads, predict, assigned, stored, called
+use Mixer.Drive as D
+use Mixer.Pass as P
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Context use Context, as_bool
+from RattleDenotation.Denotation use and_then, or_fault, returning, run_body, run_statement
+from RattleDenotation.Tables use late_method
+from RattleDenotation.Expressions use Locals, read
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use Body, Statement, Ty, Operand, Place, Rvalue, FunctionRef,
+    seq, skip, assign, store, call, return, exit
+from RattleLanguage.Value use Value
+from RattleTrees.Proofs.Tree use pure-bind, fault-bind
+from RattleTrees.Tree use ◌>>=◌
+from std.Bool use Bool, cond, true, false
+from std.List use List
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+pub record Plan (s : State) (p : Body) : Type 0 where
+  pub out : State
+  pub code : Body
+  pub law : Law s out p code
+
+abbrev pub Run : Body → Type 0
+Run p = (s : State) → Plan s p
+
+abbrev pub live : {p : Body} → ((xs : Env) → Plan (some xs) p) → Run p
+live {p} f none = record { out = none; code = p; law = λ _ _ _ h. absurd h }
+live f (some xs) = f xs
+
+abbrev pub empty : Run skip
+empty s = record { out = s; code = skip; law = λ c ts l h. one (next l h) }
+
+mod _ (xs : Env) {p : Body} where
+  abbrev follow : (s : Statement) (t : State) →
+      ((c : Context) (ts : List Ty) (l : Locals) → Valid (some xs) l →
+         Both t (run_statement c ts s l) (run_statement c ts s l)) →
+      late_method s ≡ none →
+      Plan t p → Plan (some xs) (seq s p)
+  follow s t proof early k = record { out = k.out; code = seq s k.code;
+      law = λ c ts l h. rw early (then (proof c ts l h) _ _ (k.law c ts)) }
+
+  abbrev pub write : (d : ℕ) (r : Rvalue) → late_method (assign d r) ≡ none →
+      Run p → Plan (some xs) (seq (assign d r) p)
+  write d r early k = follow (assign d r) (some (set xs d (predict xs r)))
+      (λ c ts l h. assigned c ts l xs h d r) early (k _)
+
+  abbrev pub memory : (a : Place) (v : Operand) → Run p → Plan (some xs) (seq (store a v) p)
+  memory a v k = follow (store a v) (some xs) (λ c ts l h. stored c ts l xs h a v) refl (k _)
+
+  abbrev pub invoke : (d : ℕ) (f : FunctionRef) (args : List Operand) →
+      late_method (call d f args) ≡ none →
+      Run p → Plan (some xs) (seq (call d f args) p)
+  invoke d f args early k = follow (call d f args) (some (set xs d none))
+      (λ c ts l h. called c ts l xs h d f args) early (k _)
+
+abbrev pub leave : Run (seq (exit 1) skip)
+leave s = record { out = none; code = seq (exit 1) skip;
+    law = λ c ts l h. simp pure-bind (one (stop l)) }
+
+abbrev pub finish : (a : Operand) → Run (seq (return a) skip)
+finish a s = record { out = none; code = seq (return a) skip;
+    law = λ c ts l h. check c ts (read c l a) }
+  where
+    check : (c : Context) (ts : List Ty) (v : Option Value) →
+        let t = or_fault (bind v λ x. some (returning x)) >>= and_then (run_body c ts skip) in Both none t t
+    check c ts none = simp fault-bind bad
+    check c ts (some v) = simp pure-bind (one (done v))
+
+-- A selected arm that returns or breaks has no edge to the suffix.
+-- In that case the discarded continuation need not even typecheck as
+-- part of the rebuilt block (a return must be the final instruction).
+abbrev splice : State → Body → Body → Body
+splice none p _ = p
+splice (some _) p q = D.append p q
+
+pub compose : {e z : State} {x y p q : Body} (s : State) → Law e s x y → Law s z p q →
+    (c : Context) (ts : List Ty) (l : Locals) → Valid e l →
+    Both z (run_body c ts x l >>= and_then (run_body c ts p)) (run_body c ts (splice s y q) l)
+compose {y = y} {p} none arm tail c ts l h =
+    along refl (P.finish c ts (run_body c ts y l))
+        (then (arm c ts l h) (run_body c ts p) (run_body c ts skip) (λ _ v. absurd v))
+compose {y = y} {q = q} (some xs) arm tail c ts l h =
+    along refl (D.join c ts l y q) (then (arm c ts l h) _ _ (tail c ts))
+
+abbrev pub fork : Operand → Body → Body → Body → Body
+fork a x y = seq (Statement.cond a x y)
+
+mod _ {x y p : Body} (xs : Env) (a : Operand) (u : Plan (some xs) x) (v : Plan (some xs) y) where
+  abbrev pub dynamic : Plan (join u.out v.out) p → Plan (some xs) (fork a x y p)
+  dynamic k = record { out = k.out; code = fork a u.code v.code k.code;
+      law = λ c ts l h. then (part c ts l h (bind (read c l a) as_bool)) _ _ (k.law c ts) }
+    where
+      part : (c : Context) (ts : List Ty) (l : Locals) → Valid (some xs) l → (b : Option Bool) →
+          let test = λ (m n : Body). or_fault b >>= λ z. cond z (run_body c ts m l) (run_body c ts n l) in
+          Both (join u.out v.out) (test x y) (test u.code v.code)
+      part c ts l h none = simp fault-bind bad
+      part c ts l h (some true) = simp pure-bind (widen (left u.out v.out) (u.law c ts l h))
+      part c ts l h (some false) = simp pure-bind (widen (right u.out v.out) (v.law c ts l h))
+
+  abbrev pub choose : (z : Option Const) →
+      ((c : Context) (l : Locals) → Valid (some xs) l → Agrees z (read c l a)) →
+      Run p → Plan (some xs) (fork a x y p)
+  choose (some (flag true)) known k =
+      let t = k u.out in record { out = t.out; code = splice u.out u.code t.code;
+        law = λ c ts l h. rw (known c l h) (simp pure-bind
+          (compose {e = some xs} u.out u.law t.law c ts l h)) }
+  choose (some (flag false)) known k =
+      let t = k v.out in record { out = t.out; code = splice v.out v.code t.code;
+        law = λ c ts l h. rw (known c l h) (simp pure-bind
+          (compose {e = some xs} v.out v.law t.law c ts l h)) }
+  choose _ _ k = dynamic (k _)
+
+abbrev pub branch : {x y p : Body} → (xs : Env) (a : Operand) → Run x → Run y → Run p →
+    Plan (some xs) (fork a x y p)
+branch xs a u v k = choose xs a (u _) (v _) (known xs a) (λ c l. reads xs c l a) k

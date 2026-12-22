@@ -1,0 +1,157 @@
+-- Proofs about the full copy and the smaller initialization scan.
+use Mixer.StageBytes as B
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+from Mixer.Arena use index
+from Mixer.FrameArena use Arena, Apart, Room, Outside, get, put, here, other
+from Mixer.FrameRules use Goal, Entry, cycle
+from Mixer.StageAddress use pointer
+from Mixer.StageRules use Reads, end
+from Mixer.Words use word, make, imm
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌, ◌<◌
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Syntax use Function, Body, Ty, Statement, local_types, seq, assign, block, loop,
+    copy, binary, operand, add, wrapping, bit_and, load, store, return, skip, lt, exit
+from RattleLanguage.Value use bool
+from native.Bool use ltb, eqb, eqb-eq-true_iff
+from native.List use get_elem?
+from std.Bool use Bool, true, false
+from std.List use List
+from std.Option use some
+from std.Path use sym, ap, refl, ◌∙◌, ◌≡◌
+
+abbrev pub scan : ℕ → ℕ → Body → Body
+scan i n b = seq (assign 3 (binary lt word (copy i) (imm n)))
+    (seq (Statement.cond (copy 3) b (seq (exit 1) skip)) skip)
+
+abbrev pub inc : ℕ → Body
+inc i = seq (assign i (binary (add wrapping) word (copy i) (imm 1))) skip
+
+abbrev pub mask-at : ℕ → Statement
+mask-at i = assign 4 (binary bit_and word (copy i) (imm 65535))
+
+abbrev pub load-at : ℕ → Statement
+load-at i = assign i (load (index 0 (copy 4)))
+
+abbrev pub sum : ℕ → ℕ → ℕ → Statement
+sum i a b = assign i (binary (add wrapping) word (copy a) (copy b))
+
+abbrev body : Body
+body = scan 5 128 (seq (sum 6 2 5) (seq (sum 7 1 5) (seq (mask-at 6) (seq (load-at 8)
+    (seq (mask-at 7) (seq (store (index 0 (copy 4)) (copy 8)) (inc 5)))))))
+
+abbrev tail : Body
+tail = seq (return (copy 1)) skip
+
+abbrev pub clone-code : Function
+clone-code = make 4 (seq (assign 5 (operand (imm 0))) (seq (block (seq (loop body) skip)) tail))
+
+abbrev ts : List Ty
+ts = local_types clone-code
+
+pub record Copied (d s : ℕ) (m : Arena) (i : ℕ) (z : Arena) (v : ℕ) : Type 0 where
+  pub result : v ≡ d
+  pub outside : Outside m z (d + i) (d + 128)
+  pub copied : (j : ℕ) → i ≤ j → j < 128 → get z (d + j) ≡ get m (s + j)
+
+mod _ (d s : ℕ) (hd : Room d) (hs : Room s) (sep : Apart d s) where
+  extend : (m : Arena) (i : ℕ) → i < 128 → (z : Arena) (v : ℕ) →
+      (w : B.Word (get m (s + i))) →
+      Copied d s (put m (d + i) (get m (s + i)) w) (i + 1) z v → Copied d s m i z v
+  extend m i hi z v w h = record { result = h.result; outside = outside; copied = copied }
+    where
+      x : ℕ
+      x = get m (s + i)
+      outside : Outside m z (d + i) (d + 128)
+      outside j away = h.outside j (λ a b. away omega b) ∙ other m (d + i) x w j (λ e. away omega omega)
+      copied : (j : ℕ) → i ≤ j → j < 128 → get z (d + j) ≡ get m (s + j)
+      copied j lo hj = check (eqb i j) refl
+        where
+          check : (b : Bool) → eqb i j ≡ b → get z (d + j) ≡ get m (s + j)
+          check true e = rw (sym ((eqb-eq-true_iff i j).0 e))
+              (h.outside (d + i) (λ a b. absurd omega) ∙ here m (d + i) x w)
+          check false e = h.copied j grind_qf hj ∙ other m (d + i) x w (s + j) (sep i j hi hj)
+
+  mod _ (fs : List Function) where
+    run : (n i : ℕ) → i + n ≡ 128 → (m : Arena) (l : Locals) →
+        l 0 ≡ some (pointer 65536) → Reads l (copy 1) d → Reads l (copy 2) s → Reads l (copy 5) i →
+        Goal fs 0 m ts body l (cycle ts body tail end) (Copied d s m i)
+    run zero i e m l base a b c =
+        let done : ltb i 128 ≡ false = grind_qf in
+        R.calc i 128 (bool false) Ty.bool omega refl refl c refl (U.less i 128 ∙ ap (λ f. some (bool f)) done) refl
+        (R.no refl (R.stop {b = body} {r = tail} {k = end} (R.finish d omega a record { result = refl;
+          outside = λ j _. refl; copied = λ j lo hi. absurd omega })))
+    run (suc n) i e m l base a b c =
+        let yes : ltb i 128 ≡ true = grind_qf in
+        let w = m.ok (s + i) omega in
+        R.calc i 128 (bool true) Ty.bool omega refl refl c refl (U.less i 128 ∙ ap (λ f. some (bool f)) yes) refl
+        (R.yes refl (R.plus s i omega omega refl b c
+        (R.plus d i omega omega refl a c (R.mask (s + i) omega refl refl
+        (R.fetch (s + i) omega refl base refl (R.mask (d + i) omega refl refl
+        (R.write (d + i) (get m (s + i)) w omega base refl refl
+        (R.plus i 1 omega omega refl c refl (R.pop (R.next {b = body} {r = tail} {k = end}
+        (R.promote {Q = Copied d s (put m (d + i) (get m (s + i)) w) (i + 1)} (run n (i + 1) omega _ _ base a b refl)
+            (λ z v. extend m i omega z v w))))))))))))
+
+    pub clone : get_elem? fs 4 ≡ some clone-code → (m : Arena) →
+        Entry fs 0 m 4 d s (Copied d s m 0)
+    clone lookup m = R.begin clone-code d s lookup refl refl refl refl refl omega omega
+        (R.move 0 omega refl refl (R.start-loop (run 128 0 refl m _ refl refl refl refl)))
+
+-- clear deliberately leaves all payloads alone.
+abbrev init-body : Body
+init-body = scan 5 64 (seq (sum 6 1 5) (seq (mask-at 6) (seq (store (index 0 (copy 4)) (imm 0)) (inc 5))))
+
+abbrev init-tail : Body
+init-tail = seq (mask-at 1) (seq (store (index 0 (copy 4)) (imm 1)) tail)
+
+abbrev pub clear-code : Function
+clear-code = make 2 (seq (assign 5 (operand (imm 1))) (seq (block (seq (loop init-body) skip)) init-tail))
+
+abbrev us : List Ty
+us = local_types clear-code
+
+pub record Cleared (d : ℕ) (m : Arena) (i : ℕ) (z : Arena) (v : ℕ) : Type 0 where
+  pub result : v ≡ d
+  pub live : get z d ≡ 1
+  pub outside : (j : ℕ) → ¬ (d ≡ j) → (d + i ≤ j → j < d + 64 → ⊥) → get z j ≡ get m j
+  pub empty : (j : ℕ) → i ≤ j → j < 64 → get z (d + j) ≡ 0
+
+mod _ (d : ℕ) (hd : Room d) (fs : List Function) where
+  init-step : (m : Arena) (i : ℕ) → 1 ≤ i → i < 64 → (z : Arena) (v : ℕ) →
+      Cleared d (put m (d + i) 0 omega) (i + 1) z v → Cleared d m i z v
+  init-step m i lo hi z v h = record { result = h.result; live = h.live;
+      outside = λ j ne away. h.outside j ne (λ a b. away omega b) ∙ other m (d + i) 0 omega j (λ e. away omega omega);
+      empty = empty }
+    where
+      empty : (j : ℕ) → i ≤ j → j < 64 → get z (d + j) ≡ 0
+      empty j a b = check (eqb i j) refl
+        where
+          check : (t : Bool) → eqb i j ≡ t → get z (d + j) ≡ 0
+          check true e = rw (sym ((eqb-eq-true_iff i j).0 e))
+              (h.outside (d + i) (λ q. absurd omega) (λ u w. absurd omega) ∙ here m (d + i) 0 omega)
+          check false e = h.empty j grind_qf b
+
+  init : (n i : ℕ) → 1 ≤ i → i + n ≡ 64 → (m : Arena) (l : Locals) →
+      l 0 ≡ some (pointer 65536) → Reads l (copy 1) d → Reads l (copy 5) i →
+      Goal fs 0 m us init-body l (cycle us init-body init-tail end) (Cleared d m i)
+  init zero i lo e m l base a c =
+      let done : ltb i 64 ≡ false = grind_qf in
+      R.calc i 64 (bool false) Ty.bool omega refl refl c refl (U.less i 64 ∙ ap (λ f. some (bool f)) done) refl
+      (R.no refl (R.stop {b = init-body} {r = init-tail} {k = end}
+      (R.mask d omega refl a (R.write d 1 omega omega base refl refl
+      (R.finish d omega a record { result = refl; live = here m d 1 omega;
+         outside = λ j ne _. other m d 1 omega j ne; empty = λ j u v. absurd omega })))))
+  init (suc n) i lo e m l base a c =
+      let yes : ltb i 64 ≡ true = grind_qf in
+      R.calc i 64 (bool true) Ty.bool omega refl refl c refl (U.less i 64 ∙ ap (λ f. some (bool f)) yes) refl
+      (R.yes refl (R.plus d i omega omega refl a c (R.mask (d + i) omega refl refl
+      (R.write (d + i) 0 omega omega base refl refl (R.plus i 1 omega omega refl c refl
+      (R.pop (R.next {b = init-body} {r = init-tail} {k = end}
+      (R.promote {Q = Cleared d (put m (d + i) 0 omega) (i + 1)}
+          (init n (i + 1) omega omega _ _ base a refl) (init-step m i lo omega)))))))))
+
+  pub clear : get_elem? fs 3 ≡ some clear-code → (m : Arena) (arg : ℕ) → B.Word arg →
+      Entry fs 0 m 3 d arg (Cleared d m 1)
+  clear lookup m arg w = R.begin clear-code d arg lookup refl refl refl refl refl omega w
+      (R.move 1 omega refl refl (R.start-loop (init 63 1 omega refl m _ refl refl refl)))

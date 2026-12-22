@@ -1,0 +1,166 @@
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleDenotation.Context use Context, as_bool, concrete, gives, has_type
+from RattleDenotation.Denotation use
+    Flow, aborting, and_then, choose_nans, finish_with, normally, or_fault, reserving, run_action,
+    run_rvalue, run_statement
+from RattleDenotation.Expressions use
+    Locals, callee_too_deep, evaluate, read, read_callee, store_action, update
+from RattleDenotation.Operations use Call, Invocation, Op, for_tables
+from RattleLanguage.Options use bind, traverse
+from RattleLanguage.Syntax use
+    FunctionRef, Operand, Place, Rvalue, Ty, assign, call, constant, copy, operand, store,
+    type_overflow
+from RattleLanguage.Value use Value
+from RattleTrees.Node use ◌⊕◌
+from RattleTrees.Proofs.Tree use bind_assoc, fault-bind, node-bind, pure-bind
+from RattleTrees.Tree use Tree, pure, trigger, ◌>>=◌
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Logic use inr
+from std.Option use Option, none, some
+from std.Path use ap, fun_ext, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Facts : Type 0
+Facts = ℕ → Option Bool
+
+abbrev pub blank : Facts
+blank _ = none
+
+abbrev pub put : Facts → ℕ → Option Bool → Facts
+put e n b i = cond (eqb i n) b (e i)
+
+abbrev pub agrees : Option Bool → Option Value → Type 0
+agrees none _ = Unit
+agrees (some b) v = bind v as_bool ≡ some b
+
+abbrev pub Valid : Facts → Locals → Type 0
+Valid e l = (i : ℕ) → agrees (e i) (l i)
+
+pub assume : (e : Facts) (l : Locals) (n : ℕ) (b : Bool)
+    → Valid e l
+    → bind (l n) as_bool ≡ some b
+    → Valid (put e n (some b)) l
+assume e l n b h known i = split (eqb i n) refl
+  where
+    split : (u : Bool) → eqb i n ≡ u → agrees (cond u (some b) (e i)) (l i)
+    split false _ = h i
+    split true eq = ap (λ j. bind (l j) as_bool) ((eqb-eq-true_iff i n).0 eq) ∙ known
+
+pub change : (e : Facts) (l : Locals) (n : ℕ) (v : Value) (b : Option Bool)
+    → Valid e l
+    → agrees b (some v)
+    → Valid (put e n b) (update l n v)
+change e l n v b h known i = split (eqb i n)
+  where
+    split : (u : Bool) → agrees (cond u b (e i)) (cond u (some v) (l i))
+    split true = known
+    split false = h i
+
+abbrev pub T : Type 0 → Type 0
+T A = Tree (Op ⊕ Call) A
+
+-- Only a normal exit enters the rest. Its locals must meet the new facts.
+abbrev pub Leads : Facts → T Flow → Type 0
+Leads e t =
+    (k j : Locals → T Flow)
+    → ((l : Locals) → Valid e l → k l ≡ j l)
+    → (t >>= and_then k) ≡ (t >>= and_then j)
+
+pub through : {A : Type 0} (e : Facts) (t : T A) (f : A → T Flow)
+    → ((x : A) → Leads e (f x))
+    → Leads e (t >>= f)
+through e t f h k j same =
+    bind_assoc t f (and_then k)
+    ∙ ap (λ r. t >>= r) (fun_ext λ x. h x k j same)
+    ∙ sym (bind_assoc t f (and_then j))
+
+pub normal : (e : Facts) (l : Locals) → Valid e l → Leads e (pure (normally l))
+normal e l h k j same =
+    pure-bind (normally l) (and_then k) ∙ same l h ∙ sym (pure-bind (normally l) (and_then j))
+
+pub finish-law : (c : Context) (ts : List Ty) (e : Facts) (l : Locals) (n : ℕ) (v : Value)
+    → Valid e (update l n v)
+    → Leads e (finish_with c ts l n v)
+finish-law c ts e l n v h = check (get_elem? ts n)
+  where
+    out : Option Ty → Option Locals
+    out o = bind o λ ty. cond (has_type c v ty) (some (update l n v)) none
+
+    finish : Option Locals → T Flow
+    finish o = or_fault (bind o λ m. some (normally m))
+
+    test : (b : Bool) → Leads e (finish (cond b (some (update l n v)) none))
+    test true = normal e (update l n v) h
+    test false = λ k j same. fault-bind (and_then k) ∙ sym (fault-bind (and_then j))
+
+    check : (o : Option Ty) → Leads e (finish (out o))
+    check none = λ k j same. fault-bind (and_then k) ∙ sym (fault-bind (and_then j))
+    check (some ty) = test (has_type c v ty)
+
+pub written : (c : Context) (ts : List Ty) (e : Facts) (l : Locals) (n : ℕ)
+    → Valid e l
+    → (v : Value) → Leads (put e n none) (finish_with c ts l n v)
+written c ts e l n h v = finish-law c ts (put e n none) l n v (change e l n v none h tt)
+
+pub reserve-tables :
+    (e : Facts) (b : Bool) (t : T Flow) → Leads e t → Leads e (reserving b for_tables t)
+reserve-tables e false t h k j same = h k j same
+reserve-tables e true t h k j same = simp (node-bind, h k j same)
+
+pub assigned : (c : Context) (ts : List Ty) (e : Facts) (l : Locals) (n : ℕ) (r : Rvalue)
+    → Valid e l
+    → Leads (put e n none) (run_statement c ts (assign n r) l)
+assigned c ts e l n r h =
+    through (put e n none) (run_rvalue c.declarations.target r (evaluate c l r))
+      (finish_with c ts l n) (written c ts e l n h)
+
+pub stored : (c : Context) (ts : List Ty) (e : Facts) (l : Locals) (p : Place) (v : Operand)
+    → Valid e l
+    → Leads e (run_statement c ts (store p v) l)
+stored c ts e l p v h = through e (choose_nans (read c l v)) _ λ nans.
+    through e (run_action (store_action c l p v nans)) (λ _. pure (normally l)) λ _. normal e l h
+
+pub called :
+    (c : Context) (ts : List Ty) (e : Facts) (l : Locals) (n : ℕ) (name : FunctionRef)
+    (args : List Operand)
+    → Valid e l
+    → Leads (put e n none) (run_statement c ts (call n name args) l)
+called c ts e l n name args h =
+    let next = put e n none in
+    through next
+      (cond (callee_too_deep c l name) (aborting type_overflow) (or_fault (read_callee c l name))) _
+      λ callee. through next (or_fault (traverse (read c l) args)) _ λ values.
+        through next (or_fault (bind (get_elem? ts n) (concrete c))) _ λ result.
+          through next (trigger (inr (Invocation.call callee values result))) (finish_with c ts l n)
+            (written c ts e l n h)
+
+abbrev pub known : Facts → Operand → Option Bool
+known e (copy i) = e i
+known e (constant Ty.bool zero) = some false
+known e (constant Ty.bool (suc zero)) = some true
+known _ _ = none
+
+known-good : (c : Context) (e : Facts) (l : Locals) (a : Operand)
+    → Valid e l
+    → agrees (known e a) (read c l a)
+known-good c e l (copy i) h = h i
+known-good c e l (constant Ty.bool zero) h = refl
+known-good c e l (constant Ty.bool (suc zero)) h = refl
+known-good c e l a h = tt
+
+pub copied : (c : Context) (ts : List Ty) (e : Facts) (l : Locals) (n : ℕ) (a : Operand)
+    → Valid e l
+    → Leads (put e n (known e a)) (run_statement c ts (assign n (operand a)) l)
+copied c ts e l n a h = split (read c l a) (known-good c e l a h)
+  where
+    split : (v : Option Value)
+        → agrees (known e a) v
+        → Leads
+            (put e n (known e a))
+            (run_action (bind v RattleDenotation.Context.gives) >>= finish_with c ts l n)
+    split none _ = λ k j same. simp fault-bind
+    split (some v) good =
+        rw (pure-bind v (finish_with c ts l n))
+          (finish-law c ts (put e n (known e a)) l n v (change e l n v (known e a) h good))

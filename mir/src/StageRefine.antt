@@ -1,0 +1,124 @@
+-- One simultaneous induction on the call depth, including recursive
+-- calls in main, static_fold and evaluate. The proof never asks for a
+-- predicted return value, trace length or final heap.
+use Mixer.Stage as S
+use Mixer.StageCode as C
+use Mixer.StageApply as A
+use Mixer.StageEval as E
+use Mixer.StageMain as D
+use Mixer.StageFold as F
+from Mixer.StageMachine use Calls, Table, Mem, Code, Post, call, get, put, ret, run, store, wp
+from Mixer.StageStore use Allocation, Base, allocate
+from Mixer.StageMatch use Match, hits
+from Mixer.StageRep use Rep, frame
+from Prim.Native.Nat use zero, suc, ℕ, ◌<◌
+from std.Option use Option, some, none
+from std.Path use refl, subst, sym, ◌≡◌
+
+pub record Correct (c : Calls) : Type 1 where
+  pub dynamic : D.Dynamic c
+  pub fixed : F.Static c
+  pub eval : E.Evaluate c
+  pub test : Match c
+  pub op : A.Apply c
+  pub alloc : Allocation c
+
+mod _ (t : Table) (exact : C.Exact t) where
+  pub contracts : (n : ℕ) → Correct (run t n)
+  contracts zero = record {
+    dynamic = λ _ _ _ _ _ _ _ _ _ _ _ _. tt;
+    fixed = λ _ _ _ _ _ _ _ _ _ _ _ _. tt;
+    eval = λ _ _ _ _ _ _ _ _ _ _. tt;
+    test = λ _ _ _ _ _ _ _ _ _ _. tt;
+    op = λ _ _ _ _ _ _ _ _ _ _ _ _ _ _. tt;
+    alloc = λ _ _ _ _ _ _ _ _ _ _. tt }
+  contracts (suc n) =
+      let ih = contracts n in
+      let c = run t n in
+      record {
+        dynamic = λ m p h prog a d k base rp ra mode next.
+          rw (exact.dynamic)
+            (D.sound c ih.eval ih.fixed ih.dynamic m p h prog d k base rp mode a ra next);
+        fixed = λ m p h prog a e k base rp ra env next.
+          rw (exact.fixed)
+            (F.sound c ih.eval ih.fixed m p h prog e k base rp env a ra next);
+        eval = λ m h prog e f k base rp env next.
+          rw (exact.eval)
+            (E.sound c ih.eval ih.test ih.op m e f k base env h prog rp next);
+        test = λ m d h key a k size code ra next.
+          rw (exact.test) (hits c m d h key a k size code ra next);
+        op = λ m d a b prim x y k base size code ra rb next.
+          rw (exact.op) (A.sound c m base k ih.alloc ih.test d a b prim x y size code ra rb next);
+        alloc = λ m d a b k base size lo hi next.
+          rw (exact.allocate) (allocate c m d a b k base size lo hi next) }
+
+-- Finite successful computations. A write of the sticky overflow
+-- sentinel cannot be part of a successful run. Depth only bounds the
+-- active stack, not the total number of calls, loads or stores.
+pub data Steps (t : Table) : ℕ → Mem → Code → Mem → ℕ → Type 0 where
+  finish : {n : ℕ} {m : Mem} {x : ℕ} → Steps t n m (ret x) m x
+  load : {n i v : ℕ} {m w : Mem} {f : ℕ → Code}
+      → Steps t n m (f (m.ram i)) w v → Steps t n m (get i f) w v
+  write : {n i x v : ℕ} {m w : Mem} {e : Code}
+      → (i ≡ 0 → x < 65537) → Steps t n (store m i x) e w v → Steps t n m (put i x e) w v
+  enter : {n i x y a v : ℕ} {m u w : Mem} {f : ℕ → Code}
+      → Steps t n m (t i x y) u a → Steps t (suc n) u (f a) w v
+      → Steps t (suc n) m (call i x y f) w v
+
+pub sound : {t : Table} {n : ℕ} {m w : Mem} {e : Code} {v : ℕ}
+    → Steps t n m e w v → (k : Post) → wp (run t n) e m k → k w v
+sound finish k h = h
+sound (load rest) k h = sound rest k h
+sound (write ok rest) k h = sound rest k (h ok)
+sound {t} (enter {n = n} {f = f} child rest) k h =
+    sound rest k (sound child (λ u a. wp (run t (suc n)) (f a) u k) h)
+
+abbrev pub Execution : Table → Mem → ℕ → ℕ → Mem → ℕ → Type 0
+Execution t m p x w v = (n : ℕ) × Steps t n m (t 0 p x) w v
+
+mod _ (t : Table) (exact : C.Exact t) where
+  pub refine : {m w : Mem} {p x v : ℕ} {prog a : S.Tree} (d : Option S.Tree)
+      → Base m → Rep m p prog → Rep m x a → D.Mode m d → Execution t m p x w v
+      → F.Flow m w × Rep w v (D.meaning prog d a)
+  refine {m} {w} {p} {x} {v} {prog} {a} d root rp rx mode (n, trace) =
+      let k = λ (o : Mem) (i : ℕ). F.Flow m o × Rep o i (D.meaning prog d a) in
+      sound trace k ((contracts t exact (suc n)).dynamic m p x prog a d k root rp rx mode
+        λ _ _ g answer. (g, answer))
+
+  pub specialize : {m w : Mem} {p x v : ℕ} {prog a : S.Tree}
+      → Base m → Rep m p S.M → Rep m (m.ram 1) prog → Rep m x a
+      → Execution t m p x w v → F.Flow m w × Rep w v (S.mix prog a)
+  specialize {w = w} {v = v} {prog = prog} {a = a} root rp rs rx trace =
+      let h = refine (some prog) root rp rx rs trace in
+      (h.0, subst (Rep w v) (S.representation prog a) h.1)
+
+  pub residual : {m w : Mem} {p x v : ℕ} {prog a : S.Tree}
+      → Base m → Rep m p prog → Rep m x a → m.ram 1 ≡ 0
+      → Execution t m p x w v → F.Flow m w × Rep w v (S.run prog a)
+  residual = refine none
+
+  -- A whole chain on one evolving arena. Reset just the mode after
+  -- self-application. The caller supplies four executions, no semantic
+  -- assumptions on the intermediate outputs.
+  pub projections : {m b c r w : Mem} {p i a x g h e v : ℕ} {lang src datum : S.Tree}
+      → Base m → Rep m p S.M → m.ram 1 ≡ p
+      → Rep m i lang → Rep m a src → Rep m x datum
+      → Execution t m p p b g
+      → Execution t (store b 1 0) g i c h
+      → Execution t c h a r e → Execution t r e x w v
+      → Rep b g S.generator × (Rep c h (S.compiler lang)
+          × (Rep r e (S.mix lang src) × Rep w v (S.interpret lang src datum)))
+  projections {m} {b} {c} {r} {w} {p} {i} {a} {x} {g} {h} {e} {v} {lang} {src} {datum}
+      root rp mode ri ra rx boot generate compile execute =
+      let gen = specialize root rp (subst (λ j. Rep m j S.M) (sym mode) rp) rp boot in
+      let grow = frame b 1 0 omega omega in
+      let one = residual (grow _ _ (gen.0.old _ _ root)) (grow _ _ gen.1)
+            (grow _ _ (gen.0.old _ _ ri)) refl generate in
+      let compiler = subst (Rep c h) (S.third lang) one.1 in
+      let two = residual (one.0.old _ _ (grow _ _ (gen.0.old _ _ root))) compiler
+            (one.0.old _ _ (grow _ _ (gen.0.old _ _ ra))) (sym one.0.mode) compile in
+      let result = subst (Rep r e) (S.second lang src) two.1 in
+      let after = F.then one.0 two.0 in
+      let three = residual (after.old _ _ (grow _ _ (gen.0.old _ _ root))) result
+            (after.old _ _ (grow _ _ (gen.0.old _ _ rx))) (sym after.mode) execute in
+      (gen.1, (compiler, (result, subst (Rep w v) (S.first lang src datum) three.1)))

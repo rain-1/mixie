@@ -1,0 +1,15 @@
+# A second interpreter. Each pair of words is an opcode and an immediate.
+def main(n, acc):
+    pc = 0
+    while pc < n:
+        opcode = mem[pc]
+        pc = pc + 1
+        value = mem[pc]
+        pc = pc + 1
+        if opcode == 0:
+            acc = acc + value
+        elif opcode == 1:
+            acc = acc * value
+        else:
+            acc = acc ^ value
+    return acc

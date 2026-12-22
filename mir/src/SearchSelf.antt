@@ -1,0 +1,25 @@
+-- Apply the self-specialized analyzer to the complete search language.
+use Mixer.Stage as S
+use Mixer.StageAnalysis as A
+use Mixer.TransferSelf as Build
+use Mixer.SearchCompile as C
+from Mixer.Phases use Facts
+from Mixer.SearchCode use program
+from Mixer.Summary use Plan
+from native.List use length
+from std.Bool use true
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+abbrev pub staged : Plan → Facts → S.Tree
+staged p f = Build.assemble (C.language (length p.updates) f) (C.source p)
+
+pub identical : (p : Plan) (f : Facts) → staged p f ≡ program p f
+identical p f = Build.generated (C.language (length p.updates) f) (C.source p) ∙ C.identical p f
+
+-- Structural branches have been resolved, while dynamic select
+-- operations continue to compare the values and control the search.
+pub straight : (p : Plan) (f : Facts) → A.straight (program p f) ≡ true
+straight p f =
+    let lang = C.language (length p.updates) f in
+    ap A.straight (sym (C.identical p f) ∙ S.builds lang (C.source p))
+    ∙ Build.residual lang (C.source p)

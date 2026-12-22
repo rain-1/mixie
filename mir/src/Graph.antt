@@ -1,0 +1,91 @@
+-- Common blocks in the rustc listings, with a separate instruction
+-- for every kind of edit. Rust reserves local zero for the return place.
+from Prim.Native.Nat use suc, zero, ℕ
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+abbrev pub Tag : Type 0
+Tag = Option Bool
+
+pub data Arg : Type 0 where
+  fixed : Bool → Arg
+  inherit dynamic : Arg
+
+-- Return and cleanup PCs are both in the caller's numbering.
+-- No cleanup PC means propagate the unwind to the next caller.
+pub data Exit : Type 0 where
+  branch : ℕ → ℕ → Exit
+  switch : List (ℕ × ℕ) → ℕ → Exit
+  jump : ℕ → Exit
+  call : ℕ → Arg → Tag → ℕ → Option ℕ → Exit
+  ret resume other invalid : Exit
+
+pub data Block : Type 0 where
+  block : ℕ → Exit → Block
+
+abbrev pub Body : Type 0
+Body = List Block
+
+abbrev pub Table : Type 0
+Table = List Body
+
+pub data Image : Type 0 where
+  tables : Table → Table → Table → Image
+
+abbrev pub lookup : Image → Tag → Table
+lookup (tables p _ _) none = p
+lookup (tables _ p _) (some false) = p
+lookup (tables _ _ p) (some true) = p
+
+abbrev pub resolved : Tag → Arg → Tag
+resolved _ (fixed b) = some b
+resolved v inherit = v
+resolved _ dynamic = none
+
+-- none at the outer level means the unmodified program. some none
+-- still allows routing a literal call inside a dynamic entry.
+abbrev pub edit : Option Tag → Exit → Exit
+edit _ invalid = invalid
+edit (some (some b)) (branch f t) = jump (cond b t f)
+edit none (call id a _ r u) = call id a none r u
+edit (some v) (call id a _ r u) = call id a (resolved v a) r u
+edit _ x = x
+
+abbrev pub rewrite : Option Tag → Block → Block
+rewrite v (block k x) = block k (edit v x)
+
+abbrev pub transform : Option Tag → Table → Table
+transform v = map (map (rewrite v))
+
+abbrev pub original : Table → Image
+original p = let t = transform none p in tables t t t
+
+abbrev pub compile : Table → Image
+compile p =
+    tables (transform (some none) p) (transform (some (some false)) p)
+      (transform (some (some true)) p)
+
+abbrev pub fetch : Table → ℕ → ℕ → Block
+fetch [] _ _ = block 0 invalid
+fetch (f ∷ _) zero pc = read f pc
+  where
+    read : Body → ℕ → Block
+    read [] _ = block 0 invalid
+    read (x ∷ _) zero = x
+    read (_ ∷ xs) (suc n) = read xs n
+fetch (_ ∷ fs) (suc id) pc = fetch fs id pc
+
+pub fetched :
+    (v : Option Tag) (p : Table) (i j : ℕ) → fetch (transform v p) i j ≡ rewrite v (fetch p i j)
+fetched v [] i j = refl
+fetched v ([] ∷ _) zero j = refl
+fetched v ((_ ∷ _) ∷ _) zero zero = refl
+fetched v ((_ ∷ xs) ∷ fs) zero (suc j) = fetched v (xs ∷ fs) zero j
+fetched v (_ ∷ fs) (suc i) j = fetched v fs i j
+
+pub selected : (v : Tag) (p : Table) → lookup (compile p) v ≡ transform (some v) p
+selected none p = refl
+selected (some true) p = refl
+selected (some false) p = refl

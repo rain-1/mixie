@@ -1,0 +1,3 @@
+-- The original full arena at the canonical address.
+from Mixer.StageAddress use fixed
+pub from Mixer.StageRulesAt fixed use K, end, more, Goal, Reads, pop, finish, set, move, calc, branch, dispatch, yes, no, start, begin, fetch, invoke, write, math, test

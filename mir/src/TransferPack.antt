@@ -1,0 +1,94 @@
+-- Proof-producing input serializer for the tree fragment used by the
+-- transfer. Reject unsupported nodes, full arenas and oversized keys.
+use Mixer.Stage as S
+use Mixer.StageRep as R
+use Mixer.StageBytes as B
+use Mixer.StageWitness as W
+from Mixer.StageMachine use Mem, store, pack, link
+from Mixer.StageNumbers use byte, small
+from Mixer.StageReplay use bind, below
+from Mixer.StageStore use Base, Frozen, fresh, growing, join, placed, still
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from std.Option use Option, some, none
+from std.Path use refl
+
+pub record Image : Type 0 where
+  pub mem : Mem
+  pub words : B.Words mem
+  pub base : Base mem
+  pub room : mem.ram 0 < 65537
+
+abbrev pub start : Image
+start = record { mem = W.start; words = W.words; room = omega;
+  base = R.slot (record { live = (omega, (omega, omega)); size = omega;
+    lo = omega; hi = omega; word = refl }) R.x }
+
+pub record Packed (m : Image) (t : S.Tree) : Type 0 where
+  pub next : Image
+  pub root : ℕ
+  pub keep : Frozen m.mem next.mem
+  pub tree : R.Rep next.mem root t
+
+abbrev add : (m : Image) (t : S.Tree) (d a b : ℕ) → small a → small b
+    → ((n : Mem) (i : ℕ) → Frozen m.mem n → R.Row n i d a b → R.Rep n i t)
+    → Option (Packed m t)
+add m t d a b lo hi make =
+    bind (below d 4294967296) λ size.
+    bind (below (m.mem.ram 0) 65536) λ limit.
+      let h = m.mem.ram 0 in
+      let w = pack d (link a b) in
+      let n = fresh m.mem w in
+      let f = growing m.mem w m.base in
+      let ok = B.updated (store m.mem h w) 0 (h + 1)
+          (B.updated m.mem h w m.words omega) omega in
+      some (record {
+        next = record { mem = n; words = ok; base = f.old _ _ m.base; room = omega };
+        root = h; keep = f; tree = make n h f (placed m.mem d a b m.base limit size lo hi) })
+
+abbrev pub extend : {m : Image} {p t : S.Tree} (x : Packed m p) → Packed x.next t → Packed m t
+extend x y = record { next = y.next; root = y.root; keep = join x.keep y.keep; tree = y.tree }
+
+abbrev leaf : (m : Image) {t : S.Tree} {d : ℕ} → R.Slot d t → Option (Packed m t)
+leaf m {t} {d} k = add m t d 0 0 omega omega λ _ _ _ z. R.slot z k
+
+abbrev both : {m : Image} {p q : S.Tree} (x : Packed m p) (y : Packed x.next q)
+    (t : S.Tree) (d : ℕ)
+    → ((n : Mem) (i : ℕ) → R.Row n i d x.root y.root → R.Rep n x.root p
+        → R.Rep n y.root q → R.Rep n i t)
+    → Option (Packed m t)
+both x y t d make =
+    bind (add y.next t d x.root y.root (R.bounded x.tree) (R.bounded y.tree)
+      λ n i f z. make n i z (f.old _ _ (y.keep.old _ _ x.tree)) (f.old _ _ y.tree))
+      λ r. some (extend x (extend y r))
+
+abbrev test : (k : S.Key) → (d : ℕ) × R.Test d k
+test (S.form i) = (byte i 8, R.form i)
+test (S.symbol i) = (byte i 24, R.symbol i)
+
+abbrev operator : (k : S.Prim) → Option ((d : ℕ) × R.Op d k)
+operator S.pair = some (9, R.pair)
+operator S.wrap = some (25, R.wrap)
+operator S.rebuild = some (41, R.rebuild)
+operator S.select = some (57, R.select)
+operator (S.label i) = some (byte i 73, R.label i)
+operator (S.build _) = none
+
+abbrev pub encode : (m : Image) (t : S.Tree) → Option (Packed m t)
+encode m S.arg = some (record { next = m; root = 8; keep = still m.mem; tree = m.base })
+encode m S.here = leaf m R.s
+encode m S.walkL = leaf m R.l
+encode m S.walkR = leaf m R.r
+encode m S.loopL = leaf m R.u
+encode m S.loopR = leaf m R.v
+encode _ (S.atom _) = none
+encode m (S.quote a) =
+    bind (encode m a) λ x.
+    bind (add x.next (S.quote a) 7 x.root 0 (R.bounded x.tree) omega
+      λ _ _ f z. R.quote z (f.old _ _ x.tree)) λ r. some (extend x r)
+encode m (S.branch k a b) =
+    bind (encode m a) λ x. bind (encode x.next b) λ y.
+    both x y (S.branch k a b) (test k).0 λ _ _ z. R.branch z (test k).1
+encode m (S.later k a b) =
+    bind (operator k) λ op.
+    bind (encode m a) λ x. bind (encode x.next b) λ y.
+    both x y (S.later k a b) op.0 λ _ _ z. R.later z op.1

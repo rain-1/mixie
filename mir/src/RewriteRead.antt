@@ -1,0 +1,110 @@
+-- Read the whole result from the final Rattle block. The input syntax
+-- supplies a sufficient traversal bound, independent of the answer.
+use Mixer.Stage as S
+use Mixer.Phases as P
+use Mixer.StageBytes as B
+use Mixer.StageTrace as D
+use Mixer.StageUpstream as U
+use Mixer.TreeRead as T
+use Mixer.RewriteData as R
+use Mixer.Rewrite as W
+from Mixer.Arena use num
+from Mixer.Phases use Facts, simplify
+from Mixer.RewriteCode use program
+from Mixer.StageMachine use Mem
+from Mixer.StageRecover use Accepted
+from Mixer.StageRep use Rep
+from Mixer.StageReplay use bind
+from Mixer.StageStore use Base
+from Mixer.Summary use Expr, Plan, ask, bin, empty, flag, get, head, item, lit, mux, neg, pos, present, read, slot
+from Mixer.TransferData use index
+from Mixer.TreeRead use size
+from Prim.Native.Nat use ℕ, zero, suc, ◌≤◌, ◌+◌
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from std.Bool use Bool, true, false
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, some, none
+from std.Path use ap, subst, ◌≡◌
+
+abbrev nodes : Expr → ℕ
+nodes e = size (R.expr e)
+
+choose : (t y n : Expr) → nodes (P.choose t y n) ≤ nodes (mux t y n)
+choose (lit (flag true)) _ _ = omega
+choose (lit (flag false)) _ _ = omega
+choose (lit (pos _)) _ _ = omega
+choose (lit (neg _)) _ _ = omega
+choose (read _) _ _ = omega
+choose (bin _ _ _) _ _ = omega
+choose (mux _ _ _) _ _ = omega
+
+path : (i : ℕ) → 1 ≤ size (index i)
+path zero = omega
+path (suc _) = omega
+
+slot-size : (i : ℕ) (b : Option Bool) → nodes (P.lookup i b) ≤ nodes (read (slot i))
+slot-size i none = omega
+slot-size i (some true) = let h = path i in omega
+slot-size i (some false) = let h = path i in omega
+
+mod _ (f : Facts) where
+  smaller : (e : Expr) → nodes (simplify f e) ≤ nodes e
+  smaller (bin _ a b) =
+      let h = smaller a in
+      let g = smaller b in omega
+  smaller (mux t y n) =
+      let a = smaller t in
+      let b = smaller y in
+      let c = smaller n in
+      let d = choose (simplify f t) (simplify f y) (simplify f n) in omega
+  smaller (read (slot i)) = slot-size i (get none f i)
+  smaller (read item) = omega
+  smaller (read (ask _ _)) = omega
+  smaller (read (head _)) = omega
+  smaller (read (empty _)) = omega
+  smaller (read (present _)) = omega
+  smaller (lit _) = omega
+
+  rows : (es : List Expr) → size (R.rows (map (simplify f) es)) ≤ size (R.rows es)
+  rows [] = omega
+  rows (e ∷ es) =
+      let a = smaller e in
+      let b = rows es in omega
+
+abbrev pub bound : Plan → ℕ
+bound p = size (R.rows p.updates) + 2
+
+pub enough : (p : Plan) (f : Facts) → size (W.expected p f) ≤ bound p
+enough p f = fits p.updates (P.improves p f)
+  where
+    fits : (es : List Expr) (b : Bool) → size (R.output (map (simplify f) es) b) ≤ size (R.rows es) + 2
+    fits es true = let h = rows f es in omega
+    fits es false = let h = rows f es in omega
+
+abbrev pub observe : Plan → List S.Fields → Bytes → ℕ → Option (List Expr × Bool)
+observe p pool bs h = bind (T.read (bound p) pool bs h) λ t. some (R.result t)
+
+pub decoded : {m : Mem} {bs : Bytes} {h : ℕ} (p : Plan) (f : Facts)
+    → D.Holds m bs h (W.expected p f)
+    → observe p m.pool bs h ≡ some ((P.rewrite p f).updates, P.improves p f)
+decoded {m} {bs} {h} p f (o, (pool, (ok, (at, tree)))) =
+    rw (pool, T.load o bs ok at (bound p) tree (enough p f))
+        (ap some (R.complete (P.rewrite p f).updates (P.improves p f)))
+
+abbrev pub Correct : List Function → Type 1
+Correct fs = (p : Plan) (f : Facts) (m : Mem) (bs : Bytes) (code input : ℕ)
+    → B.Words m → B.At m bs → Base m → Rep m code (program f)
+    → Rep m input (R.rows p.updates) → m.ram 1 ≡ 0
+    → (v : Value) (w : Memory) → U.Returned fs 0 code input bs v w → Accepted w
+    → (out : Bytes) × ((h : ℕ) × ((v ≡ num h) × ((w ≡ B.block out)
+        × (observe p m.pool out h ≡ some ((P.rewrite p f).updates, P.improves p f)))))
+
+pub universal : (fs : List Function) → U.Sound fs → Correct fs
+universal fs sound p f m bs code input ok at base prog datum mode v w run accepted =
+    let r = sound m bs code input (program f) (R.rows p.updates) none
+          ok at base prog datum mode v w run accepted in
+    let tree = subst (D.Holds m r.0 r.1.0) (W.rows f p.updates) r.1.1.1.1 in
+    (r.0, (r.1.0, (r.1.1.0, (r.1.1.1.0, decoded {m = m} p f tree))))

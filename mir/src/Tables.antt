@@ -1,0 +1,51 @@
+-- An array with one entry per bit pattern. Fields for false come first.
+from Mixer.Pass use Shape, Val, bit, both
+from std.Bool use false, true
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+abbrev pub tab : Shape → Shape → Shape
+tab bit o = both o o
+tab (both a b) o = tab a (tab b o)
+
+abbrev pub get : (s o : Shape) → Val (tab s o) → Val s → Val o
+get bit o t false = t.0
+get bit o t true = t.1
+get (both a b) o t v = get b o (get a (tab b o) t v.0) v.1
+
+abbrev pub build : (s o : Shape) → (Val s → Val o) → Val (tab s o)
+build bit o k = (k false, k true)
+build (both a b) o k = build a (tab b o) λ x. build b o λ y. k (x, y)
+
+pub lookup : (s o : Shape) (k : Val s → Val o) (x : Val s) → get s o (build s o k) x ≡ k x
+lookup bit o k false = refl
+lookup bit o k true = refl
+lookup (both a b) o k x =
+    (λ i. get b o (lookup a (tab b o) (λ u. build b o λ v. k (u, v)) x.0 i) x.1)
+    ∙ lookup b o (λ y. k (x.0, y)) x.1
+
+-- Store a two-input program in dynamic-major order. Specializing gathers
+-- a column across the rows, then packs the surviving leaves contiguously.
+abbrev pub code : Shape → Shape → Shape → Shape
+code s d o = tab d (tab s o)
+
+abbrev pub pack : (s d o : Shape) → (Val s → Val d → Val o) → Val (code s d o)
+pack s d o f = build d (tab s o) λ x. build s o λ a. f a x
+
+abbrev pub eval : (s d o : Shape) → Val (code s d o) → Val s → Val d → Val o
+eval s d o p a x = get s o (get d (tab s o) p x) a
+
+pub unpack : (s d o : Shape) (f : Val s → Val d → Val o) (a : Val s) (x : Val d)
+    → eval s d o (pack s d o f) a x ≡ f a x
+unpack s d o f a x =
+    (λ i. get s o (lookup d (tab s o) (λ y. build s o λ b. f b y) x i) a)
+    ∙ lookup s o (λ b. f b x) a
+
+abbrev pub specialize : (s d o : Shape) → Val (code s d o) → Val s → Val (tab d o)
+specialize s d o p a = build d o (eval s d o p a)
+
+abbrev pub M : (s d o : Shape) → Val (code (code s d o) s (tab d o))
+M s d o = pack (code s d o) s (tab d o) (specialize s d o)
+
+pub representation : (s d o : Shape) (p : Val (code s d o)) (a : Val s)
+    → eval (code s d o) s (tab d o) (M s d o) p a ≡ specialize s d o p a
+representation s d o = unpack (code s d o) s (tab d o) (specialize s d o)

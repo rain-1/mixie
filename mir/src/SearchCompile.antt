@@ -1,0 +1,73 @@
+-- A single object interpreter for a width and seed. Symbol 3 wraps
+-- the update list. Only this root emits the search controller.
+use Mixer.Stage as S
+use Mixer.Transfer as T
+use Mixer.SearchEqual as E
+use Mixer.Search as Search
+from Mixer.Phases use Facts
+from Mixer.SearchCode use current, driver, finish, plug, program
+from Mixer.SearchEqual use cell, fst, snd
+from Mixer.SearchSpec use seek
+from Mixer.Stage use Tree, arg, branch, label, later, loopL, symbol, walkL
+from Mixer.Summary use Expr, Plan, ask, bin, empty, flag, head, item, lit, mux, neg, pos, present, read, slot
+from Mixer.TransferData use expr, index, updates
+from Prim.Native.Nat use ℕ, zero, suc
+from native.List use length
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub language : ℕ → Facts → Tree
+language n f = branch (symbol 3) (driver n (cell walkL (cell (current f) arg)))
+    (T.with-input (current f))
+
+abbrev pub source : Plan → Tree
+source p = later (label 3) (T.source p) arg
+
+abbrev pub generate : Plan → Facts → Tree
+generate p f = S.run (S.generate (language (length p.updates) f)) (source p)
+
+mod _ (n : ℕ) (f : Facts) where
+  abbrev Emits : Tree → Type 0
+  Emits s = S.mix (language n f) s ≡ plug (S.mix T.T s) (current f)
+
+  offset : (i : ℕ) → Emits (index i)
+  offset zero = refl
+  offset (suc i) = rw (offset i) refl
+
+  expression : (e : Expr) → Emits (expr e)
+  expression (read (slot i)) = rw (offset i) refl
+  expression (read (ask _ _)) = refl
+  expression (read (head _)) = refl
+  expression (read (empty _)) = refl
+  expression (read (present _)) = refl
+  expression (read item) = refl
+  expression (lit (flag true)) = refl
+  expression (lit (flag false)) = refl
+  expression (lit (pos _)) = refl
+  expression (lit (neg _)) = refl
+  expression (bin _ _ _) = refl
+  expression (mux t y z) = rw (expression t, expression y, expression z) refl
+
+  rows : (es : List Expr) → Emits (updates es)
+  rows [] = refl
+  rows (e ∷ es) = rw (expression e, rows es) refl
+
+  wrap : (s l r : Tree) → S.spec (driver n (cell walkL (cell (current f) arg))) s l r
+      ≡ driver n (cell l (cell (current f) arg))
+  wrap s l r = rw (E.spec n (fst loopL) (fst (snd loopL)) s l r) refl
+
+-- Exact syntax equality allows the smaller direct assembly in the
+-- optimizer and the generated construction in the packed demonstration.
+pub identical : (p : Plan) (f : Facts) → generate p f ≡ program p f
+identical p f =
+    let n = length p.updates in
+    let lang = language n f in
+    let code = rows n f p.updates ∙ ap (λ e. plug e (current f)) (sym (S.builds T.T (T.source p))) in
+    S.builds lang (source p)
+    ∙ wrap n f (source p) (S.mix lang (T.source p)) (S.mix lang arg)
+    ∙ ap (λ e. driver n (cell e (cell (current f) arg))) code
+
+pub executes : (p : Plan) (f : Facts) (k : ℕ)
+    → S.run (generate p f) (finish k) ≡ Search.encode 0 (seek p k f)
+executes p f k = ap (λ e. S.run e (finish k)) (identical p f) ∙ Search.executes p f k

@@ -1,0 +1,109 @@
+-- All executable stages share one syntax, including the installation gate.
+-- The output is either arg (retain the original) or the complete candidate
+-- with its search depth and replacement updates. A zero depth is a hit.
+use Mixer.Unified as U
+use Mixer.UnifiedCompiler as C
+use Mixer.Stage as S
+use Mixer.Phases as P
+use Mixer.PhaseCost as Cost
+use Mixer.Search as Search
+use Mixer.SearchCompile as SC
+use Mixer.SearchSpec as Q
+use Mixer.Rewrite as Rewrite
+use Mixer.RewriteData as D
+use Mixer.RewriteCode as RC
+use Mixer.RewriteProof as R
+use Mixer.RewriteSchedule as RS
+from Mixer.SearchCode use finish
+from Mixer.SearchEqual use cell, empty, fst, snd
+from Mixer.Stage use Tree, arg, later, pair, quote
+from Mixer.Summary use Expr, Ops, Plan, run
+from Mixer.TransferData use vector
+from Prim.Native.Nat use ℕ, ◌≤◌
+from native.List use length
+from std.Bool use Bool, true, false
+from std.List use List
+from std.Option use some, none
+from std.Path use ap, refl, sym, subst, ◌∙◌, ◌≡◌
+
+-- Run the self-optimized pass on each program before using it.
+abbrev pub execute : Tree → Tree → Tree
+execute code = S.run (S.run U.fast code)
+
+abbrev pub gate : Tree
+gate = empty (fst arg) (quote arg) (empty (snd (snd arg)) (quote arg) arg)
+
+abbrev searcher : Plan → Tree
+searcher p = C.compile (SC.language (length p.updates) (P.start p)) (SC.source p)
+
+abbrev pub select : Plan → ℕ → Tree
+select p k =
+    let found = execute (searcher p) (finish k) in
+    let facts = execute (fst arg) found in
+    let code = C.compile RC.language facts in
+    let proposal = execute code (D.rows p.updates) in
+    execute gate (cell found proposal)
+
+abbrev pub install : Plan → Tree → P.Schedule
+install p (later pair found result) = RS.install p (Search.decode found, D.result result)
+install p _ = P.steady p
+
+abbrev pub optimize : Plan → ℕ → P.Schedule
+optimize p k = install p (select p k)
+
+abbrev candidate : Q.Result → List Expr → Bool → Tree
+candidate a es b = cell (Search.encode 0 a) (D.output es b)
+
+-- The gate itself rejects missing results, even with a savings bit,
+-- and rejects zero savings, even with a valid search result.
+pub decision : (a : Q.Result) (es : List Expr) (b : Bool)
+    → S.run gate (candidate a es b) ≡
+      elim a as (λ _. Tree) [ none ↦ arg | some _ ↦
+        elim b as (λ _. Tree) [ true ↦ candidate a es b | false ↦ arg ] ]
+decision none _ _ = refl
+decision (some _) _ true = refl
+decision (some _) _ false = refl
+
+selected : (p : Plan) (a : Q.Result) (es : List Expr) (b : Bool)
+    → install p (S.run gate (candidate a es b)) ≡ RS.install p (a, (es, b))
+selected p none _ _ = refl
+selected p (some _) _ false = refl
+selected p (some (i, f)) es true =
+    ap (λ x. RS.install p x) (λ j. (Search.roundtrip (some (i, f)) j, D.complete es true j))
+
+find : (p : Plan) (k : ℕ) → execute (searcher p) (finish k) ≡ Search.encode 0 (R.answer p k)
+find p k = U.optimized (searcher p) (finish k)
+    ∙ ap (λ c. S.run c (finish k)) (C.search p (P.start p)) ∙ SC.executes p (P.start p) k
+
+project : (a : Q.Result) → execute (fst arg) (Search.encode 0 a) ≡ vector (R.facts a)
+project a = U.optimized (fst arg) (Search.encode 0 a) ∙ read a
+  where
+    read : (x : Q.Result) → S.run (fst arg) (Search.encode 0 x) ≡ vector (R.facts x)
+    read none = refl
+    read (some _) = refl
+
+rewrite : (p : Plan) (f : P.Facts)
+    → execute (C.compile RC.language (vector f)) (D.rows p.updates) ≡ Rewrite.expected p f
+rewrite p f = U.optimized (C.compile RC.language (vector f)) (D.rows p.updates)
+    ∙ ap (λ c. S.run c (D.rows p.updates)) (C.rewriter f ∙ sym (RC.identical f))
+    ∙ Rewrite.generated p f
+
+pub schedules : (p : Plan) (k : ℕ) → optimize p k ≡ P.optimize p k
+schedules p k =
+    let a = R.answer p k in
+    let f = R.facts a in
+    let c = candidate a (P.rewrite p f).updates (P.improves p f) in
+    rw (find p k, project a, rewrite p f)
+      (ap (install p) (U.optimized gate c)
+        ∙ selected p a (P.rewrite p f).updates (P.improves p f)
+        ∙ RS.assemble p k a (Q.certified p k (P.start p))
+        ∙ ap (P.schedule p) (Q.agrees p k (P.start p)))
+
+pub value : {X : Type 0} (m : Ops X) (p : Plan) (k : ℕ) (xs : List X)
+    → P.answer m p (optimize p k) xs ≡ run m p xs
+value m p k xs = ap (λ q. P.answer m p q xs) (schedules p k) ∙ P.optimized m p k xs
+
+pub no-more : {X : Type 0} (m : Ops X) (p : Plan) (k : ℕ) (xs : List X)
+    → Cost.tests m p (optimize p k) xs ≤ Cost.tests m p (P.steady p) xs
+no-more m p k xs = subst (λ q. Cost.tests m p q xs ≤ Cost.tests m p (P.steady p) xs)
+    (sym (schedules p k)) (Cost.no-more m p k xs)

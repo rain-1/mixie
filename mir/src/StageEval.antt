@@ -1,0 +1,82 @@
+-- Evaluation of one expression, including recursive calls with shared
+-- memory. The environment is read from the six actual frame slots.
+use Mixer.Stage as S
+use Mixer.StageCode as C
+from Mixer.StageMachine use Calls, Mem, Post, bit, call, link, ret, wp
+from Mixer.StageRep use
+    Rep, atom, branch, classify, head, index, later, lhs, quote, rhs,
+    slot, x, s, l, r, u, v
+from Mixer.StageStore use Base, Frozen, Next, join, still
+from Mixer.StageApply use Apply
+from Mixer.StageMatch use Match
+from Prim.Native.Nat use ℕ, ◌<◌
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.Path use subst
+
+pub record Args : Type 0 where
+  pub input : S.Tree
+  pub first : S.Tree
+  pub second : S.Tree
+
+pub record Frame (m : Mem) (e : Args) : Type 0 where
+  pub input : Rep m (m.ram 2) e.input
+  pub first : Rep m (m.ram 6) e.first
+  pub second : Rep m (m.ram 7) e.second
+
+pub record Env (m : Mem) (e f : Args) : Type 0 where
+  pub outer : Frame m e
+  pub arg : Rep m (m.ram 3) f.input
+  pub left : Rep m (m.ram 4) f.first
+  pub right : Rep m (m.ram 5) f.second
+
+pub save : {m n : Mem} (g : Frozen m n) (i : ℕ) {t : S.Tree}
+    → 0 < i → i < 8 → Rep m (m.ram i) t → Rep n (n.ram i) t
+save {m} {n} g i {t} lo hi a = subst (λ h. Rep n h t) (g.slots i lo hi) (g.old (m.ram i) t a)
+
+pub freeze : {m n : Mem} {e f : Args} → Frozen m n → Env m e f → Env n e f
+freeze g a = record {
+  outer = record { input = save g 2 omega omega a.outer.input;
+    first = save g 6 omega omega a.outer.first; second = save g 7 omega omega a.outer.second };
+  arg = save g 3 omega omega a.arg;
+  left = save g 4 omega omega a.left;
+  right = save g 5 omega omega a.right }
+
+abbrev pub value : S.Tree → Args → Args → S.Tree
+value t e f = S.eval t e.input e.first e.second f.input f.first f.second
+
+abbrev pub Evaluate : Calls → Type 1
+Evaluate c = (m : Mem) (h : ℕ) (t : S.Tree) (e f : Args) (k : Post)
+    → Base m → Rep m h t → Env m e f → Next m (value t e f) k → c 2 h 0 m k
+
+mod _ (c : Calls) (ev : Evaluate c) (test : Match c) (op : Apply c)
+    (m : Mem) (e f : Args) (k : Post) (root : Base m) (env : Env m e f) where
+  choose : (a b : ℕ) (p q : S.Tree) (flag : Bool)
+      → Rep m a p → Rep m b q → Next m (cond flag (value p e f) (value q e f)) k
+      → wp c (cond (C.yes (eqb (bit flag) 1)) (call 2 a 0 ret) (call 2 b 0 ret)) m k
+  choose a b p q true ep eq next = ev m a p e f k root ep env next
+  choose a b p q false ep eq next = ev m b q e f k root eq env next
+
+  pub sound : (h : ℕ) (t : S.Tree) → Rep m h t → Next m (value t e f) k → wp c (C.evaluate h 0) m k
+  sound h _ (slot z x) next = rw (index z, classify (slot z x)) (next m _ (still m) env.outer.input)
+  sound h _ (slot z s) next = rw (index z, classify (slot z s)) (next m _ (still m) env.arg)
+  sound h _ (slot z l) next = rw (index z, classify (slot z l)) (next m _ (still m) env.left)
+  sound h _ (slot z r) next = rw (index z, classify (slot z r)) (next m _ (still m) env.right)
+  sound h _ (slot z u) next = rw (index z, classify (slot z u)) (next m _ (still m) env.outer.first)
+  sound h _ (slot z v) next = rw (index z, classify (slot z v)) (next m _ (still m) env.outer.second)
+  sound h _ (atom z a) next = rw (index z, classify (atom z a)) (next m h (still m) (atom z a))
+  sound h _ (quote {a = a} z p) next = rw (index z, classify (quote z p), lhs z) (next m a (still m) p)
+  sound h _ (branch {d = d} {a = a} {b = b} {k = key} {p = p} {q = q} z code ep eq) next =
+      rw (index z, classify (branch z code ep eq), lhs z, rhs z, head z)
+        (test m d (m.ram 3) key f.input
+          (λ n val. wp c (cond (C.yes (eqb val 1)) (call 2 a 0 ret) (call 2 b 0 ret)) n k)
+          z.size code env.arg (choose a b p q (S.hits key f.input) ep eq next))
+  sound h _ (later {d = d} {a = a} {b = b} {k = prim} {p = p} {q = q} z code ep eq) next =
+      rw (index z, classify (later z code ep eq), lhs z, rhs z, head z)
+        (ev m a p e f (λ n aa. c 2 b 0 n (λ o bb. c 4 d (link aa bb) o k)) root ep env
+          λ n aa g ea.
+            ev n b q e f (λ o bb. c 4 d (link aa bb) o k) (g.old 8 S.arg root) (g.old b q eq) (freeze g env)
+              λ o bb j eb.
+                op o d aa bb prim (value p e f) (value q e f) k ((join g j).old 8 S.arg root)
+                  z.size code (j.old aa (value p e f) ea) eb
+                  λ y val t answer. next y val (join (join g j) t) answer)

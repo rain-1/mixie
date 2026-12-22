@@ -317,3 +317,21 @@ reports:
 	@$(MAKE) -s lifetime
 	@$(MAKE) -s refinement
 	@echo "Read out/tiers/REPORT.md, out/tiers/SCORES.md, out/dominance/REPORT.md, out/windows/REPORT.md, out/lifetime/REPORT.md and out/refinement/REPORT.md"
+
+.PHONY: dp dp-export
+dp:
+	@$(MAKE) -C mir dp
+
+dp-export:
+	@mkdir -p out/dp
+	@$(SCHEME) --script mir/dp/export.ss > out/dp/tasks.jsonl
+
+.PHONY: dp-file dp-test
+dp-file: export DP_SOURCE := $(DP_SOURCE)
+dp-file:
+	@mkdir -p out/dp
+	@$(SCHEME) --script mir/dp/export.ss --file > out/dp/custom.json
+	@$(MAKE) -C mir dp-custom
+
+dp-test:
+	@$(MAKE) -C mir dp-test

@@ -1,0 +1,117 @@
+-- Compare the type of the final argument with the dependent result.
+from Mixer.Closure use Result, Term, app, lam, mismatch, ok, pi, var
+from Mixer.Conversion use Converts
+from Mixer.Dependent use verdict
+from Mixer.Globals use declare
+from Mixer.Normalize use output-of
+from Mixer.Packed use Image
+from Mixer.Postfix use decode, encode, roundtrip
+from Mixer.Readback use Normalized, normalize
+from Mixer.Signature use Linked, load
+from Mixer.Stream use Compared, check, different, identical
+from Mixer.Validate use equal
+from Prim.Native.Nat use zero, ℕ
+from std.Bool use Bool, false, true
+from std.List use List, []
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some, some-injective
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev close : Term → Term
+close t = lam (lam (lam t))
+
+-- Weaken the domain under the final binder via (λ t v. t) domain.
+-- This preserves its lexical environment while readback opens
+-- binders inside both types at the same fresh absolute level.
+abbrev pub lower : Term → Term → Result (Term × Term)
+lower (pi _ (pi _ (pi _ (pi a b)))) (lam (lam (lam (lam (var zero))))) =
+    ok (close (app (lam (lam (var 1))) a), close (lam b))
+lower _ _ = mismatch
+
+pub record Output (n room : ℕ) (t : Term) : Type 1 where
+  pub source : Normalized n room t
+  pub words : List ℕ
+  pub read : output-of source.buffer ≡ some words
+
+mod _ (n room : ℕ) (t : Term) where
+  abbrev read : (s : Normalized n room t) (o : Option (List ℕ))
+      → output-of s.buffer ≡ o
+      → Option (Output n room t)
+  read s (some xs) p = some (record { source = s; words = xs; read = p })
+  read _ _ _ = none
+
+  abbrev produce : Option (Output n room t)
+  produce = elim (normalize n room t) [ some s ↦ read s (output-of s.buffer) refl | _ ↦ none ]
+
+pub record Checked (n room : ℕ) (m : Image) (id : ℕ) : Type 1 where
+  pub item : Linked m id
+  pub goals : Term × Term
+  pub extracted : lower item.ty item.body ≡ ok goals
+  pub left : Output n room goals.0
+  pub right : Output n room goals.1
+  pub comparison : Compared left.words right.words
+  pub agrees : verdict (declare n m id) ≡ some comparison.run.0
+
+mod _ (n room : ℕ) (m : Image) (id : ℕ) where
+  abbrev build : (l : Linked m id) (r : Result (Term × Term))
+      → lower l.ty l.body ≡ r
+      → Option (Checked n room m id)
+  build l (ok pair) p = elim (produce n room pair.0) [
+    | some a ↦ elim (produce n room pair.1) [
+      | some b ↦ elim (check n a.words b.words) [
+        | some c ↦ elim (equal (verdict (declare n m id)) c.run.0) [
+          | some h ↦ some (record {
+            item = l;
+            goals = pair;
+            extracted = p;
+            left = a;
+            right = b;
+            comparison = c;
+            agrees = h;
+          })
+          | none ↦ none
+        ]
+        | none ↦ none
+      ]
+      | none ↦ none
+    ]
+    | none ↦ none
+  ]
+  build _ _ _ = none
+
+  abbrev pub validate : Option (Checked n room m id)
+  validate = elim (load n m id) [ ok l ↦ build l (lower l.ty l.body) refl | _ ↦ none ]
+
+  abbrev pub observe : Option Bool
+  observe = elim validate [ some c ↦ some c.comparison.run.0 | _ ↦ none ]
+
+mod _ {n room : ℕ} {m : Image} {id : ℕ} (c : Checked n room m id) where
+  abbrev pub Different : Type 0
+  Different = c.left.words ≢ c.right.words
+
+  pub rejects : c.comparison.run.0 ≡ false → Different
+  rejects = different c.comparison
+
+abbrev encoding :
+    {n room : ℕ} {t : Term} (o : Output n room t) → o.words ≡ encode o.source.result.normal []
+encoding o = some-injective _ _ (sym o.read ∙ o.source.result.written)
+
+mod _ {n room : ℕ} {m : Image} {id : ℕ} (c : Checked n room m id) where
+  abbrev pub Conversion : Type 0
+  Conversion = Converts 0 c.left.source.result.value c.right.source.result.value
+
+  pub converts : c.comparison.run.0 ≡ true → Conversion
+  converts p =
+      let h = sym (encoding c.left) ∙ identical c.comparison p ∙ encoding c.right in
+      let q = some-injective _ _ (
+        sym (roundtrip c.left.source.result.normal)
+        ∙ ap decode h
+        ∙ roundtrip c.right.source.result.normal) in
+      (n, c.right.source.result.normal, c.left.source.result.quoted ∙ ap ok q,
+        c.right.source.result.quoted)
+
+  abbrev pub Distinct : Type 0
+  Distinct = c.left.source.result.normal ≢ c.right.source.result.normal
+
+  pub distinct : c.comparison.run.0 ≡ false → Distinct
+  distinct p q = rejects c p (encoding c.left ∙ ap (λ t. encode t []) q ∙ sym (encoding c.right))

@@ -1,0 +1,154 @@
+-- Execution of typed control before graph translation. Use the same
+-- effects, frames and return convention. Only the source dispatcher
+-- knows about operands, DefIndices and SwitchInt tables.
+from Mixer.Control use
+    Action, Control, Model, Result, Stack, State, action, active, actual, back, bottom, commit,
+    dispatch, execute, finished, missing, popping, restore, save, select, step, terminal, tick
+from Mixer.Graph use Tag, branch, dynamic, fetch, inherit, lookup, switch
+from Mixer.Lockstep use run
+from Mixer.Typed use
+    Code, Directory, Operand, Program, Slot, Target, Term, UnitTable, absent, classify, computed,
+    copy, external, function, goto, image, invoke, link, literal, lower, malformed, mode, move,
+    program, project, reads, resolve, returned, selected, switchInt, target, translate, unwind
+from Prim.Native.Nat use suc, zero, ℕ
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev choose : Program → Tag → UnitTable
+choose (program p _ _) none = p
+choose (program _ p _) (some false) = p
+choose (program _ _ p) (some true) = p
+
+abbrev code-at : Code → ℕ → ℕ × Term
+code-at [] _ = (0, malformed)
+code-at (x ∷ _) zero = x
+code-at (_ ∷ xs) (suc j) = code-at xs j
+
+abbrev find : UnitTable → ℕ → ℕ → Slot × (ℕ × Term)
+find [] _ _ = (none, (0, malformed))
+find (function _ s _ _ _ xs ∷ _) zero pc = (s, code-at xs pc)
+find (_ ∷ fs) (suc i) pc = find fs i pc
+
+abbrev located : (ds : Directory) (p : UnitTable) (i j : ℕ)
+    → let x = find p i j in fetch (project ds p) i j ≡ translate ds x.0 x.1
+located ds [] _ _ = refl
+located ds (function _ _ _ _ _ [] ∷ _) zero _ = refl
+located ds (function _ _ _ _ _ (_ ∷ _) ∷ _) zero zero = refl
+located ds (function f s t ts bad (_ ∷ xs) ∷ fs) zero (suc j) =
+    located ds (function f s t ts bad xs ∷ fs) zero j
+located ds (_ ∷ fs) (suc i) j = located ds fs i j
+
+pub fetched : (ds : Directory) (p : Program) (v : Tag) (i j : ℕ)
+    → let x = find (choose p v) i j in fetch (lookup (image ds p) v) i j ≡ translate ds x.0 x.1
+fetched ds (program p _ _) none = located ds p
+fetched ds (program _ p _) (some false) = located ds p
+fetched ds (program _ _ p) (some true) = located ds p
+
+-- Dynamic data is supplied by the unchanged block handler. A read of
+-- the immutable formal instead uses the Boolean in the current frame.
+abbrev read : Slot → Bool → Bool → Operand → Bool
+read _ _ _ (literal b) = b
+read s b d (copy j _) = cond (reads s j) b d
+read s b d (move j _) = cond (reads s j) b d
+read _ _ d (computed _) = d
+
+abbrev arg : Slot → Bool → Bool → Slot → List Operand → Bool
+arg _ _ d none _ = d
+arg _ _ d _ [] = d
+arg s b d (some zero) (x ∷ _) = read s b d x
+arg s b d (some (suc i)) (_ ∷ xs) = arg s b d (some i) xs
+
+abbrev local-ok : (b d x : Bool) → cond x b d ≡ actual b d (cond x inherit dynamic)
+local-ok b d true = refl
+local-ok b d false = refl
+
+abbrev read-ok : (s : Slot) (b d : Bool) (x : Operand) → read s b d x ≡ actual b d (classify s x)
+read-ok _ _ _ (literal _) = refl
+read-ok s b d (copy j _) = local-ok b d (reads s j)
+read-ok s b d (move j _) = local-ok b d (reads s j)
+read-ok _ _ _ (computed _) = refl
+
+pub argument : (s : Slot) (b d : Bool) (a : Slot) (xs : List Operand)
+    → arg s b d a xs ≡ actual b d (classify s (selected a xs))
+argument _ _ _ none _ = refl
+argument _ _ _ (some _) [] = refl
+argument s b d (some zero) (x ∷ _) = read-ok s b d x
+argument s b d (some (suc i)) (_ ∷ xs) = argument s b d (some i) xs
+
+mod _ (m : Model) where
+  mod _ (id : ℕ) (b : Bool) (v : Tag) (pc : ℕ) (l a : m.Local) (stack : Stack m) (n : ℕ) (d : Bool)
+      (z : Action) where
+    abbrev enter : Slot → List Operand → ℕ → Option ℕ → Target → Control m
+    enter _ _ _ _ absent = terminal missing l
+    enter s xs r u (target i w t _ _) = active i (arg s b d t xs) w 0 a (save id b v pc r u l stack)
+
+    abbrev execute-term : Directory → Slot → Term → Control m
+    execute-term _ _ (goto j) = active id b v j l stack
+    execute-term _ s (switchInt x arms f) =
+        active id b v (select (cond (mode s x) (cond b 1 0) n) arms f) l stack
+    execute-term ds s (invoke k xs _ r u) = enter s xs r u (resolve ds 0 k)
+    execute-term _ _ returned = popping false l stack
+    execute-term _ _ unwind = popping true l stack
+    execute-term _ _ external = action m id b v pc l a stack z
+    execute-term _ _ malformed = terminal missing l
+
+    abbrev agrees-call : (s : Slot) (xs : List Operand) (r : ℕ) (u : Option ℕ) (t : Target)
+        → enter s xs r u t ≡ dispatch m id b v pc l a stack n d z (link s xs r u t)
+    agrees-call _ _ _ _ absent = refl
+    agrees-call s xs r u (target i w t _ _) =
+        ap (λ e. active i e w 0 a (save id b v pc r u l stack)) (argument s b d t xs)
+
+    pub agrees : (ds : Directory) (s : Slot) (t : Term)
+        → execute-term ds s t ≡ dispatch m id b v pc l a stack n d z (lower ds s t)
+    agrees _ _ (goto _) = refl
+    agrees _ s (switchInt x arms f) = test b (mode s x)
+      where
+        test : (e hit : Bool)
+            → active id e v (select (cond hit (cond e 1 0) n) arms f) l stack
+              ≡ dispatch m id e v pc l a stack n d z
+                  (cond hit (branch (select 0 arms f) (select 1 arms f)) (switch arms f))
+        test _ false = refl
+        test true true = refl
+        test false true = refl
+    agrees ds s (invoke k xs _ r u) = agrees-call s xs r u (resolve ds 0 k)
+    agrees _ _ returned = refl
+    agrees _ _ unwind = refl
+    agrees _ _ external = refl
+    agrees _ _ malformed = refl
+
+  mod _ (ds : Directory) (p : Program) (c : m.Choice) (h : m.Heap) where
+    abbrev advance : Control m → Result m
+    advance (active id b v pc l s) =
+        let x = find (choose p v) id pc in
+        let q = m.perform c (execute id b pc x.1.0) h l l in
+        (q.4, (q.0, commit m q.5 q.1 (execute-term id b v pc q.1 q.2 s q.7 q.3 q.6 ds x.0 x.1.1)))
+    advance (popping e a (save id b v pc r u l s)) =
+        let q = m.perform c (restore id b pc e) h l a in
+        (q.4, (q.0, commit m q.5 q.1 (back m id b v q.1 s e r u)))
+    advance (popping e a bottom) = ([], (h, terminal (finished e) a))
+    advance (terminal z l) = ([], (h, terminal z l))
+
+    pub one-step : (k : Control m) → advance k ≡ tick m c h (image ds p) k
+    one-step (active id b v pc l s) =
+        let x = find (choose p v) id pc in
+        let q = m.perform c (execute id b pc x.1.0) h l l in
+        rw (fetched ds p v id pc) (
+          ap (λ z. (q.4, (q.0, commit m q.5 q.1 z)))
+            (agrees id b v pc q.1 q.2 s q.7 q.3 q.6 ds x.0 x.1.1))
+    one-step (popping _ _ bottom) = refl
+    one-step (popping _ _ (save _ _ _ _ _ _ _ _)) = refl
+    one-step (terminal _ _) = refl
+
+  mod _ (ds : Directory) (p : Program) (schedule : ℕ → m.Choice) (x : State m) where
+    abbrev pub execute-typed : ℕ → Result m
+    execute-typed zero = ([], x)
+    execute-typed (suc n) = let y = (execute-typed n).1 in advance ds p (schedule n) y.0 y.1
+
+    pub correct : (n : ℕ) → execute-typed n ≡ run m (image ds p) schedule x n
+    correct zero = refl
+    correct (suc n) =
+        let y = (execute-typed n).1 in
+        one-step ds p (schedule n) y.0 y.1
+        ∙ ap (λ z. step m (image ds p) (schedule n) z.1) (correct n)

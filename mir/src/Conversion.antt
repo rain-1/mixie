@@ -1,0 +1,43 @@
+from Mixer.Closure use
+    Normal, Result, V, arrow, bind, call, elim-head, free, index-head, inspect, lambda, mismatch,
+    ok, point, quote, successor, triple-nf, type-name, universe
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, false, true
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev pub number : (i j : ℕ) → Result (i ≡ j)
+number i j = test (eqb i j) refl
+  where
+    test : (b : Bool) → eqb i j ≡ b → Result (i ≡ j)
+    test true h = ok ((eqb-eq-true_iff i j).0 h)
+    test false _ = mismatch
+
+abbrev same : (u v : Normal) → Result (u ≡ v)
+same (triple-nf k i a b) (triple-nf j l x y) = bind (number k j) λ p.
+    bind (same i l)
+      λ q. bind (same a x) λ r. bind (same b y) λ s. ok λ z. triple-nf (p z) (q z) (r z) (s z)
+same (index-head k u) (index-head j v) =
+    bind (number k j) λ p. bind (number u v) λ q. ok λ i. index-head (p i) (q i)
+same (elim-head k u) (elim-head j v) =
+    bind (number k j) λ p. bind (number u v) λ q. ok λ i. elim-head (p i) (q i)
+same (type-name i) (type-name j) = bind (number i j) λ p. ok (ap type-name p)
+same (point i) (point j) = bind (number i j) λ p. ok (ap point p)
+same (successor i x) (successor j y) =
+    bind (number i j) λ p. bind (same x y) λ q. ok (ap (λ k. successor k x) p ∙ ap (successor j) q)
+same (free i) (free j) = bind (number i j) λ p. ok (ap free p)
+same (universe i) (universe j) = bind (number i j) λ p. ok (ap universe p)
+same (arrow a b) (arrow x y) =
+    bind (same a x) λ p. bind (same b y) λ q. ok (ap (λ t. arrow t b) p ∙ ap (arrow x) q)
+same (lambda a) (lambda b) = bind (same a b) λ p. ok (ap lambda p)
+same (call f a) (call g b) =
+    bind (same f g) λ p. bind (same a b) λ q. ok (ap (λ t. call t a) p ∙ ap (call g) q)
+same _ _ = mismatch
+
+abbrev pub Converts : ℕ → V → V → Type 0
+Converts d a b = (n : ℕ) × (u : Normal) × (quote n d a ≡ ok u) × (quote n d b ≡ ok u)
+
+abbrev pub convert : ℕ → (d : ℕ) (a b : V) → Result (Converts d a b)
+convert n d a b =
+    inspect (quote n d a)
+      λ u p. inspect (quote n d b) λ v q. bind (same u v) λ e. ok (n, v, p ∙ ap ok e, q)

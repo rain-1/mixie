@@ -1,0 +1,108 @@
+-- Machine executions with an explicit peak caller-list bound.
+use Mixer.FrameBudget as Q
+use Mixer.Solo as S
+use RattleMachine.Machine as M
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌≤◌
+from RattleDenotation.Operations use Invocation, for_frame, plain, reserve
+from RattleDenotation.Program use Program, enter
+from RattleLanguage.Value use Value
+from RattleMachine.History use History, empty_history
+from RattleMachine.Thread use
+    Caller, Computation, Thread, at_node, calls, chooses, new_thread, reserves, returns
+from RattleMemory.Memory use Memory
+from RattleTrees.Node use ret, op, fin
+from RattleTrees.Proofs.Tree use root-node
+from RattleTrees.Tree use pure, root
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+from std.Logic use inl
+from RattleLanguage.Syntax use stack_overflow
+
+abbrev depth : Thread → ℕ
+depth (at_node _ ks) = length ks
+
+abbrev state : Memory → History → Thread → M.State
+state m h t = M.running [ t ] (S.world m h)
+
+pub data Path (p : Program) (cap : ℕ) : M.State → M.State → Type 0 where
+  stay : {m : Memory} {h : History} {t : Thread}
+      → depth t ≤ cap → Path p cap (state m h t) (state m h t)
+  advance : {m : Memory} {h : History} {t : Thread} {b c : M.State}
+      → depth t ≤ cap → M.Step p (state m h t) b → Path p cap b c → Path p cap (state m h t) c
+
+mod _ {p : Program} {cap : ℕ} where
+  pub steps : {a b : M.State} → Path p cap a b → M.Steps p a b
+  steps (stay _) = M.no_steps _
+  steps (advance _ step rest) = M.first_step step (steps rest)
+
+  append : {a b c : M.State} → Path p cap a b → Path p cap b c → Path p cap a c
+  append (stay _) ys = ys
+  append (advance h x xs) ys = advance h x (append xs ys)
+
+  go : {m : Memory} {h : History} {t : Thread} {b c : M.State}
+      → depth t ≤ cap → M.StepBy p [ t ] (S.world m h) 0 t b
+      → Path p cap b c → Path p cap (state m h t) c
+  go sz move rest = advance sz (M.schedules _ _ 0 _ refl refl move) rest
+
+  follow : {n : ℕ} {m w : Memory} {t : Computation} {a : Value}
+      → Q.Budget p n m t a w → (h : History) → S.Seen h
+      → (ks : List Caller) → length ks + n ≤ cap
+      → (j : History) × (S.Seen j × Path p cap (state m h (at_node (root t) ks))
+            (state w j (at_node (ret a) ks)))
+  follow (Q.finish m a) h ok ks sz = (h, (ok, rw (root-node (ret a)) (stay omega)))
+  follow (Q.tick rest) h ok ks sz =
+      let r = follow rest h ok ks sz in
+      (r.0, (r.1.0, rw (root-node _) (go omega (M.moves (chooses (fin 0) _ ks (0, omega))) r.1.1)))
+  follow (Q.frame k rest) h ok ks sz =
+      let r = follow rest h ok ks sz in
+      (r.0, (r.1.0, rw (root-node _) (go omega (M.moves (reserves for_frame k ks)) r.1.1)))
+  follow (Q.access {m = m} {u} o c v k eq silent rest) h ok ks sz =
+      let after = S.perform-one p.declarations.target m u o c v h ok eq silent in
+      let r = follow rest after.0 after.1.0 ks sz in
+      (r.0, (r.1.0, rw (root-node _) (go omega
+        (M.performs (plain o) k ks c v (S.world u after.0) after.1.1) r.1.1)))
+  follow (Q.call {u = u} i v k child rest) h ok ks sz =
+      let a = follow child h ok (k ∷ ks) omega in
+      let b = follow rest a.0 a.1.0 ks sz in
+      (b.0, (b.1.0, rw (root-node _) (go omega (M.moves (calls i k ks))
+          (append a.1.1 (go {m = u} {h = a.0} omega (M.moves (returns v k ks)) b.1.1)))))
+
+abbrev pub start : Memory → Invocation → M.State
+start m i = state m empty_history (new_thread i)
+
+abbrev pub ready : Memory → History → Value → M.State
+ready w j a = state w j (at_node (ret a) [])
+
+pub record Returned (p : Program) (cap : ℕ) (m : Memory) (i : Invocation) (a : Value) (w : Memory)
+    : Type 0 where
+  pub history : History
+  pub seen : S.Seen history
+  pub path : Path p cap (start m i) (ready w history a)
+  pub halt : M.Step p (ready w history a) (M.halted (M.returned a) [])
+
+pub run : {p : Program} {n : ℕ} {m w : Memory} (i : Invocation) {a : Value}
+    → Q.Budget p n m (enter p i) a w → Returned p (suc n) m i a w
+run {n = n} i {a} proof =
+    let r = follow {cap = suc n} proof empty_history S.initial [ pure ] omega in
+    record {
+      history = r.0; seen = r.1.0;
+      path = go omega (M.moves (calls i pure []))
+        (append r.1.1 (go omega (M.moves (returns a pure [])) (rw (root-node _) (stay omega))));
+      halt = M.schedules _ _ 0 _ refl refl (M.halts _ _ refl) }
+
+pub outcome : {p : Program} {cap : ℕ} {m w : Memory} {i : Invocation} {a : Value}
+    → Returned p cap m i a w → M.Steps p (start m i) (M.halted (M.returned a) [])
+outcome {p} r = end (steps r.path) r.halt
+  where
+    end : {x y z : M.State} → M.Steps p x y → M.Step p y z → M.Steps p x z
+    end (M.no_steps _) h = M.first_step h (M.no_steps _)
+    end (M.first_step a rest) h = M.first_step a (end rest h)
+
+-- Rattle also permits denial at entry, even with no other callers.
+pub denied : (p : Program) (m : Memory) (i : Invocation) (k : Unit {0} → Computation)
+    → root (enter p i) ≡ op (inl (reserve for_frame)) k
+    → M.Steps p (start m i) (M.halted (M.aborted stack_overflow) [])
+denied p m i k eq =
+    M.first_step (M.schedules _ _ 0 _ refl refl (M.moves (calls i pure [])))
+      (rw eq (M.first_step (M.schedules _ _ 0 _ refl refl (M.exhausts _ refl)) (M.no_steps _)))

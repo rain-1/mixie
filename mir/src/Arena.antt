@@ -1,0 +1,61 @@
+-- Dense views of immutable kernel fields. A handle indexes a word column.
+from Mixer.Emit use ctx
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from RattleDenotation.Program use Program, no_foreign_code
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use digits, range
+from RattleLanguage.Syntax use
+    Body, Function, Operand, Place, Ty, constant, copy, deref, further, u64
+from RattleLanguage.Value use Value, int, no_provenance, ptr, to_block, uninit
+from RattleMemory.Memory use Block, new_block, pages
+from native.Bool use ltb
+from native.List use get_elem?, length
+from std.Bool use cond, false
+from std.List use List, []
+from std.Option use Option, none, some
+
+abbrev pub word : Ty
+word = Ty.int u64
+
+abbrev pub num : ℕ → Value
+num n = int u64 (pos n)
+
+abbrev pub imm : ℕ → Operand
+imm n = constant word n
+
+abbrev pub index : ℕ → Operand → Place
+index p i = further (deref (copy p) word) i
+
+abbrev pub at : ℕ → ℕ
+at id = 65536 + id * 65536
+
+abbrev pub pointer : ℕ → Value
+pointer id = ptr (record { address = at id; provenance = to_block id })
+
+abbrev pub column : ℕ → List ℕ → Block
+column id xs =
+    record (new_block pages (range (at id) (cond (ltb (length xs) 8193) (length xs * 8) 0))
+      λ address.
+        let offset = address - at id in
+        elim (get_elem? xs (offset / 8)) [
+          | some n ↦ cond (ltb n 18446744073709551616) (digits n no_provenance (offset % 8)) uninit
+          | none ↦ uninit
+        ]) { writable = false }
+
+abbrev pub program : (ℕ → Option Function) → Program
+program fs = record {
+  declarations = ctx.declarations;
+  functions = fs;
+  statics = [];
+  system_calls = λ _. none;
+  foreign = no_foreign_code;
+}
+
+abbrev pub fn : List Ty → List Ty → Body → Function
+fn params vars body = record {
+  generics = record { parameter_count = 0; terms = [] };
+  parameters = params;
+  variables = vars;
+  result = Ty.bool;
+  body = body;
+}

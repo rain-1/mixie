@@ -1,0 +1,55 @@
+-- Any legal placement of the program and Linux input statics.
+from Build.Clean use Preserves, clean
+from Build.Execution use entry, p
+from Build.Loader use Loaded, loaded as setup
+from Build.Clean use Keeps
+from Build.Wrapper use begin as run
+from Build.Safety use Safe, Allowed, steps
+use RattleMachine.Machine as M
+from RattleBehavior.Behavior use Source, StartsIn, IsSafe, exited, overflowed, has_returned, has_aborted
+from RattleDenotation.Platform use Event, calls_in
+from RattleGuarantees.Verified use with_statics
+from RattleLinuxHost.Loading {0} use load_with_inputs
+from RattleLinuxInputs.Inputs use Inputs, are_possible, input_statics
+from RattleMachine.Statics use initial_memory
+from RattleMachine.Thread use new_thread
+from RattleMemory.Memory use Memory
+from RattleMemory.Result use Result, done, impossible, undefined
+from RattleMini.Program use usual_config
+from std.Bool use true
+from std.List use List
+from std.Logic use inl, inr
+from std.Option use none-ne-some, some, some-injective
+from std.Path use refl, subst, ◌≡◌
+
+abbrev pub source : Source
+source = record { program = p; main = entry; config = usual_config }
+
+abbrev pub loaded : Inputs → Source
+loaded inputs = record source { config = record usual_config { inputs = some inputs } }
+
+begin : (s : M.State) (r : Result Memory) → ¬ (r ≡ undefined) → Preserves r → Keeps Loaded r
+    → M.start entry r ≡ some s → Safe s
+begin s impossible _ _ _ eq = absurd (none-ne-some _ eq)
+begin s undefined never _ _ _ = absurd (never refl)
+begin s (done m) _ h (b, tail, bs, same, at) eq =
+    subst Safe (some-injective _ s eq) (new_thread entry, refl, rw same (run b tail bs at (rw (← same) h)), refl)
+
+pub started : (inputs : Inputs) → are_possible inputs ≡ true
+    → (s : M.State) → StartsIn (loaded inputs) s → Safe s
+started inputs ok s (a, eq) =
+    let q = with_statics (input_statics inputs) p in
+    let loader = load_with_inputs p (refl, tt) refl (λ _ _. refl) in
+    let loads = loader.given 6 inputs (record { is_given = ok; starts = (s, (a, eq)) }) in
+    begin s (initial_memory q a) (loads.never_fails a) (clean q a) (setup (input_statics inputs) a) eq
+
+pub outcomes : (inputs : Inputs) → are_possible inputs ≡ true
+    → (o : M.Outcome) (trace : List Event) (s : M.State) → StartsIn (loaded inputs) s
+    → M.Steps p s (M.halted o trace) → Allowed o
+outcomes inputs h o trace s start run = steps run (started inputs h s start)
+
+pub safe : (inputs : Inputs) → are_possible inputs ≡ true → IsSafe (loaded inputs)
+safe inputs h o trace (s, start, run) = elim (outcomes inputs h o trace s start run) [
+  | inl returned ↦ ∣ (exited 11, calls_in trace, rw returned has_returned) ∣₁
+  | inr aborted ↦ ∣ (overflowed, calls_in trace, rw aborted has_aborted) ∣₁
+]

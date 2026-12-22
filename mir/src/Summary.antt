@@ -1,0 +1,155 @@
+-- An equation table is independent of the proposed dynamic program.
+-- Its keys include any static arguments. Key 0 is the public query.
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, reverse, reverse_aux, ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub data Bin : Type 0 where
+  plus : Bin
+  minus : Bin
+  times : Bin
+  smaller : Bin
+  larger : Bin
+  below : Bin
+  equal : Bin
+
+pub data Literal : Type 0 where
+  pos : ℕ → Literal
+  neg : ℕ → Literal
+  flag : Bool → Literal
+
+pub data Ref : Type 0 where
+  ask : ℕ → ℕ → Ref
+  head : ℕ → Ref
+  empty : ℕ → Ref
+  present : ℕ → Ref
+  item : Ref
+  slot : ℕ → Ref
+
+pub data Expr : Type 0 where
+  lit : Literal → Expr
+  read : Ref → Expr
+  bin : Bin → Expr → Expr → Expr
+  mux : Expr → Expr → Expr → Expr
+
+abbrev pub Table : Type 0
+Table = List (ℕ × Expr)
+
+pub record Plan : Type 0 where
+  pub seed : List Literal
+  pub updates : List Expr
+
+pub data Val (A : Type 0) : Type 0 where
+  number : A → Val A
+  bit : Bool → Val A
+
+pub record Ops (A : Type 0) : Type 0 where
+  pub positive : ℕ → A
+  pub negative : ℕ → A
+  pub calc : Bin → A → A → Val A
+
+abbrev pub value : {A : Type 0} → Ops A → Literal → Val A
+value m (pos n) = number (m.positive n)
+value m (neg n) = number (m.negative n)
+value _ (flag b) = bit b
+
+abbrev numeric : {A : Type 0} → Ops A → Val A → A
+numeric _ (number n) = n
+numeric m (bit b) = m.positive (cond b 1 0)
+
+abbrev pub select : {A : Type 0} → Val A → Val A → Val A → Val A
+select (bit b) y n = cond b y n
+select (number _) y _ = y
+
+abbrev pub eval : {A : Type 0} → Ops A → (Ref → Val A) → Expr → Val A
+eval m _ (lit v) = value m v
+eval _ env (read r) = env r
+eval m env (bin op a b) = m.calc op (numeric m (eval m env a)) (numeric m (eval m env b))
+eval m env (mux t y n) = select (eval m env t) (eval m env y) (eval m env n)
+
+abbrev pub get : {A : Type 0} → A → List A → ℕ → A
+get d [] _ = d
+get _ (x ∷ _) zero = x
+get d (_ ∷ xs) (suc k) = get d xs k
+
+abbrev nil : {A : Type 0} → List A → ℕ → Bool
+nil [] _ = true
+nil (_ ∷ _) zero = false
+nil (_ ∷ xs) (suc d) = nil xs d
+
+abbrev source-env : {A : Type 0} → Ops A → List A → (ℕ → ℕ → Val A) → Ref → Val A
+source-env _ _ calls (ask k d) = calls d k
+source-env m xs _ (head d) = number (get (m.positive 0) xs d)
+source-env _ xs _ (empty d) = bit (nil xs d)
+source-env _ xs _ (present d) = bit (cond (nil xs d) false true)
+source-env m _ _ _ = number (m.positive 0)
+
+-- Today holds earlier helpers on this same list. Older holds all strict
+-- suffixes, so an arbitrary positive drop is one lookup in the tail history.
+abbrev calls : {A : Type 0} → (ℕ → Val A) → (ℕ → ℕ → Val A) → ℕ → ℕ → Val A
+calls today _ zero = today
+calls _ older (suc d) = older d
+
+abbrev equations : {A : Type 0} → Ops A → List A → (ℕ → ℕ → Val A) → Table → ℕ → Val A
+equations m _ _ [] _ = number (m.positive 0)
+equations m xs past ((i, e) ∷ rest) k =
+    let helpers = equations m xs past rest in
+    cond (eqb i k) (eval m (source-env m xs (calls helpers past)) e) (helpers k)
+
+abbrev pub history : {A : Type 0} → Ops A → Table → List A → ℕ → ℕ → Val A
+history m t [] _ = equations m [] (λ _ _. number (m.positive 0)) t
+history m t (x ∷ xs) zero = equations m (x ∷ xs) (history m t xs) t
+history m t (_ ∷ xs) (suc d) = history m t xs d
+
+abbrev pub observe : {A : Type 0} → Ops A → Table → List Expr → List A → List (Val A)
+observe m t rows xs = map (eval m (source-env m xs (history m t xs))) rows
+
+abbrev pub step-env : {A : Type 0} → Ops A → A → List (Val A) → Ref → Val A
+step-env _ x _ item = number x
+step-env m _ s (slot i) = get (number (m.positive 0)) s i
+step-env m _ _ _ = number (m.positive 0)
+
+abbrev pub step : {A : Type 0} → Ops A → Plan → A → List (Val A) → List (Val A)
+step m p x s = map (eval m (step-env m x s)) p.updates
+
+abbrev pub fold : {A : Type 0} → Ops A → Plan → List A → List (Val A)
+fold m p [] = map (value m) p.seed
+fold m p (x ∷ xs) = step m p x (fold m p xs)
+
+pub record Invariant {A : Type 0} (m : Ops A) (t : Table) (rows : List Expr) (p : Plan) : Type 0 where
+  pub base : map (value m) p.seed ≡ observe m t rows []
+  pub push : (x : A) (xs : List A) → step m p x (observe m t rows xs) ≡ observe m t rows (x ∷ xs)
+  pub root : (xs : List A) → get (number (m.positive 0)) (observe m t rows xs) 0 ≡ history m t xs 0 0
+
+pub invariant : {A : Type 0} (m : Ops A) (t : Table) (rs : List Expr) (p : Plan)
+    → Invariant m t rs p → (xs : List A) → fold m p xs ≡ observe m t rs xs
+invariant _ _ _ _ h [] = h.base
+invariant m t rs p h (x ∷ xs) = ap (step m p x) (invariant m t rs p h xs) ∙ h.push x xs
+
+abbrev pub answer : {A : Type 0} → Ops A → Plan → List A → Val A
+answer m p xs = get (number (m.positive 0)) (fold m p xs) 0
+
+pub sound : {A : Type 0} (m : Ops A) (t : Table) (rs : List Expr) (p : Plan)
+    → Invariant m t rs p → (xs : List A) → answer m p xs ≡ history m t xs 0 0
+sound m t rs p h xs =
+    ap (λ s. get (number (m.positive 0)) s 0) (invariant m t rs p h xs) ∙ h.root xs
+
+-- Execute exactly one parallel update per item, in backwards input order.
+abbrev pub scan : {A : Type 0} → Ops A → Plan → List A → List (Val A) → List (Val A)
+scan _ _ [] s = s
+scan m p (x ∷ xs) s = scan m p xs (step m p x s)
+
+pub backwards : {A : Type 0} (m : Ops A) (p : Plan) (xs acc : List A)
+    → scan m p (reverse_aux xs acc) (map (value m) p.seed) ≡ scan m p acc (fold m p xs)
+backwards _ _ [] _ = refl
+backwards m p (x ∷ xs) acc = backwards m p xs (x ∷ acc)
+
+abbrev pub run : {A : Type 0} → Ops A → Plan → List A → Val A
+run m p xs = get (number (m.positive 0)) (scan m p (reverse xs) (map (value m) p.seed)) 0
+
+pub verified : {A : Type 0} (m : Ops A) (t : Table) (rs : List Expr) (p : Plan)
+    → Invariant m t rs p → (xs : List A) → run m p xs ≡ history m t xs 0 0
+verified m t rs p h xs =
+    ap (λ s. get (number (m.positive 0)) s 0) (backwards m p xs []) ∙ sound m t rs p h xs

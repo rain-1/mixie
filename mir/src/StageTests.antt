@@ -1,0 +1,43 @@
+-- Keep the generator and source fixed. Change only the dictionary.
+use Mixer.Stage as S
+use Mixer.StageProgram as P
+from Mixer.StageWords use decode, dictionary, encode, generated
+from Mixer.Words use Code, Recipe, Same, end, imm, math, op
+from RattleLanguage.Syntax use Body, add, assign, binary, copy, int, mul, return, seq, skip, u64, wrapping
+from std.Bool use false
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+abbrev altered : Recipe → Recipe
+altered (math (add wrapping)) = math (mul wrapping)
+altered x = x
+
+abbrev pub alternative : S.Tree
+alternative = S.generate (dictionary altered)
+
+abbrev program : Code
+program = op 1 5 (copy 1) (copy 2) 0 (op 11 1 (copy 5) (imm 0) 0 end)
+
+abbrev pub sample : S.Tree
+sample = S.run generated (encode program)
+
+abbrev pub other : S.Tree
+other = S.run alternative (encode program)
+
+abbrev answer : Body
+answer = seq (return (copy 5)) skip
+
+pub addition : decode sample ≡ seq (assign 5 (binary (add wrapping) (int u64) (copy 1) (copy 2))) answer
+addition = refl
+
+pub multiplication : decode other ≡ seq (assign 5 (binary (mul wrapping) (int u64) (copy 1) (copy 2))) answer
+multiplication = refl
+
+pub reject : P.check (op 16 1 (imm 0) (imm 0) 0 end) ≡ false
+reject = refl
+
+pub regenerated : S.run S.boot S.M ≡ S.boot
+regenerated = refl
+
+pub module-law : Same (P.original [ (1, program) ]) (P.compiled [ (1, program) ])
+module-law = P.correct [ (1, program) ] refl

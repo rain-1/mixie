@@ -1,0 +1,97 @@
+-- Thread the representation invariant through consecutive applications.
+-- The output handle and byte block of one call are the next call's input.
+use Mixer.Stage as S
+use Mixer.StageChain as ChainProof
+from Mixer.StageChain use View, After, apply, readback
+use Mixer.StageTrace as D
+use Mixer.Transfer as T
+use Mixer.TransferExamples as E
+from Mixer.Phases use Facts, next, start
+from Mixer.StageCode use Exact
+from Mixer.StageLink use All
+from Mixer.StageMachine use Table
+from Mixer.StageRep use Ext, Rep, bounded
+from Mixer.StageRun use Arena, Call, Checked, check, clear, reset
+from Mixer.Summary use Plan
+from Mixer.TransferData use vector
+from Mixer.TransferRun use Chain, Trial, arena, loaded
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Function
+from std.List use List
+from std.Option use some
+from std.Path use ap, sym, ◌≡◌
+
+mod _ (t : Table) (exact : Exact t) where
+  pub iteration : (m : Arena) (v : View arena.mem m) (e x : ℕ) (p : Plan) (f : Facts)
+      → Rep v.mem e (T.compile p) → Rep v.mem x (vector f)
+      → (r : Call t m e x) → After arena.mem m r.next v r.root (vector (next p f))
+  iteration m v e x p f code input =
+      apply t exact 48 m v e x (T.compile p) (vector f) (vector (next p f)) code input (T.generated p f)
+
+abbrev holds : (m : Arena) → ℕ → S.Tree → Type 0
+holds m h a = D.Holds arena.mem m.bytes h a
+
+pub record Results (fs : List Function) (t : Table) (m : Arena) (c a f : ℕ)
+    (r : Trial t m c a f) (p : Plan) : Type 1 where
+  pub compile : Checked fs t m c a r.program
+  pub one : Checked fs t r.program.next r.program.root f r.first
+  pub two : Checked fs t r.first.next r.program.root r.first.root r.second
+  pub three : Checked fs t r.second.next r.program.root r.second.root r.third
+  pub code : holds r.program.next r.program.root (T.compile p)
+  pub first : holds r.first.next r.first.root (vector (next p (start p)))
+  pub second : holds r.second.next r.second.root (vector (next p (next p (start p))))
+  pub third : holds r.third.next r.third.root (vector (next p (next p (next p (start p)))))
+
+pub record Proof (fs : List Function) (t : Table) (r : Chain t) : Type 1 where
+  pub bootstrap : Checked fs t arena 23 23 r.generator
+  pub switch : D.write r.generator.next.bytes 1 0 ≡ some (clear r.generator.next).bytes
+  pub generate : Checked fs t (clear r.generator.next) r.generator.root loaded.lang r.compiler
+  pub generator : holds r.generator.next r.generator.root S.generator
+  pub compiler : holds r.compiler.next r.compiler.root (S.compiler T.T)
+  pub swap : Results fs t r.compiler.next r.compiler.root loaded.a loaded.f r.swap E.swap
+  pub strides : Results fs t r.compiler.next r.compiler.root loaded.b loaded.g r.strides E.strides
+
+mod _ (fs : List Function) (t : Table) (exact : Exact t) (all : All fs t) where
+  trial : (m : Arena) (v : View arena.mem m) (c a f : ℕ) (r : Trial t m c a f) (p : Plan)
+      → Rep v.mem c (S.compiler T.T) → Rep v.mem a (T.source p)
+      → Rep v.mem f (vector (start p)) → Results fs t m c a f r p
+  trial m v c a f r p compiler src input =
+      let code = apply t exact 48 m v c a (S.compiler T.T) (T.source p) (T.compile p)
+          compiler src (ap (λ c. S.run c (T.source p)) (sym (S.derives T.T))) r.program in
+      let e = r.program.root in
+      let x = iteration t exact r.program.next code.view e f p (start p)
+          code.tree (code.old _ _ input) r.first in
+      let kept = x.old _ _ code.tree in
+      let y = iteration t exact r.first.next x.view e r.first.root p (next p (start p))
+          kept x.tree r.second in
+      let z = iteration t exact r.second.next y.view e r.second.root p (next p (next p (start p)))
+          (y.old _ _ kept) y.tree r.third in
+      let go = check fs t exact all in
+      let wc = bounded compiler in
+      let wa = bounded src in
+      let wf = bounded input in
+      record {
+        compile = go m c a omega omega r.program;
+        one = go r.program.next e f r.program.size omega r.first;
+        two = go r.first.next e r.first.root r.program.size r.first.size r.second;
+        three = go r.second.next e r.second.root r.program.size r.second.size r.third;
+        code = readback code; first = readback x; second = readback y; third = readback z }
+
+  pub prove : (r : Chain t) → Proof fs t r
+  prove r =
+      let g = r.generator in
+      let c = r.compiler in
+      let boot = ChainProof.start t exact 48 arena 23 loaded.image.base loaded.mixie loaded.mode g in
+      let comp = apply t exact 48 (clear g.next) boot.view g.root loaded.lang S.generator T.T (S.compiler T.T)
+          boot.tree (boot.old _ _ loaded.program) (S.third T.T) c in
+      let old : Ext arena.mem comp.view.mem = λ i a z. comp.old i a (boot.old i a z) in
+      let run = trial c.next comp.view c.root in
+      let lang = bounded loaded.program in
+      record {
+        bootstrap = check fs t exact all arena 23 23 omega omega g;
+        switch = reset g.next;
+        generate = check fs t exact all (clear g.next) g.root loaded.lang g.size omega c;
+        generator = boot.generator;
+        compiler = readback comp;
+        swap = run loaded.a loaded.f r.swap E.swap comp.tree (old _ _ loaded.left) (old _ _ loaded.first);
+        strides = run loaded.b loaded.g r.strides E.strides comp.tree (old _ _ loaded.right) (old _ _ loaded.second) }

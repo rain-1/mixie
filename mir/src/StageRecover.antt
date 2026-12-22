@@ -1,0 +1,164 @@
+-- Invert a finite upstream execution, without assuming its return type,
+-- its final memory shape, or the absence of allocator exhaustion.
+from Mixer.Arena use num
+from Mixer.Replay use Replay
+use Mixer.StageBytes as B
+use Mixer.StageTrace as D
+from Mixer.StageGuard use Good, Live, Marked, Safe, guard
+from Mixer.StageLink use All, Link, Tree, invoke, frame, read, write, enter-at
+from Mixer.StageMachine use Code, Table, Mem, bad, call, put, get, ret, store
+from Mixer.StageCode use Exact
+from Mixer.StageNumbers use small
+from Mixer.StageObserve use seen, cost, expose
+from Mixer.Words use link
+from Prim.Native.Nat use ℕ, suc, zero, ◌<◌
+from RattleDenotation.Program use enter
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from RattleMemory.Result use Result, done
+from RattleTrees.Proofs.Tree use root-node
+from std.List use List, ◌∷◌, []
+from std.Option use Option, some, none, some-injective
+from std.Path use ap, sym, subst, ◌∙◌, ◌≡◌
+
+-- Trace counts call depth, seen counts nodes. We can always pad depth.
+pub pad : {t : Table} {n : ℕ} {bs w : Bytes} {e : Code} {v : ℕ}
+    → D.Trace t n bs e w v → D.Trace t (suc n) bs e w v
+pad D.finish = D.finish
+pad (D.load h eq rest) = D.load h eq (pad rest)
+pad (D.store-at h sz ok eq rest) = D.store-at h sz ok eq (pad rest)
+pad (D.enter child rest) = D.enter (pad child) (pad rest)
+
+pub record Out (t : Table) (n : ℕ) (bs : Bytes) (e : Code) (m : Mem)
+    (v : Value) (w : Memory) : Type 0 where
+  pub bytes : Bytes
+  pub mem : Mem
+  pub x : ℕ
+  pub ok : B.Words mem
+  pub at : B.At mem bytes
+  pub live : Live mem
+  pub sticky : Marked m → Marked mem
+  pub size : B.Word x
+  pub value : v ≡ num x
+  pub heap : w ≡ B.block bytes
+  pub accept : Good mem → Good m × D.Trace t n bs e bytes x
+
+abbrev project : {A : Type 0} → A → Result A → A
+project _ (done v) = v
+project a _ = a
+
+mod _ (fs : List Function) where
+  abbrev pub Run : ℕ → Bytes → Tree → Value → Memory → Type 0
+  Run n bs t v w = seen (link fs) n Value (B.block bs) t v w
+
+  pub unframe : {n : ℕ} {bs : Bytes} {t : Tree} {v : Value} {w : Memory}
+      → Run (suc n) bs (frame t) v w → Run n bs t v w
+  unframe h = simp root-node at h
+
+  pub fetched : {n : ℕ} {bs : Bytes} {v : Value} {w : Memory}
+      (i : ℕ) (k : Bytes → Tree) → small i
+      → Run (suc n) bs (read i k) v w → Run n bs (k (B.slice bs i)) v w
+  fetched {n} {bs} {v} {w} i k h z =
+      let a = simp root-node at z in
+      let g = rw (B.load bs i h) at a.1.1.1.0 in
+      let eq = ap (project (B.slice bs i, B.block bs)) g in
+      subst (λ u. seen (link fs) n Value u.1 (k u.0) v w) (sym eq) a.1.1.1.1
+
+  pub written : {n : ℕ} {bs : Bytes} {v : Value} {w : Memory}
+      (i x : ℕ) (s : Tree) → small i
+      → Run (suc n) bs (write i x s) v w → Run n (B.update bs i x) s v w
+  written {n} {bs} {v} {w} i x s h z =
+      let a = simp root-node at z in
+      let g = rw (B.write bs i x h) at a.1.1.1.0 in
+      let eq = ap (project (tt, B.block (B.update bs i x))) g in
+      subst (λ u. seen (link fs) n Value u.1 s v w) (sym eq) a.1.1.1.1
+
+  pub called : {n : ℕ} {bs : Bytes} {v : Value} {w : Memory}
+      (i a b : ℕ) (k : Value → Tree)
+      → Run (suc n) bs (enter-at i a b k) v w
+      → (x : Value) × ((o : Memory) ×
+         (Run n bs (enter (link fs) (invoke i a b)) x o × seen (link fs) n Value o (k x) v w))
+  called i a b k h = simp root-node at h
+
+mod _ (fs : List Function) (tab : Table) (exact : Exact tab) (all : All fs tab) where
+  mutual
+    pub entry : (n : ℕ) {bs : Bytes} {v : Value} {w : Memory}
+        (i a b : ℕ) → i < 6 → B.Word a → B.Word b
+        → (m : Mem) → B.Words m → B.At m bs → Live m
+        → Run fs n bs (enter (link fs) (invoke i a b)) v w → Out tab n bs (tab i a b) m v w
+    entry zero i a b h x y m ok at live z = absurd z
+    entry (suc n) {bs} {v} {w} i a b h x y m ok at live z =
+        let g = all i h a b x y in
+        let child = unframe fs {n = n} {bs = bs} {t = g.0} {v = v} {w = w} (rw g.1.0 at z) in
+        let r = recover n (tab i a b) g.0 g.1.1 m ok at live (guard tab exact i a b h m live) child in
+        record { bytes = r.bytes; mem = r.mem; x = r.x; ok = r.ok; at = r.at; live = r.live;
+          sticky = r.sticky;
+          size = r.size; value = r.value; heap = r.heap;
+          accept = λ good. ((r.accept good).0, pad (r.accept good).1) }
+
+    pub recover : (n : ℕ) {bs : Bytes} {v : Value} {w : Memory}
+        (e : Code) (t : Tree) → Link e t → (m : Mem) → B.Words m → B.At m bs
+        → Live m → Safe e m → Run fs n bs t v w → Out tab n bs e m v w
+    recover zero e t g m ok at live safe z = absurd z
+    recover (suc n) bad t g m ok at live safe z = absurd g
+    recover (suc n) {bs} (ret x) t (size, eq) m ok at live safe z =
+        let a = simp root-node at (rw eq at z) in
+        record { bytes = bs; mem = m; x = x; ok = ok; at = at; live = live; sticky = λ x. x; size = size;
+          value = sym a.0; heap = sym a.1; accept = λ good. (good, D.finish) }
+    recover (suc n) {bs} {v} {w} (get i f) t (h, (k, (eq, next))) m ok at live safe z =
+        let child = fetched fs {n = n} {bs = bs} {v = v} {w = w} i k h (rw eq at z) in
+        let g = next (B.slice bs i) (m.ram i) (ok i h) (B.decoded m bs i ok at h) in
+        let r = recover n (f (m.ram i)) (k (B.slice bs i)) g m ok at live safe child in
+        record { bytes = r.bytes; mem = r.mem; x = r.x; ok = r.ok; at = r.at; live = r.live;
+          sticky = r.sticky;
+          size = r.size; value = r.value; heap = r.heap;
+          accept = λ good. ((r.accept good).0,
+            D.load h (D.reads m bs i ok at h) (pad (r.accept good).1)) }
+    recover (suc n) {bs} {v} {w} (put i x e) t (h, (sz, (s, (eq, next)))) m ok at live safe z =
+        let child = written fs {n = n} {bs = bs} {v = v} {w = w} i x s h (rw eq at z) in
+        let r = recover n e s next (store m i x) (B.updated m i x ok sz) (B.change m bs i x at)
+            safe.0.0 safe.1.1 child in
+        record { bytes = r.bytes; mem = r.mem; x = r.x; ok = r.ok; at = r.at; live = r.live;
+          sticky = λ z. r.sticky (safe.0.1 z);
+          size = r.size; value = r.value; heap = r.heap;
+          accept = λ good. let p = safe.1.0 (r.accept good).0 in
+            (p.0, D.store-at h sz p.1 (D.writes bs i x h) (pad (r.accept good).1)) }
+    recover (suc n) {bs} {v} {w} (call i a b f) t (h, (sx, (sy, (k, (eq, next))))) m ok at live safe z =
+        let c = called fs {n = n} {bs = bs} {v = v} {w = w} i a b k (rw eq at z) in
+        let first = entry n i a b h sx sy m ok at live c.1.1.0 in
+        let r = recover n (f first.x) (k (num first.x)) (next first.x first.size)
+            first.mem first.ok first.at first.live (safe first.mem first.live first.x)
+            (subst (λ z. Run fs n first.bytes (k z) v w) first.value
+              (subst (λ u. seen (link fs) n Value u (k c.0) v w) first.heap c.1.1.1)) in
+        record { bytes = r.bytes; mem = r.mem; x = r.x; ok = r.ok; at = r.at; live = r.live;
+          sticky = λ z. r.sticky (first.sticky z);
+          size = r.size; value = r.value; heap = r.heap;
+          accept = λ good. let p = first.accept (r.accept good).0 in
+            (p.0, D.enter p.1 (pad (r.accept good).1)) }
+
+  pub reverse : {bs : Bytes} {v : Value} {w : Memory}
+      (i a b : ℕ) → i < 6 → B.Word a → B.Word b
+      → (m : Mem) → B.Words m → B.At m bs → Live m
+      → Replay (link fs) Value (B.block bs) (enter (link fs) (invoke i a b)) v w
+      → (n : ℕ) × Out tab n bs (tab i a b) m v w
+  reverse i a b h x y m ok at live r =
+      let n = suc (cost (link fs) r) in
+      (n, entry n i a b h x y m ok at live (expose (link fs) n r omega))
+
+-- This is a check on the *observable* final bytes. No ghost heap or
+-- earlier cursor history needs to be provided to the caller.
+abbrev pub cursor : Memory → Option ℕ
+cursor (b ∷ []) = D.fetch b.contents 0
+cursor _ = none
+
+abbrev pub Accepted : Memory → Type 0
+Accepted w = (n : ℕ) × ((cursor w ≡ some n) × (n < 65537))
+
+pub good : {t : Table} {n : ℕ} {bs : Bytes} {e : Code} {m : Mem} {v : Value} {w : Memory}
+    → (r : Out t n bs e m v w) → Accepted w → Good r.mem
+good r (p, (eq, h)) =
+    let same = some-injective p (r.mem.ram 0)
+          (sym eq ∙ ap cursor r.heap ∙ D.reads r.mem r.bytes 0 r.ok r.at omega) in
+    subst (λ q. q < 65537) same h

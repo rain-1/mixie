@@ -1,0 +1,104 @@
+-- Inverse lowering from upstream Function records. A proposal alone
+-- grants no authority to install code. Admission checks the entire table.
+use Mixer.AIProgram as AI
+use Mixer.AIChain as Chain
+use Mixer.ReflectCheck as Check
+from Mixer.ReflectCodec use Stream, encode
+from Mixer.StageProgram use Module, compiled
+from Mixer.Words use Code, Same, link, op, end, leave, branch, while, imm
+from Prim.Native.Nat use ℕ, zero, suc, ◌-◌
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use Function, Body, BinaryOp, Statement, seq, skip,
+    assign, binary, operand, load, store, copy, constant, call, function, return, exit,
+    block, loop, add, sub, mul, shr, wrapping, rem, strict, bit_and, bit_xor, lt, le, eq, ne
+from RattleMachine.Machine use State, Steps
+from native.List use length
+from native.Bool use eqb
+from std.Bool use cond, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use ◌≡◌
+
+abbrev test : BinaryOp → Option ℕ
+test lt = some 12
+test le = some 13
+test eq = some 14
+test ne = some 15
+test _ = none
+
+abbrev alu : BinaryOp → Option ℕ
+alu (add wrapping) = some 1
+alu (sub wrapping) = some 2
+alu (mul wrapping) = some 3
+alu bit_and = some 5
+alu bit_xor = some 6
+alu (shr wrapping) = some 7
+alu _ = none
+
+abbrev mask : ℕ → Option ℕ
+mask n = cond (eqb n 255) (some 0) (cond (eqb n 65535) (some 1) none)
+
+-- Recognize multi-statement macros before their individual assignments.
+-- Recompilation checks every elided scratch register, place, type and guard.
+abbrev pub body : Body → Option Code
+body skip = some end
+body (seq (return a) skip) = some (op 11 1 a (imm 0) 0 end)
+body (seq (exit (suc zero)) skip) = some leave
+body (seq (block (seq (loop (seq (assign _ (binary o _ a b))
+    (seq (Statement.cond _ x (seq (exit _) skip)) skip))) skip)) p) =
+    bind (test o) λ t. bind (body x) λ u. bind (body p) λ k. some (while t a b u k)
+body (seq (assign _ (binary bit_and _ a (constant _ n))) (seq (assign d (load _)) p)) =
+    bind (mask n) λ f. bind (body p) λ k. some (op 8 d a (imm 0) f k)
+body (seq (assign _ (binary bit_and _ a (constant _ n))) (seq (store _ b) p)) =
+    bind (mask n) λ f. bind (body p) λ k. some (op 9 1 a b f k)
+body (seq (assign _ (binary eq _ _ _)) (seq (Statement.cond _ _
+    (seq (assign d (binary (rem strict) _ a b)) skip)) p)) =
+    bind (body p) λ k. some (op 4 d a b 0 k)
+body (seq (assign _ (binary o _ a b)) (seq (Statement.cond _ x y) p)) =
+    bind (test o) λ t. bind (body x) λ u. bind (body y) λ v. bind (body p) λ k.
+      some (branch t a b u v k)
+body (seq (assign d (binary o _ a b)) p) =
+    bind (body p) λ k. elim (test o) [
+      some t ↦ some (op t 1 a b 0 k)
+    | none ↦ bind (alu o) λ n. some (op n d a b 0 k) ]
+body (seq (assign d (operand a)) p) = bind (body p) λ k. some (op 0 d a (imm 0) 0 k)
+body (seq (call d (function j []) [ copy zero, a, b ]) p) =
+    bind (body p) λ k. some (op 10 d a b j k)
+body _ = none
+
+abbrev pub recover : List Function → Option Module
+recover [] = some []
+recover (f ∷ fs) = bind (body f.body) λ c. bind (recover fs) λ ps.
+    some ((length f.variables - 2, c) ∷ ps)
+
+pub record Admitted (fs : List Function) (xs : Stream) : Type 0 where
+  pub program : Module
+  pub parsed : recover fs ≡ some program
+  pub valid : Check.valid program ≡ true
+  pub fed : xs ≡ encode program
+  pub exact : compiled program ≡ fs
+
+mod _ (fs : List Function) (xs : Stream) (h : Admitted fs xs) where
+  pub roundtrip : AI.load xs ≡ fs
+  roundtrip = rw (h.fed, Check.complete h.program h.valid) h.exact
+
+  mod _ (fuel : ℕ) (ys : Stream) (ok : AI.Checked fuel xs ys) where
+    pub install : Same fs (AI.load ys)
+    install = rw (← roundtrip) (AI.install fuel xs ys ok)
+
+    pub replay : (a b : State) →
+        (Steps (link fs) a b → Chain.Runs ys a b) × (Chain.Runs ys a b → Steps (link fs) a b)
+    replay a b = rw (← roundtrip) (Chain.replay fuel xs ys ok a b)
+
+    mod _ (output : List Function) (e : AI.load ys ≡ output) where
+      pub table : Same fs output
+      table = rw (← e) install
+
+      pub states : (a b : State) →
+          (Steps (link fs) a b → Steps (link output) a b) ×
+          (Steps (link output) a b → Steps (link fs) a b)
+      states a b = rw (← e) (replay a b)
+
+pub result : (ys : Stream) (ps : Module) (output : List Function) →
+    Check.decode ys ≡ some ps → compiled ps ≡ output → AI.load ys ≡ output
+result ys ps output d e = rw d e

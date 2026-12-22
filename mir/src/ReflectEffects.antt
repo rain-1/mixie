@@ -1,0 +1,104 @@
+-- Compositional execution rules for a deterministic, single-block
+-- computation. Each rule builds a path and inverts every finite replay.
+use Mixer.ReflectFlow as F
+use Mixer.FrameBudget as Q
+use Mixer.StageBytes as B
+use Mixer.StageLink as L
+use Mixer.StageRecover as R
+from Mixer.StageObserve use seen, cost, expose
+from Mixer.StageNumbers use small
+from Mixer.Replay use Replay
+from Mixer.Words use link
+from Mixer.Arena use num
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleDenotation.Program use enter
+from RattleLanguage.Bytes use Bytes
+use RattleLanguage.MemoryOp as Op
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from RattleTrees.Proofs.Tree use root-node
+from RattleTrees.Tree use pure, step
+from std.List use List
+from std.Path use refl, subst, sym, ◌≡◌
+
+mod _ (fs : List Function) where
+  pub record Exact (d : ℕ) (bs : Bytes) (t : L.Tree) (v : ℕ) (out : Bytes) : Type 1 where
+    pub path : Q.Budget (link fs) d (B.block bs) t (num v) (B.block out)
+    pub flow : (answer : Value) (final : Memory) → F.Flow fs answer final bs t v out
+    pub only : (n : ℕ) (x : Value) (w : Memory) → R.Run fs n bs t x w →
+        (x ≡ num v) × (w ≡ B.block out)
+
+  mod _ {d v : ℕ} {bs out : Bytes} where
+    pub unique : {t : L.Tree} → Exact d bs t v out → (x : Value) (w : Memory)
+        → Replay (link fs) Value (B.block bs) t x w → (x ≡ num v) × (w ≡ B.block out)
+    unique h x w r =
+        let n = suc (cost (link fs) r) in h.only n x w (expose (link fs) n r omega)
+
+  mod _ {d v : ℕ} {bs : Bytes} where
+    pub finish : Exact d bs (pure (num v)) v bs
+    finish = record { path = Q.finish _ _; only = check;
+        flow = λ a w. F.finish fs a w }
+      where
+        check : (n : ℕ) (x : Value) (w : Memory) → R.Run fs n bs (pure (num v)) x w →
+            (x ≡ num v) × (w ≡ B.block bs)
+        check zero _ _ z = absurd z
+        check (suc _) _ _ z = let h = simp root-node at z in (sym h.0, sym h.1)
+
+  mod _ {d v : ℕ} {bs out : Bytes} where
+    pub tick : (t : L.Tree) → Exact d bs t v out → Exact d bs (step t) v out
+    tick t h = record { path = Q.tick h.path; flow = λ a w. F.tick fs a w t (h.flow a w); only = check }
+      where
+        check : (n : ℕ) (x : Value) (w : Memory) → R.Run fs n bs (step t) x w →
+            (x ≡ num v) × (w ≡ B.block out)
+        check zero _ _ z = absurd z
+        check (suc n) x w z = h.only n x w (simp root-node at z)
+
+    pub frame : (t : L.Tree) → Exact d bs t v out → Exact d bs (L.frame t) v out
+    frame t h = record { path = Q.frame (λ _. t) h.path; only = check;
+        flow = λ a w. F.frame fs a w t (h.flow a w) }
+      where
+        check : (n : ℕ) (x : Value) (w : Memory) → R.Run fs n bs (L.frame t) x w →
+            (x ≡ num v) × (w ≡ B.block out)
+        check zero _ _ z = absurd z
+        check (suc n) x w z = h.only n x w (simp root-node at z)
+
+    pub read : (i : ℕ) (k : Bytes → L.Tree) → small i →
+        Exact d bs (k (B.slice bs i)) v out → Exact d bs (L.read i k) v out
+    read i k hi h = record { path = Q.access {m = B.block bs} {u = B.block bs}
+        (Op.load (B.ptr i) 8 8) tt (B.slice bs i) k (rw (B.load bs i hi) refl) refl h.path;
+      only = check;
+        flow = λ a w. F.read fs a w i k hi (h.flow a w) }
+      where
+        check : (n : ℕ) (x : Value) (w : Memory) → R.Run fs n bs (L.read i k) x w →
+            (x ≡ num v) × (w ≡ B.block out)
+        check zero _ _ z = absurd z
+        check (suc n) x w z = h.only n x w (R.fetched fs {n = n} {bs = bs} {v = x} {w = w} i k hi z)
+
+    pub write : (i a : ℕ) (t : L.Tree) → small i →
+        Exact d (B.update bs i a) t v out → Exact d bs (L.write i a t) v out
+    write i a t hi h = record { path = Q.access {m = B.block bs} {u = B.block (B.update bs i a)}
+        (Op.store (B.ptr i) 8 8 (B.encode a)) tt tt (λ _. t) (rw (B.write bs i a hi) refl) refl h.path;
+      only = check;
+        flow = λ z w. F.write fs z w i a t hi (h.flow z w) }
+      where
+        check : (n : ℕ) (x : Value) (w : Memory) → R.Run fs n bs (L.write i a t) x w →
+            (x ≡ num v) × (w ≡ B.block out)
+        check zero _ _ z = absurd z
+        check (suc n) x w z = h.only n x w (R.written fs {n = n} {bs = bs} {v = x} {w = w} i a t hi z)
+
+    pub call : (i a b r : ℕ) (k : Value → L.Tree) (mid : Bytes) →
+        Exact d bs (enter (link fs) (L.invoke i a b)) r mid →
+        Exact (suc d) mid (k (num r)) v out → Exact (suc d) bs (L.enter-at i a b k) v out
+    call i a b r k mid first last = record {
+        path = Q.call (L.invoke i a b) (num r) k first.path last.path; only = check;
+        flow = λ a0 w. F.call fs a0 w i a b r k mid (first.flow a0 w) (last.flow a0 w) }
+      where
+        check : (n : ℕ) (x : Value) (w : Memory) → R.Run fs n bs (L.enter-at i a b k) x w →
+            (x ≡ num v) × (w ≡ B.block out)
+        check zero _ _ z = absurd z
+        check (suc n) x w z =
+            let c = R.called fs {n = n} {bs = bs} {v = x} {w = w} i a b k z in
+            let e = first.only n c.0 c.1.0 c.1.1.0 in
+            last.only n x w (subst (λ y. R.Run fs n mid (k y) x w) e.0
+              (subst (λ u. seen (link fs) n Value u (k c.0) x w) e.1 c.1.1.1))

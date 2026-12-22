@@ -1,0 +1,18 @@
+from Mixer.Closure use Result, bind, ok
+from Mixer.Dependent use from-verdict, verdict
+from Mixer.Judgment use Accepted, certify
+from Mixer.Packed use Image
+from Mixer.Signature use Linked, load
+from Prim.Native.Nat use ℕ
+from std.Bool use true
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub Declared : Image → ℕ → Type 0
+Declared m id = (l : Linked m id) × Accepted m l.ty l.body
+
+abbrev pub declare : ℕ → (m : Image) (id : ℕ) → Result (Declared m id)
+declare n m id = bind (load n m id) λ l. bind (certify m n l.ty l.body) λ h. ok (l, h)
+
+pub sound : (n : ℕ) (m : Image) (id : ℕ) → verdict (declare n m id) ≡ some true → Declared m id
+sound n m id = from-verdict (declare n m id)

@@ -1,0 +1,49 @@
+-- Compatibility interface for closed judgments without any global rows.
+from Mixer.Closure use Env, Result, Term, V, exhausted, mismatch, ok
+use Mixer.Judgment as J
+from Mixer.Packed use Image
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, false, true
+from std.Option use Option, none, some
+from std.Path use subst, ◌≡◌
+
+abbrev blank : Image
+blank _ = none
+
+abbrev pub Synth : Env → Term → V → Type 0
+Synth = J.Synth blank
+
+abbrev pub Typed : Env → Term → V → Type 0
+Typed = J.Typed blank
+
+abbrev pub infer : ℕ → (g : Env) (t : Term) → Result ((a : V) × Synth g t a)
+infer = J.infer blank
+
+abbrev pub check : ℕ → (g : Env) (t : Term) (a : V) → Result (Typed g t a)
+check = J.check blank
+
+abbrev pub Accepted : Term → Term → Type 0
+Accepted = J.Accepted blank
+
+abbrev pub certify : ℕ → (a t : Term) → Result (Accepted a t)
+certify = J.certify blank
+
+abbrev pub verdict : {A : Type 0} → Result A → Option Bool
+verdict (ok _) = some true
+verdict mismatch = some false
+verdict exhausted = none
+
+abbrev Evidence : (A : Type 0) → Option Bool → Type 0
+Evidence A (some true) = A
+Evidence A _ = Unit
+
+abbrev witness : {A : Type 0} (r : Result A) → Evidence A (verdict r)
+witness (ok x) = x
+witness mismatch = tt
+witness exhausted = tt
+
+pub from-verdict : {A : Type 0} (r : Result A) → verdict r ≡ some true → A
+from-verdict {A} r h = subst (Evidence A) h (witness r)
+
+pub sound : (n : ℕ) (a t : Term) → verdict (certify n a t) ≡ some true → Accepted a t
+sound n a t = from-verdict (certify n a t)

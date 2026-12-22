@@ -1,0 +1,78 @@
+-- Eliminate a leading switch on a known integer local. Selection uses
+-- Rattle's bit interpretation, key order and fallback arm.
+from Mixer.Drive use append, drive, join
+from Mixer.Effects use blank
+from Mixer.Pass use trace
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Context use Context, as_bits, have_types
+from RattleDenotation.Denotation use and_then, or_fault, run_arms, run_body, run_function
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Options use bind, find, is_some
+from RattleLanguage.Syntax use
+    Arms, Body, Function, Ty, arm, copy, local_types, otherwise, seq, switch
+from RattleLanguage.Value use Value
+from RattleTrees.Proofs.Tree use fault-bind, pure-bind
+from RattleTrees.Tree use ◌>>=◌
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub select : ℕ → Arms → Body
+select k (otherwise p) = p
+select k (arm keys p rest) = cond (is_some (find (eqb k) keys)) p (select k rest)
+
+pub selected : (c : Context) (ts : List Ty) (l : Locals) (k : ℕ) (a : Arms)
+    → run_arms c ts a k l ≡ trace c ts l (select k a)
+selected c ts l k (otherwise p) = refl
+selected c ts l k (arm keys p rest) = branch (is_some (find (eqb k) keys)) (selected c ts l k rest)
+  where
+    branch : (b : Bool)
+        → run_arms c ts rest k l ≡ trace c ts l (select k rest)
+        → cond b (trace c ts l p) (run_arms c ts rest k l) ≡ trace c ts l (cond b p (select k rest))
+    branch true _ = refl
+    branch false h = h
+
+abbrev pub prune : ℕ → ℕ → Body → Body
+prune n k (seq (switch (copy j) a) rest) =
+    cond (eqb n j) (append (select k a) rest) (seq (switch (copy j) a) rest)
+prune n k p = p
+
+pub correct : (c : Context) (ts : List Ty) (l : Locals) (n k : ℕ)
+    → bind (l n) as_bits ≡ some k
+    → (p : Body) → trace c ts l p ≡ trace c ts l (prune n k p)
+correct c ts l n k h (seq (switch (copy j) a) r) = branch (eqb n j) refl
+  where
+    branch : (b : Bool)
+        → eqb n j ≡ b
+        → trace c ts l (seq (switch (copy j) a) r)
+          ≡ trace c ts l (cond b (append (select k a) r) (seq (switch (copy j) a) r))
+    branch false _ = refl
+    branch true e =
+        let hk = ap (λ i. bind (l i) as_bits) (sym ((eqb-eq-true_iff n j).0 e)) ∙ h in
+        ap (λ v. (or_fault v >>= λ d. run_arms c ts a d l) >>= and_then (run_body c ts r)) hk
+        ∙ ap (λ t. t >>= and_then (run_body c ts r))
+            (pure-bind k (λ d. run_arms c ts a d l) ∙ selected c ts l k a)
+        ∙ join c ts l (select k a) r
+correct c ts l n k h p = refl
+
+abbrev pub specialize : ℕ → ℕ → Function → Function
+specialize n k f = record f { body = (drive blank (prune n k f.body)).0 }
+
+pub at-tag : (n k : ℕ) (f : Function) (c : Context) (args : List Value)
+    → bind (get_elem? args n) as_bits ≡ some k
+    → run_function c f args ≡ run_function c (specialize n k f) args
+at-tag n k f c args h = check (have_types c args f.parameters) refl
+  where
+    check : (ok : Bool)
+        → have_types c args f.parameters ≡ ok
+        → run_function c f args ≡ run_function c (specialize n k f) args
+    check false eq = simp (eq, fault-bind)
+    check true eq =
+        let l = get_elem? args in
+        let ts = local_types f in
+        let same =
+          correct c ts l n k h f.body ∙ (drive blank (prune n k f.body)).1 c ts l λ _. tt in
+        simp (eq, pure-bind, same)

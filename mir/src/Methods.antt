@@ -1,0 +1,105 @@
+-- Extract the two method obligations of a point eliminator. Normalize
+-- the motive at each constructor and check the proposed method's family.
+from Mixer.Closure use Result, Term, app, bind, lam, mismatch, nullary, ok, recursor, type-name
+from Mixer.Dependent use verdict
+from Mixer.Globals use Declared, declare, sound
+from Mixer.Packed use Image, guard
+from Mixer.Readback use Normalized, normalize
+from Mixer.Registry use loose
+from Mixer.RuntimeCheck use Compared, compare-buffer, different
+from Mixer.Signature use Linked, load, point-type, schema
+from Mixer.Validate use equal
+from Prim.Native.Nat use ℕ, ◌+◌
+from native.Bool use eqb
+from std.Bool use Bool, false, true, ◌&&◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub record Goal : Type 0 where
+  pub expected : Term
+  pub family : ℕ
+
+abbrev goal : Image → Term → ℕ → ℕ → Result Goal
+goal m p j con =
+    bind (point-type m con 0) λ k. ok (record { expected = app p (nullary j); family = k })
+
+abbrev pub lower : Image → Term → Result (Goal × Goal)
+lower m (lam (app (app (app (app (recursor k u) p) (nullary a)) (nullary b)) x)) =
+    bind (schema m k) λ r.
+      bind (guard (eqb r 0 && eqb (loose p) 0))
+        λ _. bind (goal m p k a) λ first. bind (goal m p (k + 1) b) λ second. ok (first, second)
+lower _ _ = mismatch
+
+pub record Method (n room : ℕ) (g : Goal) : Type 1 where
+  pub source : Normalized n room g.expected
+  pub comparison : Compared source.buffer source.result.normal g.family
+
+abbrev pub method : (n room : ℕ) (g : Goal) → Option (Method n room g)
+method n room g = elim (normalize n room g.expected) [
+  | some s ↦ elim (compare-buffer s.buffer s.result.normal g.family n) [
+    | some c ↦ some (record { source = s; comparison = c })
+    | none ↦ none
+  ]
+  | none ↦ none
+]
+
+-- Neither an unsupported term nor a missing run is a negative verdict.
+pub record Checked (n room : ℕ) (m : Image) (id : ℕ) : Type 1 where
+  pub item : Linked m id
+  pub goals : Goal × Goal
+  pub extracted : lower m item.body ≡ ok goals
+  pub first : Method n room goals.0
+  pub second : Method n room goals.1
+  pub answer : Bool
+  pub combined : (first.comparison.answer && second.comparison.answer) ≡ answer
+  pub agrees : verdict (declare n m id) ≡ some answer
+
+mod _ (n room : ℕ) (m : Image) (id : ℕ) where
+  abbrev check : (l : Linked m id) (r : Result (Goal × Goal))
+      → lower m l.body ≡ r
+      → Option (Checked n room m id)
+  check l (ok pair) p = elim (method n room pair.0) [
+    | some a ↦ elim (method n room pair.1) [
+      | some b ↦
+          let v = a.comparison.answer && b.comparison.answer in
+          elim (equal (verdict (declare n m id)) v) [
+            | some h ↦ some (record {
+              item = l;
+              goals = pair;
+              extracted = p;
+              first = a;
+              second = b;
+              answer = v;
+              combined = refl;
+              agrees = h;
+            })
+            | none ↦ none
+          ]
+      | none ↦ none
+    ]
+    | none ↦ none
+  ]
+  check _ _ _ = none
+
+  abbrev pub validate : Option (Checked n room m id)
+  validate = elim (load n m id) [ ok l ↦ check l (lower m l.body) refl | _ ↦ none ]
+
+  pub typed : (c : Checked n room m id) → c.answer ≡ true → Declared m id
+  typed c p = sound n m id (c.agrees ∙ ap some p)
+
+abbrev split : (a b : Bool) → (a && b) ≡ false → (a ≡ false) ⊎ (b ≡ false)
+split false _ _ = inl refl
+split true _ p = inr p
+
+mod _ {n room : ℕ} {m : Image} {id : ℕ} (c : Checked n room m id) where
+  abbrev pub WrongFamily : Type 0
+  WrongFamily =
+      (c.first.source.result.normal ≢ type-name c.goals.0.family)
+      ⊎ (c.second.source.result.normal ≢ type-name c.goals.1.family)
+
+  pub failed : c.answer ≡ false → WrongFamily
+  failed p = elim (split c.first.comparison.answer c.second.comparison.answer (c.combined ∙ p)) [
+    | inl h ↦ inl (different c.first.comparison h)
+    | inr h ↦ inr (different c.second.comparison h)
+  ]

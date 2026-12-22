@@ -1,0 +1,22 @@
+-- Identify the exact, generated MIR function supplied to the backend.
+from Build.Whole use input, kernel, value
+from Mixer.Effects use blank
+from Mixer.Program use function-law, version
+from Mixer.StageWords use exact
+from Mixer.UnifiedCompiler use words
+from Mixer.Words use make, source
+from RattleDenotation.Denotation use denotation
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Value
+from std.List use List
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub generated : kernel ≡ version blank (source 1 input)
+generated = ap (make 1) (words input ∙ exact input (refl, (refl, tt)))
+
+pub preserves : (gs : List Concrete) (args : List Value) (result : Concrete)
+    → denotation value.declarations (source 1 input) gs args result
+      ≡ denotation value.declarations kernel gs args result
+preserves gs args result =
+    function-law (source 1 input) value.declarations gs args result
+      ∙ ap (λ f. denotation value.declarations f gs args result) (sym generated)

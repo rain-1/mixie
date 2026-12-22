@@ -1,0 +1,71 @@
+use Mixer.TransferExamples as E
+use Mixer.SearchRead as Read
+use Mixer.SearchRun as Run
+use Mixer.SearchSpec as Q
+use Mixer.Search as S
+use Mixer.TransferOptimize as O
+from Mixer.Phases use start
+from Mixer.StageMachine use Table
+from Mixer.StageReplay use extract, succeeds
+from Mixer.Summary use Plan, flag, lit, mux, read, slot
+from Prim.Native.Nat use ℕ, suc, zero
+from RattleLanguage.Syntax use Function
+from native.List use length
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌
+from std.Option use some, none
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+-- An arbitrary budget cannot turn the period-two orbit into a fixed point.
+swap : (k : ℕ) → Q.seek E.swap k (start E.swap) ≡ none
+swap zero = refl
+swap (suc zero) = refl
+swap (suc (suc k)) = rw (swap k) refl
+
+pub never : (k : ℕ) → S.find E.swap (start E.swap) k ≡ none
+never k = S.exact E.swap (start E.swap) k ∙ swap k
+
+pub boundary : S.find E.strides (start E.strides) 2 ≡ some (2, E.fixed)
+boundary = refl
+
+pub frozen : S.find E.strides (start E.strides) 4 ≡ some (2, E.fixed)
+frozen = refl
+
+pub exhausted : S.find E.strides (start E.strides) 1 ≡ none
+exhausted = refl
+
+abbrev pub direct : Plan
+direct = record { seed = [ flag true ];
+  updates = [ mux (read (slot 0)) (lit (flag true)) (lit (flag false)) ] }
+
+pub immediate : O.analyze direct 0 ≡ some 0
+immediate = refl
+
+abbrev pub blank : Plan
+blank = record { seed = []; updates = [] }
+
+pub empty : S.find blank [] 0 ≡ some (0, [])
+empty = refl
+
+pub reject-unprofitable : O.analyze blank 3 ≡ none
+reject-unprofitable = refl
+
+-- An extra unknown must count, in either direction.
+pub longer : S.find blank [ none ] 1 ≡ some (1, [])
+longer = refl
+
+pub shorter : S.find direct [] 1 ≡ some (1, [ none ])
+shorter = refl
+
+abbrev pub Completed : Table → Plan → ℕ → Type 0
+Completed t p k = succeeds (Run.attempt t p (start p) k) ≡ true
+
+abbrev pub trial : (t : Table) (p : Plan) (k : ℕ) → Completed t p k → Run.Run t p (start p) k
+trial t p k = extract (Run.attempt t p (start p) k)
+
+abbrev pub Observed : (t : Table) (p : Plan) (k : ℕ) → Run.Run t p (start p) k → Q.Result → Type 0
+Observed t p k r a = Read.read (length p.updates) k r.result.next.bytes r.result.root ≡ some a
+
+pub observe : (fs : List Function) (t : Table) (p : Plan) (k : ℕ) (r : Run.Run t p (start p) k)
+    → Run.Proof fs t p (start p) k r → Observed t p k r (Q.seek p k (start p))
+observe fs t p k r h = Read.decoded {m = r.input.arena.mem} p (start p) k h.returned

@@ -1,0 +1,70 @@
+-- Reuse the exact analyzer embedded in M. The extra five input nodes
+-- encode the policy, two Boolean keys and the representative of later.
+use Mixer.Stage as S
+use Mixer.StageAnalysis as A
+use Mixer.StageWitness as W
+use Mixer.StageBytes as B
+use Mixer.StageRep as R
+from Mixer.StageMachine use Mem, pack, link, wide
+from Prim.Native.Nat use ℕ, ◌-◌
+from native.Bool use eqb, ltb
+from native.List use get_elem?
+from std.Bool use Bool, cond, true, false
+from std.List use [], ◌∷◌
+from std.Option use some, none
+from std.Path use refl, ◌≡◌
+
+abbrev pub start : Mem
+start = record W.start { ram = λ i.
+    cond (eqb i 0) 29 (cond (ltb i 24) (W.start.ram i)
+      (wide (elim (get_elem? [
+        pack 280 (link 14 12), pack 24 (link 13 24),
+        pack 73 (link 8 8), pack 329 (link 8 8), pack 9 (link 8 8) ] (i - 24)) [
+          some a ↦ a | none ↦ 0 ]))) }
+
+pub words : B.Words start
+words i h = choose (eqb i 0) (ltb i 24) _
+  where
+    choose : (a b : Bool) (w : ℕ) → B.Word (cond a 29 (cond b (W.start.ram i) (wide w)))
+    choose true _ _ = omega
+    choose false true _ = W.words i h
+    choose false false w = omega
+
+prefix : R.Prefix W.start start
+prefix = record { pool = refl; keep = keep }
+  where
+    keep : (h : ℕ) → R.Live W.start h → R.Live start h × (W.start.ram h ≡ start.ram h)
+    keep h (a, (b, c)) =
+        let nz : eqb h 0 ≡ false = grind_qf in
+        let old : ltb h 24 ≡ true = grind_qf in
+        rw (nz, old) ((a, (b, omega)), refl)
+
+pub mixie : R.Rep start 23 S.M
+mixie = R.extend prefix W.loaded
+
+pub analyzer : R.Rep start 20 A.A
+analyzer = R.extend prefix W.analyzer
+
+pub arg : R.Rep start 8 S.arg
+arg = R.slot (record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }) R.x
+
+pub data-node : R.Rep start 28 (S.later S.pair S.arg S.arg)
+data-node = R.later (record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl })
+    R.pair arg arg
+
+pub yes : R.Rep start 26 (A.encode (some true))
+yes = R.later (record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl })
+    (R.label 0) arg arg
+
+pub no : R.Rep start 27 (A.encode (some false))
+no = R.later (record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl })
+    (R.label 1) arg arg
+
+pub policy : R.Rep start 25 A.policy
+policy = R.branch {a = 13} {b = 24} (record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl })
+    (R.symbol 0)
+    (R.slot (record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }) R.l)
+    (R.branch {a = 14} {b = 12} (record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl })
+      (R.symbol 1)
+      (R.slot (record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }) R.r)
+      (R.slot (record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }) R.s))

@@ -1,0 +1,185 @@
+-- The actual suffix of repeat_loop after a successful recursive walk.
+-- The continuation handles another trial or the exhaustion path.
+from Mixer.ReflectEffects use Exact
+from Mixer.StageLink use invoke
+from RattleDenotation.Program use enter
+from Mixer.Words use link
+use Mixer.FrameRules as R
+use Mixer.MIREmit as Emit
+use Mixer.MIRSkip as Skip
+from Mixer.MIRBalance use Span
+from Mixer.ReflectCodec use emit
+from Mixer.Words use Code
+use Mixer.FrameOps as O
+use Mixer.FrameJoin as J
+use Mixer.FrameBudget as B
+use Mixer.StageScalar as U
+from Mixer.AIState use State, Le, join, top, below
+from Mixer.FrameArena use Arena, get, put, here, other, forward
+from Mixer.FrameRep use Rep, transport
+from Mixer.StageBytes use Word
+from Mixer.Arena use num, index
+from Mixer.FrameRules use Goal, Entry, Post
+from Mixer.MIREmit use cursor, dec, minus
+from Mixer.StageAddress use pointer
+from Mixer.StageRules use Reads, K
+from Mixer.Words use word, make, imm
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleDenotation.Expressions use Locals, update
+from RattleLanguage.Syntax use Function, Body, Ty, Statement, local_types, seq, assign, block, loop,
+    copy, binary, store, return, skip, function, eq
+from RattleLanguage.Value use bool
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use get_elem?
+from std.Bool use Bool, cond, true, false
+from std.List use List, [], ◌∷◌
+from std.Option use some, none
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev rewind : Body
+rewind = seq cursor (seq (store (index 0 (copy 4)) (copy 9)) (seq (dec 10) skip))
+
+abbrev accept : Body
+accept = seq (Statement.call 14 (function 3 []) [ copy 0, copy 2, imm 0 ]) (seq (return (copy 15)) skip)
+
+abbrev pub decision : Body
+decision = seq (Statement.call 17 (function 5 []) [ copy 0, copy 2, copy 11 ])
+    (seq (assign 3 (binary eq word (copy 17) (imm 0)))
+       (seq (Statement.cond (copy 3) accept skip) rewind))
+
+abbrev drop : ℕ → Body → Body
+drop zero p = p
+drop (suc n) (seq _ k) = drop n k
+drop _ skip = skip
+
+abbrev locate : Body → Body
+locate (seq (block (seq (loop (seq _ (seq (Statement.cond _ p _) skip))) skip)) _) = drop 13 p
+locate _ = skip
+
+abbrev ts : List Ty
+ts = local_types (make 14 skip)
+
+abbrev pub exhausted : Body
+exhausted = seq (Statement.call 15 (function 2 []) [ copy 0, copy 8, imm 1 ])
+    (seq (Statement.call 14 (function 1 []) [ copy 0, copy 8, copy 15 ]) accept)
+
+abbrev pub Linked : List Function → Type 0
+Linked fs = elim (get_elem? fs 11) [
+    none ↦ ⊥ | some f ↦ (local_types f ≡ ts) × (locate (drop 9 f.body) ≡ decision) ×
+      (drop 15 f.body ≡ exhausted) ]
+
+abbrev pub Suffix : Arena → Arena → ℕ → Type 0
+Suffix m z p = (j : ℕ) → p ≤ j → j < 65536 → get z j ≡ get m j
+
+abbrev again : Locals → ℕ → ℕ → Locals
+again l v n = update (update (update (update l 17 (num v)) 3 (bool false)) 4 (num 16384)) 10 (num (n - 1))
+
+pub record Retry (m : Arena) (d mark : ℕ) (x y : State) (z : Arena) : Type 0 where
+  pub position : get z 16384 ≡ mark
+  pub header : Rep z d (join x y)
+  pub suffix : Suffix m z mark
+  pub input : (i : ℕ) → i ≤ 16000 → get z i ≡ get m i
+
+mod _ (fs : List Function) (ops : O.Verified fs) (d mark : ℕ)
+      (lo : 16400 ≤ d) (hi : d ≤ 32512) (space : 32768 ≤ mark) (cap : mark ≤ 65536)
+      (m : Arena) (x y : State) where
+  rollback : (z : Arena) (v : ℕ) → J.Joined d (d + 128) m x y z v →
+      Retry m d mark x y (put z 16384 mark omega)
+  rollback z v h = record { position = here z 16384 mark omega;
+      header = transport z (put z 16384 mark omega) d d (join x y) (λ i b. other z 16384 mark omega (d + i) (λ e. absurd omega)) h.state;
+      suffix = λ i a b. other z 16384 mark omega i (λ e. absurd omega) ∙ h.outside i (λ u w. absurd omega);
+      input = λ i a. other z 16384 mark omega i (λ e. absurd omega) ∙ h.outside i (λ u w. absurd omega) }
+
+  pub decide : Rep m d x → Rep m (d + 128) y →
+      (n last : ℕ) → 1 ≤ n → Word n → Word last →
+      (l : Locals) (k : K) (P : Post) → l 0 ≡ some (pointer 65536) →
+      Reads l (copy 2) d → Reads l (copy 11) (d + 128) → Reads l (copy 9) mark →
+      Reads l (copy 10) n → Reads l (copy 15) last →
+      (Le y x → (z : Arena) → Rep z d top → get z 16384 ≡ get m 16384 → Suffix m z mark → P z last) →
+      ((z : Arena) (v : ℕ) → v ≡ J.changed x y → ¬ (v ≡ 0) → Retry m d mark x y z →
+          Goal fs 2 z ts skip (again l v n) k P) →
+      Goal fs 2 m ts decision l k P
+  decide a b n last pos wn wl l k P base reg back saved limit result ok retry =
+      let h = ops.merge m d (d + 128) omega omega (forward d (d + 128) omega) x y a b in
+      let g : Entry fs 1 m 5 d (d + 128) (J.Joined d (d + 128) m x y) =
+          record { out = h.out; result = h.result; spec = h.spec; proof = h.exact } in
+      let clear = ops.clear h.out d 0 omega omega in
+      let child : Entry fs 1 h.out 3 d 0 (O.Empty d h.out) = record { out = clear.out;
+          result = clear.result; spec = clear.spec; proof = record { flow = clear.exact.flow; only = clear.exact.only; path = B.extra clear.exact.path } } in
+      let w : Word h.result = rw h.spec.result (bit (below y x)) in
+      R.invoke {Q = J.Joined d (d + 128) m x y} d (d + 128) refl base reg back g w
+      (R.decide h.result 0 (eqb h.result 0) w refl refl refl (U.equal h.result 0) refl
+        (λ stable. R.invoke {Q = O.Empty d h.out} d 0 refl base reg refl child (rw clear.spec.result omega)
+          (R.finish last wl result
+             (ok (J.stable x y (sym h.spec.result ∙ (eqb-eq-true_iff _ _).0 stable)) clear.out clear.spec.state
+             (clear.spec.outside 16384 (λ u t. absurd omega) ∙ h.spec.outside 16384 (λ u t. absurd omega))
+             (λ j u t. clear.spec.outside j (λ p q. absurd omega) ∙ h.spec.outside j (λ p q. absurd omega)))))
+        (λ changed. R.pop {k = k} {r = rewind}
+          (R.mask 16384 omega refl refl (R.write 16384 mark omega omega base refl saved
+          (R.calc n 1 (num (n - 1)) word wn refl (U.typed (n - 1) omega) limit refl (minus n pos wn) refl
+             (retry (put h.out 16384 mark omega) h.result h.spec.result (λ e. absurd grind_qf) (rollback h.out h.result h.spec)))))))
+    where
+      bit : (t : Bool) → Word (cond t 0 1)
+      bit true = omega
+      bit false = omega
+
+-- After any number of failed trials, the fallback emitter can overwrite
+-- an arbitrary dirty prefix. Only the original input and marked suffix
+-- need be preserved. In particular no zero-fill assumption is needed.
+pub record Restored (initial : Arena) (i mark n : ℕ) (z : Arena) (v : ℕ) : Type 0 where
+  pub start : v ≡ mark - n
+  pub position : get z 16384 ≡ v
+  pub original : (j : ℕ) → j < n → get z (mark - 1 - j) ≡ get initial (i - j)
+  pub suffix : Suffix initial z mark
+
+pub fallback : (fs : List Function) → get_elem? fs 1 ≡ some Emit.code →
+    (initial dirty : Arena) (last i mark : ℕ) → last ≤ i → i ≤ 16000 →
+    32768 + (i - last) ≤ mark → mark ≤ 65536 →
+    get dirty 16384 ≡ mark → Suffix initial dirty mark →
+    ((j : ℕ) → j ≤ 16000 → get dirty j ≡ get initial j) →
+    Entry fs 0 dirty 1 i last (Restored initial i mark (i - last))
+fallback fs link initial dirty last i mark lo hi room cap saved suffix input =
+    R.weaken (Emit.emit fs last link dirty i lo hi omega omega) recover
+  where
+    recover : (z : Arena) (v : ℕ) → Emit.Written dirty i (get dirty 16384) (i - last) z v →
+        Restored initial i mark (i - last) z v
+    recover z v w = let h : Emit.Written dirty i mark (i - last) z v = rw (← saved) w in
+        record { start = h.result; position = h.position;
+          original = λ j b. h.copied j b ∙ input (i - j) omega;
+          suffix = λ j a b. h.outside j (λ e. absurd omega) (λ u w. absurd omega) ∙ suffix j a b }
+
+-- Execute all three calls of the exhaustion suffix. skip_tree determines
+-- the lower boundary from the contents, then emit uses its actual result.
+pub record Recovered (initial : Arena) (d last i mark : ℕ) (z : Arena) (v : ℕ) : Type 0 where
+  pub end-index : v ≡ last
+  pub clean : Rep z d top
+  pub output : Restored initial i mark (i - last) z (get z 16384)
+
+pub exhaust : (fs : List Function) → O.Verified fs →
+    get_elem? fs 2 ≡ some Skip.code → get_elem? fs 1 ≡ some Emit.code →
+    (initial dirty : Arena) (c : Code) (d last i mark : ℕ) →
+    16400 ≤ d → d ≤ 32512 → last ≤ i → i ≤ 16000 →
+    32768 + (i - last) ≤ mark → mark ≤ 65536 →
+    get dirty 16384 ≡ mark → Suffix initial dirty mark →
+    ((j : ℕ) → j ≤ 16000 → get dirty j ≡ get initial j) →
+    Span dirty last (emit c []) i → (l : Locals) (k : K) → l 0 ≡ some (pointer 65536) →
+    Reads l (copy 2) d → Reads l (copy 8) i →
+    Goal fs 1 dirty ts exhausted l k (Recovered initial d last i mark)
+exhaust fs ops skip-link emit-link initial dirty c d last i mark lo hi ok cap room top-mark saved suffix input span l k base frame first =
+    let s = Skip.skip-tree fs dirty last skip-link c i cap span in
+    let a : Entry fs 0 dirty 2 i 1 (Skip.Unchanged dirty last) = record {
+        out = dirty; result = last; spec = (refl, refl);
+        proof = subst (λ z. Exact fs 0 dirty.bs (enter (link fs) (invoke 2 i 1)) last z.bs) s.spec.0
+            (subst (λ v. Exact fs 0 dirty.bs (enter (link fs) (invoke 2 i 1)) v s.out.bs) s.spec.1 s.proof) } in
+    let b = fallback fs emit-link initial dirty last i mark ok cap room top-mark saved suffix input in
+    let clear = ops.clear b.out d 0 omega omega in
+    let g : Entry fs 0 b.out 3 d 0 (O.Empty d b.out) = record {
+        out = clear.out; result = clear.result; spec = clear.spec; proof = clear.exact } in
+    let pos = clear.spec.outside 16384 (λ u w. absurd omega) ∙ b.spec.position in
+    R.invoke {Q = Skip.Unchanged dirty last} i 1 refl base first refl a omega
+    (R.invoke {Q = Restored initial i mark (i - last)} i last refl base first refl b (rw b.spec.start omega)
+    (R.invoke {Q = O.Empty d b.out} d 0 refl base frame refl g (rw clear.spec.result omega)
+    (R.finish last omega refl record { end-index = refl; clean = clear.spec.state;
+      output = record { start = pos ∙ b.spec.start; position = refl;
+        original = λ j w. clear.spec.outside (mark - 1 - j) (λ x y. absurd omega) ∙ b.spec.original j w;
+        suffix = λ j x y. clear.spec.outside j (λ u v. absurd omega) ∙ b.spec.suffix j x y } })))

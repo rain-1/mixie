@@ -1,0 +1,105 @@
+-- Keep the initialized block at index 0 while Linux input statics are
+-- appended. Only successful placements have to yield a starting state.
+from Build.Clean use Keeps, then-keep, more
+from Build.Execution use p
+use Build.Memory as B
+from Build.Trace use start
+from Build.Whole use arena
+from Mixer.Emit use ctx
+from Mixer.StageBytes use encode
+from Prim.Native.Nat use ℕ, zero, suc, ◌<◌, ◌+◌, ◌*◌, ◌-◌, ◌%◌
+from RattleDenotation.Context use Context, type_layout
+from RattleDenotation.Program use Program
+from RattleGuarantees.Verified use with_statics
+from RattleLanguage.Bytes use Bytes, in_range, overwrite, range
+from RattleLanguage.Layout use Layout
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use Static
+from RattleLanguage.Value use uninit, Pointer, Byte
+from RattleMachine.Statics use Placement, add_statics, initial_memory, value_of_constant
+from RattleMemory.Memory use Memory, Block, static, new_block, pointer_into
+from RattleMemory.Result use Result, assume, done, ◌>>=◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, some, none
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from native.List use get_or
+
+abbrev pub Loaded : Memory → Type 0
+Loaded m = (b : B.Base) × (tail : Memory) × (bs : Bytes) ×
+    (m ≡ B.block b tail bs) × B.At b start bs
+
+append : (m : Memory) (o : Block) (s : ℕ) → o.kind ≡ static s → Loaded m → Loaded (m ++ [ o ])
+append m o _ _ (b, tail, bs, eq, at) = (b, tail ++ [ o ], bs, rw eq refl, at)
+
+-- Compare the layout encoder and the word model by conversion on
+-- finite lists. Recover the equality at an arbitrary in-bounds index.
+mod _ {A : Type 0} where
+  abbrev tab : ℕ → (ℕ → A) → List A
+  tab zero _ = []
+  tab (suc n) f = f 0 ∷ tab n (λ i. f (suc i))
+
+  lookup : (n : ℕ) (f : ℕ → A) (d : A) (i : ℕ) → i < n → get_or (tab n f) i d ≡ f i
+  lookup zero f d i h = absurd omega
+  lookup (suc n) f d zero h = refl
+  lookup (suc n) f d (suc i) h = lookup n (λ j. f (suc j)) d i omega
+
+  same : (n : ℕ) (f g : ℕ → A) (d : A) → tab n f ≡ tab n g →
+      (i : ℕ) → i < n → f i ≡ g i
+  same n f g d eq i h =
+      sym (lookup n f d i h) ∙ ap (λ xs. get_or xs i d) eq ∙ lookup n g d i h
+
+mod _ (ss : List Static) (a : Placement p.declarations.target) where
+  abbrev q : Program
+  q = with_statics ss p
+
+  abbrev contents : Static → Context → Layout → Option Bytes
+  contents s c l = bind (value_of_constant q a s.id c s.initial) (l.encode (a.of_nans s.id))
+
+  abbrev payload : Bytes
+  payload = elim (bind (type_layout ctx arena.type) (contents arena ctx)) [
+    some bs ↦ bs | none ↦ λ _. uninit ]
+
+  abbrev bytes : Bytes
+  bytes = overwrite (range (a.of_static 0) 128) payload (λ _. uninit)
+
+  abbrev actual : ℕ → Bytes
+  actual i j = payload (i * 8 + j)
+
+  abbrev expected : ℕ → Bytes
+  expected i = encode (start.ram i)
+
+  abbrev rows : (ℕ → Bytes) → ℕ → List Byte
+  rows f i = tab 8 (f i)
+
+  literal : tab 16 (rows actual) ≡ tab 16 (rows expected)
+  literal = refl
+
+  correct : (i j : ℕ) → i < 16 → j < 8 →
+      bytes (a.of_static 0 + i * 8 + j) ≡ encode (start.ram i) j
+  correct i j hi hj =
+      let inside : in_range (range (a.of_static 0) 128) (a.of_static 0 + i * 8 + j) ≡ true = grind_qf in
+      let offset : a.of_static 0 + i * 8 + j - a.of_static 0 ≡ i * 8 + j = omega in
+      let row = same 16 (rows actual) (rows expected) [] literal i hi in
+      rw (inside, offset) (same 8 (actual i) (expected i) uninit row j hj)
+
+  abbrev aligned : Bool
+  aligned = ltb 0 (a.of_static 0) && eqb (a.of_static 0 % 8) 0
+
+  abbrev fits : Bool
+  fits = ltb (a.of_static 0 + 128) 18446744073709551616
+
+  pub loaded : Keeps Loaded (initial_memory q a)
+  loaded = then-keep Loaded (add_statics q a (λ _ _ _. some λ _. uninit) q.statics []) _
+      λ _. cases aligned fits refl refl
+    where
+      cases : (x y : Bool) → aligned ≡ x → fits ≡ y →
+          Keeps Loaded (((assume x >>= λ _. assume y >>= λ _.
+            let out : Result (Pointer × Memory) = done (pointer_into 0 (a.of_static 0), [ new_block (static 0) (range (a.of_static 0) 128) bytes ]) in out)
+            >>= λ v. done v.1) >>= add_statics q a contents ss)
+      cases false _ _ _ = tt
+      cases true false _ _ = tt
+      cases true true h k =
+          let b : B.Base = record { a = a.of_static 0; alignment = grind_qf; size = grind_qf } in
+          more Loaded append q a contents ss (B.block b [] bytes) (b, [], bytes, refl, correct)

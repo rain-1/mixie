@@ -1,0 +1,78 @@
+-- These check the actual residual syntax. A pass that returns its input
+-- everywhere would satisfy preservation but fail the positive examples.
+from Mixer.Drive use drive
+from Mixer.Effects use blank, put
+from Mixer.Emit use literal
+from Mixer.Pass use fork
+from Mixer.Tags use prune
+from RattleLanguage.Syntax use
+    Body, Statement, Ty, arm, assign, call, constant, copy, deref, exit, function, load, loop,
+    operand, otherwise, seq, skip, store, switch, unreachable
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev known : Body → Body
+known p = (drive (put blank 0 (some true)) p).0
+
+abbrev test : Body
+test = fork 0 (literal true) (literal false)
+
+abbrev overwrite : Statement
+overwrite = assign 0 (operand (constant Ty.bool 0))
+
+abbrev alias : Statement
+alias = store (deref (copy 1) Ty.bool) (copy 2)
+
+abbrev reload : Statement
+reload = assign 0 (load (deref (copy 1) Ty.bool))
+
+abbrev invoke : Statement
+invoke = call 0 (function 1 []) [ copy 1 ]
+
+pub overwritten : known (seq overwrite test) ≡ seq overwrite (literal false)
+overwritten = refl
+
+pub memory : known (seq alias (seq reload test)) ≡ seq alias (seq reload test)
+memory = refl
+
+pub result : known (seq invoke test) ≡ seq invoke test
+result = refl
+
+pub other :
+    known (seq (call 2 (function 1 []) []) test) ≡ seq (call 2 (function 1 []) []) (literal true)
+other = refl
+
+pub copy-before-write :
+    known (seq (assign 2 (operand (copy 0))) (seq invoke (fork 2 (literal true) (literal false))))
+    ≡ seq (assign 2 (operand (copy 0))) (seq invoke (literal true))
+copy-before-write = refl
+
+pub back-edge :
+    known (seq (loop (fork 0 (seq overwrite skip) (seq (exit 1) skip))) test)
+    ≡ seq (loop (fork 0 (seq overwrite skip) (seq (exit 1) skip))) test
+back-edge = refl
+
+pub inside-loop :
+    known (seq (loop (fork 0 test (literal false))) skip)
+    ≡ seq (loop (fork 0 (literal true) (literal false))) skip
+inside-loop = refl
+
+pub nested :
+    known (seq (Statement.cond (copy 0) (seq alias skip) (seq unreachable skip)) test)
+    ≡ seq alias test
+nested = refl
+
+pub priority :
+    prune 0 7 (
+      seq
+        (switch (copy 0) (arm [ 3, 7 ] (literal true) (arm [ 7 ] (literal false) (otherwise skip))))
+        skip)
+    ≡ literal true
+priority = refl
+
+pub inside-switch :
+    known (seq (switch (copy 1) (arm [ 2 ] test (otherwise test))) skip)
+    ≡ seq (switch (copy 1) (arm [ 2 ] (literal true) (otherwise (literal true)))) skip
+inside-switch = refl

@@ -1,0 +1,97 @@
+-- Optional two-way specialization of selected recursive entry points.
+-- One test selects a residual at each call. No recursive call is unfolded.
+from Mixer.Effects use T, blank
+from Mixer.Pass use choose, fork
+from Mixer.Program use Equivalent, function-law, install, version
+from RattleDenotation.Context use Context, have_types
+from RattleDenotation.Denotation use
+    Flow, aborting, check_result, context_of, denotation, goes_on, or_fault, prologue,
+    returned_value, run_body, run_function
+from RattleDenotation.Expressions use Locals
+from RattleDenotation.Operations use call
+from RattleDenotation.Program use Program, tree_for
+from RattleLanguage.Syntax use Function, FunctionId, Ty, local_types, type_overflow
+from RattleLanguage.Types use Concrete, Declarations
+from RattleLanguage.Value use Value, bool
+from RattleTrees.Proofs.Tree use fault-bind, pure-bind
+from RattleTrees.Tree use ◌>>=◌
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev guard : Function → Function
+guard f = record f { body = fork 0 f.body f.body }
+
+guard-law : (f : Function) (ts : List Ty)
+    → f.parameters ≡ Ty.bool ∷ ts
+    → (c : Context) (args : List Value) → run_function c f args ≡ run_function c (guard f) args
+guard-law f ts sig c [] = simp (sig, fault-bind)
+guard-law f ts sig c (bool b ∷ vs) = check (have_types c (bool b ∷ vs) f.parameters) refl
+  where
+    check : (ok : Bool)
+        → have_types c (bool b ∷ vs) f.parameters ≡ ok
+        → run_function c f (bool b ∷ vs) ≡ run_function c (guard f) (bool b ∷ vs)
+    check false eq = simp (eq, fault-bind)
+    check true eq = rw eq (
+        pure-bind l (resume f)
+        ∙ ap (λ t. t >>= finish) (sym (select b l refl))
+        ∙ sym (pure-bind l (resume (guard f))))
+      where
+        l : Locals
+        l = get_elem? (bool b ∷ vs)
+
+        finish : Flow → T Value
+        finish flow = or_fault (returned_value c f.result flow)
+
+        resume : Function → Locals → T Value
+        resume g m = run_body c (local_types g) g.body m >>= finish
+
+        select : (u : Bool) (l : Locals)
+            → l 0 ≡ some (bool u)
+            → run_body c (local_types f) (guard f).body l ≡ run_body c (local_types f) f.body l
+        select true l h = choose c (local_types f) l 0 true h f.body f.body
+        select false l h = choose c (local_types f) l 0 false h f.body f.body
+guard-law f ts sig c (v ∷ vs) = simp (sig, fault-bind)
+
+abbrev prepare : Bool → List Ty → Function → Function
+prepare true (Ty.bool ∷ _) f = guard f
+prepare _ _ f = f
+
+abbrev pub build : Bool → Function → Function
+build b f = version blank (prepare b f.parameters f)
+
+pub builds :
+    (b : Bool) (f : Function) (ds : Declarations) (gs : List Concrete) (args : List Value)
+    (result : Concrete)
+    → denotation ds f gs args result ≡ denotation ds (build b f) gs args result
+builds b f ds gs args result =
+    dispatch b f.parameters refl ∙ function-law (prepare b f.parameters f) ds gs args result
+  where
+    dispatch : (v : Bool) (ps : List Ty)
+        → f.parameters ≡ ps
+        → denotation ds f gs args result ≡ denotation ds (prepare v ps f) gs args result
+    dispatch true (Ty.bool ∷ ts) sig = λ i. prologue f (
+        or_fault (context_of ds f gs) >>= λ c.
+        cond (goes_on c f args result)
+          (or_fault (check_result c f result) >>= λ _. guard-law f ts sig c args i)
+          (aborting type_overflow))
+    dispatch _ _ _ = refl
+
+abbrev apply : Bool → Option Function → Option Function
+apply b none = none
+apply b (some f) = some (build b f)
+
+abbrev pub versions : (FunctionId → Bool) → Program → Program
+versions policy p = install p λ id. apply (policy id) (p.functions id)
+
+pub safe : (policy : FunctionId → Bool) (p : Program)
+    → Equivalent p p.functions (versions policy p).functions
+safe policy p (call name args ty) = dispatch (p.functions name.id)
+  where
+    dispatch : (f : Option Function)
+        → tree_for p f (call name args ty)
+          ≡ tree_for (versions policy p) (apply (policy name.id) f) (call name args ty)
+    dispatch none = refl
+    dispatch (some f) = builds (policy name.id) f p.declarations name.generic_args args ty

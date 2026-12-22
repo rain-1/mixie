@@ -1,0 +1,129 @@
+-- Conversion against a known nullary type. Read the actual postfix
+-- buffer left by normalization. Unsupported heads give no verdict.
+from Mixer.Arena use imm, index, num, pointer, word
+from Mixer.Closure use Normal, data-sort, ok, type-name
+from Mixer.Conversion use Converts
+from Mixer.Effects use T
+from Mixer.Engine use Def, Defs, link, request, run
+from Mixer.Execute use Run
+from Mixer.Packed use Image
+from Mixer.Pass use fork
+from Mixer.Replay use Replay, replay
+from Mixer.Resume use Resumed, resume
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleDenotation.Program use enter
+from RattleLanguage.Syntax use
+    Body, Ty, assign, binary, copy, eq, load, raw_pointer, return, seq, skip, unreachable
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, bool
+from RattleMemory.Memory use Memory
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev require : ℕ → ℕ → Body → Body
+require i v k =
+    seq (assign 2 (load (index 0 (imm i))))
+      (seq (assign 3 (binary eq word (copy 2) (imm v))) (fork 3 k (seq unreachable skip)))
+
+abbrev compare : Def
+compare = record {
+  params = [ raw_pointer, word ];
+  vars = [ word, Ty.bool ];
+  body = require 0 2 (
+      require 1 83 (
+        seq (assign 2 (load (index 0 (imm 2))))
+          (seq (assign 3 (binary eq word (copy 2) (copy 1))) (seq (return (copy 3)) skip))));
+}
+
+abbrev functions : Defs
+functions zero = some compare
+functions _ = none
+
+abbrev args : ℕ → List Value
+args id = [ pointer 3, num id ]
+
+abbrev tree : ℕ → T Value
+tree id = enter (link functions) (request 0 (args id) (scalar Ty.bool))
+
+pub record Compared (w : Memory) (normal : Normal) (id : ℕ) : Type 1 where
+  pub actual : ℕ
+  pub head : normal ≡ type-name actual
+  pub answer : Bool
+  pub final : Memory
+  pub executed : Replay (link functions) Value w (tree id) (bool answer) final
+  pub agrees : eqb actual id ≡ answer
+
+pub record Conversion (n room : ℕ) (m : Image) (w id : ℕ) : Type 1 where
+  pub source : Resumed n room m w
+  pub comparison : Compared source.final source.result.normal id
+  pub answer : Bool
+  pub returned : comparison.answer ≡ answer
+
+abbrev name : (t : Normal) → Option ((k : ℕ) × (t ≡ type-name k))
+name (type-name k) = some (k, refl)
+name _ = none
+
+abbrev test : (b a : Bool) → Option (b ≡ a)
+test true true = some refl
+test false false = some refl
+test _ _ = none
+
+mod _ (w : Memory) (normal : Normal) (id : ℕ) where
+  abbrev finish : Run (link functions) w (tree id) → Option (Compared w normal id)
+  finish (some (bool b, u, h)) = elim (name normal) [
+    | some (k, p) ↦ elim (test (eqb k id) b) [
+      | some q ↦ some (record {
+        actual = k;
+        head = p;
+        answer = b;
+        final = u;
+        executed = replay (link functions) h;
+        agrees = q;
+      })
+      | none ↦ none
+    ]
+    | none ↦ none
+  ]
+  finish _ = none
+
+  abbrev pub compare-buffer : ℕ → Option (Compared w normal id)
+  compare-buffer n = finish (run functions n 0 (args id) (scalar Ty.bool) w)
+
+abbrev pub convert : (n room : ℕ) (m : Image) (w id : ℕ) → Option (Conversion n room m w id)
+convert n room m w id = elim (resume n room m w) [
+  | some s ↦ elim (compare-buffer s.final s.result.normal id n) [
+    | some c ↦ some (record { source = s; comparison = c; answer = c.answer; returned = refl })
+    | none ↦ none
+  ]
+  | none ↦ none
+]
+
+abbrev unname : Normal → ℕ
+unname (type-name k) = k
+unname _ = 0
+
+mod _ {w : Memory} {normal : Normal} {id : ℕ} (c : Compared w normal id) where
+  pub same : c.answer ≡ true → normal ≡ type-name id
+  same p = c.head ∙ ap type-name ((eqb-eq-true_iff c.actual id).0 (c.agrees ∙ p))
+
+  pub different : c.answer ≡ false → normal ≢ type-name id
+  different p q = (eqb-eq-false_iff c.actual id).0 (c.agrees ∙ p) (ap unname (sym c.head ∙ q))
+
+mod _ {n room : ℕ} {m : Image} {w id : ℕ} (d : Conversion n room m w id) where
+  pub accepts : d.answer ≡ true → d.source.result.normal ≡ type-name id
+  accepts p = same d.comparison (d.returned ∙ p)
+
+  pub rejects : d.answer ≡ false → d.source.result.normal ≢ type-name id
+  rejects p = different d.comparison (d.returned ∙ p)
+
+-- Supply the same conversion judgment that discharges checking
+-- obligations in Mixer.Dependent, using the validated readback.
+pub converts : {n room : ℕ} {m : Image} {w id : ℕ} (d : Conversion (suc n) room m w id)
+    → d.answer ≡ true
+    → Converts d.source.state.frames.fresh d.source.result.value (data-sort id)
+converts {n} d h =
+    (suc n, d.source.result.normal, d.source.result.quoted, ap ok (sym (accepts d h)))

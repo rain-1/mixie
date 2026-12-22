@@ -1,0 +1,5 @@
+# A call beyond the end observes the same suffix as a call at the end.
+def best(i):
+    if end(i):
+        return 0
+    return max(best(i + 1), xs[i] + best(i + 2))

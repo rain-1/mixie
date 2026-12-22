@@ -1,0 +1,155 @@
+-- A MIR implementation of argument checking and conversion for neutral
+-- trees. The LHS is a codomain closure, the RHS an open expected type.
+from Mixer.Arena use column, imm, index, pointer, word
+from Mixer.Emit use literal
+from Mixer.Engine use Def, Defs, run
+from Mixer.Pass use fork
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleLanguage.Syntax use
+    Body, Operand, Ty, assign, binary, call, copy, eq, function, load, lt, raw_pointer, return, seq,
+    skip, strict, sub, unreachable
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, bool
+from RattleMemory.Memory use Memory
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- Both functions use local 12 for comparisons and call results.
+abbrev answer : Body
+answer = seq (return (copy 12)) skip
+
+abbrev unsupported : Body
+unsupported = seq unreachable skip
+
+abbrev branch : Operand → Operand → Body → Body → Body
+branch a b on-match on-difference =
+    seq (assign 12 (binary eq word a b)) (fork 12 on-match on-difference)
+
+-- Bound word offsets before pointer scaling. Shorter columns are
+-- protected by the memory semantics even for indices below this limit.
+abbrev bounded : ℕ → Body → Body
+bounded i k = seq (assign 12 (binary lt word (copy i) (imm 8192))) (fork 12 k unsupported)
+
+abbrev read : ℕ → ℕ → Operand → Body → Body
+read dest col i k = seq (assign dest (load (index col i))) k
+
+-- Resolve #0 to the checked argument (5), #k+1 to captured[k].
+-- On the right every index refers to the current scope.
+abbrev compare-level : Operand → Body
+compare-level v =
+    read 9 2 (copy 7)
+      (bounded 9 (read 11 4 (copy 9) (seq (assign 12 (binary eq word v (copy 11))) answer)))
+
+abbrev variables : Body
+variables = read 8 2 (copy 6) (
+    branch (copy 8) (imm 0) (compare-level (copy 5)) (
+      seq (assign 8 (binary (sub strict) word (copy 8) (imm 1)))
+        (bounded 8 (read 10 3 (copy 8) (compare-level (copy 10))))))
+
+-- Recursively compare heads, then arguments. Each child is a handle.
+abbrev children : ℕ → Body → Body
+children col k = read 8 col (copy 6) (
+    read 9 col (copy 7) (
+      seq
+        (call 12 (function 1 []) [ copy 0, copy 1, copy 2, copy 3, copy 4, copy 5, copy 8, copy 9 ])
+        k))
+
+abbrev applications : Body
+applications = children 1 (fork 12 (children 2 answer) (literal false))
+
+abbrev pair : ℕ → ℕ → Body → Body
+pair tag other k =
+    branch (copy 9) (imm tag) k (branch (copy 9) (imm other) (literal false) unsupported)
+
+-- 0..4 tag, left, right/aux, captured, current. 5 argument level.
+-- 6 and 7 handles. Tags 1 and 24 are BVAR and APP.
+abbrev pub compare : Def
+compare = record {
+  params = [ raw_pointer, raw_pointer, raw_pointer, raw_pointer, raw_pointer, word, word, word ];
+  vars = [ word, word, word, word, Ty.bool ];
+  body = bounded 6 (
+      bounded 7 (
+        read 8 0 (copy 6) (
+          read 9 0 (copy 7) (
+            branch (copy 8) (imm 1) (pair 1 24 variables)
+              (branch (copy 8) (imm 24) (pair 24 1 applications) unsupported)))));
+}
+
+-- Column 5 contains the types of available arguments, by current index.
+-- Column 6 describes the site [domain level, argument index, body, goal].
+abbrev pub site : Def
+site = record {
+  params =
+      [ raw_pointer, raw_pointer, raw_pointer, raw_pointer, raw_pointer, raw_pointer, raw_pointer ];
+  vars = [ word, word, word, word, word, Ty.bool ];
+  body = read 7 6 (imm 0) (
+      read 8 6 (imm 1) (
+        bounded 8 (
+          read 9 5 (copy 8) (
+            branch (copy 7) (copy 9)
+              (read 9 4 (copy 8) (
+                read 10 6 (imm 2) (
+                  read 11 6 (imm 3) (
+                    seq
+                      (call 12 (function 1 [])
+                        [ copy 0, copy 1, copy 2, copy 3, copy 4, copy 9, copy 10, copy 11 ])
+                      answer))))
+              (literal false)))));
+}
+
+abbrev pub functions : Defs
+functions zero = some site
+functions (suc zero) = some compare
+functions _ = none
+
+abbrev pub arguments : List Value
+arguments = [ pointer 0, pointer 1, pointer 2, pointer 3, pointer 4, pointer 5, pointer 6 ]
+
+abbrev pub arena : List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → Memory
+arena tags left right saved scope types desc = [ column 0 tags, column 1 left, column 2 right,
+    column 3 saved, column 4 scope, column 5 types, column 6 desc ]
+
+abbrev pub check : ℕ → Memory → Option Bool
+check n m = elim (run functions n 0 arguments (scalar Ty.bool) m) [
+  | some (bool b, _, _) ↦ some b
+  | _ ↦ none
+]
+
+-- f : (i : I) → F i. Captured context G,F,J,I. Current context
+-- z,y,x,f,G,F,J,I. Only z,y,x have entries in the argument column.
+abbrev pub initial : ℕ → ℕ → ℕ → Memory
+initial arg family wanted =
+    arena [ 24, 1, 1, 24, 1, 1 ] [ 1, 0, 0, 4, 0, 0 ] [ 2, 2, 0, 5, family, wanted ] [ 3, 2, 1, 0 ]
+      [ 7, 6, 5, 4, 3, 2, 1, 0 ] [ 1, 0, 0 ] [ 0, arg, 0, 3 ]
+
+abbrev pub accepted : Option Bool
+accepted = check 96 (initial 2 5 2)
+
+pub matches : accepted ≡ some true
+matches = refl
+
+pub no-index : check 96 (initial 2 5 1) ≡ some false
+no-index = refl
+
+pub no-family : check 96 (initial 2 4 2) ≡ some false
+no-family = refl
+
+pub no-domain : check 96 (initial 0 5 0) ≡ some false
+no-domain = refl
+
+pub invalid-index : check 96 (initial 2 5 8) ≡ none
+invalid-index = refl
+
+pub wrapped-index : check 96 (initial 2 5 2305843009213693954) ≡ none
+wrapped-index = refl
+
+pub fuel : check 3 (initial 2 5 2) ≡ none
+fuel = refl
+
+pub cyclic : check 64 (arena [ 24 ] [ 0 ] [ 0 ] [] [ 1 ] [ 0 ] [ 0, 0, 0, 0 ]) ≡ none
+cyclic = refl
+
+pub unsupported-tag : check 96 (arena [ 97 ] [] [] [] [ 1 ] [ 0 ] [ 0, 0, 0, 0 ]) ≡ none
+unsupported-tag = refl

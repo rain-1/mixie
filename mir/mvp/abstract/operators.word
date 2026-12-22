@@ -1,0 +1,24 @@
+# Round-trip all sixteen handlers and a high immediate through MIR events.
+def main(x, y):
+    a = 18446744073709551615
+    a = a + x
+    a = a - y
+    a = a * 3
+    a = a % y
+    a = a & 255
+    a = a ^ 4294967296
+    a = a >> 1
+    mem[x] = a
+    b = mem[x]
+    while b < y:
+        if x <= y:
+            b = inc(b, 1)
+        if b == x:
+            break
+        if b != y:
+            break
+    return b
+
+def inc(x, y):
+    z = x + y
+    return z

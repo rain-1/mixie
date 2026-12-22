@@ -1,0 +1,6 @@
+def energy(i):
+    if end(i):
+        return 0
+    one = max(xs[i] - xs[i + 1], xs[i + 1] - xs[i]) + energy(i + 1)
+    two = max(xs[i] - xs[i + 2], xs[i + 2] - xs[i]) + energy(i + 2)
+    return 0 if end(i + 1) else (one if end(i + 2) else min(one, two))

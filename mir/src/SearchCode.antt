@@ -1,0 +1,117 @@
+-- One residual tree, independent of the budget. The dynamic left spine
+-- supplies the clock. loopL holds the complete previous search state.
+use Mixer.Stage as S
+use Mixer.Transfer as T
+use Mixer.Phases as P
+use Mixer.SearchEqual as E
+from Mixer.Phases use Facts, next
+from Mixer.SearchEqual use cell, empty, fst, snd, test
+from Mixer.Stage use Tree, arg, here, walkL, walkR, loopL, loopR, branch, atom, quote, later, label, symbol
+from Mixer.Summary use Plan
+from Mixer.TransferData use vector
+from Prim.Native.Nat use ℕ, suc, zero
+from native.List use length, length-map
+from std.Bool use Bool, cond, true, false
+from std.List use map
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+-- Substitute the dynamic argument of an execute step. Static child
+-- slots also denote the argument in residual mode. Quotes stay opaque.
+abbrev pub plug : Tree → Tree → Tree
+plug arg x = x
+plug walkL x = x
+plug walkR x = x
+plug (later k a b) x = later k (plug a x) (plug b x)
+plug (branch k a b) x = branch k (plug a x) (plug b x)
+plug p _ = p
+
+inline : (p e x u v : Tree) → S.execute (plug p e) x u v ≡ S.execute p (S.execute e x u v) u v
+inline arg _ _ _ _ = refl
+inline walkL _ _ _ _ = refl
+inline walkR _ _ _ _ = refl
+inline here _ _ _ _ = refl
+inline loopL _ _ _ _ = refl
+inline loopR _ _ _ _ = refl
+inline (atom _) _ _ _ _ = refl
+inline (quote _) _ _ _ _ = refl
+inline (later k a b) e x u v = λ i. S.apply k (inline a e x u v i) (inline b e x u v i)
+inline (branch k a b) e x u v = λ i. cond (S.hits k arg) (inline a e x u v i) (inline b e x u v i)
+
+abbrev pub ticks : ℕ → Tree
+ticks zero = arg
+ticks (suc k) = cell (ticks k) arg
+
+abbrev pub finish : ℕ → Tree
+finish k = later (label 0) (ticks k) arg
+
+abbrev pub answer : Facts → ℕ → Tree
+answer f d = cell (vector f) (ticks d)
+
+abbrev pub state : Plan → Facts → ℕ → Tree
+state p f d = cell (vector (next p f)) (answer f d)
+
+abbrev terminal : Tree → Tree → Tree
+terminal = test (quote (branch (symbol 0) arg arg)) arg
+
+abbrev pub current : Facts → Tree
+current seed = empty arg (quote (vector seed)) (fst loopL)
+
+abbrev advance : Plan → Facts → Tree
+advance p seed =
+    let f = current seed in
+    cell (plug (T.compile p) f) (cell f arg)
+
+abbrev matched : ℕ → Tree
+matched n = empty arg (quote arg) (E.compare n (fst loopL) (fst (snd loopL)))
+
+-- A nonempty comparison result means stable. Freeze the entire state,
+-- including the first matching depth. The last node extracts the answer.
+abbrev pub driver : ℕ → Tree → Tree
+driver n step = empty (matched n) (terminal (quote arg) step) (terminal (snd loopL) loopL)
+
+abbrev pub program : Plan → Facts → Tree
+program p seed = driver (length p.updates) (advance p seed)
+
+pub width : (p : Plan) (f : Facts) → length (next p f) ≡ length p.updates
+width p f = length-map (map (P.simplify f) p.updates) P.known ∙ length-map p.updates (P.simplify f)
+
+transfer : (p : Plan) (seed f : Facts) (x u v : Tree)
+    → S.execute (current seed) x u v ≡ vector f
+    → S.execute (advance p seed) x u v ≡ cell (vector (next p f)) (cell (vector f) x)
+transfer p seed f x u v h =
+    let law = inline (T.compile p) (current seed) x u v
+          ∙ (λ i. S.execute (S.builds T.T (T.source p) i) (h i) u v)
+          ∙ T.simultaneous f u v p.updates in
+    λ i. cell (law i) (cell (h i) x)
+
+pub base : (p : Plan) (f : Facts) → S.run (program p f) arg ≡ state p f 0
+base p f = transfer p f f arg arg arg refl
+
+compare : (p : Plan) (f : Facts) (d : ℕ) (x v : Tree)
+    → S.execute (E.compare (length p.updates) (fst loopL) (fst (snd loopL))) x (state p f d) v
+      ≡ E.bit (P.equal (next p f) f)
+compare p f d x v = rw (← width p f)
+    (E.correct x (state p f d) v (next p f) f (fst loopL) (fst (snd loopL)) refl refl)
+
+pub tick : (p : Plan) (seed f : Facts) (d i : ℕ) (v : Tree)
+    → S.execute (program p seed) (ticks (suc i)) (state p f d) v
+      ≡ cond (P.equal (next p f) f) (state p f d) (state p (next p f) (suc i))
+tick p seed f d i v =
+    let x = ticks (suc i) in
+    let u = state p f d in
+    let a = transfer p seed (next p f) x u v refl in
+    rw (compare p f d x v, a) (choose (P.equal (next p f) f))
+  where
+    choose : (b : Bool) → cond (S.hits (S.form 0) (E.bit b)) (state p (next p f) (suc i)) (state p f d)
+        ≡ cond b (state p f d) (state p (next p f) (suc i))
+    choose true = refl
+    choose false = refl
+
+pub last : (p : Plan) (seed f : Facts) (d i : ℕ) (v : Tree)
+    → S.execute (program p seed) (finish i) (state p f d) v
+      ≡ cond (P.equal (next p f) f) (answer f d) arg
+last p seed f d i v = rw (compare p f d (finish i) v) (choose (P.equal (next p f) f))
+  where
+    choose : (b : Bool) → cond (S.hits (S.form 0) (E.bit b)) arg (answer f d) ≡ cond b (answer f d) arg
+    choose true = refl
+    choose false = refl

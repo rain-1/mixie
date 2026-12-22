@@ -1,0 +1,74 @@
+-- Consume the words at the returned handles, using Rattle loads on each
+-- run's own block. Invalid codes and failed reads cannot certify a policy.
+use Mixer.AnalysisRun as R
+use Mixer.StageAnalysis as A
+use Mixer.Stage as S
+use Mixer.Phases as P
+use Mixer.PhaseCost as C
+use Mixer.StageTrace as D
+use Mixer.StageProgram as Pipeline
+use Mixer.SummaryWords as W
+from Mixer.Summary use Ops, Plan, run
+from Mixer.StageMachine use Table
+from Mixer.StageRun use Arena
+from Prim.Native.Nat use ℕ, ◌≤◌
+from native.Bool use ltb, ltb-eq-true_iff, eqb
+from std.Bool use Bool, cond, true, false
+from std.List use List
+from std.Option use Option, some, none
+from std.Path use ap, fun_ext, sym, subst, ◌∙◌, ◌≡◌
+
+abbrev Snapshot : Type 0
+Snapshot = Arena × ℕ
+
+abbrev pub observe : (t : Table) → R.Chain t → Option Bool → Snapshot
+observe t r (some true) = (r.yes.result.next, r.yes.result.root)
+observe t r (some false) = (r.no.result.next, r.no.result.root)
+observe t r none = (r.unknown.result.next, r.unknown.result.root)
+
+abbrev pub word : Snapshot → ℕ
+word o = o.0.mem.ram o.1
+
+abbrev token : Option ℕ → S.Tree
+token (some n) = cond (eqb n 2) S.walkL (cond (eqb n 3) S.walkR (cond (eqb n 1) S.here S.arg))
+token none = S.arg
+
+abbrev load : Snapshot → S.Tree
+load o = token (D.fetch o.0.bytes o.1)
+
+abbrev pub loaded : (t : Table) → R.Chain t → P.Policy
+loaded t r b = load (observe t r b)
+
+pub record Reads (o : Snapshot) (b : Option Bool) : Type 0 where
+  pub bytes : D.fetch o.0.bytes o.1 ≡ some (word o)
+  pub agrees : load o ≡ A.action b
+
+pub read : (o : Snapshot) (b : Option Bool) → ltb o.1 65536 ≡ true
+    → token (some (word o)) ≡ A.action b → Reads o b
+read o b h e =
+    let p = D.reads o.0.mem o.0.bytes o.1 o.0.ok o.0.at ((ltb-eq-true_iff o.1 65536).0 h) in
+    record { bytes = p; agrees = ap token p ∙ e }
+
+abbrev pub Certified : (t : Table) → R.Chain t → Type 0
+Certified t r = (b : Option Bool) → Reads (observe t r b) b
+
+mod _ (t : Table) (r : R.Chain t) (ok : Certified t r) where
+  pub policy : loaded t r ≡ A.action
+  policy = fun_ext λ b. (ok b).agrees
+
+  pub schedules : (p : Plan) (k : ℕ) → P.optimize-with (loaded t r) p k ≡ P.optimize p k
+  schedules p k = ap (λ f. P.optimize-with f p k) policy
+
+  pub value : {X : Type 0} (m : Ops X) (p : Plan) (k : ℕ) (xs : List X)
+      → P.answer m p (P.optimize-with (loaded t r) p k) xs ≡ run m p xs
+  value m p k xs = ap (λ q. P.answer m p q xs) (schedules p k) ∙ P.optimized m p k xs
+
+  pub cost : {X : Type 0} (m : Ops X) (p : Plan) (k : ℕ) (xs : List X)
+      → C.tests m p (P.optimize-with (loaded t r) p k) xs ≤ C.tests m p (P.steady p) xs
+  cost m p k xs = subst (λ q. C.tests m p q xs ≤ C.tests m p (P.steady p) xs)
+      (sym (schedules p k)) (C.no-more m p k xs)
+
+  pub mir : (p : Plan) (k : ℕ)
+      → Pipeline.compiled (W.staged-module p (P.optimize-with (loaded t r) p k))
+        ≡ Pipeline.compiled (W.staged-module p (P.optimize p k))
+  mir p k = ap (λ q. Pipeline.compiled (W.staged-module p q)) (schedules p k)

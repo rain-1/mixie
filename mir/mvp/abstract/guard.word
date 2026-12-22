@@ -1,0 +1,7 @@
+def main(x, y):
+    k = 7
+    while k == 7:
+        if k == 7:
+            x = x % 5
+            break
+    return x

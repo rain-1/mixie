@@ -1,0 +1,52 @@
+-- Thread zero sees every access when it is the only thread. Carry
+-- the actual history across operations instead of resetting it on calls.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from RattleLanguage.MemoryOp use MemoryAnswer, MemoryOp
+from RattleLanguage.Target use Target
+from RattleDenotation.Operations use plain
+from RattleMachine.History use
+    Access, History, View, empty_history, record_access, sees_conflicts
+from RattleMachine.World use World, perform, plain_access, refusals
+from RattleMemory.Memory use Memory, MemoryChoice, perform_memory
+from RattleMemory.Result use Result, done
+from native.List use length, length-append
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+abbrev pub Seen : History → Type 0
+Seen h = (i : ℕ) → i < length h.accesses → h.views 0 i ≡ true
+
+pub initial : Seen empty_history
+initial i h = absurd omega
+
+sees : (v : View) (a : Access) (j : ℕ) (xs : List Access)
+    → ((i : ℕ) → j ≤ i → i < j + length xs → v i ≡ true)
+    → sees_conflicts v a j xs ≡ true
+sees v a j [] _ = refl
+sees v a j (x ∷ xs) h =
+    let first = h j omega omega in
+    let rest = sees v a (j + 1) xs (λ i lo hi. h i omega omega) in
+    grind_qf
+
+abbrev record-if : Option Access → History → Result History
+record-if x h = elim x [ some a ↦ record_access 0 a h | none ↦ done h ]
+
+preserve : (a : Option Access) (h : History) → Seen h
+    → (k : History) × ((record-if a h ≡ done k) × Seen k)
+preserve none h seen = (h, (refl, seen))
+preserve (some a) h seen =
+    let ok = sees (h.views 0) a 0 h.accesses (λ i _ hi. seen i omega) in
+    rw ok (_, (refl, λ i hi. grind_qf (length-append h.accesses [ a ], seen i)))
+
+abbrev pub world : Memory → History → World
+world m h = record { memory = m; history = h; sleepers = []; trace = [] }
+
+pub perform-one : (target : Target) (m u : Memory) (o : MemoryOp) (c : MemoryChoice o)
+    (v : MemoryAnswer o) (h : History) → Seen h
+    → perform_memory target o c m ≡ done (v, u) → refusals o v [] ≡ []
+    → (k : History) × (Seen k × (perform target 0 (plain o) c (world m h) ≡ done (v, world u k)))
+perform-one target m u o c v h seen eq silent =
+    let k = preserve (plain_access o v) h seen in
+    (k.0, (k.1.1, rw eq (rw (k.1.0, silent) refl)))

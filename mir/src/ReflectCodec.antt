@@ -1,0 +1,155 @@
+-- Postfix Words modules. Constructors occupy 0..7, every numeric field
+-- is offset by 8. The only occurrence of 1 is a branch constructor.
+from Mixer.StageProgram use Module
+from Mixer.Words use Code, op, branch, while, end, leave, imm
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌/◌, ◌%◌
+from RattleLanguage.Syntax use Operand, copy, constant, int, u64
+from std.Bool use Bool, true, false, false≢true, ◌&&◌, and-eq-true_iff
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+abbrev pub Stream : Type 0
+Stream = List ℕ
+
+abbrev pub field : ℕ → ℕ
+field n = suc (suc (suc (suc (suc (suc (suc (suc n)))))))
+
+abbrev pub operand : Operand → Stream → Stream
+operand (copy n) s = field n ∷ 6 ∷ s
+operand (constant _ n) s = field (n / 4294967296) ∷ field (n % 4294967296) ∷ 7 ∷ s
+
+-- The continuation comes first. The parser needs no offsets, jumps
+-- or fuel, even for nested branches and while bodies.
+abbrev pub emit : Code → Stream → Stream
+emit end s = 0 ∷ s
+emit leave s = 2 ∷ s
+emit (op n d a b f k) s = emit k (field n ∷ field d ∷ operand a (operand b (field f ∷ 3 ∷ s)))
+emit (branch n a b x y k) s = emit k (emit y (emit x (field n ∷ operand a (operand b (1 ∷ s)))))
+emit (while n a b x k) s = emit k (emit x (field n ∷ operand a (operand b (4 ∷ s))))
+
+abbrev pack : Module → Stream → Stream
+pack [] s = s
+pack ((n, c) ∷ ps) s = pack ps (emit c (field n ∷ 5 ∷ s))
+
+abbrev pub encode : Module → Stream
+encode ps = pack ps []
+
+pub data Stack : Type 0 where
+  base : Module → Stack
+  raw : ℕ → Stack → Stack
+  arg : Operand → Stack → Stack
+  body : Code → Stack → Stack
+  error : Stack
+
+abbrev push : ℕ → Stack → Stack
+push zero s = body end s
+push (suc zero) (arg b (arg a (raw n (body x (body y (body k s)))))) = body (branch n a b x y k) s
+push (suc (suc zero)) s = body leave s
+push (suc (suc (suc zero))) (raw f (arg b (arg a (raw d (raw n (body k s)))))) = body (op n d a b f k) s
+push (suc (suc (suc (suc zero)))) (arg b (arg a (raw n (body x (body k s))))) = body (while n a b x k) s
+push (suc (suc (suc (suc (suc zero))))) (raw n (body c (base ps))) = base ((n, c) ∷ ps)
+push (suc (suc (suc (suc (suc (suc zero)))))) (raw n s) = arg (copy n) s
+push (suc (suc (suc (suc (suc (suc (suc zero))))))) (raw lo (raw hi s)) = arg (imm (hi * 4294967296 + lo)) s
+push (suc (suc (suc (suc (suc (suc (suc (suc n)))))))) s = raw n s
+push _ _ = error
+
+abbrev scan : Stream → Stack → Option Module
+scan [] (base ps) = some ps
+scan [] _ = none
+scan (x ∷ xs) s = scan xs (push x s)
+
+abbrev pub parse : Stream → Option Module
+parse xs = scan xs (base [])
+
+abbrev pub supported : Operand → Bool
+supported (copy _) = true
+supported (constant (int u64) _) = true
+supported _ = false
+
+abbrev pub syntax : Code → Bool
+syntax end = true
+syntax leave = true
+syntax (op _ _ a b _ k) = supported a && (supported b && syntax k)
+syntax (branch _ a b x y k) = supported a && (supported b && (syntax x && (syntax y && syntax k)))
+syntax (while _ a b x k) = supported a && (supported b && (syntax x && syntax k))
+
+abbrev pub domain : Module → Bool
+domain [] = true
+domain ((_, c) ∷ ps) = syntax c && domain ps
+
+abbrev pub both : {x y : Bool} → (x && y) ≡ true → (x ≡ true) × (y ≡ true)
+both {x} {y} = (and-eq-true_iff x y).0
+
+read : (a : Operand) (xs : Stream) (s : Stack) → supported a ≡ true →
+    scan (operand a xs) s ≡ scan xs (arg a s)
+read (copy n) xs s h = refl
+read (constant (int u64) n) xs s h =
+    let eq : n / 4294967296 * 4294967296 + n % 4294967296 ≡ n = omega in rw eq refl
+read _ _ _ h = absurd (false≢true h)
+
+code : (c : Code) (xs : Stream) (s : Stack) → syntax c ≡ true →
+    scan (emit c xs) s ≡ scan xs (body c s)
+code end xs s h = refl
+code leave xs s h = refl
+code (op n d a b f k) xs s h =
+    let z = both (both h).1 in
+    rw (code k _ s z.1, read a _ _ (both h).0, read b _ _ z.0) refl
+code (branch n a b x y k) xs s h =
+    let z = both (both h).1 in
+    let r = both z.1 in
+    rw (code k _ s (both r.1).1, code y _ _ (both r.1).0, code x _ _ r.0,
+      read a _ _ (both h).0, read b _ _ z.0) refl
+code (while n a b x k) xs s h =
+    let z = both (both h).1 in
+    rw (code k _ s (both z.1).1, code x _ _ (both z.1).0, read a _ _ (both h).0, read b _ _ z.0) refl
+
+module-law : (ps : Module) (xs : Stream) → domain ps ≡ true →
+    scan (pack ps xs) (base []) ≡ scan xs (base ps)
+module-law [] xs h = refl
+module-law ((n, c) ∷ ps) xs h =
+    rw (module-law ps _ (both h).1, code c _ _ (both h).0) refl
+
+pub roundtrip : (ps : Module) → domain ps ≡ true → parse (encode ps) ≡ some ps
+roundtrip ps h = module-law ps [] h
+
+-- Count branches in the syntax independently of its representation.
+abbrev branches-in : Code → ℕ
+branches-in end = 0
+branches-in leave = 0
+branches-in (op _ _ _ _ _ k) = branches-in k
+branches-in (branch _ _ _ x y k) = suc (branches-in x + branches-in y + branches-in k)
+branches-in (while _ _ _ x k) = branches-in x + branches-in k
+
+abbrev pub branches : Module → ℕ
+branches [] = 0
+branches ((_, c) ∷ ps) = branches-in c + branches ps
+
+abbrev pub bump : ℕ → ℕ → ℕ
+bump (suc zero) n = suc n
+bump _ n = n
+
+abbrev pub count : Stream → ℕ
+count [] = 0
+count (x ∷ xs) = bump x (count xs)
+
+skip : (a : Operand) (s : Stream) → count (operand a s) ≡ count s
+skip (copy _) s = refl
+skip (constant _ _) s = refl
+
+body-count : (c : Code) (s : Stream) → count (emit c s) ≡ branches-in c + count s
+body-count end s = omega
+body-count leave s = omega
+body-count (op n d a b f k) s =
+    rw (body-count k _, skip a _, skip b _) refl
+body-count (branch n a b x y k) s =
+    rw (body-count k _, body-count y _, body-count x _, skip a _, skip b _) omega
+body-count (while n a b x k) s =
+    rw (body-count k _, body-count x _, skip a _, skip b _) omega
+
+total : (ps : Module) (s : Stream) → count (pack ps s) ≡ branches ps + count s
+total [] s = omega
+total ((n, c) ∷ ps) s = rw (total ps _, body-count c _) omega
+
+pub structural : (ps : Module) → count (encode ps) ≡ branches ps
+structural ps = omega (total ps [])

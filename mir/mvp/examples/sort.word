@@ -1,0 +1,16 @@
+def main(n, unused):
+    i = 1
+    while i < n:
+        key = mem[i]
+        j = i
+        while j > 0:
+            k = j - 1
+            prev = mem[k]
+            if prev <= key:
+                break
+            mem[j] = prev
+            j = k
+        mem[j] = key
+        i = i + 1
+    result = mem[0]
+    return result

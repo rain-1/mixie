@@ -7,6 +7,12 @@ The project uses upstream Rattle MIR syntax and denotation. The
 optimize its own Rattle code. See the [roadmap](ROADMAP.md) for milestone
 status and the [original plan](PLAN.md) for earlier acceptance tests.
 
+* [Executable MIR importer and native analyzer](STACK.md) rebuilds the
+  importer from its own MIR, optimizes the optimizer and checks the exact
+  Linux ELF. Launch safety for this analyzer remains open.
+  Run `make -C mir specialize` or `make -C mir analyzer-native-verify`.
+* [Rattle MIR frontend](MIR_FRONT.md) imports function tables, checks exact
+  reconstruction and optimizes the analyzer’s own MIR. Run `make -C mir mir-front`.
 * [The analyzer frame proof](FRAMES.md) covers the MIR operations that
   initialize, copy and join abstract states, including the changed bit.
   Run `make -C mir abstract-test` to check the original and both rebuilt analyzers.
@@ -131,6 +137,9 @@ Rust, Make and Python 3 installed.
 ```sh
 make -C mir tools    # build antt and antt-core if needed
 make -C mir verify   # fresh cache, both kernels, then executable tests
+make -C mir specialize    # import MIR and export with original local numbering
+make -C mir stack-test    # rebuild the importer and optimize the analyzer
+make -C mir analyzer-native-verify  # also build and certify the analyzer ELF
 make -C mir abstract-test # check self-application, loops and rejected mutations
 make -C mir abstract SOURCE=mvp/abstract/join.word BUDGET=3
 make -C mir reflect-test  # rebuild the inspector and evaluator from returned words

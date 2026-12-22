@@ -1,0 +1,128 @@
+-- Erasing a loop over annotated returns commutes with Rattle's iterate.
+-- The proof uses uniqueness of generated trees even for infinite loops.
+from Mixer.AIState use State, Valid, Le, top
+from Mixer.AITrace use Exit, Both, Law, next, stop, done, erase, then, widen
+from Mixer.Effects use T
+from RattleDenotation.Denotation use Flow, after_block, after_iteration, and_then, normally,
+    returning, exiting, run_body, run_statement
+from RattleDenotation.Expressions use Locals
+from RattleDenotation.Operations use Op, Call
+from RattleLanguage.Syntax use Body, block, loop, seq, skip
+from RattleTrees.Node use Node, choose, fin, ret, graft, map_children, ◌⊕◌
+from RattleTrees.Tree use generate, root, iterate, pure, ◌>>=◌
+from RattleTrees.Proofs.Tree use again, iterate_unfold, pure-bind, bind_assoc, bind-pure,
+    root-bind, root-generate, root-node, generate_unique, step-bind
+from std.Logic use ◌⊎◌
+from std.Path use ap, fun_ext, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev round : (Locals → T Flow) → Locals → T (Locals ⊎ Flow)
+round f l = f l >>= λ z. pure (after_iteration z)
+
+abbrev close : Flow → T Flow
+close z = pure (after_block z)
+
+abbrev looping : (Locals → T Flow) → Locals → T Flow
+looping f l = iterate (round f) l >>= close
+
+abbrev finish : (Locals → T Flow) → Flow → T Flow
+finish f z = again (round f) (after_iteration z) >>= close
+
+unroll : (f : Locals → T Flow) (l : Locals) → looping f l ≡ (f l >>= finish f)
+unroll f l =
+    ap (λ t. t >>= close) (iterate_unfold (round f) l)
+    ∙ bind_assoc (round f l) (again (round f)) close
+    ∙ bind_assoc (f l) (λ z. pure (after_iteration z)) _
+    ∙ ap (λ k. f l >>= k) (fun_ext λ z. pure-bind (after_iteration z) _)
+
+mod _ (s : State) (body : (l : Locals) → Valid s l → T (Exit s)) where
+  abbrev Seed : Type 0
+  Seed = T (Exit s)
+
+  abbrev N : Type 0 → Type 0 → Type 0
+  N = Node (Op ⊕ Call)
+
+  abbrev go : Exit s → N (Exit top) Seed
+  go (next l h) = choose (fin 0) λ _. body l h
+  go (stop l) = ret (next l tt)
+  go (done v) = ret (done v)
+
+  abbrev grow : Seed → N (Exit top) Seed
+  grow t = graft go (λ u. u) (root t)
+
+  abbrev plain : Exit top → Flow
+  plain (next l _) = normally l
+  plain (stop l) = exiting 1 l
+  plain (done v) = returning v
+
+  abbrev strip : N (Exit top) Seed → N Flow Seed
+  strip = graft (λ z. ret (plain z)) (λ u. u)
+
+  abbrev erased : Seed → T Flow
+  erased t = generate grow t >>= erase
+
+  lemma : (z : Exit top) → root (erase z) ≡ ret (plain z)
+  lemma (next l _) = root-node _
+  lemma (stop l) = root-node _
+  lemma (done v) = root-node _
+
+  erased-step : (t : Seed) → root (erased t) ≡ map_children erased (strip (grow t))
+  erased-step t = root-bind (generate grow t) erase ∙
+      ap (graft (λ a. root (erase a)) (λ u. u >>= erase)) (root-generate grow t) ∙ part (grow t)
+    where
+      part : (n : N (Exit top) Seed) →
+          graft (λ a. root (erase a)) (λ u. u >>= erase) (map_children (generate grow) n) ≡
+          map_children erased (strip n)
+      part (ret a) = lemma a
+      part _ = refl
+
+  mod _ (f : Locals → T Flow)
+      (law : (l : Locals) (h : Valid s l) → (body l h >>= erase) ≡ f l) where
+    abbrev view : Seed → T Flow
+    view t = t >>= λ z. erase z >>= finish f
+
+    expand : (l : Locals) (h : Valid s l) → looping f l ≡ view (body l h)
+    expand l h = unroll f l ∙ ap (λ t. t >>= finish f) (sym (law l h)) ∙ bind_assoc (body l h) erase (finish f)
+
+    result : (z : Exit s) → root (erase z >>= finish f) ≡ map_children view (strip (go z))
+    result (next l h) =
+        ap root (pure-bind (normally l) (finish f) ∙ step-bind (iterate (round f) l) close) ∙
+        root-node _ ∙ λ i. choose (fin 0) λ _. expand l h i
+    result (stop l) = ap root (pure-bind (exiting 1 l) (finish f) ∙ pure-bind (exiting 0 l) close) ∙ root-node _
+    result (done v) = ap root (pure-bind (returning v) (finish f) ∙ pure-bind (returning v) close) ∙ root-node _
+
+    view-step : (t : Seed) → root (view t) ≡ map_children view (strip (grow t))
+    view-step t = root-bind t (λ z. erase z >>= finish f) ∙ part (root t)
+      where
+        part : (n : N (Exit s) Seed) →
+            graft (λ z. root (erase z >>= finish f)) view n ≡
+            map_children view (strip (graft go (λ u. u) n))
+        part (ret z) = result z
+        part _ = refl
+
+    correct : (l : Locals) (h : Valid s l) → erased (body l h) ≡ looping f l
+    correct l h = generate_unique (λ t. strip (grow t)) erased erased-step (body l h)
+        ∙ sym (generate_unique (λ t. strip (grow t)) view view-step (body l h)) ∙ sym (expand l h)
+
+abbrev pub wrap : Body → Body → Body
+wrap p = seq (block (seq (loop p) skip))
+
+pub invariant : {e h back z : State} {p q r t : Body} →
+    Le e h → Law h back p q → Le back h → Law top z r t → Law e z (wrap p r) (wrap q t)
+invariant {e} {h} {back} {z} {p} {q} {r} {t} entry pass edge tail c ts l v =
+    let witness = λ (m : Locals) (u : Valid h m). widen edge (pass c ts m u) in
+    let body = λ (m : Locals) (u : Valid h m). (witness m u).tree in
+    let proof : Both top (run_statement c ts (block (seq (loop p) skip)) l)
+                         (run_statement c ts (block (seq (loop q) skip)) l) = record {
+        tree = generate (grow h body) (body l (entry l v));
+        src = correct h body (run_body c ts p) (λ m u. (witness m u).src) l (entry l v) ∙ idle p;
+        dst = correct h body (run_body c ts q) (λ m u. (witness m u).dst) l (entry l v) ∙ idle q } in
+    then proof _ _ (tail c ts)
+  where
+    idle : (b : Body) → looping (run_body c ts b) l ≡ run_statement c ts (block (seq (loop b) skip)) l
+    idle b = ap (λ u. u >>= close) (sym (ap (λ k. iterate (round (run_body c ts b)) l >>= k)
+        (fun_ext skip-law) ∙ bind-pure _))
+      where
+        skip-law : (f : Flow) → and_then (run_body c ts skip) f ≡ pure f
+        skip-law (normally _) = refl
+        skip-law (returning _) = refl
+        skip-law (exiting _ _) = refl

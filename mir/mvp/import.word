@@ -1,0 +1,207 @@
+# Input: admitted MIR prefix events at [0,n). Output: postfix module
+# growing downwards from 65536. The host checks both streams in AnTT.
+def main(n, unused):
+    if 30000 < n:
+        return 0
+    mem[30000] = 65536
+    mem[30001] = 0
+    i = 0
+    while i < n:
+        tag = mem[i]
+        if tag != 11:
+            return 0
+        j = i + 1
+        variables = mem[j]
+        slots = variables + 6
+        tmp = push(5, 0)
+        tmp = push(slots, 0)
+        j = i + 2
+        i = scan(j, n)
+        error = mem[30001]
+        if error != 0:
+            return 0
+    if i != n:
+        return 0
+    p = mem[30000]
+    return p
+
+def push(x, unused):
+    p = mem[30000]
+    if p <= 32768:
+        mem[30001] = 1
+        return 0
+    p = p - 1
+    mem[p] = x
+    mem[30000] = p
+    return p
+
+# Index 30002 is a permanent zero immediate (local kind 1).
+def argument(i, unused):
+    if i == 30002:
+        tmp = push(7, 0)
+        tmp = push(8, 0)
+        tmp = push(8, 0)
+        return 0
+    kind = mem[i]
+    j = i + 1
+    value = mem[j]
+    if kind == 0:
+        local = value + 8
+        tmp = push(6, 0)
+        tmp = push(local, 0)
+    else:
+        lo = value & 4294967295
+        hi = value >> 32
+        lo = lo + 8
+        hi = hi + 8
+        tmp = push(7, 0)
+        tmp = push(lo, 0)
+        tmp = push(hi, 0)
+    return 0
+
+def action(op, i):
+    # i addresses the destination and two operand pointers in scratch.
+    f = mem[30006]
+    d = mem[i]
+    b = mem[30005]
+    a = mem[30004]
+    field = f + 8
+    tmp = push(3, 0)
+    tmp = push(field, 0)
+    tmp = argument(b, 0)
+    tmp = argument(a, 0)
+    field = d + 8
+    tmp = push(field, 0)
+    field = op + 8
+    tmp = push(field, 0)
+    return 0
+
+def scan(i, n):
+    while i < n:
+        tag = mem[i]
+        if tag == 0:
+            tmp = push(0, 0)
+            end = i + 1
+            return end
+        if tag == 7:
+            tmp = push(2, 0)
+            end = i + 3
+            return end
+        mem[30003] = 1
+        mem[30005] = 30002
+        mem[30006] = 0
+        if tag == 6:
+            a = i + 1
+            mem[30004] = a
+            tmp = action(11, 30003)
+            i = i + 3
+        else:
+            if tag == 1:
+                j = i + 1
+                d = mem[j]
+                mem[30003] = d
+                a = i + 2
+                mem[30004] = a
+                tmp = action(0, 30003)
+                i = i + 4
+            else:
+                if tag == 5:
+                    j = i + 1
+                    d = mem[j]
+                    mem[30003] = d
+                    j = i + 2
+                    f = mem[j]
+                    mem[30006] = f
+                    a = i + 3
+                    b = i + 5
+                    mem[30004] = a
+                    mem[30005] = b
+                    tmp = action(10, 30003)
+                    i = i + 7
+                else:
+                    if tag == 9:
+                        # block, loop, comparison, cond, body, exit and three skips
+                        j = i + 4
+                        op = mem[j]
+                        field = op - 12
+                        b = i + 7
+                        a = i + 5
+                        tmp = push(4, 0)
+                        tmp = argument(b, 0)
+                        tmp = argument(a, 0)
+                        tmp = push(field, 0)
+                        j = i + 12
+                        end = scan(j, n)
+                        i = end + 5
+                    else:
+                        if tag != 2:
+                            mem[30001] = 1
+                            return n
+                        i = compute(i, n)
+    mem[30001] = 1
+    return n
+
+def compute(i, n):
+    j = i + 1
+    d = mem[j]
+    j = i + 2
+    op = mem[j]
+    a = i + 3
+    b = i + 5
+    k = i + 7
+    tag = mem[k]
+    mem[30004] = a
+    if d == 4:
+        j = i + 6
+        mask = mem[j]
+        if mask == 65535:
+            mem[30006] = 1
+        j = k + 1
+        if tag == 3:
+            dest = mem[j]
+            mem[30003] = dest
+            tmp = action(8, 30003)
+            end = k + 2
+            return end
+        mem[30005] = j
+        tmp = action(9, 30003)
+        end = k + 3
+        return end
+    if tag == 8:
+        # A guarded remainder has a raw rem as the first false instruction.
+        j = k + 3
+        first = mem[j]
+        if first == 1:
+            t = j + 4
+            stop = mem[t]
+            t = j + 5
+            alt = mem[t]
+            t = j + 7
+            opcode = mem[t]
+            if stop == 0:
+                if alt == 2:
+                    if opcode == 24:
+                        t = j + 6
+                        dest = mem[t]
+                        mem[30003] = dest
+                        x = j + 8
+                        y = j + 10
+                        mem[30004] = x
+                        mem[30005] = y
+                        tmp = action(4, 30003)
+                        end = j + 13
+                        return end
+        field = op - 12
+        tmp = push(1, 0)
+        tmp = argument(b, 0)
+        tmp = argument(a, 0)
+        tmp = push(field, 0)
+        after = scan(j, n)
+        end = scan(after, n)
+        return end
+    if d != 3:
+        mem[30003] = d
+    mem[30005] = b
+    code = op - 20
+    tmp = action(code, 30003)
+    return k

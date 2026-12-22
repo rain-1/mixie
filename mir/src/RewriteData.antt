@@ -1,0 +1,58 @@
+-- Keep arithmetic nodes visible to the dynamic fold. All leaves retain
+-- their transfer representation, including opaque numbers and references.
+use Mixer.TransferData as D
+from Mixer.Stage use Tree, arg, later, label, pair
+from Mixer.Summary use Expr, pos, neg, ask, item, head, empty, present, bin, flag, lit, mux, read, slot
+from Mixer.SearchEqual use bit, cell
+from Prim.Native.Nat use zero, suc
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub expr : Expr → Tree
+expr (bin k a b) = later (label (suc (suc (suc (D.op k))))) (expr a) (expr b)
+expr (mux t y n) = later (label 2) (expr t) (cell (expr y) (expr n))
+expr e = D.expr e
+
+abbrev pub decode : Tree → Expr
+decode (later (label (suc (suc (suc k)))) a b) = bin (D.operator k) (decode a) (decode b)
+decode (later (label (suc (suc zero))) t (later pair y n)) = mux (decode t) (decode y) (decode n)
+decode t = D.decode t
+
+pub inverse : (e : Expr) → decode (expr e) ≡ e
+inverse (bin k a b) = λ i. bin (D.op-ok k i) (inverse a i) (inverse b i)
+inverse (mux t y n) = λ i. mux (inverse t i) (inverse y i) (inverse n i)
+inverse (lit (flag true)) = refl
+inverse (lit (flag false)) = refl
+inverse (lit (pos _)) = refl
+inverse (lit (neg _)) = refl
+inverse (read (slot i)) = D.expr-ok (read (slot i))
+inverse (read item) = refl
+inverse (read (head _)) = refl
+inverse (read (empty _)) = refl
+inverse (read (present _)) = refl
+inverse (read (ask _ _)) = refl
+
+abbrev pub rows : List Expr → Tree
+rows [] = arg
+rows (e ∷ es) = cell (expr e) (rows es)
+
+abbrev pub recover : Tree → List Expr
+recover (later pair a b) = decode a ∷ recover b
+recover _ = []
+
+pub roundtrip : (es : List Expr) → recover (rows es) ≡ es
+roundtrip [] = refl
+roundtrip (e ∷ es) = λ i. inverse e i ∷ roundtrip es i
+
+abbrev pub output : List Expr → Bool → Tree
+output es b = cell (rows es) (bit b)
+
+abbrev pub result : Tree → List Expr × Bool
+result (later pair es arg) = (recover es, false)
+result (later pair es _) = (recover es, true)
+result _ = ([], false)
+
+pub complete : (es : List Expr) (b : Bool) → result (output es b) ≡ (es, b)
+complete es true = λ i. (roundtrip es i, true)
+complete es false = λ i. (roundtrip es i, false)

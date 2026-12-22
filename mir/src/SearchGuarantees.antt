@@ -1,0 +1,56 @@
+-- State minimality and exhaustion directly in terms of Phases.Stable.
+use Mixer.Search as S
+use Mixer.SearchSpec as Q
+use Mixer.SearchRead as R
+use Mixer.Phases as P
+from Mixer.Phases use Facts, Stable, next
+from Mixer.Summary use Plan
+from Mixer.StageReplay use bind
+from Prim.Native.Nat use ℕ, suc, zero, ◌<◌, ◌≤◌
+from RattleLanguage.Bytes use Bytes
+from native.List use length
+from std.Bool use true, false, false≢true
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use ap, refl, sym, subst, ◌∙◌, ◌≡◌
+
+equal : (f : Facts) → P.equal f f ≡ true
+equal [] = refl
+equal (none ∷ f) = equal f
+equal (some true ∷ f) = equal f
+equal (some false ∷ f) = equal f
+
+different : (p : Plan) (f : Facts) → P.equal (next p f) f ≡ false → Stable p 0 f → ⊥
+different p f h e = false≢true (sym h ∙ ap (λ g. P.equal g f) e ∙ equal f)
+
+earlier : (p : Plan) (f : Facts) (d : ℕ) (g : Facts) → Q.First p f d g
+    → (j : ℕ) → j < d → Stable p j f → ⊥
+earlier _ _ zero _ _ _ h = absurd omega
+earlier p f (suc d) g h zero _ = different p f h.0
+earlier p f (suc d) g h (suc j) lt = earlier p (next p f) d g h.1 j omega
+
+absent : (p : Plan) (f : Facts) (k : ℕ) → Q.Miss p k f
+    → (j : ℕ) → j ≤ k → Stable p j f → ⊥
+absent p f zero h zero _ = different p f h
+absent p f zero h (suc j) le = absurd omega
+absent p f (suc k) h zero _ = different p f h.0
+absent p f (suc k) h (suc j) le = absent p (next p f) k h.1 j omega
+
+pub minimal : (p : Plan) (f : Facts) (k d : ℕ) (g : Facts) → S.find p f k ≡ some (d, g)
+    → (d ≤ k) × (Stable p d f × ((j : ℕ) → j < d → Stable p j f → ⊥))
+minimal p f k d g h =
+    let c = subst (Q.Certificate p k f) h (S.certified p f k) in
+    (c.0, (Q.stable p f d g c.1, earlier p f d g c.1))
+
+pub exhausted : (p : Plan) (f : Facts) (k : ℕ) → S.find p f k ≡ none
+    → (j : ℕ) → j ≤ k → Stable p j f → ⊥
+exhausted p f k h = absent p f k (subst (Q.Certificate p k f) h (S.certified p f k))
+
+-- Keep read errors distinct from optimizer fallback.
+abbrev pub decision : Plan → ℕ → Bytes → ℕ → Option (Option ℕ)
+decision p k bs h = bind (R.read (length p.updates) k bs h) λ r. some (Q.accept p r)
+
+pub agrees : (p : Plan) (k : ℕ) (bs : Bytes) (h : ℕ)
+    → R.read (length p.updates) k bs h ≡ some (Q.seek p k (P.start p))
+    → decision p k bs h ≡ some (P.analyze p k)
+agrees p k bs h e = rw e (ap some (Q.agrees p k (P.start p)))

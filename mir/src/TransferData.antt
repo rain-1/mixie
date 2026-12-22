@@ -1,0 +1,144 @@
+-- The static input is the update list. The dynamic input is the entire
+-- old vector. Both use pair spines terminated by arg. A Boolean is a
+-- selector key on arg. Unknown is not a key, so select yields arg.
+from Mixer.Stage use Tree, arg, branch, form, here, label, later, pair, quote, symbol
+from Mixer.Phases use Facts
+from Mixer.Summary use
+    Bin, Expr, ask, below, bin, empty, equal, flag, head, item, larger, lit, minus,
+    mux, neg, plus, pos, present, read, slot, smaller, times
+from Prim.Native.Nat use zero, suc, ℕ
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use ap, refl, ◌≡◌
+
+abbrev pub fact : Option Bool → Tree
+fact none = arg
+fact (some true) = branch (form 0) arg arg
+fact (some false) = branch (form 1) arg arg
+
+abbrev pub vector : Facts → Tree
+vector [] = arg
+vector (b ∷ f) = later pair (fact b) (vector f)
+
+abbrev unflag : Tree → Option Bool
+unflag (branch (form zero) _ _) = some true
+unflag (branch (form (suc zero)) _ _) = some false
+unflag _ = none
+
+-- Decoders are left inverses on images. No malformed input is assumed
+-- to be a valid encoding in the packed execution theorems.
+abbrev pub unpack : Tree → Facts
+unpack (later pair b f) = unflag b ∷ unpack f
+unpack _ = []
+
+flag-ok : (b : Option Bool) → unflag (fact b) ≡ b
+flag-ok none = refl
+flag-ok (some true) = refl
+flag-ok (some false) = refl
+
+pub vector-ok : (f : Facts) → unpack (vector f) ≡ f
+vector-ok [] = refl
+vector-ok (b ∷ f) = λ i. flag-ok b i ∷ vector-ok f i
+
+-- A slot is head(tail^i(old)). The unary path is static code.
+abbrev pub index : ℕ → Tree
+index zero = here
+index (suc i) = later (label 1) (index i) arg
+
+abbrev offset : Tree → ℕ
+offset (later (label (suc zero)) t _) = suc (offset t)
+offset _ = 0
+
+index-ok : (i : ℕ) → offset (index i) ≡ i
+index-ok zero = refl
+index-ok (suc i) = ap suc (index-ok i)
+
+abbrev pub op : Bin → ℕ
+op plus = 0
+op minus = 1
+op times = 2
+op smaller = 3
+op larger = 4
+op below = 5
+op equal = 6
+
+abbrev pub operator : ℕ → Bin
+operator zero = plus
+operator (suc zero) = minus
+operator (suc (suc zero)) = times
+operator (suc (suc (suc zero))) = smaller
+operator (suc (suc (suc (suc zero)))) = larger
+operator (suc (suc (suc (suc (suc zero))))) = below
+operator _ = equal
+
+pub op-ok : (k : Bin) → operator (op k) ≡ k
+op-ok plus = refl
+op-ok minus = refl
+op-ok times = refl
+op-ok smaller = refl
+op-ok larger = refl
+op-ok below = refl
+op-ok equal = refl
+
+-- Quotes preserve all opaque syntax for readback, including the
+-- operands of arithmetic. The transfer never evaluates that payload.
+abbrev meta : ℕ → ℕ → ℕ → Tree
+meta k i j = quote (branch (symbol k) (later (label i) arg arg) (later (label j) arg arg))
+
+abbrev pub expr : Expr → Tree
+expr (lit (flag b)) = fact (some b)
+expr (lit (pos i)) = meta 0 i 0
+expr (lit (neg i)) = meta 1 i 0
+expr (read (ask i j)) = meta 2 i j
+expr (read (head i)) = meta 3 i 0
+expr (read (empty i)) = meta 4 i 0
+expr (read (present i)) = meta 5 i 0
+expr (read item) = meta 6 0 0
+expr (read (slot i)) = later (label 0) (index i) arg
+expr (bin k a b) = quote (branch (form (op k)) (expr a) (expr b))
+expr (mux t y n) = later (label 2) (expr t) (later pair (expr y) (expr n))
+
+abbrev payload : ℕ → ℕ → ℕ → Expr
+payload zero i _ = lit (pos i)
+payload (suc zero) i _ = lit (neg i)
+payload (suc (suc zero)) i j = read (ask i j)
+payload (suc (suc (suc zero))) i _ = read (head i)
+payload (suc (suc (suc (suc zero)))) i _ = read (empty i)
+payload (suc (suc (suc (suc (suc zero))))) i _ = read (present i)
+payload _ _ _ = read item
+
+abbrev pub decode : Tree → Expr
+decode (branch (form zero) _ _) = lit (flag true)
+decode (branch (form (suc zero)) _ _) = lit (flag false)
+decode (later (label zero) t _) = read (slot (offset t))
+decode (later (label (suc (suc zero))) t (later pair y n)) = mux (decode t) (decode y) (decode n)
+decode (quote (branch (form k) a b)) = bin (operator k) (decode a) (decode b)
+decode (quote (branch (symbol k) (later (label i) _ _) (later (label j) _ _))) = payload k i j
+decode _ = read item
+
+pub expr-ok : (e : Expr) → decode (expr e) ≡ e
+expr-ok (lit (flag true)) = refl
+expr-ok (lit (flag false)) = refl
+expr-ok (lit (pos _)) = refl
+expr-ok (lit (neg _)) = refl
+expr-ok (read (ask _ _)) = refl
+expr-ok (read (head _)) = refl
+expr-ok (read (empty _)) = refl
+expr-ok (read (present _)) = refl
+expr-ok (read item) = refl
+expr-ok (read (slot i)) = ap (λ j. read (slot j)) (index-ok i)
+expr-ok (bin k a b) = λ i. bin (op-ok k i) (expr-ok a i) (expr-ok b i)
+expr-ok (mux t y n) = λ i. mux (expr-ok t i) (expr-ok y i) (expr-ok n i)
+
+abbrev pub updates : List Expr → Tree
+updates [] = arg
+updates (e ∷ es) = later pair (expr e) (updates es)
+
+abbrev pub recover : Tree → List Expr
+recover (later pair e es) = decode e ∷ recover es
+recover _ = []
+
+pub updates-ok : (es : List Expr) → recover (updates es) ≡ es
+updates-ok [] = refl
+updates-ok (e ∷ es) = λ i. expr-ok e i ∷ updates-ok es i

@@ -1,0 +1,73 @@
+-- Pointwise specification of the live/live merge loop. A failed
+-- comparison can only invalidate a fact. Payloads are never rewritten.
+from Mixer.FrameArena use Arena, Apart, Outside, get, put, here, other
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, true, false
+from std.Logic use ◌⊎◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Loss : ℕ → ℕ → ℕ → ℕ → Type 0
+Loss f g x y = (f ≡ 1) × ((g ≡ 0) ⊎ ¬ (x ≡ y))
+
+abbrev pub lose : Arena → ℕ → ℕ → ℕ → Type 0
+lose m d s i = Loss (get m (d + i)) (get m (s + i)) (get m (d + i + 64)) (get m (s + i + 64))
+
+abbrev pub invalidate : Arena → ℕ → ℕ → Arena
+invalidate m d i = put m (d + i) 0 omega
+
+abbrev pub Stable : Arena → ℕ → ℕ → ℕ → Type 0
+Stable m d s i = (j : ℕ) → i ≤ j → j < 64 → ¬ lose m d s j
+
+pub record Scanned (d s : ℕ) (m : Arena) (i c : ℕ) (z : Arena) (v : ℕ) : Type 0 where
+  pub bit : v ≤ 1
+  pub outside : Outside m z (d + i) (d + 64)
+  pub lost : (j : ℕ) → i ≤ j → j < 64 → lose m d s j → get z (d + j) ≡ 0
+  pub kept : (j : ℕ) → i ≤ j → j < 64 → ¬ lose m d s j → get z (d + j) ≡ get m (d + j)
+  pub stable : v ≡ 0 → (c ≡ 0) × Stable m d s i
+  pub unchanged : c ≡ 0 → Stable m d s i → v ≡ 0
+
+mod _ (d s : ℕ) (m : Arena) (i c : ℕ) where
+  pub done : i ≡ 64 → c ≤ 1 → Scanned d s m i c m c
+  done e b = record { bit = b; outside = λ j _. refl; lost = λ j a h _. absurd omega;
+      kept = λ j a h _. refl; stable = λ v. (v, λ j a h. absurd omega); unchanged = λ v _. v }
+
+  pub keep : i < 64 → ¬ lose m d s i → (z : Arena) (v : ℕ) →
+      Scanned d s m (i + 1) c z v → Scanned d s m i c z v
+  keep hi safe z v h = record { bit = h.bit; outside = λ j away. h.outside j (λ a b. away omega b);
+      lost = λ j a b p. h.lost j (later j a p) b p; kept = kept;
+      stable = λ e. ((h.stable e).0, λ j a b p. (h.stable e).1 j (later j a p) b p);
+      unchanged = λ e ok. h.unchanged e (λ j a b. ok j omega b) }
+    where
+      later : (j : ℕ) → i ≤ j → lose m d s j → i + 1 ≤ j
+      later j a p = let ne : ¬ (i ≡ j) = λ e. safe (rw e p) in omega
+      kept : (j : ℕ) → i ≤ j → j < 64 → ¬ lose m d s j → get z (d + j) ≡ get m (d + j)
+      kept j a b p = check (eqb i j) refl
+        where
+          check : (t : Bool) → eqb i j ≡ t → get z (d + j) ≡ get m (d + j)
+          check true e = h.outside (d + j) (λ u w. absurd grind_qf)
+          check false e = h.kept j grind_qf b p
+
+  pub drop : Apart d s → i < 64 → lose m d s i → (z : Arena) (v : ℕ) →
+      Scanned d s (invalidate m d i) (i + 1) 1 z v → Scanned d s m i c z v
+  drop sep hi bad z v h = record { bit = h.bit; outside = outside; lost = lost; kept = kept;
+      stable = λ e. absurd (let ne = (h.stable e).0 in omega);
+      unchanged = λ e ok. absurd (ok i omega hi bad) }
+    where
+      outside : Outside m z (d + i) (d + 64)
+      outside j away = h.outside j (λ a b. away omega b) ∙ other m (d + i) 0 omega j (λ e. away omega omega)
+      same : (j : ℕ) → i + 1 ≤ j → j < 64 → lose (invalidate m d i) d s j ≡ lose m d s j
+      same j a b = rw (other m (d + i) 0 omega (d + j) (λ e. absurd omega),
+          other m (d + i) 0 omega (s + j) (sep i j omega omega),
+          other m (d + i) 0 omega (d + j + 64) (λ e. absurd omega),
+          other m (d + i) 0 omega (s + j + 64) (λ e. sep i (j + 64) omega omega omega)) refl
+      lost : (j : ℕ) → i ≤ j → j < 64 → lose m d s j → get z (d + j) ≡ 0
+      lost j a b p = check (eqb i j) refl
+        where
+          check : (t : Bool) → eqb i j ≡ t → get z (d + j) ≡ 0
+          check true e = rw (sym ((eqb-eq-true_iff i j).0 e))
+              (h.outside (d + i) (λ u w. absurd omega) ∙ here m (d + i) 0 omega)
+          check false e = h.lost j grind_qf b (rw (same j grind_qf b) p)
+      kept : (j : ℕ) → i ≤ j → j < 64 → ¬ lose m d s j → get z (d + j) ≡ get m (d + j)
+      kept j a b p = let ne : ¬ (j ≡ i) = λ e. p (rw e bad) in
+          h.kept j omega b (rw (same j omega b) p) ∙ other m (d + i) 0 omega (d + j) (λ e. absurd omega)

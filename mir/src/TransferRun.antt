@@ -1,0 +1,110 @@
+-- Bootstrap once. Compile two separate programs from the same compiler
+-- arena. Within a program, thread every returned handle and block.
+use Mixer.Stage as S
+use Mixer.Transfer as T
+use Mixer.TransferExamples as E
+use Mixer.TransferPack as K
+use Mixer.StageWitness as W
+use Mixer.StageRep as R
+from Mixer.Phases use start
+from Mixer.TransferData use vector
+from Mixer.TransferRead use read
+from Mixer.Phases use Facts
+from Mixer.StageMachine use Table
+from Mixer.StageReplay use bind, succeeds, extract
+from Mixer.StageRun use Arena, Call, clear, execute, initial
+from Mixer.Summary use Plan
+from Prim.Native.Nat use ℕ
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, some, none
+from std.Path use refl, sym, ◌≡◌
+
+pub record Input (p q : Plan) : Type 0 where
+  pub image : K.Image
+  pub mode : image.mem.ram 1 ≡ 23
+  pub mixie : R.Rep image.mem 23 S.M
+  pub lang : ℕ
+  pub a : ℕ
+  pub f : ℕ
+  pub b : ℕ
+  pub g : ℕ
+  pub program : R.Rep image.mem lang T.T
+  pub left : R.Rep image.mem a (T.source p)
+  pub first : R.Rep image.mem f (vector (start p))
+  pub right : R.Rep image.mem b (T.source q)
+  pub second : R.Rep image.mem g (vector (start q))
+
+abbrev pub pack : (p q : Plan) → Option (Input p q)
+pack p q =
+    bind (K.encode K.start T.T) λ t.
+    bind (K.encode t.next (T.source p)) λ a.
+    bind (K.encode a.next (vector (start p))) λ f.
+    bind (K.encode f.next (T.source q)) λ b.
+    bind (K.encode b.next (vector (start q))) λ g.
+      let bg = K.extend b g in
+      let fg = K.extend f bg in
+      let ag = K.extend a fg in
+      let all = K.extend t ag in
+      some (record {
+        image = g.next; mode = sym (all.keep.slots 1 omega omega);
+        mixie = all.keep.old _ _ W.loaded;
+        lang = t.root; a = a.root; f = f.root; b = b.root; g = g.root;
+        program = ag.keep.old _ _ t.tree; left = fg.keep.old _ _ a.tree;
+        first = bg.keep.old _ _ f.tree; right = g.keep.old _ _ b.tree; second = g.tree })
+
+abbrev pub loaded : Input E.swap E.strides
+loaded = extract (pack E.swap E.strides) refl
+
+abbrev pub arena : Arena
+arena = initial loaded.image.mem loaded.image.words loaded.image.room
+
+pub record Trial (t : Table) (m : Arena) (c a f : ℕ) : Type 0 where
+  pub program : Call t m c a
+  pub first : Call t program.next program.root f
+  pub second : Call t first.next program.root first.root
+  pub third : Call t second.next program.root second.root
+
+abbrev trial : (t : Table) (m : Arena) (c a f : ℕ) → Option (Trial t m c a f)
+trial t m c a f =
+    bind (execute t m c a) λ e.
+    bind (execute t e.next e.root f) λ x.
+    bind (execute t x.next e.root x.root) λ y.
+    bind (execute t y.next e.root y.root) λ z.
+      some (record { program = e; first = x; second = y; third = z })
+
+pub record Chain (t : Table) : Type 0 where
+  pub generator : Call t arena 23 23
+  pub compiler : Call t (clear generator.next) generator.root loaded.lang
+  pub swap : Trial t compiler.next compiler.root loaded.a loaded.f
+  pub strides : Trial t compiler.next compiler.root loaded.b loaded.g
+
+abbrev attempt : (t : Table) → Option (Chain t)
+attempt t =
+    bind (execute t arena 23 23) λ g.
+    bind (execute t (clear g.next) g.root loaded.lang) λ c.
+    bind (trial t c.next c.root loaded.a loaded.f) λ a.
+    bind (trial t c.next c.root loaded.b loaded.g) λ b.
+      some (record { generator = g; compiler = c; swap = a; strides = b })
+
+abbrev pub Completed : Table → Type 0
+Completed t = succeeds (attempt t) ≡ true
+
+abbrev pub result : (t : Table) → Completed t → Chain t
+result t = extract (attempt t)
+
+-- Print values from the actual byte blocks, after both kernels check.
+abbrev digits : Facts → List ℕ
+digits [] = []
+digits (none ∷ f) = 2 ∷ digits f
+digits (some true ∷ f) = 1 ∷ digits f
+digits (some false ∷ f) = 0 ∷ digits f
+
+abbrev show : {t : Table} {m : Arena} {p x : ℕ} → ℕ → Call t m p x → List ℕ
+show n r = r.root ∷ (elim (read n r.next.bytes r.root) [ some f ↦ digits f | none ↦ [] ])
+
+abbrev pub report : (t : Table) → Chain t → List ℕ
+report t r = [ arena.mem.ram 0, r.generator.root, r.compiler.root, r.swap.program.root ]
+    ++ show 2 r.swap.first ++ show 2 r.swap.second ++ show 2 r.swap.third
+    ++ [ r.strides.program.root ] ++ show 5 r.strides.first ++ show 5 r.strides.second
+    ++ show 5 r.strides.third ++ [ r.strides.third.next.mem.ram 0 ]

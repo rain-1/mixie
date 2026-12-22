@@ -1,0 +1,226 @@
+RATTLE := $(abspath ../../rattle)
+ANTT_HOME := $(RATTLE)/antt
+export PATH := $(ANTT_HOME)/target/release:$(PATH)
+
+.PHONY: tools check verify test demo
+
+tools:
+	cd "$(ANTT_HOME)" && CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_OPT_LEVEL=1 cargo build --locked -j 4 --release -p antt -p antt-core
+
+check:
+	antt check --no-cache src
+
+verify:
+	python3 -B verify.py
+
+test:
+	python3 -B test.py
+	python3 -B test_recursive.py
+	python3 -B test_arena.py
+	python3 -B test_dependent.py
+	python3 -B test_packed.py
+	python3 -B test_runtime.py
+	python3 -B test_globals.py
+	python3 -B test_vectors.py
+
+demo:
+	antt nf src/Demo.antt original
+	antt nf src/Demo.antt compiler-result
+	antt nf src/Demo.antt final-body
+	antt nf src/Demo.antt answer
+	antt nf src/Examples.antt invert
+	antt nf src/Examples.antt reject
+	antt nf src/Interpreter.antt exclusive-or
+
+.PHONY: recursive
+recursive:
+	antt nf src/Recursive.antt residual
+	antt nf src/Recursive.antt source
+	antt nf src/Recursive.antt optimized
+	antt nf src/Recursive.antt denied
+	antt nf src/Recursive.antt bad-pointer
+
+.PHONY: arena
+arena:
+	antt nf src/Labels.antt example
+	antt nf src/Scope.antt outer
+	antt nf src/Scope.antt inner
+	antt nf src/ProjectScope.antt first-binder
+	antt nf src/ProjectScope.antt second-binder
+
+.PHONY: dependent
+dependent:
+	antt nf src/Open.antt accepted
+	antt nf src/Indexed.antt on-x
+	antt nf src/Indexed.antt on-y
+	python3 -B test_dependent.py
+
+.PHONY: packed
+packed:
+	antt nf src/PackedTests.antt reduced
+	antt nf src/ProjectPacked.antt use-x
+	antt nf src/ProjectPacked.antt use-y
+	python3 -B test_packed.py
+
+.PHONY: runtime
+runtime:
+	antt nf src/RuntimeTests.antt two
+	antt nf src/RuntimeTests.antt three
+	antt nf src/ProjectRuntime.antt is-nat
+	antt nf src/ProjectRuntime.antt is-bit
+	python3 -B test_runtime.py
+
+.PHONY: globals
+globals:
+	antt nf src/Declarations.antt nat-type
+	antt nf src/Declarations.antt bit-type
+	antt nf src/ProjectMethods.antt nat-bit
+	antt nf src/ProjectMethods.antt bit-nat
+	python3 -B test_globals.py
+
+.PHONY: vectors
+vectors:
+	antt nf src/VectorTests.antt open-tail
+	antt nf src/ProjectVectors.antt bit-xs
+	antt nf src/ProjectVectors.antt nat-ys
+	python3 -B test_vectors.py
+
+.PHONY: direct direct-probe
+direct:
+	python3 -B test_direct.py
+
+direct-probe:
+	python3 -B test_direct.py --probe
+
+.PHONY: words words-bench checker-bench mvp
+SOURCE ?= mvp/examples/factorial.word
+
+words:
+	python3 -B mvp/compile.py "$(SOURCE)"
+
+words-bench:
+	python3 -B mvp/bench.py
+
+checker-bench: direct
+	python3 -B mvp/checker.py
+
+mvp: tools
+	$(MAKE) checker-bench
+	$(MAKE) words-bench
+
+.PHONY: dp
+dp: export CHALLENGE := $(CHALLENGE)
+dp:
+	$(MAKE) -C .. dp-export
+	python3 -B dp/bench.py
+
+.PHONY: dp-custom dp-test
+dp-custom:
+	python3 -B dp/bench.py --custom
+
+dp-test: CHALLENGE :=
+dp-test: dp
+	python3 -B dp/audit.py
+
+.PHONY: stage-test words-saved
+stage-test:
+	python3 -B mvp/stage.py
+
+words-saved:
+	python3 -B mvp/compile.py "$(SOURCE)" --compiler ../out/stage/compiler.tree
+
+.PHONY: bootstrap-test
+bootstrap-test:
+	python3 -B mvp/bootstrap.py
+
+.PHONY: bootstrap
+bootstrap:
+	python3 -B mvp/bootstrap.py --source "$(SOURCE)"
+
+.PHONY: refine-test
+refine-test:
+	python3 -B mvp/bootstrap.py --replay
+
+.PHONY: projections-test
+projections-test:
+	python3 -B mvp/projections.py
+
+.PHONY: recurrence recurrence-test
+recurrence: SOURCE := dp/examples/stock-cooldown.rec
+recurrence:
+	python3 -B dp/recurrence.py "$(SOURCE)"
+
+recurrence-test:
+	$(MAKE) -C .. dp-export
+	python3 -B dp/test_recurrence.py
+
+.PHONY: analysis-test
+analysis-test:
+	python3 -B mvp/analysis.py
+
+.PHONY: transfer-test
+transfer-test:
+	python3 -B mvp/transfer.py
+
+.PHONY: search-test
+search-test:
+	python3 -B mvp/search.py
+
+.PHONY: rewrite-test
+rewrite-test:
+	python3 -B mvp/rewrite.py
+
+.PHONY: unified-test
+unified-test:
+	python3 -B mvp/unified.py
+
+.PHONY: native-test
+native-test:
+	python3 -B native/build.py
+
+.PHONY: native-verify
+native-verify: native-test
+	python3 -B native/recheck.py
+
+.PHONY: packed-native-test packed-native-verify
+packed-native-test:
+	python3 -B native/build.py --packed
+
+packed-native-verify: packed-native-test
+	python3 -B native/recheck.py --packed
+
+.PHONY: reflect-test
+reflect-test:
+	python3 -B mvp/reflect.py
+
+.PHONY: abstract-test
+abstract-test:
+	python3 -B mvp/abstract.py
+
+.PHONY: abstract
+abstract: SOURCE := mvp/abstract/join.word
+abstract: BUDGET ?= 3
+abstract:
+	python3 -B mvp/abstract.py --source "$(SOURCE)" --budget "$(BUDGET)"
+
+.PHONY: mir-front
+mir-front: SOURCE := mvp/abstract/join.mir
+mir-front: BUDGET ?= 3
+mir-front:
+	python3 -B mvp/abstract.py --mir "$(SOURCE)" --budget "$(BUDGET)"
+
+.PHONY: stack-test specialize analyzer-native-test analyzer-native-verify
+stack-test:
+	python3 -B mvp/stack.py
+
+specialize: SOURCE := mvp/abstract/relocated.mir
+specialize: BUDGET ?= 3
+specialize:
+	python3 -B mvp/stack.py --source "$(SOURCE)" --budget "$(BUDGET)"
+
+analyzer-native-test: stack-test
+	@test -d "$(RATTLE)/rattle/build/mounts" || bash "$(RATTLE)/rattle/bootstrap/mounts/generate.sh"
+	python3 -B native/analyzer.py
+
+analyzer-native-verify: analyzer-native-test
+	python3 -B native/recheck.py --analyzer

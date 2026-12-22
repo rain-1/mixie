@@ -1,0 +1,91 @@
+-- Static loading has no thread-local blocks to free on return.
+from Build.Safety use Clean
+from Prim.Native.Nat use ℕ, zero, suc, ◌%◌
+from RattleDenotation.Context use Context, type_layout
+from RattleDenotation.Program use Program
+from RattleLanguage.Bytes use Bytes, end_of, overwrite, range
+from RattleLanguage.Layout use Layout
+from RattleLanguage.Options use all, bind
+from RattleLanguage.Syntax use Static
+from RattleLanguage.Types use instantiate
+from RattleLanguage.Value use Pointer, uninit
+from RattleMachine.Statics use Placement, add_static, add_statics, initial_memory, value_of_constant
+from RattleMemory.Memory use Block, Memory, allocate, is_clear_of, pointer_into, holds_static, new_block, static
+from RattleMemory.Result use Result, assume, done, impossible, undefined, required, require, ◌>>=◌
+from RattleLanguage.Target use Target, address_space
+from native.List use length
+from native.Bool use eqb, ltb
+from std.Bool use Bool, false, true, not, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, some
+from std.Path use refl, ◌≡◌
+
+extend : (m : Memory) (b : Block) (s : ℕ) → b.kind ≡ static s → Clean m → Clean (m ++ [ b ])
+extend [] b s h _ zero _ = rw h refl
+extend [] _ _ _ _ (suc _) _ = refl
+extend (_ ∷ _) _ _ _ clean zero j = clean 0 j
+extend (_ ∷ m) b s h clean (suc i) k = extend m b s h (λ j. clean (suc j)) i k
+
+-- Adding input statics also preserves facts about a preexisting arena.
+mod _ (P : Memory → Type 0) where
+  abbrev pub Keeps : Result Memory → Type 0
+  Keeps (done m) = P m
+  Keeps _ = Unit
+
+  pub then-keep : {A : Type 0} (x : Result A) (f : A → Result Memory)
+      → ((a : A) → Keeps (f a)) → Keeps (x >>= f)
+  then-keep (done a) _ h = h a
+  then-keep undefined _ _ = tt
+  then-keep impossible _ _ = tt
+
+mod _ (P : Memory → Type 0)
+    (grow : (m : Memory) (b : Block) (s : ℕ) → b.kind ≡ static s → P m → P (m ++ [ b ])) where
+  placed : (target : Target) (b : Block) (n : ℕ) (m : Memory) (s : ℕ)
+      → b.kind ≡ static s → P m → Keeps P (allocate target b n m >>= λ r. done r.1)
+  placed target b n m s e h =
+      cases (ltb 0 b.addresses.start && eqb (b.addresses.start % n) 0)
+        (ltb (end_of b.addresses) (address_space target)) (all (is_clear_of b.addresses) m)
+    where
+      cases : (x y z : Bool) → Keeps P ((assume x >>= λ _. assume y >>= λ _. assume z >>= λ _.
+          let out : Result (Pointer × Memory) = done (pointer_into (length m) b.addresses.start, m ++ [ b ]) in out) >>= λ r. done r.1)
+      cases true true true = grow m b s e h
+      cases true true false = tt
+      cases true false _ = tt
+      cases false _ _ = tt
+
+  mod _ (p : Program) (a : Placement p.declarations.target) where
+    mod _ (bytes : Static → Context → Layout → Option Bytes) where
+      abbrev block : Static → Layout → Bytes → Block
+      block s l bs =
+          let r = range (a.of_static s.id) l.size in
+          record (new_block (static s.id) r (overwrite r bs λ _. uninit)) { writable = s.writable }
+
+      add : (s : Static) (m : Memory) → P m → Keeps P (add_static p a bytes s m)
+      add s m h =
+          then-keep P (require (all (λ old. not (holds_static s.id old)) m)) _ λ _.
+          then-keep P (required (instantiate p.declarations (record { parameter_count = 0; terms = s.terms }) [])) _ λ e.
+          let c : Context = record { declarations = p.declarations; environment = e } in
+          then-keep P (required (type_layout c s.type)) _ λ l.
+          then-keep P (required (bytes s c l))
+            (λ bs. allocate p.declarations.target (block s l bs) l.align m >>= λ r. done r.1)
+            λ bs. placed p.declarations.target (block s l bs) l.align m s.id refl h
+
+      next : (ss : List Static) (r : Result Memory) → Keeps P r
+          → ((x : Memory) → P x → Keeps P (add_statics p a bytes ss x))
+          → Keeps P (r >>= add_statics p a bytes ss)
+      next _ (done x) g f = f x g
+      next _ impossible _ _ = tt
+      next _ undefined _ _ = tt
+
+      pub more : (ss : List Static) (m : Memory) → P m → Keeps P (add_statics p a bytes ss m)
+      more [] _ h = h
+      more (s ∷ ss) m h = next ss (add_static p a bytes s m) (add s m h) (more ss)
+
+abbrev pub Preserves : Result Memory → Type 0
+Preserves = Keeps Clean
+
+mod _ (p : Program) (a : Placement p.declarations.target) where
+  pub clean : Preserves (initial_memory p a)
+  clean = then-keep Clean (add_statics p a (λ _ _ _. some λ _. uninit) p.statics []) _
+      λ _. more Clean extend p a (λ s c l. bind (value_of_constant p a s.id c s.initial)
+          (l.encode (a.of_nans s.id))) p.statics [] (λ _ _. refl)

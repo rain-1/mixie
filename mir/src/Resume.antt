@@ -1,0 +1,151 @@
+-- Resume a real kernel closure without first substituting into its text.
+from Mixer.Arena use column
+from Mixer.Capture use capture, rank, slot
+from Mixer.Closure use
+    Env, Normal, Result, Term, V, bind, empty, eval, inspect, level, ok, push, vacant
+from Mixer.Effects use T
+from Mixer.Engine use link, request, run
+from Mixer.Execute use Run
+from Mixer.Lower use Nodes, join
+from Mixer.Normalize use functions, start-args, zeros
+from Mixer.Packed use Header, Image, child, guard, tag, view
+from Mixer.Place use Placed, Translation, emit, translate, verify
+from Mixer.Readback use AgreesAt, compare-at, read
+from Mixer.Registry use expect, loose, used
+from Mixer.Replay use Replay, replay
+from Prim.Native.Nat use max, suc, zero, ℕ, ◌+◌, ◌-◌
+from RattleDenotation.Program use enter
+from RattleLanguage.Syntax use Ty
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, bool
+from RattleMemory.Memory use Memory
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+pub record Frames : Type 0 where
+  pub code : Nodes
+  pub env : Env
+  pub fresh : ℕ
+  pub terms : List ℕ
+  pub saved : List ℕ
+  pub tails : List ℕ
+
+abbrev extend : Frames → ℕ → ℕ → ℕ → V → Frames
+extend f term e tail v = record (f) {
+  env = push v f.env;
+  terms = term ∷ f.terms;
+  saved = e ∷ f.saved;
+  tails = tail ∷ f.tails;
+}
+
+-- Frame 0 is nil. A vacant slot is never referenced by the term and
+-- carries a non-handle so accidentally forcing it cannot succeed.
+abbrev build : ℕ → Image → ℕ → Term → ℕ → ℕ → Result Frames
+build fuel m w t i zero =
+    ok (record { code = emit 0 t; env = empty; fresh = 0; terms = []; saved = []; tails = [] })
+build fuel m w t i (suc n) = bind (build fuel m w t (suc i) n) λ f.
+    let tail = cond (eqb n 0) 0 (i + 2) in
+    cond (used i t)
+      (bind (slot m w i) λ p. bind (child m w p.0) λ v.
+        cond (eqb (tag v) 2)
+          (bind (capture m w i) λ c. bind (guard (ltb c.level 18446744073709551615)) λ _.
+            ok (record (extend f 8192 c.level tail (level c.level)) {
+              fresh = max f.fresh (suc c.level);
+            }))
+          (bind (translate fuel m v) λ c. bind (guard (eqb (loose c.term) 0)) λ _.
+            let at = f.code.next in
+            let code = join f.code (emit at c.term) in
+            bind (guard (ltb code.next 8193)) λ _. bind (verify code at c.term) λ _.
+              bind (eval fuel empty c.term)
+                λ x. ok (record (extend f at 0 tail x) { code = code })))
+      (ok (extend f 8194 0 tail vacant))
+
+-- Check the split used by env::close and close_wide. Slot proofs
+-- below must still resolve every index that actually occurs.
+abbrev fits : ℕ → ℕ → ℕ → ℕ → Bool
+fits k a n count =
+    cond (ltb count 65) (eqb k 5 && eqb (rank 64 a) (rank count a) && eqb n (2 + rank count a))
+      (eqb k 6 && ((eqb a 0 && eqb n (2 + count)) || eqb a 1))
+
+-- Accept only closures with no pending universe substitution.
+abbrev text : Image → ℕ → Result ℕ
+text m w = bind (view m w) λ h. bind (guard (eqb h.0 5 || eqb h.0 6)) λ _.
+    bind (guard (ltb 1 h.2)) λ _.
+      bind (child m w 1) λ lv. bind (cond (eqb lv 0) (ok tt) (expect m lv 7 0 0)) λ _. child m w 0
+
+pub record Start (n : ℕ) (m : Image) (w : ℕ) : Type 0 where
+  pub root : ℕ
+  pub opened : text m w ≡ ok root
+  pub input : Translation m root
+  pub header : Header
+  pub layout : view m w ≡ ok header
+  pub shape : fits header.0 header.1 header.2 (loose input.term) ≡ true
+  pub frames : Frames
+  pub loaded : build n m w input.term 0 (loose input.term) ≡ ok frames
+  pub placed : Placed frames.code 0 input.term
+
+abbrev pub prepare : (n room : ℕ) (m : Image) (w : ℕ) → Result (Start n m w)
+prepare n room m w = inspect (text m w) λ root p. bind (translate n m root) λ t.
+    let count = loose t.term in
+    inspect (view m w) λ hd r. bind (guard (fits hd.0 hd.1 hd.2 count)) λ size.
+      bind (guard (ltb room 8193)) λ _. bind (guard (ltb count room)) λ _.
+        inspect (build n m w t.term 0 count) λ f q. bind (verify f.code 0 t.term) λ h. ok (record {
+          root = root;
+          opened = p;
+          input = t;
+          header = hd;
+          layout = r;
+          shape = size;
+          frames = f;
+          loaded = q;
+          placed = h;
+        })
+
+mod _ {n : ℕ} {m : Image} {w : ℕ} (s : Start n m w) where
+  abbrev args : List Value
+  args =
+      let count = loose s.input.term in
+      start-args (cond (eqb count 0) 0 1) (suc count) s.frames.fresh
+
+  abbrev tree : T Value
+  tree = enter (link functions) (request 0 args (scalar Ty.bool))
+
+  abbrev initial : ℕ → Memory
+  initial room =
+      let f = s.frames in
+      let padding = zeros (room - suc (loose s.input.term)) in
+      [ column 0 f.code.tags, column 1 f.code.left, column 2 f.code.right,
+        record (column 3 (zeros room)) { writable = true },
+        record (column 4 (0 ∷ (f.terms ++ padding))) { writable = true },
+        record (column 5 (0 ∷ (f.saved ++ padding))) { writable = true },
+        record (column 6 (0 ∷ (f.tails ++ padding))) { writable = true } ]
+
+pub record Resumed (n room : ℕ) (m : Image) (w : ℕ) : Type 1 where
+  pub state : Start n m w
+  pub final : Memory
+  pub executed : Replay (link functions) Value (initial state room) (tree state) (bool true) final
+  pub result : AgreesAt n state.frames.fresh state.frames.env state.input.term final
+
+mod _ (n room : ℕ) (m : Image) (w : ℕ) where
+  abbrev finish : (s : Start n m w)
+      → Run (link functions) (initial s room) (tree s)
+      → Option (Resumed n room m w)
+  finish s (some (bool true, u, h)) =
+      elim (compare-at n s.frames.fresh s.frames.env s.input.term u) [
+        | ok r ↦
+            some (record { state = s; final = u; executed = replay (link functions) h; result = r })
+        | _ ↦ none
+      ]
+  finish _ _ = none
+
+  abbrev pub resume : Option (Resumed n room m w)
+  resume = elim (prepare n room m w) [
+    | ok s ↦ finish s (run functions n 0 (args s) (scalar Ty.bool) (initial s room))
+    | _ ↦ none
+  ]
+
+  abbrev pub observe : Option Normal
+  observe = elim resume [ some c ↦ read c.final | none ↦ none ]

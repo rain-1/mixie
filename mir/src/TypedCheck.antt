@@ -1,0 +1,89 @@
+-- Executable checks at the serialization boundary. The transformation
+-- theorem is total even on malformed data. Require these checks as well
+-- before accepting a certificate from the compiler.
+from Mixer.Graph use Tag
+from Mixer.Typed use
+    Code, Directory, Function, Operand, Program, Slot, Target, Term, UnitTable, absent, computed,
+    copy, function, invoke, literal, malformed, mode, move, program, reads, resolve, switchInt,
+    target
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+
+abbrev pub protected : Slot → List ℕ → Bool
+protected _ [] = true
+protected s (j ∷ xs) = not (reads s j) && protected s xs
+
+abbrev boolean : Slot → List ℕ → Bool
+boolean none _ = true
+boolean (some _) [] = false
+boolean (some zero) (t ∷ _) = eqb t 0
+boolean (some (suc i)) (_ ∷ xs) = boolean (some i) xs
+
+abbrev same : List ℕ → List ℕ → Bool
+same [] [] = true
+same (x ∷ xs) (y ∷ ys) = eqb x y && same xs ys
+same _ _ = false
+
+abbrev ty : Operand → ℕ
+ty (literal _) = 0
+ty (copy _ t) = t
+ty (move _ t) = t
+ty (computed t) = t
+
+abbrev ok : Slot → Operand → Bool
+ok s x = cond (mode s x) (eqb (ty x) 0) true
+
+abbrev args : Slot → List Operand → List ℕ → Bool
+args _ [] [] = true
+args s (x ∷ xs) (t ∷ ts) = ok s x && eqb (ty x) t && args s xs ts
+args _ _ _ = false
+
+abbrev matches : Slot → List Operand → ℕ → Target → Bool
+matches _ _ _ absent = false
+matches s xs t (target _ _ _ u ts) = eqb t u && args s xs ts
+
+abbrev pub allowed : Directory → Slot → Term → Bool
+allowed _ _ malformed = false
+allowed ds s (invoke f xs t _ _) = matches s xs t (resolve ds 0 f)
+allowed _ s (switchInt (move j _) _ _) = not (reads s j)
+allowed _ s (switchInt x _ _) = ok s x
+allowed _ _ _ = true
+
+abbrev valid : Directory → Slot → Code → Bool
+valid _ _ [] = true
+valid ds s (x ∷ xs) = allowed ds s x.1 && valid ds s xs
+
+abbrev slot : Slot → Slot → Bool
+slot none none = true
+slot (some i) (some j) = eqb i j
+slot _ _ = false
+
+abbrev tag : Tag → Tag → Bool
+tag none none = true
+tag (some false) (some false) = true
+tag (some true) (some true) = true
+tag _ _ = false
+
+abbrev header : ℕ → Tag → Slot → ℕ → List ℕ → Target → Bool
+header _ _ _ _ _ absent = false
+header i v s t ts (target j w a u us) =
+    eqb i j && tag (elim a [ none ↦ none | some _ ↦ v ]) w && slot s a && eqb t u && same ts us
+
+abbrev pub check : Directory → ℕ → Tag → Function → Bool
+check ds i v (function f s t ts bad xs) =
+    header i v s t ts (resolve ds 0 f) && boolean s ts && protected s bad && valid ds s xs
+
+abbrev rows : Directory → Directory → ℕ → Tag → UnitTable → Bool
+rows _ [] _ _ [] = true
+rows ds (_ ∷ rest) i v (x ∷ xs) = check ds i v x && rows ds rest (suc i) v xs
+rows _ _ _ _ _ = false
+
+abbrev pub verify : Directory → Program → Bool
+verify ds (program p f t) =
+    rows ds ds 0 none p && rows ds ds 0 (some false) f && rows ds ds 0 (some true) t
+
+abbrev pub verifySource : Directory → UnitTable → Bool
+verifySource ds = rows ds ds 0 none

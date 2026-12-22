@@ -1,0 +1,105 @@
+use Mixer.Stage as S
+use Mixer.StageCode as C
+from Mixer.StageMachine use Calls, Mem, Post, store, wp
+from Mixer.StageRep use
+    Rep, atom, branch, classify, frame, index, later, lhs, live, quote, rhs,
+    slot, x, s, l, r, u, v
+from Mixer.StageStore use Base
+from Mixer.StageEval use Evaluate, Frame
+from Mixer.StageFold use Flow, Static, args, finish, then
+from Mixer.StageNumbers use diff
+from Prim.Native.Nat use ℕ, ◌<◌
+from std.Option use Option, some, none
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Mode : Mem → Option S.Tree → Type 0
+Mode m none = m.ram 1 ≡ 0
+Mode m (some a) = Rep m (m.ram 1) a
+
+abbrev pub phase : S.Tree → Option S.Tree → S.Step
+phase t none = S.execute t
+phase t (some a) = S.source t a
+
+abbrev pub meaning : S.Tree → Option S.Tree → S.Tree → S.Tree
+meaning t d = S.fold (phase t d) S.arg
+
+pub keep : {m n : Mem} (d : Option S.Tree) → Flow m n → Mode m d → Mode n d
+keep none g eq = sym g.mode ∙ eq
+keep {m} {n} (some a) g ar = subst (λ h. Rep n h a) g.mode (g.old (m.ram 1) a ar)
+
+abbrev pub Gives : Mem → S.Tree → Post → Type 0
+Gives m a k = (n : Mem) (i : ℕ) → Flow m n → Rep n i a → k n i
+
+abbrev pub Dynamic : Calls → Type 1
+Dynamic c = (m : Mem) (p h : ℕ) (t a : S.Tree) (d : Option S.Tree) (k : Post)
+    → Base m → Rep m p t → Rep m h a → Mode m d → Gives m (meaning t d a) k
+    → c 0 p h m k
+
+abbrev outer : Mem → ℕ → ℕ → ℕ → Mem
+outer m a b j = store (store (store m 2 a) 6 b) 7 j
+
+installed : (m : Mem) (a b j : ℕ) → Flow m (outer m a b j)
+installed m a b j = record { mode = refl; old = λ i t y.
+    frame (store (store m 2 a) 6 b) 7 j omega omega i t
+      (frame (store m 2 a) 6 b omega omega i t (frame m 2 a omega omega i t y)) }
+
+resume : (c : Calls) (ev : Evaluate c) (sc : Static c)
+    (m : Mem) (p a b j : ℕ) (t y z w : S.Tree) (d : Option S.Tree) (k : Post)
+    → Base m → Rep m p t → Rep m a y → Rep m b z → Rep m j w → Mode m d
+    → Gives m (phase t d y z w) k → wp c (C.tail p a b j) m k
+resume c ev sc m p a b j t y z w none k root prog ar br jr mode next _ _ _ =
+    let g = installed m a b j in
+    let en : Frame (outer m a b j) (args y z w) =
+        record { input = g.old _ _ ar; first = g.old _ _ br; second = g.old _ _ jr } in
+    rw (mode)
+      (finish c ev (outer m a b j) p 8 a a t S.arg y y (args y z w) k
+        (g.old _ _ root) (g.old _ _ prog) en (g.old _ _ root) en.input en.input
+        λ n h f _ answer. next n h (then g f) answer)
+resume c ev sc m p a b j t y z w (some st) k root prog ar br jr mode next _ _ _ =
+    let g = installed m a b j in
+    let en : Frame (outer m a b j) (args y z w) =
+        record { input = g.old _ _ ar; first = g.old _ _ br; second = g.old _ _ jr } in
+    rw (diff (m.ram 1) 0 (pos (m.ram 1) (live mode).0))
+      (sc (outer m a b j) p (m.ram 1) t st (args y z w) k
+        (g.old _ _ root) (g.old _ _ prog) (g.old _ _ mode) en
+        λ n h f _ answer. next n h (then g f) answer)
+  where
+    pos : (i : ℕ) → 7 < i → 0 < i
+    pos i h = omega
+
+mod _ (c : Calls) (ev : Evaluate c) (sc : Static c) (rec : Dynamic c)
+    (m : Mem) (p h : ℕ) (t : S.Tree) (d : Option S.Tree) (k : Post)
+    (root : Base m) (prog : Rep m p t) (mode : Mode m d) where
+  visit : (a b : ℕ) (y z w : S.Tree) → Rep m h y → Rep m a z → Rep m b w
+      → Gives m (phase t d y (meaning t d z) (meaning t d w)) k
+      → c 0 p a m (λ n j. c 0 p b n (λ o i. wp c (C.tail p h j i) o k))
+  visit a b y z w ar br jr next =
+      rec m p a t z d (λ n j. c 0 p b n (λ o i. wp c (C.tail p h j i) o k)) root prog br mode
+        λ n j g first.
+          rec n p b t w d (λ o i. wp c (C.tail p h j i) o k)
+            (g.old _ _ root) (g.old _ _ prog) (g.old _ _ jr) (keep d g mode)
+            λ o i f second.
+              let u1 = then g f in
+              resume c ev sc o p h j i t y (meaning t d z) (meaning t d w) d k
+                (u1.old _ _ root) (u1.old _ _ prog) (u1.old _ _ ar) (f.old _ _ first) second (keep d u1 mode)
+                λ end val g1 answer. next end val (then u1 g1) answer
+
+  leaf : (a : S.Tree) → Rep m h a → Gives m (phase t d a S.arg S.arg) k
+      → wp c (C.tail p h 8 8) m k
+  leaf a ar = resume c ev sc m p h 8 8 t a S.arg S.arg d k root prog ar root root mode
+
+  pub sound : (a : S.Tree) → Rep m h a → Gives m (meaning t d a) k → wp c (C.main p h) m k
+  sound _ (slot row x) next = rw (index row, classify (slot row x)) (leaf _ (slot row x) next)
+  sound _ (slot row s) next = rw (index row, classify (slot row s)) (leaf _ (slot row s) next)
+  sound _ (slot row l) next = rw (index row, classify (slot row l)) (leaf _ (slot row l) next)
+  sound _ (slot row r) next = rw (index row, classify (slot row r)) (leaf _ (slot row r) next)
+  sound _ (slot row u) next = rw (index row, classify (slot row u)) (leaf _ (slot row u) next)
+  sound _ (slot row v) next = rw (index row, classify (slot row v)) (leaf _ (slot row v) next)
+  sound _ (atom row q) next = rw (index row, classify (atom row q)) (leaf _ (atom row q) next)
+  sound _ (quote row q) next = rw (index row, classify (quote row q)) (leaf _ (quote row q) next)
+  sound _ (later row op a b) next =
+      rw (index row, classify (later row op a b), lhs row, rhs row)
+        (visit _ _ _ _ _ (later row op a b) a b next)
+  sound _ (branch row op a b) next =
+      rw (index row, classify (branch row op a b), lhs row, rhs row)
+        (visit _ _ _ _ _ (branch row op a b) a b next)

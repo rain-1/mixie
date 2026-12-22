@@ -1,0 +1,60 @@
+from Mixer.StageMachine use low, wide, link, pack, left, right, desc, tag
+from Mixer.StageCode use back
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌
+from native.Bool use eqb, leb
+from std.Bool use true, false
+from std.Path use ◌≡◌
+
+abbrev pub small : ℕ → Type 0
+small x = x < 65536
+
+abbrev pub fits : ℕ → Type 0
+fits d = d < 4294967296
+
+abbrev pub byte : ℕ → ℕ → ℕ
+byte n b = n * 256 + b
+
+pub mask : (a : ℕ) → small a → low a ≡ a
+mask a h = omega
+
+pub first : (a b : ℕ) → small a → small b → low (link a b) ≡ a
+first a b x y = omega
+
+pub last : (a b : ℕ) → small a → small b → link a b / 65536 ≡ b
+last a b x y = omega
+
+pub single : (a : ℕ) → small a → link a 0 ≡ a
+single a h = omega
+
+pub l : (d a b : ℕ) → fits d → small a → small b → left (pack d (link a b)) ≡ a
+l d a b t x y = omega
+
+pub r : (d a b : ℕ) → fits d → small a → small b → right (pack d (link a b)) ≡ b
+r d a b t x y = omega
+
+pub both : (d a b : ℕ) → fits d → small a → small b → pack d (link a b) / 4294967296 ≡ link a b
+both d a b t x y = omega
+
+pub header : (d a b : ℕ) → fits d → small a → small b → desc (pack d (link a b)) ≡ d
+header d a b t x y = omega
+
+pub nibble : (d a b : ℕ) → fits d → small a → small b → tag (pack d (link a b)) ≡ d % 16
+nibble d a b t x y = omega
+
+pub plus : (i : ℕ) → small i → wide (i + 1) ≡ i + 1
+plus i h = omega
+
+pub undo : (i : ℕ) → small i → back i ≡ i
+undo i h = omega
+
+pub room : (i : ℕ) → small i → leb 65536 i ≡ false
+room i h = grind_qf
+
+pub diff : (i h : ℕ) → h < i → eqb i h ≡ false
+diff i h p = grind_qf
+
+pub other : (i h : ℕ) → i < h → eqb i h ≡ false
+other i h p = grind_qf
+
+pub reflex : (i : ℕ) → eqb i i ≡ true
+reflex i = grind_qf

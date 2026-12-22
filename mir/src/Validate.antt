@@ -1,0 +1,58 @@
+-- Per-declaration translation validation. Only an observed Boolean that
+-- agrees with checking the original closed judgment can enter a table.
+from Mixer.Closure use Result, Term, ok
+from Mixer.Dependent use certify, verdict
+from Mixer.Effects use T
+from Mixer.Engine use link, request, run
+from Mixer.Execute use Run
+from Mixer.Lower use lower
+from Mixer.Open use arguments, functions
+from Mixer.Replay use Replay, replay
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Program use enter
+from RattleLanguage.Syntax use Ty
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, bool
+from RattleMemory.Memory use Memory
+from std.Bool use Bool, false, true
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+abbrev pub tree : T Value
+tree = enter (link functions) (request 0 arguments (scalar Ty.bool))
+
+pub record Checked (n : ℕ) (a t : Term) : Type 1 where
+  pub answer : Bool
+  pub initial : Memory
+  pub final : Memory
+  pub built : lower n a t ≡ ok initial
+  pub executed : Replay (link functions) Value initial tree (bool answer) final
+  pub agrees : verdict (certify n a t) ≡ some answer
+
+abbrev pub equal : (o : Option Bool) (b : Bool) → Option (o ≡ some b)
+equal (some true) true = some refl
+equal (some false) false = some refl
+equal _ _ = none
+
+mod _ (n : ℕ) (a t : Term) where
+  abbrev validate-run :
+      (m : Memory) → lower n a t ≡ ok m → Run (link functions) m tree → Option (Checked n a t)
+  validate-run m e (some (bool b, w, h)) = elim (equal (verdict (certify n a t)) b) [
+    | some p ↦ some (record {
+      answer = b;
+      initial = m;
+      final = w;
+      built = e;
+      executed = replay (link functions) h;
+      agrees = p;
+    })
+    | none ↦ none
+  ]
+  validate-run _ _ _ = none
+
+  abbrev start : (r : Result Memory) → lower n a t ≡ r → Option (Checked n a t)
+  start (ok m) e = validate-run m e (run functions n 0 arguments (scalar Ty.bool) m)
+  start _ _ = none
+
+  abbrev pub validate : Option (Checked n a t)
+  validate = start (lower n a t) refl

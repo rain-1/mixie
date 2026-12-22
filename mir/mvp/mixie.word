@@ -1,0 +1,157 @@
+# Stage interpreter. Handles are immutable indices >= 8. The caller sets
+# mem[0] to the next free index and mem[1] to the static root, or 0 for run.
+# Each node is descriptor + left * 2^32 + right * 2^48. Handle 8 is arg.
+def main(program, x):
+    node = mem[x]
+    tag = node & 15
+    u = 8
+    v = 8
+    if tag >= 8:
+        left = node >> 32
+        left = left & 65535
+        right = node >> 48
+        u = main(program, left)
+        v = main(program, right)
+    # The dynamic children are finished before we install this frame.
+    mem[2] = x
+    mem[6] = u
+    mem[7] = v
+    s = mem[1]
+    if s == 0:
+        mem[3] = 8
+        mem[4] = x
+        mem[5] = x
+        result = evaluate(program, 0)
+    else:
+        result = static_fold(program, s)
+    return result
+
+
+def static_fold(program, s):
+    node = mem[s]
+    tag = node & 15
+    l = mem[2]
+    r = l
+    if tag >= 8:
+        left = node >> 32
+        left = left & 65535
+        right = node >> 48
+        l = static_fold(program, left)
+        r = static_fold(program, right)
+    mem[3] = s
+    mem[4] = l
+    mem[5] = r
+    result = evaluate(program, 0)
+    return result
+
+
+def evaluate(p, unused):
+    node = mem[p]
+    tag = node & 15
+    if tag < 6:
+        slot = tag + 2
+        value = mem[slot]
+        return value
+    if tag == 6:
+        return p
+    left = node >> 32
+    left = left & 65535
+    if tag == 7:
+        return left
+    right = node >> 48
+    desc = node & 4294967295
+    if tag == 8:
+        s = mem[3]
+        match = hits(desc, s)
+        if match == 1:
+            result = evaluate(left, 0)
+        else:
+            result = evaluate(right, 0)
+        return result
+    a = evaluate(left, 0)
+    b = evaluate(right, 0)
+    children = b * 65536
+    children = children + a
+    result = apply(desc, children)
+    return result
+
+
+def hits(key, x):
+    node = mem[x]
+    kind = key & 255
+    value = key >> 8
+    if kind == 8:
+        tag = node & 15
+        if tag == value:
+            return 1
+    else:
+        desc = node & 4294967295
+        label = value * 256
+        label = label + 73
+        if desc == label:
+            return 1
+    return 0
+
+
+def apply(desc, children):
+    a = children & 65535
+    if desc == 25:  # wrap
+        result = alloc(7, a)
+        return result
+    if desc == 41:  # rebuild
+        head = mem[a]
+        tag = head & 15
+        if tag != 9:
+            return 8
+        op = head & 4294967295
+        b = children >> 16
+        args = mem[b]
+        kind = args & 4294967295
+        if kind != 9:
+            return 8
+        both = args >> 32
+        result = alloc(op, both)
+        return result
+    if desc == 57:  # select
+        head = mem[a]
+        tag = head & 15
+        if tag != 8:
+            return 8
+        key = head & 4294967295
+        b = children >> 16
+        args = mem[b]
+        kind = args & 4294967295
+        if kind != 9:
+            return 8
+        x = args >> 32
+        x = x & 65535
+        pair = args >> 48
+        arms = mem[pair]
+        kind = arms & 4294967295
+        if kind != 9:
+            return 8
+        match = hits(key, x)
+        if match == 1:
+            yes = arms >> 32
+            yes = yes & 65535
+            return yes
+        no = arms >> 48
+        return no
+    # pair, label and build all preserve their descriptor.
+    result = alloc(desc, children)
+    return result
+
+
+def alloc(desc, children):
+    pos = mem[0]
+    if pos >= 65536:
+        # Sticky exhaustion. Never alias a live handle or wrap to the header.
+        mem[0] = 65537
+        return 8
+    node = children * 4294967296
+    node = node + desc
+    mem[pos] = node
+    pos = pos + 1
+    mem[0] = pos
+    pos = pos - 1
+    return pos

@@ -1,0 +1,48 @@
+from Mixer.Closure use Term, app, delta, lam, nullary, recursor, unary, univ, var
+from Mixer.Normalize use normalize
+from std.List use [], ◌∷◌
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+abbrev z : Term
+z = nullary 4294967296
+
+abbrev s : Term → Term
+s = unary 4294967297
+
+abbrev fold : Term → Term → Term → Term
+fold a b n = app (app (app (app (recursor 4294967296 0) (lam (univ 0))) a) b) n
+
+abbrev count : Term
+count = lam (lam (s (s (var 0))))
+
+pub double :
+    normalize 1500 96 (fold z count (s (s z)))
+    ≡ some [ 45, 4294967296, 46, 4294967297, 46, 4294967297, 46, 4294967297, 46, 4294967297 ]
+double = refl
+
+pub predecessor :
+    normalize 800 48 (fold z (lam (lam (var 1))) (s (s z)))
+    ≡ some [ 45, 4294967296, 46, 4294967297 ]
+predecessor = refl
+
+pub boolean : normalize 600 32 (fold (univ 1) (univ 0) (nullary 4294967297)) ≡ some [ 80, 0 ]
+boolean = refl
+
+pub extra :
+    normalize 1100 48 (app (fold (lam (var 0)) (lam (lam (var 0))) (s z)) (univ 3)) ≡ some [ 80, 3 ]
+extra = refl
+
+pub wrong-family : normalize 600 32 (fold z count (nullary 0)) ≡ none
+wrong-family = refl
+
+pub partial : normalize 600 32 (app (recursor 0 0) (univ 0)) ≡ none
+partial = refl
+
+pub linked :
+    normalize 800 48 (app (delta 2 (delta 1 (lam (var 0)))) (s z))
+    ≡ some [ 45, 4294967296, 46, 4294967297 ]
+linked = refl
+
+pub lexical : normalize 300 16 (lam (delta 3 (var 0))) ≡ none
+lexical = refl

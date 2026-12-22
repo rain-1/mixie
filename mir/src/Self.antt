@@ -1,0 +1,37 @@
+-- Relate object-level execution (no call to mix) to the syntax pass.
+from Mixer.Emit use residual, source
+from Mixer.Pass use Shape, Val, both
+from Mixer.Projections use before, compiler, generated, generator, stage, syntax, third
+from Mixer.Run use Bundle, run, sound
+from Mixer.Tables use M, code, eval, representation, tab
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+abbrev pub execute-M : (s d o : Shape) → Val (code s d o) → Val s → Bundle o
+execute-M s d o p a =
+    residual d o
+      (run (both s (code s d o)) (tab d o) (source (code s d o) s (tab d o) (M s d o)) (a, p))
+
+pub implements :
+    (s d o : Shape) (p : Val (code s d o)) (a : Val s) → execute-M s d o p a ≡ stage s d o p a
+implements s d o p a =
+    let c = code s d o in
+    let r = tab d o in
+    let m = M s d o in
+    ap (residual d o) (
+      sound (both s c) r (source c s r m) (a, p) (eval c s r m p a) (before c s r m p a)
+      ∙ representation s d o p a)
+    ∙ sym (syntax s d o p a)
+
+-- Execute the specializer on its own code with an interpreter as the
+-- remaining input. The output decodes to precisely the compiler's MIR.
+abbrev pub self : (s d o : Shape) → Val (code s d o) → Bundle (tab d o)
+self s d o p = execute-M (code s d o) s (tab d o) (M s d o) p
+
+pub self-application : (s d o : Shape) (p : Val (code s d o)) → self s d o p ≡ compiler s d o p
+self-application s d o = implements (code s d o) s (tab d o) (M s d o)
+
+pub self-generator : (s d o : Shape) → self (code s d o) s (tab d o) (M s d o) ≡ generator s d o
+self-generator s d o = self-application (code s d o) s (tab d o) (M s d o)
+
+pub same-compiler : (s d o : Shape) (p : Val (code s d o)) → generated s d o p ≡ self s d o p
+same-compiler s d o p = third s d o p ∙ sym (self-application s d o p)

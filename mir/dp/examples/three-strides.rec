@@ -1,0 +1,5 @@
+def ways(i):
+    if end(i):
+        return 1
+    total = ways(i + 1) + ways(i + 2) + ways(i + 3)
+    return 1 if end(i + 1) else (2 if end(i + 2) else total)

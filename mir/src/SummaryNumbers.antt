@@ -1,0 +1,43 @@
+from Mixer.Summary use
+    Bin, Ops, Val, below, bit, equal, larger, minus, number, plus, smaller, times
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌
+from native.Bool use eqb, ltb
+use native.Int as I
+from std.Bool use cond
+
+abbrev integers : Bin → I.ℤ → I.ℤ → Val I.ℤ
+integers plus x y = number (x I.+ y)
+integers minus x y = number (x I.- y)
+integers times x y = number (x I.* y)
+integers smaller x y = number (I.min x y)
+integers larger x y = number (I.max x y)
+integers below x y = bit (I.ltb x y)
+integers equal x y = bit (I.eqb x y)
+
+abbrev pub exact-integers : Ops I.ℤ
+exact-integers = record { positive = I.of_nat; negative = I.neg_of_nat; calc = integers }
+
+abbrev pub wrap : ℕ → ℕ
+wrap x = x % 18446744073709551616
+
+abbrev pub bias : ℕ
+bias = 9223372036854775808
+
+abbrev signed : ℕ → ℕ
+signed x = wrap (x + bias)
+
+abbrev machine : Bin → ℕ → ℕ → Val ℕ
+machine plus x y = number (wrap (x + y))
+machine minus x y = number (wrap (x + 18446744073709551616 - wrap y))
+machine times x y = number (wrap (x * y))
+machine smaller x y = number (cond (ltb (signed x) (signed y)) x y)
+machine larger x y = number (cond (ltb (signed x) (signed y)) y x)
+machine below x y = bit (ltb (signed x) (signed y))
+machine equal x y = bit (eqb x y)
+
+abbrev pub words64 : Ops ℕ
+words64 = record {
+  positive = wrap;
+  negative = λ n. wrap (18446744073709551616 - wrap n);
+  calc = machine;
+}

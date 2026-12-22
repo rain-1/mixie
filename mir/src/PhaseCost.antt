@@ -1,0 +1,114 @@
+-- Dynamic condition count at the schedule level. Charge one for each
+-- length guard (including the final failed guard), mux and comparison
+-- in the selected execution path. No timing or machine-code assumptions.
+use Mixer.Phases as P
+from Mixer.Phases use Facts, Schedule, Valid, once, steady, simplify
+from Mixer.Summary use
+    Bin, Expr, Ops, Plan, Ref, Val, ask, bin, bit, empty, eval, flag, get, head, item, lit,
+    minus, mux, neg, number, plus, pos, present, read, slot, step, step-env, times, value
+from Prim.Native.Nat use zero, suc, ℕ, ◌+◌, ◌≤◌
+from native.Nat use add-le-add, le_refl, le_trans
+from std.Bool use Bool, false, true
+from std.List use List, [], map, reverse, ◌∷◌
+from std.Option use Option, some, none
+from std.Path use subst
+
+abbrev charge : Bin → ℕ
+charge plus = 0
+charge minus = 0
+charge times = 0
+charge _ = 1
+
+abbrev arm : {A : Type 0} → Val A → ℕ → ℕ → ℕ
+arm (bit true) a _ = a
+arm (bit false) _ b = b
+arm (number _) a _ = a
+
+mono : {A : Type 0} (v : Val A) {a b c d : ℕ} → a ≤ b → c ≤ d → arm v a c ≤ arm v b d
+mono (bit true) h _ = h
+mono (bit false) _ h = h
+mono (number _) h _ = h
+
+mod _ {A : Type 0} (m : Ops A) where
+  abbrev cost : (Ref → Val A) → Expr → ℕ
+  cost env (bin op a b) = charge op + (cost env a + cost env b)
+  cost env (mux t y n) = 1 + (cost env t + arm (eval m env t) (cost env y) (cost env n))
+  cost _ _ = 0
+
+  leaf : (env : Ref → Val A) (i : ℕ) (b : Option Bool) → cost env (P.lookup i b) ≤ 0
+  leaf _ _ none = le_refl 0
+  leaf _ _ (some _) = le_refl 0
+
+  drop : (env : Ref → Val A) (t y n : Expr)
+      → cost env (P.choose t y n) ≤ cost env (mux t y n)
+  drop _ (lit (flag true)) _ _ = omega
+  drop _ (lit (flag false)) _ _ = omega
+  drop _ (lit (pos _)) _ _ = le_refl _
+  drop _ (lit (neg _)) _ _ = le_refl _
+  drop _ (bin _ _ _) _ _ = le_refl _
+  drop _ (read _) _ _ = le_refl _
+  drop _ (mux _ _ _) _ _ = le_refl _
+
+  cheaper : (f : Facts) (s : List (Val A)) (x : A) → Valid m f s → (e : Expr)
+      → cost (step-env m x s) (simplify f e) ≤ cost (step-env m x s) e
+  cheaper f s x h (bin op a b) = add-le-add (le_refl (charge op))
+      (add-le-add (cheaper f s x h a) (cheaper f s x h b))
+  cheaper f s x h (mux t y n) =
+      let env = step-env m x s in
+      let arms = mono (eval m env t) (cheaper f s x h y) (cheaper f s x h n) in
+      le_trans (drop env (simplify f t) (simplify f y) (simplify f n))
+        (rw (P.sound m f s x h t) (add-le-add (le_refl 1) (add-le-add (cheaper f s x h t) arms)))
+  cheaper f s x _ (read (slot i)) = leaf (step-env m x s) i (get none f i)
+  cheaper _ _ _ _ (read item) = le_refl 0
+  cheaper _ _ _ _ (read (ask _ _)) = le_refl 0
+  cheaper _ _ _ _ (read (empty _)) = le_refl 0
+  cheaper _ _ _ _ (read (present _)) = le_refl 0
+  cheaper _ _ _ _ (read (head _)) = le_refl 0
+  cheaper _ _ _ _ (lit _) = le_refl 0
+
+  abbrev total : (Ref → Val A) → List Expr → ℕ
+  total _ [] = 0
+  total env (e ∷ es) = cost env e + total env es
+
+  less : (f : Facts) (s : List (Val A)) (x : A) → Valid m f s → (es : List Expr)
+      → total (step-env m x s) (map (simplify f) es) ≤ total (step-env m x s) es
+  less _ _ _ _ [] = le_refl 0
+  less f s x h (e ∷ es) = add-le-add (cheaper f s x h e) (less f s x h es)
+
+  abbrev work : Schedule → List A → List (Val A) → ℕ
+  work _ [] _ = 1
+  work (steady p) (x ∷ xs) s =
+      1 + (total (step-env m x s) p.updates + work (steady p) xs (step m p x s))
+  work (once p q) (x ∷ xs) s =
+      1 + (total (step-env m x s) p.updates + work q xs (step m p x s))
+
+  -- In each inductive step both schedules enter the rest with equal states.
+  bound : (p : Plan) (k : ℕ) (f : Facts) → P.Stable p k f
+      → (xs : List A) (s : List (Val A)) → Valid m f s
+      → work (P.specialize p k f) xs s ≤ work (steady p) xs s
+  bound _ _ _ _ [] _ _ = le_refl 1
+  bound p zero f fix (x ∷ xs) s h =
+      let t = step m (P.rewrite p f) x s in
+      let v = subst (λ g. Valid m g t) fix (P.facts m x s (P.rewrite p f).updates) in
+      let ih = bound p 0 f fix xs t v in
+      add-le-add (le_refl 1) (add-le-add (less f s x h p.updates)
+        (subst (λ z. work (P.specialize p 0 f) xs t ≤ work (steady p) xs z)
+          (P.rows m f s x h p.updates) ih))
+  bound p (suc k) f fix (x ∷ xs) s h =
+      let t = step m (P.rewrite p f) x s in
+      let ih = bound p k (P.next p f) fix xs t (P.facts m x s (P.rewrite p f).updates) in
+      add-le-add (le_refl 1) (add-le-add (less f s x h p.updates)
+        (subst (λ z. work (P.specialize p k (P.next p f)) xs t ≤ work (steady p) xs z)
+          (P.rows m f s x h p.updates) ih))
+
+  abbrev pub tests : Plan → Schedule → List A → ℕ
+  tests p q xs = work q (reverse xs) (map (value m) p.seed)
+
+  safe : (p : Plan) (choice : Option ℕ) → P.Safe p choice → (xs : List A)
+      → tests p (P.schedule p choice) xs ≤ tests p (steady p) xs
+  safe p none _ xs = le_refl _
+  safe p (some k) h xs = bound p k (P.start p) h (reverse xs) (map (value m) p.seed) (P.initial m p.seed)
+
+  pub no-more : (p : Plan) (budget : ℕ) (xs : List A)
+      → tests p (P.optimize p budget) xs ≤ tests p (steady p) xs
+  no-more p budget = safe p (P.analyze p budget) (P.analyzed p budget)

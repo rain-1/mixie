@@ -1,0 +1,187 @@
+"""Bootstrap the executable MIR importer, then optimize and restore local layouts."""
+import argparse
+import os
+import tempfile
+from pathlib import Path
+
+import abstract as ai
+import backend
+import bootstrap
+import mir_front as front
+import reflect
+from compile import HERE, MIR, recheck
+from frontend import need
+from stage import reject
+
+ROOT = MIR.parent / "out/stack"
+PRE = """use Mixer.MIRLayout as Layout
+use Mixer.MIRWire as Wire
+""" + front.IMPORTS + ai.PRE
+WIRE = """
+abbrev original : List Function
+original = Layout.lower raw
+
+pub restored : Layout.restore raw original ≡ raw
+restored = refl
+
+abbrev pub wire : Codec.Stream
+wire = Wire.encode original
+""" + front.READ + ai.SOURCE
+
+FINAL = """
+pub layout : Layout.Check budget raw output
+layout = record { roundtrip = restored; candidate = matches; commute = refl }
+
+abbrev pub installed : List Function
+installed = Layout.restore raw output
+
+pub correct-layout : Same raw installed
+correct-layout = Layout.correct budget raw output layout
+
+pub runs-layout : (a b : State) →
+    (Steps (link raw) a b → Steps (link installed) a b) ×
+    (Steps (link installed) a b → Steps (link raw) a b)
+runs-layout = Layout.runs budget raw output layout
+
+abbrev pub installed-bodies : List Body
+installed-bodies = map (λ f. f.body) installed
+
+abbrev pub installed-types : List (List Ty)
+installed-types = map (λ f. f.variables) installed
+"""
+
+
+def invoke(fn, wire):
+    need(0 < len(wire) <= 30000, "MIR event capacity exceeded")
+    buf = (bootstrap.Word * 65536)()
+    buf[:len(wire)] = wire
+    start = fn(buf, len(wire), 0)
+    need(32768 <= start < 65536 and buf[:len(wire)] == wire, "importer failed")
+    return buf[start:]
+
+
+def export(lib, env):
+    bodies = backend.decode(reflect.normal(lib, "installed-bodies", env))
+    types = backend.decode(reflect.normal(lib, "installed-types", env))
+    records = []
+    for ts, body in zip(types, bodies, strict=True):
+        decl = backend.term(ts).replace("bool", "Ty.bool")
+        records.append("record { generics = record { parameter_count = 0; terms = [] }; "
+                       "parameters = [ raw_pointer, int u64, int u64 ]; result = int u64; "
+                       f"variables = {decl}; body = {backend.term(body)} }}")
+    return "[\n  " + ",\n  ".join(records) + "\n]"
+
+
+def run(root, env, source, fuel):
+    projects = []
+    names = ["Mixer.MIRLayout.inverse", "Mixer.MIRLayout.runs", "Mixer.MIREmit.emit",
+             "Mixer.MIRRetry.decide", "Mixer.MIRRetry.exhaust", "Mixer.MIRSkip.skip-tree",
+             "Mixer.MIRSearch.correct", "Mixer.MIRSearch.states"]
+
+    def compile_table(name, text, **kwargs):
+        dest = root / name
+        fn = ai.build(dest, text, env, **kwargs)
+        projects.append(dest)
+        if name not in ("import", "analyze", "ops-seed"):
+            names.extend(bootstrap.proof_names(dest, ["sent", "fed", "imported", "restored"]))
+        return fn
+
+    def seed(name, path=None):
+        code = (path or HERE / (name + ".word")).read_text()
+        text, image = ai.prepare(root, name, code, env)
+        fn = compile_table(name, text + "abbrev returned : Codec.Stream\nreturned = image\n", verify=False)
+        return fn, image, front.table(root / name)
+
+    def import_table(name, expression, fn):
+        text = PRE + "abbrev raw : List Function\nraw = " + expression + "\n" + WIRE
+        lib = reflect.prepare(root / (name + "-wire"), text, env)
+        wire = list(map(int, backend.decode(reflect.normal(lib, "wire", env))))
+        result = invoke(fn, wire)
+        text += reflect.returned(wire).replace("returned", "events")
+        text += "pub sent : events ≡ wire\nsent = refl\n"
+        text += reflect.returned(result).replace("returned", "supplied")
+        text += "pub fed : supplied ≡ image\nfed = refl\n" + front.ADMIT
+        lib.write_text(text)
+        reflect.check(lib, env)
+        print(f"{name}: {len(wire)} MIR event words → {len(result)} program words", flush=True)
+        return text, result, wire
+
+    def optimize(name, fn, text, image, budget, analyzer=False):
+        result, rounds, misses = ai.optimize(fn, image, budget)
+        text += f"abbrev budget : ℕ\nbudget = {budget}\n" + reflect.returned(result)
+        built = compile_table(name, text, mir=True, fixed=analyzer, analyzer=analyzer)
+        dest = root / name
+        names.extend(bootstrap.proof_names(dest, ["mir-correct", "mir-runs", "checked", "one-bit"]))
+        if analyzer:
+            names.extend(bootstrap.proof_names(dest, ["fixed", "emit-link", "skip-link", "retry-link", "frame-contracts"]))
+        print(f"{name}: {image.count(1)} → {result.count(1)} branches, "
+              f"{rounds} trials, {misses} fallbacks", flush=True)
+        return built
+
+    importer, expected, table = seed("import")
+    text, image, events = import_table("rebuilt", table, importer)
+    need(expected == image, "importer failed to reproduce its image")
+    rebuilt = compile_table("rebuilt", text + "abbrev returned : Codec.Stream\nreturned = supplied\n",
+                            verify=False)
+    need(invoke(rebuilt, events) == image, "second-generation importer disagrees")
+    analyzer, expected, table = seed("analyze")
+    text, image, events = import_table("analyzer", table, rebuilt)
+    need(expected == image, "analyzer changed on import")
+    engine = optimize("analyzer", analyzer, text, image, 3, True)
+    # The rebuilt optimizer also optimizes the importer, which must still
+    # read the exact same event stream for the analyzer.
+    text, image, _ = import_table("importer", front.table(root / "rebuilt"), rebuilt)
+    optimized = optimize("importer", engine, text, image, 3)
+    need(invoke(optimized, events) == expected, "optimized importer changed the analyzer")
+    cases = {"relocated": (HERE / "abstract/relocated.mir").read_text(),
+             "recursive": (HERE / "abstract/recursive.mir").read_text()}
+    if source:
+        cases = {"client": source}
+    else:
+        _, ops, cases["operators"] = seed("ops-seed", HERE / "abstract/operators.word")
+    outputs = {}
+    for name, expr in cases.items():
+        text, image, _ = import_table(name, expr, optimized)
+        if name == "operators":
+            need(image == ops, "opcode round trip changed the program")
+        fn = optimize(name, engine, text, image, fuel)
+        lib = root / name / "src/Lib.antt"
+        text = lib.read_text() + FINAL
+        lib.write_text(text)
+        reflect.check(lib, env)
+        out = export(lib, env)
+        text += "\npub exported : installed ≡ " + out + "\nexported = refl\n"
+        lib.write_text(text)
+        reflect.check(lib, env)
+        outputs[name] = out
+        names.extend(bootstrap.proof_names(root / name, ["exported", "correct-layout", "runs-layout"]))
+        if name == "relocated":
+            mem = (bootstrap.Word * 65536)()
+            need(fn(mem, 263, 41) == 42 and mem[7] == 42, "wrong canonical execution")
+            need("cond " not in out and "assign 5 (binary eq" in out and "(copy 6)) (copy 4)" in out,
+                 "lost original layout")
+    recheck(env["ANTT_CACHE_DIR"], projects, include=names, step_limit=reflect.LIMIT)
+    if not source:
+        bad = (root / "relocated/src/Lib.antt").read_text()
+        reject(bad, "events = [ ", "events = [ 99, ", "sent", env)
+        reject(bad, "supplied = [ ", "supplied = [ 99, ", "fed", env)
+        reject(text, "exported : installed ≡ [", "exported : installed ≡ [ make 0 skip,", "exported", env)
+    for name, out in outputs.items():
+        (root / name / "optimized.mir").write_text(out + "\n")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path)
+    parser.add_argument("--budget", type=int, default=3, choices=range(17))
+    args = parser.parse_args()
+    source = args.source.read_text() if args.source else None
+    if args.source:
+        need(source.strip(), "empty client")
+    root = ROOT / "custom" if args.source else ROOT
+    root.mkdir(exist_ok=True, parents=True)
+    for name in (["client"] if args.source else ["recursive", "relocated", "operators"]):
+        (root / name / "optimized.mir").unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory() as cache:
+        os.environ["ANTT_CACHE_DIR"] = cache
+        run(root, os.environ, source, args.budget)

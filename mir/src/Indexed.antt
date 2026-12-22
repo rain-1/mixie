@@ -1,0 +1,47 @@
+from Mixer.Closure use Term
+from Mixer.Dependent use Accepted
+from Mixer.Families use redex, subject
+from Mixer.Pass use bit, both
+from Mixer.ProjectDependent use accepts, answers, cover, extract, residual, result
+from Mixer.Validate use Checked
+from RattleLanguage.Syntax use Function
+from std.Bool use Bool, false, true
+from std.Option use none
+from std.Path use refl, ◌≡◌
+
+abbrev goal : Bool → Bool × Bool → Term
+goal _ x = redex x.0 x.1
+
+abbrev term : Bool → Bool × Bool → Term
+term i _ = subject i
+
+-- This reduces to the requested function type only on complete coverage.
+abbrev pub coverage : (i : Bool) (x : Bool × Bool) → Checked 96 (goal i x) (term i x)
+coverage = extract (cover 96 bit (both bit bit) goal term)
+
+pub insufficient : cover 8 bit (both bit bit) goal term ≡ none
+insufficient = refl
+
+pub on-x : Function
+on-x = residual 96 bit (both bit bit) goal term coverage false
+
+pub on-y : Function
+on-y = residual 96 bit (both bit bit) goal term coverage true
+
+abbrev pub compiled : Bool → Bool × Bool → Bool
+compiled = result 96 bit (both bit bit) goal term coverage
+
+pub compiled-answer : (i : Bool) (x : Bool × Bool) → compiled i x ≡ (coverage i x).answer
+compiled-answer = answers 96 bit (both bit bit) goal term coverage
+
+pub typed : (i g y : Bool) → compiled i (g, y) ≡ true → Accepted (redex g y) (subject i)
+typed i g y = accepts 96 bit (both bit bit) goal term coverage i (g, y)
+
+pub proof : Accepted (redex false true) (subject true)
+proof = typed true false true (compiled-answer true (false, true))
+
+pub wrong-index : compiled true (false, false) ≡ false
+wrong-index = compiled-answer true (false, false)
+
+pub wrong-head : compiled true (true, true) ≡ false
+wrong-head = compiled-answer true (true, true)

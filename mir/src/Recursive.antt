@@ -1,0 +1,139 @@
+-- Tiny checker for a chain of unary rules. A shared stack byte holds
+-- the number still to check. A zero-length proof is an axiom.
+from Mixer.Emit use ctx, literal
+from Mixer.Pass use fork
+from Mixer.Simulation use outcome
+from Mixer.Versions use build, safe, versions
+from Mixer.Walk use Mark, observe
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleDenotation.Operations use Invocation
+from RattleDenotation.Platform use Event
+from RattleDenotation.Program use Program, no_foreign_code
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use
+    Body, Function, Ty, assign, binary, call, constant, copy, deref, eq, function, load,
+    raw_pointer, return, seq, skip, store, strict, sub, u8, with_storage
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, bool, int, no_provenance, ptr
+from RattleMachine.Machine use MayEnd, Outcome
+from native.Bool use eqb
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, sym, ◌≡◌
+
+abbrev byte : Ty
+byte = Ty.int u8
+
+abbrev make : List Ty → List Ty → Body → Function
+make params locals p = record {
+  generics = record { parameter_count = 0; terms = [] };
+  parameters = params;
+  variables = locals;
+  result = Ty.bool;
+  body = p;
+}
+
+abbrev pub start : Function
+start = make [ Ty.bool, byte ] [ raw_pointer, Ty.bool ] (
+    seq
+      (with_storage 2 byte (
+        seq (store (deref (copy 2) byte) (copy 1))
+          (seq (call 3 (function 1 []) [ copy 0, copy 2 ]) (seq (return (copy 3)) skip))))
+      skip)
+
+-- A helper decrements the caller's cell through an alias.
+abbrev pub descend : Function
+descend = make [ raw_pointer ] [ byte ] (
+    seq (assign 1 (load (deref (copy 0) byte))) (
+      seq (assign 1 (binary (sub strict) byte (copy 1) (constant byte 1)))
+        (seq (store (deref (copy 0) byte) (copy 1)) (literal true))))
+
+abbrev child : Body
+child = seq (call 4 (function 2 []) [ copy 1 ]) (
+    seq (call 4 (function 1 []) [ copy 0, copy 1 ]) (
+      seq (store (deref (copy 1) byte) (copy 2))
+        (fork 0 (seq (return (copy 4)) skip) (literal false))))
+
+abbrev visit-body : Body → Body
+visit-body other =
+    seq (assign 2 (load (deref (copy 1) byte)))
+      (seq (assign 3 (binary eq byte (copy 2) (constant byte 0))) (fork 3 (literal true) other))
+
+abbrev pub visit : Function
+visit =
+    make [ Ty.bool, raw_pointer ] [ byte, Ty.bool, Ty.bool ]
+      (visit-body (fork 0 child (literal false)))
+
+abbrev functions : ℕ → Option Function
+functions zero = some start
+functions (suc zero) = some visit
+functions (suc (suc zero)) = some descend
+functions _ = none
+
+abbrev pub checker : Program
+checker = record {
+  declarations = ctx.declarations;
+  functions = functions;
+  statics = [];
+  system_calls = λ _. none;
+  foreign = no_foreign_code;
+}
+
+abbrev policy : ℕ → Bool
+policy id = eqb id 1
+
+abbrev pub compiled : Program
+compiled = versions policy checker
+
+abbrev request : ℕ → List Value → Invocation
+request id args = Invocation.call (record { id = id; generic_args = [] }) args (scalar Ty.bool)
+
+abbrev main : Bool → ℕ → Invocation
+main b n = request 0 [ bool b, int u8 (pos n) ]
+
+pub source : List Mark
+source = observe checker (main true 2)
+
+pub optimized : List Mark
+optimized = observe compiled (main true 2)
+
+pub denied : List Mark
+denied = observe compiled (main false 2)
+
+pub leaf : List Mark
+leaf = observe compiled (main false 0)
+
+pub bad-pointer : List Mark
+bad-pointer =
+    observe compiled
+      (request 1 [ bool true, ptr (record { address = 4096; provenance = no_provenance }) ])
+
+pub residual : Body
+residual = (build true visit).body
+
+pub all-outcomes : (i : Invocation) (o : Outcome) (events : List Event)
+    → (MayEnd checker i o events → MayEnd compiled i o events)
+      × (MayEnd compiled i o events → MayEnd checker i o events)
+all-outcomes i o events =
+    (outcome checker checker.functions compiled.functions (safe policy checker) i o events,
+      outcome checker compiled.functions checker.functions (λ j. sym (safe policy checker j)) i o
+        events)
+
+pub original-fault : List Mark
+original-fault =
+    observe checker
+      (request 1 [ bool true, ptr (record { address = 4096; provenance = no_provenance }) ])
+
+-- Both recursive edges survive in the enabled version. The disabled
+-- version has no calls, but still reads the byte and can still fault.
+pub exact :
+    (build true visit).body
+    ≡ fork 0
+        (visit-body (
+          seq (call 4 (function 2 []) [ copy 1 ]) (
+            seq
+              (call 4 (function 1 []) [ copy 0, copy 1 ])
+              (seq (store (deref (copy 1) byte) (copy 2)) (seq (return (copy 4)) skip)))))
+        (visit-body (literal false))
+exact = refl

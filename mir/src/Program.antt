@@ -1,0 +1,67 @@
+from Mixer.Drive use drive
+from Mixer.Effects use Facts, Valid, blank
+from RattleDenotation.Context use Context, have_types
+from RattleDenotation.Denotation use
+    aborting, check_result, context_of, denotation, goes_on, or_fault, prologue, run_function
+from RattleDenotation.Operations use Invocation, call
+from RattleDenotation.Program use Program, enter, tree_for
+from RattleLanguage.Syntax use Function, FunctionId, local_types, type_overflow
+from RattleLanguage.Types use Concrete, Declarations
+from RattleLanguage.Value use Value
+from RattleTrees.Proofs.Tree use fault-bind, pure-bind
+from RattleTrees.Tree use ◌>>=◌
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+abbrev pub version : Facts → Function → Function
+version e f = record f { body = (drive e f.body).0 }
+
+-- A specialized entry retains the ABI. At a known call site it can
+-- use any facts justified by the actual arguments.
+pub at-entry : (e : Facts) (f : Function) (c : Context) (args : List Value)
+    → Valid e (get_elem? args)
+    → run_function c f args ≡ run_function c (version e f) args
+at-entry e f c args h = split (have_types c args f.parameters) refl
+  where
+    split : (b : Bool)
+        → have_types c args f.parameters ≡ b
+        → run_function c f args ≡ run_function c (version e f) args
+    split true eq = simp (eq, pure-bind, (drive e f.body).1 c (local_types f) (get_elem? args) h)
+    split false eq = simp (eq, fault-bind)
+
+pub function-law :
+    (f : Function) (ds : Declarations) (gs : List Concrete) (args : List Value) (result : Concrete)
+    → denotation ds f gs args result ≡ denotation ds (version blank f) gs args result
+function-law f ds gs args result = λ i. prologue f (
+    or_fault (context_of ds f gs) >>= λ c.
+    cond (goes_on c f args result)
+      (or_fault (check_result c f result) >>= λ _. at-entry blank f c args (λ _. tt) i)
+      (aborting type_overflow))
+
+abbrev pub Table : Type 0
+Table = FunctionId → Option Function
+
+abbrev pub install : Program → Table → Program
+install p fs = record p { functions = fs }
+
+abbrev transform : Option Function → Option Function
+transform none = none
+transform (some f) = some (version blank f)
+
+abbrev pub specialize : Program → Program
+specialize p = install p λ id. transform (p.functions id)
+
+abbrev pub Equivalent : Program → Table → Table → Type 0
+Equivalent p fs gs = (i : Invocation) → enter (install p fs) i ≡ enter (install p gs) i
+
+pub entry : (p : Program) (i : Invocation) → enter p i ≡ enter (specialize p) i
+entry p (call name args ty) = dispatch (p.functions name.id)
+  where
+    dispatch : (f : Option Function)
+        → tree_for p f (call name args ty)
+          ≡ tree_for (specialize p) (transform f) (call name args ty)
+    dispatch none = refl
+    dispatch (some f) = function-law f p.declarations name.generic_args args ty

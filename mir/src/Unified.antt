@@ -1,0 +1,187 @@
+-- A single optimizer whose inputs, outputs and implementation are Stage
+-- programs. A shape is a representative for every static test at one node.
+-- Only binary nodes have static children. At leaves both walks are the
+-- dynamic argument, including in the residual execution convention.
+use Mixer.Stage as S
+use Mixer.StageAnalysis as A
+from Mixer.Stage use Tree, arg, atom, branch, form, here, later, loopL, loopR,
+    quote, rebuild, walkL, walkR
+from Mixer.SearchEqual use cell, test
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, cond, true, false, ◌&&◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev key : ℕ → Tree
+key i = quote (branch (form i) arg arg)
+
+-- arg denotes the instruction being optimized, here the shape fact.
+-- Run this program with itself as the dynamic argument for self-application.
+abbrev pub optimizer : Tree
+optimizer =
+    let leaf = test (key 2) arg (quote arg) (test (key 3) arg (quote arg) arg) in
+    let walks = branch (form 8) arg (branch (form 9) arg leaf) in
+    test (key 8) arg (test arg here loopL loopR)
+      (test (key 9) arg (later rebuild arg (cell loopL loopR)) walks)
+
+abbrev pub children : Tree → Bool
+children (branch _ _ _) = true
+children (later _ _ _) = true
+children _ = false
+
+abbrev pub version : Tree → Tree → Tree
+version f (branch k y n) = cond (S.hits k f) (version f y) (version f n)
+version f (later k a b) = later k (version f a) (version f b)
+version f walkL = cond (children f) walkL arg
+version f walkR = cond (children f) walkR arg
+version _ p = p
+
+same : (f p : Tree) → cond (S.hits (form 8) f) p (cond (S.hits (form 9) f) p p) ≡ p
+same f p = keep (S.hits (form 8) f) (S.hits (form 9) f)
+  where
+    keep : (b c : Bool) → cond b p (cond c p p) ≡ p
+    keep true _ = refl
+    keep false true = refl
+    keep false false = refl
+
+abbrev walk : Tree → Tree → Tree
+walk f p = cond (S.hits (form 8) f) p (cond (S.hits (form 9) f) p arg)
+
+choose : (s p : Tree) → walk s p ≡ cond (children s) p arg
+choose (branch _ _ _) _ = refl
+choose (later _ _ _) _ = refl
+choose arg _ = refl
+choose here _ = refl
+choose walkL _ = refl
+choose walkR _ = refl
+choose loopL _ = refl
+choose loopR _ = refl
+choose (atom _) _ = refl
+choose (quote _) _ = refl
+
+-- Neither static subanswer is inspected. Both dynamic subanswers
+-- were optimized under the same fact, even under a nested constructor.
+abbrev visit : Tree → Tree → Tree → Tree → Tree
+visit p f a b = S.eval optimizer p a b f arg arg
+
+fold : (p f a b : Tree) → S.source optimizer f p a b ≡ visit p f a b
+fold p (branch k l r) a b = refl
+fold p (later k l r) a b = refl
+fold p arg a b = refl
+fold p here a b = refl
+fold p walkL a b = refl
+fold p walkR a b = refl
+fold p loopL a b = refl
+fold p loopR a b = refl
+fold p (atom _) a b = refl
+fold p (quote _) a b = refl
+
+pub computes : (f p : Tree) → S.interpret optimizer f p ≡ version f p
+computes f (branch k a b) =
+    fold (branch k a b) f (S.interpret optimizer f a) (S.interpret optimizer f b)
+    ∙ λ i. cond (S.hits k f) (computes f a i) (computes f b i)
+computes f (later k a b) =
+    fold (later k a b) f (S.interpret optimizer f a) (S.interpret optimizer f b)
+    ∙ λ i. later k (computes f a i) (computes f b i)
+computes f walkL = fold walkL f arg arg ∙ choose f walkL
+computes f walkR = fold walkR f arg arg ∙ choose f walkR
+computes f arg = fold arg f arg arg ∙ same f arg
+computes f here = fold here f arg arg ∙ same f here
+computes f loopL = fold loopL f arg arg ∙ same f loopL
+computes f loopR = fold loopR f arg arg ∙ same f loopR
+computes f (atom n) = fold (atom n) f arg arg ∙ same f (atom n)
+computes f (quote t) = fold (quote t) f arg arg ∙ same f (quote t)
+
+-- A representative need only agree on tests. Walks may be replaced
+-- exactly when there are no static children at this node.
+abbrev pub Walks : Tree → Tree → Tree → Tree → Type 0
+Walks f x l r = children f ≡ false → (l ≡ x) × (r ≡ x)
+
+dist : (g : Tree → Tree) (b : Bool) (x y : Tree) → g (cond b x y) ≡ cond b (g x) (g y)
+dist _ true _ _ = refl
+dist _ false _ _ = refl
+
+walk-law : (b : Bool) (x y : Tree) → (b ≡ false → y ≡ x) → cond b y x ≡ y
+walk-law true _ _ _ = refl
+walk-law false _ _ h = sym (h refl)
+
+pub sound : (f p x u v s l r : Tree) → A.Matches f s → Walks f x l r
+    → S.eval (version f p) x u v s l r ≡ S.eval p x u v s l r
+sound f (branch k a b) x u v s l r h w =
+    dist (λ t. S.eval t x u v s l r) (S.hits k f) (version f a) (version f b)
+      ∙ λ i. cond (h k i) (sound f a x u v s l r h w i) (sound f b x u v s l r h w i)
+sound f (later k a b) x u v s l r h w =
+    λ i. S.apply k (sound f a x u v s l r h w i) (sound f b x u v s l r h w i)
+sound f walkL x u v s l r h w =
+    dist (λ t. S.eval t x u v s l r) (children f) walkL arg ∙ walk-law (children f) x l (λ z. (w z).0)
+sound f walkR x u v s l r h w =
+    dist (λ t. S.eval t x u v s l r) (children f) walkR arg ∙ walk-law (children f) x r (λ z. (w z).1)
+sound _ arg _ _ _ _ _ _ _ _ = refl
+sound _ here _ _ _ _ _ _ _ _ = refl
+sound _ loopL _ _ _ _ _ _ _ _ = refl
+sound _ loopR _ _ _ _ _ _ _ _ = refl
+sound _ (atom _) _ _ _ _ _ _ _ _ = refl
+sound _ (quote _) _ _ _ _ _ _ _ _ = refl
+
+abbrev pub optimize : Tree → Tree
+optimize = S.run optimizer
+
+pub exact : (p : Tree) → optimize p ≡ version arg p
+exact p = computes arg p
+
+pub correct : (p x : Tree) → S.run (optimize p) x ≡ S.run p x
+correct p x = S.fusion (λ t. t) (S.execute (optimize p)) (S.execute p) arg
+    (λ s l r. ap (λ e. S.execute e s l r) (exact p)
+        ∙ sound arg p s l r arg s s (λ _. refl) (λ _. (refl, refl))) x
+
+-- Self-application is ordinary dynamic execution, with no external
+-- analyzer or compiler generator in the definition.
+abbrev pub fast : Tree
+fast = S.run optimizer optimizer
+
+pub self : (p : Tree) → S.run fast p ≡ optimize p
+self = correct optimizer
+
+pub again : S.run fast optimizer ≡ fast
+again = self optimizer
+
+pub optimized : (p x : Tree) → S.run (S.run fast p) x ≡ S.run p x
+optimized p x = ap (λ q. S.run q x) (self p) ∙ correct p x
+
+-- A normal form contains no executable static branch or static walk.
+abbrev pub normal : Tree → Bool
+normal (branch _ _ _) = false
+normal walkL = false
+normal walkR = false
+normal (later _ a b) = normal a && normal b
+normal _ = true
+
+abbrev ok : Tree → Type 0
+ok x = (normal x ≡ true) × (version arg x ≡ x)
+
+fixed : (p : Tree) → (normal (version arg p) ≡ true) × (version arg (version arg p) ≡ version arg p)
+fixed (branch k a b) = pick (S.hits k arg) (version arg a) (version arg b) (fixed a) (fixed b)
+  where
+    pick : (b : Bool) (x y : Tree) → ok x → ok y → ok (cond b x y)
+    pick true _ _ h _ = h
+    pick false _ _ _ h = h
+fixed (later k a b) =
+    let l = fixed a in
+    let r = fixed b in
+    ((λ i. l.0 i && r.0 i), λ i. later k (l.1 i) (r.1 i))
+fixed arg = (refl, refl)
+fixed here = (refl, refl)
+fixed walkL = (refl, refl)
+fixed walkR = (refl, refl)
+fixed loopL = (refl, refl)
+fixed loopR = (refl, refl)
+fixed (atom _) = (refl, refl)
+fixed (quote _) = (refl, refl)
+
+pub closed : (p : Tree) → normal (optimize p) ≡ true
+closed p = ap normal (exact p) ∙ (fixed p).0
+
+pub stable : (p : Tree) → optimize (optimize p) ≡ optimize p
+stable p = exact (optimize p) ∙ ap (version arg) (exact p) ∙ (fixed p).1 ∙ sym (exact p)
+
+pub bootstrap : S.run fast fast ≡ fast
+bootstrap = self fast ∙ stable optimizer

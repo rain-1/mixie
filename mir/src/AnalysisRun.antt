@@ -1,0 +1,195 @@
+-- After bootstrap, compilation and self-analysis from bytes, run the
+-- generated branch handler (the returned handle, never its expected
+-- syntax) at both internal nodes of the optimizer's decision tree.
+use Mixer.AnalysisFixture as F
+use Mixer.Stage as S
+use Mixer.StageAnalysis as A
+use Mixer.StageBytes as B
+use Mixer.StageTrace as D
+use Mixer.StageSeries as Series
+from Mixer.StageCode use Exact
+from Mixer.StageLink use All
+from Mixer.StageMachine use Table
+from Mixer.StageRep use Rep, bounded
+from Mixer.StageReplay use bind, succeeds, extract
+from Mixer.StageRun use Arena, Call, Checked, InvocationProof, Result, invocation, change, check, clear, execute, initial, reset, run
+from Prim.Native.Nat use ℕ, ◌%◌
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Syntax use Function
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub start : Arena
+start = initial F.start F.words omega
+
+-- Slots 2..5 hold the abstract input, node, left and right answers.
+-- The two dynamic recursion slots are unused by this handler.
+abbrev frame : Arena → ℕ → ℕ → ℕ → ℕ → Arena
+frame m x s l r =
+    let a = change m 2 (x % 18446744073709551616) omega omega (λ contra. omega) in
+    let b = change a 3 (s % 18446744073709551616) omega omega (λ contra. omega) in
+    let c = change b 4 (l % 18446744073709551616) omega omega (λ contra. omega) in
+    change c 5 (r % 18446744073709551616) omega omega (λ contra. omega)
+
+abbrev install : Bytes → ℕ → ℕ → ℕ → ℕ → Option Bytes
+install bs x s l r =
+    bind (D.write bs 2 x) λ a. bind (D.write a 3 s) λ b.
+      bind (D.write b 4 l) λ c. D.write c 5 r
+
+installed : (m : Arena) (x s l r : ℕ) → B.Word x → B.Word s → B.Word l → B.Word r
+    → install m.bytes x s l r ≡ some (frame m x s l r).bytes
+installed m x s l r a b c d =
+    let m2 = B.update m.bytes 2 x in
+    let m3 = B.update m2 3 s in
+    let m4 = B.update m3 4 l in
+    ap (λ o. bind o λ i. bind (D.write i 3 s) λ j. bind (D.write j 4 l) λ k. D.write k 5 r)
+      (D.writes m.bytes 2 x omega)
+    ∙ ap (λ o. bind o λ j. bind (D.write j 4 l) λ k. D.write k 5 r) (D.writes m2 3 s omega)
+    ∙ ap (λ o. bind o λ k. D.write k 5 r) (D.writes m3 4 l omega)
+    ∙ D.writes m4 5 r omega
+    ∙ λ i. some (B.update (B.update (B.update (B.update m.bytes 2 (sym (small x a) i))
+         3 (sym (small s b) i)) 4 (sym (small l c) i)) 5 (sym (small r d) i))
+  where
+    small : (v : ℕ) → B.Word v → v % 18446744073709551616 ≡ v
+    small v h = omega
+
+abbrev Eval : Table → Arena → ℕ → Type 0
+Eval t m h = Result t 48 m (t 2 h 0)
+
+abbrev inner : Arena → ℕ → Arena
+inner m x = frame m x 24 14 12
+
+abbrev outer : Arena → ℕ → ℕ → Arena
+outer m x r = frame m x 25 13 r
+
+pub record Decision (t : Table) (m : Arena) (h x : ℕ) : Type 0 where
+  pub child : Eval t (inner m x) h
+  pub result : Eval t (outer child.next x child.root) h
+
+abbrev decide : (t : Table) (m : Arena) (h x : ℕ) → Option (Decision t m h x)
+decide t m h x =
+    bind (run 256 t 48 (inner m x) (t 2 h 0)) λ a.
+      bind (run 256 t 48 (outer a.next x a.root) (t 2 h 0)) λ b.
+        some (record { child = a; result = b })
+
+pub record Chain (t : Table) : Type 0 where
+  pub generator : Call t start 23 23
+  pub compiler : Call t (clear generator.next) generator.root 20
+  pub self : Call t compiler.next compiler.root 20
+  pub branch : Call t self.next self.root 20
+  pub constructor : Call t self.next self.root 28
+  pub leaf : Call t self.next self.root 8
+  pub yes : Decision t branch.next branch.root 26
+  pub no : Decision t branch.next branch.root 27
+  pub unknown : Decision t branch.next branch.root 8
+
+abbrev attempt : (t : Table) → Option (Chain t)
+attempt t =
+    bind (execute t start 23 23) λ g.
+    bind (execute t (clear g.next) g.root 20) λ c.
+    bind (execute t c.next c.root 20) λ e.
+    bind (execute t e.next e.root 20) λ b.
+    bind (execute t e.next e.root 28) λ k.
+    bind (execute t e.next e.root 8) λ l.
+    bind (decide t b.next b.root 26) λ y.
+    bind (decide t b.next b.root 27) λ n.
+    bind (decide t b.next b.root 8) λ u.
+    some (record { generator = g; compiler = c; self = e; branch = b; constructor = k;
+        leaf = l; yes = y; no = n; unknown = u })
+
+abbrev pub Completed : Table → Type 0
+Completed t = succeeds (attempt t) ≡ true
+
+abbrev pub result : (t : Table) → Completed t → Chain t
+result t = extract (attempt t)
+
+abbrev pub report : (t : Table) → Chain t → List ℕ
+report t r = [ r.generator.root, r.compiler.root, r.self.root, r.branch.root,
+    r.constructor.root, r.leaf.root, r.yes.result.root, r.no.result.root, r.unknown.result.root,
+    r.branch.next.mem.ram 0 ]
+
+abbrev Called : List Function → (t : Table) (m : Arena) (h : ℕ) → Eval t m h → Type 1
+Called fs t m h r = InvocationProof fs t m 48 2 h 0 r
+
+pub record Verified (fs : List Function) (t : Table) (m : Arena) (h x : ℕ)
+    (d : Decision t m h x) : Type 1 where
+  pub push : install m.bytes x 24 14 12 ≡ some (inner m x).bytes
+  pub child : Called fs t (inner m x) h d.child
+  pub pop : install d.child.next.bytes x 25 13 d.child.root ≡ some (outer d.child.next x d.child.root).bytes
+  pub result : Called fs t (outer d.child.next x d.child.root) h d.result
+
+pub record Proof (fs : List Function) (t : Table) (r : Chain t) : Type 1 where
+  pub bootstrap : Checked fs t start 23 23 r.generator
+  pub switch : D.write r.generator.next.bytes 1 0 ≡ some (clear r.generator.next).bytes
+  pub generate : Checked fs t (clear r.generator.next) r.generator.root 20 r.compiler
+  pub compile : Checked fs t r.compiler.next r.compiler.root 20 r.self
+  pub branches : Checked fs t r.self.next r.self.root 20 r.branch
+  pub constructors : Checked fs t r.self.next r.self.root 28 r.constructor
+  pub leaves : Checked fs t r.self.next r.self.root 8 r.leaf
+  pub generator : D.Holds F.start r.generator.next.bytes r.generator.root S.generator
+  pub compiler : D.Holds F.start r.compiler.next.bytes r.compiler.root (S.compiler A.A)
+  pub self : D.Holds F.start r.self.next.bytes r.self.root A.self
+  pub branch : D.Holds F.start r.branch.next.bytes r.branch.root A.on-branch
+  pub constructor : D.Holds F.start r.constructor.next.bytes r.constructor.root A.on-later
+  pub leaf : D.Holds F.start r.leaf.next.bytes r.leaf.root A.on-leaf
+  pub yes : Verified fs t r.branch.next r.branch.root 26 r.yes
+  pub no : Verified fs t r.branch.next r.branch.root 27 r.no
+  pub unknown : Verified fs t r.branch.next r.branch.root 8 r.unknown
+
+mod _ (fs : List Function) (t : Table) (exact : Exact t) (all : All fs t) where
+  verify : (m : Arena) (h x : ℕ) → B.Word h → B.Word x → (d : Decision t m h x)
+      → Verified fs t m h x d
+  verify m h x wh wx d = record {
+    push = installed m x 24 14 12 wx omega omega omega;
+    child = call (inner m x) d.child;
+    pop = installed d.child.next x 25 13 d.child.root wx omega omega d.child.size;
+    result = call (outer d.child.next x d.child.root) d.result }
+    where
+      call : (a : Arena) (r : Eval t a h) → Called fs t a h r
+      call a r = invocation fs t exact all a 48 2 h 0 omega wh omega r
+
+  pub prove : (r : Chain t) → Proof fs t r
+  prove r =
+      let g = r.generator in
+      let c = r.compiler in
+      let e = r.self in
+      let go = check fs t exact all in
+      let b = path 20 A.A F.analyzer r.branch in
+      let k = path 28 (S.later S.pair S.arg S.arg) F.data-node r.constructor in
+      let l = path 8 S.arg F.arg r.leaf in
+      record {
+        bootstrap = go start 23 23 omega omega g; switch = reset g.next;
+        generate = go (clear g.next) g.root 20 g.size omega c;
+        compile = go c.next c.root 20 c.size omega e;
+        branches = go e.next e.root 20 e.size omega r.branch;
+        constructors = go e.next e.root 28 e.size omega r.constructor;
+        leaves = go e.next e.root 8 e.size omega r.leaf;
+        generator = b.0; compiler = b.1.0;
+        self = subst (D.Holds F.start e.next.bytes e.root) (sym (S.builds A.A A.A)) b.1.1.0;
+        branch = b.1.1.1; constructor = k.1.1.1; leaf = l.1.1.1;
+        yes = verify r.branch.next r.branch.root 26 r.branch.size omega r.yes;
+        no = verify r.branch.next r.branch.root 27 r.branch.size omega r.no;
+        unknown = verify r.branch.next r.branch.root 8 r.branch.size omega r.unknown }
+    where
+      path : (x : ℕ) (a : S.Tree) → Rep F.start x a
+          → (v : Call t r.self.next r.self.root x)
+          → D.Holds F.start r.generator.next.bytes r.generator.root S.generator ×
+            (D.Holds F.start r.compiler.next.bytes r.compiler.root (S.compiler A.A) ×
+             (D.Holds F.start r.self.next.bytes r.self.root (S.mix A.A A.A) ×
+              D.Holds F.start v.next.bytes v.root (A.handler a)))
+      path x a input v =
+          let g = r.generator in
+          let c = r.compiler in
+          let e = r.self in
+          let go = check fs t exact all in
+          let bound = bounded input in
+          let h = Series.series fs t exact all F.start start.bytes g.next.bytes (clear g.next).bytes
+            c.next.bytes e.next.bytes v.next.bytes 23 20 20 x g.root c.root e.root v.root
+            A.A A.A a F.words start.at F.arg F.mixie refl F.analyzer F.analyzer input
+            (go start 23 23 omega omega g).replay (reset g.next)
+            (go (clear g.next) g.root 20 g.size omega c).replay (go c.next c.root 20 c.size omega e).replay
+            (go e.next e.root x e.size omega v).replay in
+          (h.0, (h.1.0, (h.1.1.0, subst (D.Holds F.start v.next.bytes v.root)
+            (sym (S.executes A.A A.A a)) h.1.1.1)))

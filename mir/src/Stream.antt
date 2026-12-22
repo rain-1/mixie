@@ -1,0 +1,82 @@
+-- Compare two complete postfix streams with a read-only MIR loop.
+from Mixer.Arena use column, fn, imm, index, num, pointer, word
+from Mixer.Emit use literal
+from Mixer.Pass use fork
+from Mixer.Reduce use Certificate, freeze
+from Mixer.Validate use equal
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use
+    Body, Function, Ty, add, assign, binary, copy, eq, load, loop, lt, operand, raw_pointer, seq,
+    skip, strict
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, and-eq-true_iff, false, false≢true, true, true≢false, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev compare : Body
+compare = seq (assign 6 (load (index 0 (copy 4)))) (
+    seq (assign 7 (load (index 1 (copy 4)))) (
+      seq (assign 5 (binary eq word (copy 6) (copy 7)))
+        (fork 5 (seq (assign 4 (binary (add strict) word (copy 4) (imm 1))) skip) (literal false))))
+
+abbrev pub function : Function
+function = fn [ raw_pointer, raw_pointer, word, word ] [ word, Ty.bool, word, word ] (
+    seq (assign 5 (binary eq word (copy 2) (copy 3))) (
+      fork 5
+        (seq (assign 4 (operand (imm 0))) (
+          seq
+            (loop
+              (seq (assign 5 (binary lt word (copy 4) (copy 2))) (fork 5 compare (literal true))))
+            skip))
+        (literal false)))
+
+abbrev pub same : List ℕ → List ℕ → Bool
+same [] [] = true
+same (x ∷ xs) (y ∷ ys) = eqb x y && same xs ys
+same _ _ = false
+
+abbrev self : (xs : List ℕ) → same xs xs ≡ true
+self [] = refl
+self (x ∷ xs) = ap (λ b. b && same xs xs) ((eqb-eq-true_iff x x).1 refl) ∙ self xs
+
+abbrev pub memory : List ℕ → List ℕ → Memory
+memory a b = [ column 0 a, column 1 b ]
+
+abbrev pub args : List ℕ → List ℕ → List Value
+args a b = [ pointer 0, pointer 1, num (length a), num (length b) ]
+
+pub record Compared (a b : List ℕ) : Type 0 where
+  pub run : Certificate (memory a b) function (args a b)
+  pub agrees : some (same a b) ≡ some run.0
+
+abbrev pub check : ℕ → (a b : List ℕ) → Option (Compared a b)
+check n a b = elim (freeze n (memory a b) function (args a b)) [
+  | some c ↦ elim (equal (some (same a b)) c.0) [
+    | some p ↦ some (record { run = c; agrees = p })
+    | none ↦ none
+  ]
+  | none ↦ none
+]
+
+abbrev value : Option Bool → Bool
+value (some b) = b
+value none = false
+
+pub different : {a b : List ℕ} (c : Compared a b) → c.run.0 ≡ false → a ≢ b
+different {a} c p q = true≢false (sym (self a) ∙ ap (same a) q ∙ ap value c.agrees ∙ p)
+
+abbrev reflect : (a b : List ℕ) → same a b ≡ true → a ≡ b
+reflect [] [] _ = refl
+reflect [] (_ ∷ _) p = absurd (false≢true p)
+reflect (_ ∷ _) [] p = absurd (false≢true p)
+reflect (x ∷ xs) (y ∷ ys) p =
+    let h = (and-eq-true_iff (eqb x y) (same xs ys)).0 p in
+    let a = (eqb-eq-true_iff x y).0 h.0 in let b = reflect xs ys h.1 in λ i. a i ∷ b i
+
+pub identical : {a b : List ℕ} (c : Compared a b) → c.run.0 ≡ true → a ≡ b
+identical {a} {b} c p = reflect a b (ap value c.agrees ∙ p)

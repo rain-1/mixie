@@ -1,0 +1,72 @@
+from Mixer.Closure use Term
+from Mixer.Dependent use Accepted, certify, sound, verdict
+from Mixer.Pass use Shape, Val, bit, both
+use Mixer.ProjectBits as Bits
+from Mixer.Run use invoke
+from Mixer.Validate use Checked, validate
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use bool
+from RattleTrees.Tree use pure
+from std.Bool use Bool, false, true
+from std.Option use Option, none, some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- The certificate family is the coverage obligation. A missing run,
+-- exhausted check or disagreement cannot supply an entry.
+mod _ (n : ℕ) (s d : Shape) (goal term : Val s → Val d → Term)
+    (cases : (i : Val s) (x : Val d) → Checked n (goal i x) (term i x)) where
+  abbrev answer : Val s → Val d → Bool
+  answer i x = (cases i x).answer
+
+  abbrev pub residual : Val s → Function
+  residual = Bits.residual s d answer
+
+  pub end-to-end : (i : Val s) (x : Val d)
+      → (c : Checked n (goal i x) (term i x)) × (invoke d (residual i).body x
+          ≡ pure (bool c.answer))
+  end-to-end i x = (cases i x, Bits.computes s d answer i x λ v. v)
+
+  abbrev pub result : Val s → Val d → Bool
+  result = Bits.result s d answer
+
+  pub answers : (i : Val s) (x : Val d) → result i x ≡ (cases i x).answer
+  answers = Bits.agreement s d answer
+
+  pub agreement :
+      (i : Val s) (x : Val d) → verdict (certify n (goal i x) (term i x)) ≡ some (result i x)
+  agreement i x = (cases i x).agrees ∙ ap some (sym (answers i x))
+
+  pub accepts : (i : Val s) (x : Val d) → result i x ≡ true → Accepted (goal i x) (term i x)
+  accepts i x h = sound n (goal i x) (term i x) (agreement i x ∙ ap some h)
+
+abbrev branches : (P : Bool → Type 1) → P false → P true → (x : Bool) → P x
+branches P l r false = l
+branches P l r true = r
+
+-- Build dependent coverage automatically. There is no default leaf.
+abbrev pub sweep :
+    (s : Shape) (P : Val s → Type 1) → ((x : Val s) → Option (P x)) → Option ((x : Val s) → P x)
+sweep bit P f = elim (f false) [
+  | none ↦ none
+  | some l ↦ elim (f true) [ none ↦ none | some r ↦ some (branches P l r) ]
+]
+sweep (both a b) P f =
+    elim (sweep a (λ x. (y : Val b) → P (x, y)) λ x. sweep b (λ y. P (x, y)) λ y. f (x, y)) [
+      | none ↦ none
+      | some g ↦ some λ v. g v.0 v.1
+    ]
+
+abbrev pub cover : (n : ℕ) (s d : Shape) (goal term : Val s → Val d → Term)
+    → Option ((i : Val s) (x : Val d) → Checked n (goal i x) (term i x))
+cover n s d goal term =
+    sweep s (λ i. (x : Val d) → Checked n (goal i x) (term i x))
+      λ i. sweep d (λ x. Checked n (goal i x) (term i x)) λ x. validate n (goal i x) (term i x)
+
+abbrev Extract : {A : Type 1} → Option A → Type 1
+Extract {A} (some _) = A
+Extract none = Unit
+
+abbrev pub extract : {A : Type 1} (o : Option A) → Extract o
+extract (some a) = a
+extract none = tt

@@ -1,0 +1,91 @@
+-- Thread the exact return memory through every continuation, including
+-- recursive calls. A denied frame reservation may still abort the run.
+use Mixer.StageBytes as B
+use Mixer.StageLink as L
+from Mixer.StageNumbers use small
+from Mixer.Arena use num
+from Mixer.Words use link
+from Mixer.Solo use Seen, world, initial
+from Mixer.SoloSteps use start
+from Prim.Native.Nat use ℕ, suc, zero
+from RattleDenotation.Operations use Invocation
+from RattleDenotation.Program use enter
+from RattleLanguage.Bytes use Bytes
+use RattleLanguage.MemoryOp as Op
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMachine.History use History, empty_history
+use RattleMachine.Machine as M
+from RattleMachine.Thread use Caller, at_node, new_thread
+from RattleMachine.World use World
+from RattleMemory.Memory use Memory
+from RattleTrees.Node use ret
+from RattleTrees.Proofs.Tree use root-node
+from RattleTrees.Tree use pure, root, step
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+abbrev matches : Memory → Memory → Type 0
+matches final m = m ≡ final
+
+mod _ (fs : List Function) (answer : Value) (final : Memory) where
+  use Mixer.SoloSafe (link fs) answer (matches final) as S
+
+  abbrev pub Flow : Bytes → L.Tree → ℕ → Bytes → Type 0
+  Flow bs t v out = (h : History) → Seen h → (ks : List Caller) →
+      ((j : History) → Seen j → S.Ready (world (B.block out) j) (at_node (ret (num v)) ks)) →
+      S.Ready (world (B.block bs) h) (at_node (root t) ks)
+
+  mod _ {v : ℕ} {bs : Bytes} where
+    pub finish : Flow bs (pure (num v)) v bs
+    finish h s ks end = simp root-node (end h s)
+
+  mod _ {v : ℕ} {bs out : Bytes} where
+    pub tick : (t : L.Tree) → Flow bs t v out → Flow bs (step t) v out
+    tick t f h s ks end = let a = f h s ks end in (suc a.0, simp root-node (λ _. a.1))
+
+    pub frame : (t : L.Tree) → Flow bs t v out → Flow bs (L.frame t) v out
+    frame t f h s ks end = let a = f h s ks end in (suc a.0, simp root-node a.1)
+
+    pub read : (i : ℕ) (k : Bytes → L.Tree) → small i →
+        Flow bs (k (B.slice bs i)) v out → Flow bs (L.read i k) v out
+    read i k hi f h s ks end = simp root-node
+        (S.access {m = B.block bs} {u = B.block bs} {h = h} s (Op.load (B.ptr i) 8 8)
+          tt (λ _. refl) (B.slice bs i) k ks (rw (B.load bs i hi) refl) refl refl
+          λ j sj. f j sj ks end)
+
+    pub write : (i x : ℕ) (t : L.Tree) → small i →
+        Flow (B.update bs i x) t v out → Flow bs (L.write i x t) v out
+    write i x t hi f h s ks end = simp root-node
+        (S.access {m = B.block bs} {u = B.block (B.update bs i x)} {h = h} s
+          (Op.store (B.ptr i) 8 8 (B.encode x)) tt (λ _. refl) tt (λ _. t) ks
+          (rw (B.write bs i x hi) refl) refl refl λ j sj. f j sj ks end)
+
+    pub call : (i a b r : ℕ) (k : Value → L.Tree) (mid : Bytes) →
+        Flow bs (enter (link fs) (L.invoke i a b)) r mid →
+        Flow mid (k (num r)) v out → Flow bs (L.enter-at i a b k) v out
+    call i a b r k mid first last h s ks end =
+        let child = first h s (k ∷ ks) λ j sj.
+            let after = last j sj ks end in (suc after.0, after.1) in
+        (suc child.0, simp root-node child.1)
+
+mod _ (fs : List Function) (v : ℕ) (out : Bytes) where
+  use Mixer.SoloSafe (link fs) (num v) (matches (B.block out)) as S
+
+  clean : S.Clean (B.block out)
+  clean zero _ = refl
+  clean (suc _) _ = refl
+
+  abbrev pub Safe : M.State → Type 0
+  Safe = S.Safe
+
+  pub invariant : (bs : Bytes) (i : Invocation) →
+      Flow fs (num v) (B.block out) bs (enter (link fs) i) v out →
+      (s : M.State) → M.Steps (link fs) (start (B.block bs) i) s → Safe s
+  invariant bs i f s path =
+      let g = f empty_history initial [ pure ] λ j seen. (2, simp root-node (refl, clean, refl)) in
+      S.steps path (new_thread i, refl, (suc g.0, g.1), refl)
+
+  pub ready : (w : World) (x : Value) → Safe (M.running [ at_node (ret x) [] ] w) →
+      (x ≡ num v) × (w.memory ≡ B.block out)
+  ready = S.ready

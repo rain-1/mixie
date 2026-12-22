@@ -1,0 +1,113 @@
+use Mixer.Stage as S
+use Mixer.StageCode as C
+from Mixer.StageMachine use Calls, Mem, Post, ret, bit, desc, wide, wp
+from Mixer.StageRep use
+    Rep, Test, atom, branch, build, classify, form, head, label, later, pair,
+    quote, rebuild, select, slot, symbol, wrap, x, s, l, r, u, v, bounded
+from Mixer.StageNumbers use byte, fits, mask
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌
+from native.Bool use eqb
+from std.Bool use Bool, false, true
+from std.Path use refl, ◌≡◌
+
+flip : (a b : ℕ) → eqb a b ≡ eqb b a
+flip a b = grind_qf
+
+compare : (i j : ℕ) → eqb (byte j 73) (byte i 73) ≡ eqb i j
+compare i j = grind_qf
+
+pub labels : {m : Mem} {h : ℕ} {t : S.Tree} (i : ℕ) → Rep m h t
+    → eqb (desc (m.ram h)) (byte i 73) ≡ S.hits (S.symbol i) t
+labels i (slot z x) = rw (head z) (mismatch i)
+  where
+    mismatch : (i : ℕ) → eqb 0 (byte i 73) ≡ false
+    mismatch i = grind_qf
+labels i (slot z s) = rw (head z) (mismatch i)
+  where
+    mismatch : (i : ℕ) → eqb 1 (byte i 73) ≡ false
+    mismatch i = grind_qf
+labels i (slot z l) = rw (head z) (mismatch i)
+  where
+    mismatch : (i : ℕ) → eqb 2 (byte i 73) ≡ false
+    mismatch i = grind_qf
+labels i (slot z r) = rw (head z) (mismatch i)
+  where
+    mismatch : (i : ℕ) → eqb 3 (byte i 73) ≡ false
+    mismatch i = grind_qf
+labels i (slot z u) = rw (head z) (mismatch i)
+  where
+    mismatch : (i : ℕ) → eqb 4 (byte i 73) ≡ false
+    mismatch i = grind_qf
+labels i (slot z v) = rw (head z) (mismatch i)
+  where
+    mismatch : (i : ℕ) → eqb 5 (byte i 73) ≡ false
+    mismatch i = grind_qf
+labels i (atom {i = j} z _) = rw (head z) (mismatch j i)
+  where
+    mismatch : (j i : ℕ) → eqb (byte j 6) (byte i 73) ≡ false
+    mismatch j i = grind_qf
+labels i (quote z _) = rw (head z) (mismatch i)
+  where
+    mismatch : (i : ℕ) → eqb 7 (byte i 73) ≡ false
+    mismatch i = grind_qf
+labels i (branch z (form j) _ _) = rw (head z) (mismatch j i)
+  where
+    mismatch : (j i : ℕ) → eqb (byte j 8) (byte i 73) ≡ false
+    mismatch j i = grind_qf
+labels i (branch z (symbol j) _ _) = rw (head z) (mismatch j i)
+  where
+    mismatch : (j i : ℕ) → eqb (byte j 24) (byte i 73) ≡ false
+    mismatch j i = grind_qf
+labels i (later z pair _ _) = rw (head z) (mismatch i)
+  where
+    mismatch : (i : ℕ) → eqb 9 (byte i 73) ≡ false
+    mismatch i = grind_qf
+labels i (later z wrap _ _) = rw (head z) (mismatch i)
+  where
+    mismatch : (i : ℕ) → eqb 25 (byte i 73) ≡ false
+    mismatch i = grind_qf
+labels i (later z rebuild _ _) = rw (head z) (mismatch i)
+  where
+    mismatch : (i : ℕ) → eqb 41 (byte i 73) ≡ false
+    mismatch i = grind_qf
+labels i (later z select _ _) = rw (head z) (mismatch i)
+  where
+    mismatch : (i : ℕ) → eqb 57 (byte i 73) ≡ false
+    mismatch i = grind_qf
+labels i (later z (label j) _ _) = rw (head z) (compare i j)
+labels i (later z (build j _ _) _ _) = rw (head z) (mismatch j i)
+  where
+    mismatch : (j i : ℕ) → eqb (byte j 89) (byte i 73) ≡ false
+    mismatch j i = grind_qf
+
+abbrev pub Match : Calls → Type 1
+Match c = (m : Mem) (d h : ℕ) (k : S.Key) (t : S.Tree) (post : Post)
+    → fits d → Test d k → Rep m h t → post m (bit (S.hits k t)) → c 3 d h m post
+
+answer : (b : Bool) → C.answer b ≡ ret (bit b)
+answer true = refl
+answer false = refl
+
+pub decision : (m : Mem) (d h : ℕ) (k : S.Key) (t : S.Tree)
+    → fits d → Test d k → Rep m h t → C.compare d (m.ram h) ≡ ret (bit (S.hits k t))
+decision m _ h _ t size (form i) e =
+    rw (kind i, num i, classify e, flip (S.tag t) i)
+      (answer (S.hits (S.form i) t))
+  where
+    kind : (i : ℕ) → byte i 8 % 256 ≡ 8
+    kind i = omega
+    num : (i : ℕ) → byte i 8 / 256 ≡ i
+    num i = omega
+decision m _ h _ t size (symbol i) e =
+    rw (kind i, num i size, labels i e)
+      (answer (S.hits (S.symbol i) t))
+  where
+    kind : (i : ℕ) → byte i 24 % 256 ≡ 24
+    kind i = omega
+    num : (i : ℕ) → fits (byte i 24) → wide (wide ((byte i 24 / 256) * 256) + 73) ≡ byte i 73
+    num i a = omega
+
+pub hits : (c : Calls) (m : Mem) (d h : ℕ) (k : S.Key) (t : S.Tree) (post : Post)
+    → fits d → Test d k → Rep m h t → post m (bit (S.hits k t)) → wp c (C.hits d h) m post
+hits c m d h k t post size code e next =
+    rw (mask h (bounded e), decision m d h k t size code e) next

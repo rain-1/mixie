@@ -1,0 +1,119 @@
+-- Refinement of sparse facts by the analyzer's dense 128-word frame.
+from Mixer.AIState use Const, word, flag, State, Valid, find, Agrees, found, value, same, equal
+from Mixer.Arena use num
+from Mixer.FrameArena use Arena, get, Same
+from Mixer.FrameFacts use Well, holds, meet, covers
+from Mixer.FrameSweep use Loss
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Value use Value, bool
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, cond, true, false, false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, some, none
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub payload : Const → ℕ
+payload (word x) = x
+payload (flag true) = 1
+payload (flag false) = 2
+
+abbrev pub Kind : ℕ → Const → Type 0
+Kind i (word _) = ¬ (i ≡ 3)
+Kind i (flag _) = i ≡ 3
+
+abbrev pub Slot : ℕ → Option Const → ℕ → ℕ → Type 0
+Slot i none f x = f ≡ 0
+Slot i (some v) f x = (f ≡ 1) × ((x ≡ payload v) × Kind i v)
+
+abbrev pub Rep : Arena → ℕ → State → Type 0
+Rep m d none = get m d ≡ 0
+Rep m d (some xs) = (get m d ≡ 1) × (Well xs ×
+    ((i : ℕ) → 1 ≤ i → i < 64 → Slot i (find xs i) (get m (d + i)) (get m (d + i + 64))))
+
+origin : (m z : Arena) (s d : ℕ) → Same z d m s → get z d ≡ get m s
+origin m z s d h = ap (get z) (let e : d ≡ d + 0 = omega in e) ∙ h 0 omega ∙ ap (get m) omega
+
+at-value : (m z : Arena) (s d : ℕ) → Same z d m s → (i : ℕ) → i < 64 →
+    get z (d + i + 64) ≡ get m (s + i + 64)
+at-value m z s d h i b = ap (get z) (let e : d + i + 64 ≡ d + (i + 64) = omega in e)
+    ∙ h (i + 64) omega ∙ ap (get m) omega
+
+pub transport : (m z : Arena) (s d : ℕ) (u : State) → Same z d m s → Rep m s u → Rep z d u
+transport m z s d none h p = origin m z s d h ∙ p
+transport m z s d (some xs) h p = (origin m z s d h ∙ p.0, (p.1.0, λ i a b.
+    rw (h i omega, at-value m z s d h i b) (p.1.1 i a b)))
+
+-- Direct concrete interpretation, independent of the sparse environment.
+abbrev pub unpack : ℕ → ℕ → Value
+unpack i x = cond (eqb i 3) (bool (eqb x 1)) (num x)
+
+abbrev pub Models : Arena → ℕ → Locals → Type 0
+Models m d l = (get m d ≡ 1) × ((i : ℕ) → 1 ≤ i → i < 64 → get m (d + i) ≡ 1 →
+    l i ≡ some (unpack i (get m (d + i + 64))))
+
+decoded : (i : ℕ) (v : Const) → Kind i v → unpack i (payload v) ≡ value v
+decoded i (word n) h = let e : eqb i 3 ≡ false = grind_qf in rw e refl
+decoded i (flag true) h = rw h refl
+decoded i (flag false) h = rw h refl
+
+mod _ (i : ℕ) (f x : ℕ) (y : Option Value) where
+  read : (u : Option Const) → Slot i u f x → Agrees u y → f ≡ 1 → y ≡ some (unpack i x)
+  read none h _ e = absurd omega
+  read (some v) h p e = rw (h.1.0, decoded i v h.1.1) p
+
+  write : (u : Option Const) → Slot i u f x → (f ≡ 1 → y ≡ some (unpack i x)) → Agrees u y
+  write none h p = tt
+  write (some v) h p = p h.0 ∙ ap some (ap (unpack i) h.1.0 ∙ decoded i v h.1.1)
+
+pub valid : (m : Arena) (d : ℕ) (u : State) → Rep m d u → (l : Locals) →
+    (Valid u l → Models m d l) × (Models m d l → Valid u l)
+valid m d none h l = (λ p. absurd p, λ p. let e = p.0 in absurd omega)
+valid m d (some xs) h l =
+    (λ p. (h.0, λ i a b. read i _ _ _ (find xs i) (h.1.1 i a b) (found xs l i p)),
+     λ p. holds xs l h.1.0 (λ i a b. write i _ _ _ (find xs i) (h.1.1 i a b) (p.1 i a b)))
+
+-- Equal payloads imply equal facts only within a single local's kind.
+match : (i : ℕ) (u v : Const) → Kind i u → Kind i v →
+    payload u ≡ payload v → same u (some v) ≡ true
+match i (word a) (word b) p q e = (eqb-eq-true_iff a b).1 e
+match i (word a) (flag b) p q e = absurd (p q)
+match i (flag a) (word b) p q e = absurd (q p)
+match i (flag true) (flag true) p q e = refl
+match i (flag true) (flag false) p q e = absurd omega
+match i (flag false) (flag true) p q e = absurd omega
+match i (flag false) (flag false) p q e = refl
+
+mod _ (i f g x y : ℕ) where
+  pub intact : (u v : Option Const) → Slot i u f x → Slot i v g y →
+      covers u v ≡ true → ¬ Loss f g x y
+  intact none _ p q h bad = let e = bad.0 in absurd omega
+  intact (some u) v p q h bad = refute (rw (equal u v h) at q) bad.1
+    where
+      refute : Slot i (some u) g y → (g ≡ 0) ⊎ ¬ (x ≡ y) → ⊥
+      refute r (inl z) = let e = r.0 in absurd omega
+      refute r (inr ne) = ne (p.1.0 ∙ sym r.1.0)
+
+  pub covered : (u v : Option Const) → Slot i u f x → Slot i v g y →
+      ¬ Loss f g x y → covers u v ≡ true
+  covered none _ p q h = refl
+  covered (some u) none p q h = absurd (h (p.0, inl q))
+  covered (some u) (some v) p q h = decide (eqb x y) refl
+    where
+      decide : (b : Bool) → eqb x y ≡ b → same u (some v) ≡ true
+      decide true e = match i u v p.1.1 q.1.1 (sym p.1.0 ∙ (eqb-eq-true_iff x y).0 e ∙ q.1.0)
+      decide false e = absurd (h (p.0, inr (λ eq. absurd grind_qf)))
+
+  pub combine : (u v : Option Const) → Slot i u f x → Slot i v g y → (t : ℕ) →
+      (Loss f g x y → t ≡ 0) → (¬ Loss f g x y → t ≡ f) → Slot i (meet u v) t x
+  combine none v p q t lost kept = kept (intact none v p q refl) ∙ p
+  combine (some u) v p q t lost kept = decide (same u v) refl
+    where
+      decide : (b : Bool) → same u v ≡ b → Slot i (cond b (some u) none) t x
+      decide true e = rw (kept (intact (some u) v p q e)) p
+      decide false e = zero-if (eqb t 0) refl
+        where
+          zero-if : (b : Bool) → eqb t 0 ≡ b → t ≡ 0
+          zero-if true h = (eqb-eq-true_iff t 0).0 h
+          zero-if false h = absurd (false≢true (sym e ∙ covered (some u) v p q
+              (λ bad. let z = lost bad in absurd grind_qf)))

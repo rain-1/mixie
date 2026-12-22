@@ -1,0 +1,57 @@
+-- A closed opcode has the same value in every Rattle context. Restrict
+-- the fast path to the small literal range certified by reduction here.
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleDenotation.Context use Context, as_bits
+from RattleDenotation.Denotation use run_arms, run_body
+from RattleDenotation.Expressions use Locals, scalar_value
+from RattleLanguage.Options use bind, find, is_some
+from RattleLanguage.Syntax use Arms, Body, Ty, arm, otherwise, u8
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+abbrev pub Known : ℕ → Type 0
+Known n = (c : Context) → bind (scalar_value c (Ty.int u8) n) as_bits ≡ some n
+
+abbrev pub literal : (n : ℕ) → Option (Known n)
+literal zero = some λ c. refl
+literal (suc zero) = some λ c. refl
+literal (suc (suc zero)) = some λ c. refl
+literal (suc (suc (suc zero))) = some λ c. refl
+literal (suc (suc (suc (suc zero)))) = some λ c. refl
+literal (suc (suc (suc (suc (suc zero))))) = some λ c. refl
+literal (suc (suc (suc (suc (suc (suc zero)))))) = some λ c. refl
+literal (suc (suc (suc (suc (suc (suc (suc zero))))))) = some λ c. refl
+literal (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) = some λ c. refl
+literal (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) = some λ c. refl
+literal (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) = some λ c. refl
+literal (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) = some λ c. refl
+literal (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) =
+    some λ c. refl
+literal (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) =
+    some λ c. refl
+literal (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) =
+    some λ c. refl
+literal
+      (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc
+          (suc zero))))))))))))))) =
+    some λ c. refl
+literal _ = none
+
+abbrev pub select : ℕ → Arms → Body
+select _ (otherwise p) = p
+select n (arm ks p a) = cond (is_some (find (eqb n) ks)) p (select n a)
+
+pub selected : (n : ℕ) (a : Arms) (c : Context) (ts : List Ty) (l : Locals)
+    → run_arms c ts a n l ≡ run_body c ts (select n a) l
+selected n (otherwise p) c ts l = refl
+selected n (arm ks p a) c ts l = test (selected n a c ts l) (is_some (find (eqb n) ks))
+  where
+    test :
+        run_arms c ts a n l ≡ run_body c ts (select n a) l
+        → (b : Bool)
+        → cond b (run_body c ts p l) (run_arms c ts a n l) ≡ run_body c ts (cond b p (select n a)) l
+    test _ true = refl
+    test h false = h

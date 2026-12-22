@@ -1,0 +1,27 @@
+-- Instantiate the single-thread invariant for the closed evaluator.
+from Build.Whole use value
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Operations use Invocation, call
+from RattleDenotation.Program use Program
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use Ty, u8
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, int
+from RattleMemory.Memory use Memory
+from RattleMini.Program use program_of
+from std.List use [], ◌∷◌
+
+abbrev pub p : Program
+p = program_of value [ 0 ]
+
+abbrev pub entry : Invocation
+entry = call (record { id = 6; generic_args = [] }) [] (scalar (Ty.int u8))
+
+abbrev pub status : ℕ
+status = 11
+
+abbrev pub answer : Value
+answer = int u8 (pos status)
+
+abbrev pub trivial : Memory → Type 0
+trivial _ = Unit

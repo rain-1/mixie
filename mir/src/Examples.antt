@@ -1,0 +1,62 @@
+from Mixer.Emit use literal
+from Mixer.Import use Checked, Output, identical, produce, specialize-function
+from Mixer.Pass use bit, both, mix
+from Mixer.Run use fn
+from RattleLanguage.Syntax use
+    Function, Statement, Ty, assign, binary, bit_xor, copy, return, seq, skip, unreachable
+from RattleTrees.Proofs.Tree use pure-bind
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+-- Two arguments, a temporary, a binary operation and a return.
+abbrev pub xor : Function
+xor = record {
+  generics = record { parameter_count = 0; terms = [] };
+  parameters = [ Ty.bool, Ty.bool ];
+  variables = [ Ty.bool ];
+  result = Ty.bool;
+  body = seq (assign 2 (binary bit_xor Ty.bool (copy 0) (copy 1))) (seq (return (copy 2)) skip);
+}
+
+abbrev pub fault : Function
+fault = fn (both bit bit) (seq (Statement.cond (copy 0) (literal true) (seq unreachable skip)) skip)
+
+pub invert : Option Function
+invert = take (specialize-function bit bit xor true)
+  where
+    take : Option (Output bit bit xor true) → Option Function
+    take none = none
+    take (some r) = some r.0
+
+pub reject : Option Function
+reject = take (specialize-function bit bit fault true)
+  where
+    take : Option (Output bit bit fault true) → Option Function
+    take none = none
+    take (some r) = some r.0
+
+pub stopped : mix bit 1 true xor.body ≡ xor.body
+stopped = refl
+
+pub untouched : mix bit 1 true fault.body ≡ fault.body
+untouched = refl
+
+pub pruned : mix bit 0 true fault.body ≡ literal true
+pruned = refl
+
+abbrev pub xor-proof : Checked bit bit xor
+unfolding std.Bool.xor
+xor-proof true true = (false, simp pure-bind)
+xor-proof true false = (true, simp pure-bind)
+xor-proof false true = (true, simp pure-bind)
+xor-proof false false = (false, simp pure-bind)
+
+abbrev pub certified : Output bit bit xor true
+certified = produce bit bit xor true xor-proof
+
+pub negation :
+    certified.0 ≡ fn bit (seq (Statement.cond (copy 0) (literal false) (literal true)) skip)
+unfolding xor-proof
+negation = identical bit bit xor true xor-proof ∙ refl

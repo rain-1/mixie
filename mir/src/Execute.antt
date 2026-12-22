@@ -1,0 +1,62 @@
+-- Finite single-thread executions with frame space and plain memory.
+from Mixer.Effects use T
+from Mixer.ReadOnly use Check, Reads, result
+from Mixer.Reduce use option
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Denotation use or_fault, reserving
+from RattleDenotation.Operations use Invocation, Room, on_world, plain
+from RattleDenotation.Program use Program, enter
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.MemoryOp use store
+from RattleLanguage.Value use Pointer, Value
+from RattleMemory.Memory use Memory, store_bytes
+from RattleMemory.Result use done
+from RattleTrees.Node use op
+from RattleTrees.Tree use node, pure, trigger, ◌>>=◌
+from std.Bool use true
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+pub data Executes (p : Program) : (A : Type 0) → Memory → T A → A → Memory → Type 1 where
+  reads : {A : Type 0} {m : Memory} {t : T A} {a : A} → Reads m A t a → Executes p A m t a m
+  compose : {A B : Type 0} {m u w : Memory} {t : T A} {k : A → T B} {a : A} {b : B}
+      → Executes p A m t a u
+      → Executes p B u (k a) b w
+      → Executes p B m (t >>= k) b w
+  space : {A : Type 0} {m w : Memory} {t : T A} {a : A} (r : Room)
+      → Executes p A m t a w
+      → Executes p A m (reserving true r t) a w
+  invoke : {m w : Memory} (i : Invocation) {v : Value}
+      → Executes p Value m (enter p i) v w
+      → Executes p Value m (trigger (inr i)) v w
+  written :
+      {m w : Memory} (ptr : Pointer) (size align : ℕ) (bs : Bytes) (k : Unit {0} → T Value)
+      {v : Value}
+      → store_bytes m ptr size align bs ≡ done w
+      → Reads w Value (k tt) v
+      → Executes p Value m (node (op (inl (on_world (plain (store ptr size align bs)))) k)) v w
+
+abbrev pub Run : {A : Type 0} → Program → Memory → T A → Type 1
+Run {A} p m t = Option ((x : A) × (w : Memory) × Executes p A m t x w)
+
+mod _ (p : Program) where
+  abbrev pub lift : {A : Type 0} {m : Memory} {t : T A} → Check m t → Run p m t
+  lift none = none
+  lift {m = m} (some (x, h)) = some (x, m, reads h)
+
+  abbrev pub value : {A : Type 0} (m : Memory) (v : Option A) → Run p m (or_fault v)
+  value m v = lift (option m v)
+
+  abbrev pub ret : {A : Type 0} (m : Memory) (x : A) → Run p m (pure x)
+  ret m x = some (x, m, reads (result x))
+
+  abbrev pub chain : {A B : Type 0} {m : Memory} {t : T A} {k : A → T B}
+      → Run p m t
+      → ((x : A) (u : Memory) → Run p u (k x))
+      → Run p m (t >>= k)
+  chain none _ = none
+  chain {k = k} (some (x, m, h)) f = elim (f x m) [
+    | none ↦ none
+    | some (y, w, e) ↦ some (y, w, compose {k = k} h e)
+  ]

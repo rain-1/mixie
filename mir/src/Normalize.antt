@@ -1,0 +1,418 @@
+-- Normal order reduction and readback in four mutually calling MIR
+-- functions. The result is a postfix normal form, written to column 3.
+from Mixer.Arena use at, column, imm, index, num, pointer, word
+from Mixer.Closure use Term, ann, app, lam, pi, univ, var
+from Mixer.Emit use literal
+from Mixer.Engine use Def, Defs, run
+from Mixer.Lower use Nodes
+from Mixer.Pass use fork
+from Mixer.Place use emit
+from Mixer.Scope use contents
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from RattleLanguage.Syntax use
+    Body, Operand, Ty, add, assign, binary, call, copy, eq, function, load, lt, operand,
+    raw_pointer, return, seq, skip, store, strict, sub, unreachable
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, bool
+from RattleMemory.Memory use Memory
+from native.Bool use ltb
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- 0..2 syntax columns. 3 output (word zero is its length). 4..6 persistent
+-- frames (term, captured environment, tail) shared by both linked lists.
+-- 7 focus, 8 environment, 9 arguments, 10 next free frame, 11 depth.
+-- 12..17 and 19..32 word temporaries. 18 is the only Boolean.
+abbrev stop : Body
+stop = seq unreachable skip
+
+abbrev done : Body
+done = literal true
+
+abbrev answer : Body
+answer = seq (return (copy 18)) skip
+
+abbrev branch : ℕ → ℕ → Body → Body → Body
+branch j k a b = seq (assign 18 (binary eq word (copy j) (imm k))) (fork 18 a b)
+
+abbrev bound : ℕ → Body → Body
+bound j b = seq (assign 18 (binary lt word (copy j) (imm 8192))) (fork 18 b stop)
+
+abbrev read : ℕ → ℕ → Operand → Body → Body
+read dest col i b = seq (assign dest (load (index col i))) b
+
+abbrev write : ℕ → Operand → Operand → Body → Body
+write col i v b = seq (store (index col i) v) b
+
+abbrev inc : ℕ → ℕ → Body → Body
+inc j k b = seq (assign j (binary (add strict) word (copy k) (imm 1))) b
+
+abbrev invoke : ℕ → Operand → Operand → Operand → Operand → Operand → Body → Body
+invoke f t e s a d b =
+    seq
+      (call 18 (function f [])
+        [ copy 0, copy 1, copy 2, copy 3, copy 4, copy 5, copy 6, t, e, s, a, d ])
+      b
+
+-- Strict grow-before-use, with memory enforcing the smaller actual bounds.
+abbrev output : Operand → Body → Body
+output v b =
+    read 16 3 (imm 0) (inc 16 16 (bound 16 (write 3 (copy 16) v (write 3 (imm 0) (copy 16) b))))
+
+abbrev push : Operand → Operand → Operand → Body → Body
+push t e tail b =
+    bound 10 (write 4 (copy 10) t (write 5 (copy 10) e (write 6 (copy 10) tail (inc 17 10 b))))
+
+-- Push a delayed argument with its current environment.
+abbrev application : Body
+application =
+    push (copy 14) (copy 8) (copy 9)
+      (invoke 0 (copy 13) (copy 8) (copy 10) (copy 17) (copy 11) answer)
+
+-- Read back beneath a binder using a fresh neutral. 8192 cannot be a
+-- term handle. Reuse the caller's free space after a child returns.
+abbrev under : ℕ → ℕ → Body
+under child tag = push (imm 8192) (copy 11) (copy 8) (
+    inc 15 11 (invoke 0 (copy child) (copy 10) (imm 0) (copy 17) (copy 15) (output (imm tag) done)))
+
+-- Pop the next argument and extend the function's lexical environment.
+abbrev beta : Body
+beta = bound 9 (
+    read 12 4 (copy 9) (
+      read 14 5 (copy 9) (
+        read 15 6 (copy 9) (
+          push (copy 12) (copy 14) (copy 8)
+            (invoke 0 (copy 13) (copy 10) (copy 15) (copy 17) (copy 11) answer)))))
+
+abbrev product : Body
+product = branch 9 0 (invoke 0 (copy 13) (copy 8) (imm 0) (copy 10) (copy 11) (under 14 96)) stop
+
+-- Every ordinary argument frame has a term handle < 8192. 8192 is a
+-- fresh variable, 8193 a delayed induction hypothesis. Higher codes
+-- encode a suspended eliminator as 8194 + the ELIM node handle.
+abbrev frame : ℕ → Body → Body
+frame i k = branch i 0 stop (bound i k)
+
+abbrev eq-local : ℕ → ℕ → Body → Body → Body
+eq-local i j yes-body no-body =
+    seq (assign 18 (binary eq word (copy i) (copy j))) (fork 18 yes-body no-body)
+
+abbrev next-frame : ℕ → ℕ → Body → Body
+next-frame i j k = frame i (read j 6 (copy i) k)
+
+-- ELIM motive base step x. Preserve the method frames and the remaining
+-- application stack in a continuation while x reduces to a constructor.
+abbrev scrutinize : Body
+scrutinize = next-frame 9 19 (
+    next-frame 19 20 (
+      next-frame 20 21 (
+        next-frame 21 22 (
+          read 23 4 (copy 21) (
+            read 24 5 (copy 21) (
+              seq (assign 25 (binary (add strict) word (copy 7) (imm 8194))) (
+                push (copy 25) (copy 9) (copy 22)
+                  (invoke 0 (copy 23) (copy 24) (copy 10) (copy 17) (copy 11) answer))))))))
+
+-- Allocate a persistent frame and retain its address in j.
+abbrev save : ℕ → Operand → Operand → Operand → Body → Body
+save j t e tail k =
+    push t e tail (seq (assign j (operand (copy 10))) (seq (assign 10 (operand (copy 17))) k))
+
+-- The indexed continuation carries (length, environment, prefix).
+-- Keep the index separate so induction on the tail can replace it.
+abbrev inspect-vector : Body
+inspect-vector = next-frame 9 19 (
+    next-frame 19 20 (
+      next-frame 20 21 (
+        next-frame 21 22 (
+          next-frame 22 23 (
+            next-frame 23 24 (
+              read 27 4 (copy 22) (
+                read 28 5 (copy 22) (
+                  read 29 4 (copy 23) (
+                    read 30 5 (copy 23) (
+                      seq (assign 25 (binary (add strict) word (copy 7) (imm 8194))) (
+                        save 31 (copy 27) (copy 28) (copy 9) (
+                          push (copy 25) (copy 31) (copy 24) (
+                            invoke 0 (copy 29) (copy 30) (copy 10) (copy 17) (copy 11)
+                              answer)))))))))))))
+
+-- A hypothesis closes over the recursive field and the old continuation.
+-- Resume with the pending arguments at the use of the hypothesis.
+abbrev resume : Body
+resume = frame 8 (
+    read 12 4 (copy 8) (
+      read 13 5 (copy 8) (
+        read 14 6 (copy 8) (
+          frame 14 (
+            read 19 4 (copy 14) (
+              read 20 5 (copy 14) (
+                push (copy 19) (copy 20) (copy 9)
+                  (invoke 0 (copy 12) (copy 13) (copy 10) (copy 17) (copy 11) answer))))))))
+
+abbrev method : ℕ → Body → Body
+method i k = frame i (read 23 4 (copy i) (read 24 5 (copy i) k))
+
+abbrev select-method : Body
+select-method = invoke 0 (copy 23) (copy 24) (copy 21) (copy 10) (copy 11) answer
+
+-- Apply the method to the predecessor and the delayed recursive call.
+abbrev recursive-method : Body
+recursive-method = push (copy 13) (copy 8) (copy 9) (
+    inc 10 10 (
+      seq (assign 25 (binary (sub strict) word (copy 10) (imm 1))) (
+        push (imm 8193) (copy 25) (copy 21) (
+          inc 10 10 (
+            seq (assign 25 (binary (sub strict) word (copy 10) (imm 1))) (
+              push (copy 13) (copy 8) (copy 25)
+                (invoke 0 (copy 23) (copy 24) (copy 10) (copy 17) (copy 11) answer)))))))
+
+-- 22 is the declared sort's packed base. Only that pair of constructors
+-- may fire. Shape validation has checked which second method is expected.
+abbrev choose : Body
+choose = eq-local 14 22 (branch 13 0 (method 20 select-method) stop) (
+    inc 22 22 (
+      eq-local 14 22 (next-frame 20 25 (method 25 (branch 13 0 select-method recursive-method)))
+        stop))
+
+-- The row after a cell's field pair points to its tail.
+abbrev fields : Body → Body
+fields k =
+    bound 13
+      (read 27 1 (copy 13) (read 28 2 (copy 13) (inc 30 13 (bound 30 (read 29 1 (copy 30) k)))))
+
+-- 26 points to the parameter. Save an updated continuation for
+-- the delayed hypothesis, then pass n, x, xs, ih in that order.
+abbrev vector-step : Body
+vector-step = fields (
+    read 30 4 (copy 9) (
+      save 31 (copy 27) (copy 8) (copy 26) (
+        save 32 (copy 30) (copy 31) (imm 0) (
+          save 31 (copy 29) (copy 8) (copy 32) (
+            save 32 (imm 8193) (copy 31) (copy 21) (
+              save 31 (copy 29) (copy 8) (copy 32) (
+                save 32 (copy 28) (copy 8) (copy 31) (
+                  push (copy 27) (copy 8) (copy 32)
+                    (invoke 0 (copy 23) (copy 24) (copy 10) (copy 17) (copy 11) answer)))))))))
+
+abbrev choose-vector : Body
+choose-vector = next-frame 20 26 (
+    next-frame 26 31 (
+      next-frame 31 20 (
+        eq-local 14 22 (branch 12 45 (branch 13 0 (method 20 select-method) stop) stop) (
+          inc 22 22
+            (eq-local 14 22 (branch 12 47 (next-frame 20 25 (method 25 vector-step)) stop) stop)))))
+
+abbrev fire : Body
+fire = frame 9 (
+    read 19 4 (copy 9) (
+      read 20 5 (copy 9) (
+        read 21 6 (copy 9) (
+          seq (assign 19 (binary (sub strict) word (copy 19) (imm 8194))) (
+            bound 19 (
+              read 22 2 (copy 19) (
+                read 26 0 (copy 19)
+                  (branch 26 86 choose-vector (branch 12 45 (next-frame 20 20 choose) stop)))))))))
+
+abbrev constructor : Body
+constructor =
+    branch 9 0
+      (branch 13 0 (output (imm 45) (output (copy 14) done)) (
+        invoke 0 (copy 13) (copy 8) (imm 0) (copy 10) (copy 11)
+          (output (imm 46) (output (copy 14) done))))
+      fire
+
+abbrev closed-field : ℕ → Body → Body
+closed-field i k = invoke 0 (copy i) (copy 8) (imm 0) (copy 10) (copy 11) k
+
+abbrev cell : Body
+cell =
+    branch 9 0
+      (fields (
+        closed-field 27
+          (closed-field 28 (closed-field 29 (output (imm 47) (output (copy 14) done))))))
+      fire
+
+abbrev drain-args : Body
+drain-args = invoke 2 (imm 0) (imm 0) (copy 9) (copy 10) (copy 11) answer
+
+abbrev runtime : Body
+runtime = branch 12 81 (invoke 0 (copy 13) (imm 0) (copy 9) (copy 10) (copy 11) answer) (
+    branch 12 85 scrutinize (
+      branch 12 86 inspect-vector (
+        branch 12 45 constructor (
+          branch 12 47 cell (
+            branch 12 83 (output (imm 83) (output (copy 14) (branch 9 0 done drain-args))) stop)))))
+
+abbrev dispatch : Body
+dispatch = branch 12 1 (invoke 1 (copy 14) (copy 8) (copy 9) (copy 10) (copy 11) answer) (
+    branch 12 24 application (
+      branch 12 97 (branch 9 0 (under 13 97) beta) (
+        branch 12 26 (invoke 0 (copy 14) (copy 8) (copy 9) (copy 10) (copy 11) answer) (
+          branch 12 96 product
+            (branch 12 80 (branch 9 0 (output (imm 80) (output (copy 14) done)) stop) runtime)))))
+
+abbrev driver : Body
+driver =
+    branch 7 8193 resume
+      (bound 7 (read 12 0 (copy 7) (read 13 1 (copy 7) (read 14 2 (copy 7) dispatch))))
+
+-- Emit enclosing eliminators outside-in, before writing the neutral
+-- scrutinee. Each saved argument is normalized in its own closure.
+abbrev argument : ℕ → Body → Body
+argument i k =
+    method i (invoke 0 (copy 23) (copy 24) (imm 0) (copy 10) (copy 11) (output (imm 24) k))
+
+abbrev methods : ℕ → Body → Body
+methods i k = argument i (next-frame i 27 (argument 27 (next-frame 27 28 (argument 28 k))))
+
+abbrev emit-prefix : Body
+emit-prefix = seq (assign 19 (binary (sub strict) word (copy 12) (imm 8194))) (
+    bound 19 (
+      read 20 0 (copy 19) (
+        read 21 2 (copy 19) (
+          read 22 1 (copy 19) (
+            output (copy 20) (
+              output (copy 21) (
+                output (copy 22) (
+                  branch 20 85 (methods 13 done) (
+                    branch 20 86
+                      (next-frame 13 25
+                        (argument 25 (next-frame 25 26 (methods 26 (argument 13 done)))))
+                      stop)))))))))
+
+abbrev ordinary : Body → Body → Body
+ordinary arg marker = seq (assign 18 (binary lt word (copy 12) (imm 8194))) (fork 18 arg marker)
+
+abbrev prefixes : Body
+prefixes = branch 9 0 done (
+    frame 9 (
+      read 12 4 (copy 9) (
+        read 13 5 (copy 9) (
+          read 14 6 (copy 9)
+            (invoke 3 (imm 0) (imm 0) (copy 14) (copy 10) (copy 11) (ordinary done emit-prefix))))))
+
+abbrev variable : Body
+variable = output (imm 2) (output (copy 13) drain-args)
+
+abbrev neutral-head : Body
+neutral-head = branch 9 0 variable (invoke 3 (imm 0) (imm 0) (copy 9) (copy 10) (copy 11) variable)
+
+-- Follow the environment. Restart on a suspended term, or emit a fresh
+-- level and normalize all arguments of this neutral in order.
+abbrev lookup : Body
+lookup = branch 8 0 stop (
+    bound 8 (
+      branch 7 0
+        (read 12 4 (copy 8) (
+          read 13 5 (copy 8) (
+            branch 12 8192 neutral-head
+              (invoke 0 (copy 12) (copy 13) (copy 9) (copy 10) (copy 11) answer))))
+        (read 14 6 (copy 8) (
+          seq (assign 12 (binary (sub strict) word (copy 7) (imm 1)))
+            (invoke 1 (copy 12) (copy 14) (copy 9) (copy 10) (copy 11) answer)))))
+
+-- A continuation's operand is already on the postfix stack.
+abbrev apply-next : Body
+apply-next = output (imm 24) (invoke 2 (imm 0) (imm 0) (copy 14) (copy 10) (copy 11) answer)
+
+abbrev drain : Body
+drain = branch 9 0 done (
+    frame 9 (
+      read 12 4 (copy 9) (
+        read 13 5 (copy 9) (
+          read 14 6 (copy 9) (
+            ordinary (invoke 0 (copy 12) (copy 13) (imm 0) (copy 10) (copy 11) apply-next)
+              apply-next)))))
+
+abbrev routine : Body → Def
+routine b = record {
+  params = [ raw_pointer, raw_pointer, raw_pointer, raw_pointer, raw_pointer, raw_pointer,
+      raw_pointer, word, word, word, word, word ];
+  vars = [ word, word, word, word, word, word, Ty.bool, word, word, word, word, word, word, word,
+      word, word, word, word, word, word, word ];
+  body = b;
+}
+
+abbrev pub functions : Defs
+functions zero = some (routine driver)
+functions (suc zero) = some (routine lookup)
+functions (suc (suc zero)) = some (routine drain)
+functions (suc (suc (suc zero))) = some (routine prefixes)
+functions _ = none
+
+abbrev pub start-args : ℕ → ℕ → ℕ → List Value
+start-args env next depth = [ pointer 0, pointer 1, pointer 2, pointer 3, pointer 4, pointer 5,
+    pointer 6, num 0, num env, num 0, num next, num depth ]
+
+abbrev pub arguments : List Value
+arguments = start-args 0 1 0
+
+abbrev pub zeros : ℕ → List ℕ
+zeros zero = []
+zeros (suc n) = 0 ∷ zeros n
+
+abbrev pub initial : ℕ → Nodes → Memory
+initial room c =
+    let xs = zeros room in
+    [ column 0 c.tags, column 1 c.left, column 2 c.right, record (column 3 xs) { writable = true },
+      record (column 4 xs) { writable = true }, record (column 5 xs) { writable = true },
+      record (column 6 xs) { writable = true } ]
+
+abbrev pub output-of : Memory → Option (List ℕ)
+output-of w = elim (contents w (at 3) 1) [
+  | some [ n ] ↦ std.Bool.cond (ltb n 8192) (contents w (at 3 + 8) n) none
+  | _ ↦ none
+]
+
+abbrev pub normalize : ℕ → ℕ → Term → Option (List ℕ)
+normalize fuel room t =
+    elim (run functions fuel 0 arguments (scalar Ty.bool) (initial room (emit 0 t))) [
+      | some (bool true, w, _) ↦ output-of w
+      | _ ↦ none
+    ]
+
+pub identity : normalize 160 12 (lam (var 0)) ≡ some [ 2, 0, 97 ]
+identity = refl
+
+pub substitution : normalize 240 12 (lam (app (lam (var 0)) (var 0))) ≡ some [ 2, 0, 97 ]
+substitution = refl
+
+-- λx. (λy. λz. y) x
+pub capture : normalize 320 16 (lam (app (lam (lam (var 1))) (var 0))) ≡ some [ 2, 0, 97, 97 ]
+capture = refl
+
+-- λf x. f ((λa. a) x) x
+pub neutral :
+    normalize 480 24 (lam (lam (app (app (var 1) (app (lam (var 0)) (var 0))) (var 0))))
+    ≡ some [ 2, 0, 2, 1, 24, 2, 1, 24, 97, 97 ]
+neutral = refl
+
+pub dependent :
+    normalize 480 24
+      (pi (univ 0) (pi (var 0) (app (ann (pi (univ 0) (univ 0)) (lam (var 0))) (var 1))))
+    ≡ some [ 80, 0, 2, 0, 2, 0, 96, 96 ]
+dependent = refl
+
+pub bad-index : normalize 128 8 (lam (var 1)) ≡ none
+bad-index = refl
+
+pub no-frame : normalize 128 1 (lam (var 0)) ≡ none
+no-frame = refl
+
+pub no-output : normalize 128 3 (lam (var 0)) ≡ none
+no-output = refl
+
+pub truncated : normalize 24 12 (lam (app (lam (var 0)) (var 0))) ≡ none
+truncated = refl
+
+abbrev self : Term
+self = lam (app (var 0) (var 0))
+
+pub divergence : normalize 160 32 (app self self) ≡ none
+divergence = refl
+
+pub lazy : normalize 240 16 (app (lam (univ 0)) (app self self)) ≡ some [ 80, 0 ]
+lazy = refl

@@ -1,0 +1,51 @@
+pub from Build.Runs use runs, safe_launch, locals
+use Build.Evaluator as E
+from Build.Execution use p
+from Mixer.Effects use blank
+from Mixer.Program use version, function-law
+from Prim.Native.Nat use ℕ, zero, suc, ◌<◌
+from RattleDenotation.Denotation use denotation
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Value
+from std.List use List, map, [], ◌∷◌, ◌++◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from native.List use get_elem?
+
+from Build.Whole use main
+from Mixer.StageProgram use Module, compiled
+from Mixer.UnifiedCompiler use produce, words
+from Mixer.Words use make
+
+-- The self-optimized compiler produces precisely the evaluator table
+-- that the native backend receives, before appending the entry wrapper.
+abbrev optimize : Module → List Function
+optimize = map (λ a. make a.0 (produce a.1))
+
+agreement : (ps : Module) → optimize ps ≡ compiled ps
+agreement [] = refl
+agreement (a ∷ ps) = λ i. make a.0 (words a.1 i) ∷ agreement ps i
+
+pub generated : (i : ℕ) → get_elem? (optimize E.program ++ [ main ]) i ≡ p.functions i
+generated i = ap (λ fs. get_elem? (fs ++ [ main ]) i) (agreement E.program ∙ E.exact)
+
+-- Identify all six functions, with their original ids, in the program
+-- whose safety discharges the backend's premise.
+found : (i : ℕ) → i < 6 → (f : Function) × (get_elem? E.input i ≡ some f)
+    × (get_elem? (map (version blank) E.input) i ≡ some (version blank f))
+    × (p.functions i ≡ get_elem? E.output i)
+found zero h = (_, refl, refl, refl)
+found (suc zero) h = (_, refl, refl, refl)
+found (suc (suc zero)) h = (_, refl, refl, refl)
+found (suc (suc (suc zero))) h = (_, refl, refl, refl)
+found (suc (suc (suc (suc zero)))) h = (_, refl, refl, refl)
+found (suc (suc (suc (suc (suc zero))))) h = (_, refl, refl, refl)
+found (suc (suc (suc (suc (suc (suc n)))))) h = absurd omega
+
+pub kernel : (i : ℕ) → i < 6 → (f : Function) × (get_elem? E.input i ≡ some f) ×
+    (p.functions i ≡ some (version blank f)) ×
+    ((gs : List Concrete) (args : List Value) (result : Concrete) →
+      denotation p.declarations f gs args result ≡ denotation p.declarations (version blank f) gs args result)
+kernel i h = let a = found i h in
+    (a.0, a.1, a.3 ∙ ap (λ fs. get_elem? fs i) (sym E.direct) ∙ a.2, function-law a.0 p.declarations)

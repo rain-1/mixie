@@ -1,0 +1,126 @@
+-- Self-application and reuse of the resulting code in one packed arena.
+-- Only the optimizer, an unoptimized client and its data are serialized.
+use Mixer.Stage as S
+use Mixer.StageChain as H
+use Mixer.StageRep as R
+use Mixer.Unified as U
+use Mixer.TransferPack as K
+use Mixer.TreeRead as Read
+from Mixer.Stage use Tree, arg, branch, form, later, pair, quote, walkL, walkR
+from Mixer.StageCode use Exact
+from Mixer.StageLink use All
+from Mixer.StageMachine use Table
+from Mixer.StageReplay use bind, extract, succeeds
+from Mixer.StageRun use Arena, Result, InvocationProof, clear, initial, run, invocation
+from Prim.Native.Nat use ℕ, ◌≤◌
+from RattleLanguage.Syntax use Function
+from std.Bool use true
+from std.List use List
+from std.Option use Option, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev pub client : Tree
+client = branch (form 0) (later pair walkL walkR) (quote arg)
+
+abbrev pub datum : Tree
+datum = quote arg
+
+abbrev pub duplicate : Tree
+duplicate = later pair arg arg
+
+pub optimized : S.run U.fast client ≡ duplicate
+optimized = U.self client
+
+pub record Input : Type 0 where
+  pub image : K.Image
+  pub p : ℕ
+  pub c : ℕ
+  pub x : ℕ
+  pub prog : R.Rep image.mem p U.optimizer
+  pub code : R.Rep image.mem c client
+  pub input : R.Rep image.mem x datum
+
+abbrev pack : Option Input
+pack =
+    bind (K.encode K.start U.optimizer) λ p.
+    bind (K.encode p.next client) λ c.
+    bind (K.encode c.next datum) λ x.
+      some (record { image = x.next; p = p.root; c = c.root; x = x.root;
+        prog = (K.extend c x).keep.old _ _ p.tree; code = x.keep.old _ _ c.tree; input = x.tree })
+
+abbrev pub seed : Input
+seed = extract pack refl
+
+abbrev pub start : Arena
+start = clear (initial seed.image.mem seed.image.words seed.image.room)
+
+abbrev call : Table → Arena → ℕ → ℕ → Type 0
+call t m a b = Result t 64 m (t 0 a b)
+
+pub record Chain (t : Table) : Type 0 where
+  pub first : call t start seed.p seed.p
+  pub second : call t first.next first.root first.root
+  pub emit : call t second.next second.root seed.c
+  pub execute : call t emit.next emit.root seed.x
+
+abbrev attempt : (t : Table) → Option (Chain t)
+attempt t =
+    let go = λ (m : Arena) (a b : ℕ). run 512 t 64 m (t 0 a b) in
+    bind (go start seed.p seed.p) λ f.
+    bind (go f.next f.root f.root) λ g.
+    bind (go g.next g.root seed.c) λ p.
+    bind (go p.next p.root seed.x) λ x.
+      some (record { first = f; second = g; emit = p; execute = x })
+
+abbrev pub Completed : Table → Type 0
+Completed t = succeeds (attempt t) ≡ true
+
+abbrev pub trial : (t : Table) → Completed t → Chain t
+trial t = extract (attempt t)
+
+abbrev pub read : Arena → ℕ → Option Tree
+read m = Read.read 128 start.mem.pool m.bytes
+
+abbrev check : List Function → (t : Table) (m : Arena) (p x : ℕ) → call t m p x → Type 1
+check fs t m p x = InvocationProof fs t m 64 0 p x
+
+pub record Proof (fs : List Function) (t : Table) (r : Chain t) : Type 1 where
+  pub self : check fs t start seed.p seed.p r.first
+  pub again : check fs t r.first.next r.first.root r.first.root r.second
+  pub compile : check fs t r.second.next r.second.root seed.c r.emit
+  pub client-run : check fs t r.emit.next r.emit.root seed.x r.execute
+  pub first : read r.first.next r.first.root ≡ some U.fast
+  pub fixed : read r.second.next r.second.root ≡ some U.fast
+  pub program : read r.emit.next r.emit.root ≡ some duplicate
+  pub answer : read r.execute.next r.execute.root ≡ some (later pair datum datum)
+
+loaded : {m n : Arena} {v : H.View start.mem m} {i : ℕ} {a : Tree}
+    → H.After start.mem m n v i a → Read.size a ≤ 128 → read n i ≡ some a
+loaded {n = n} {i = i} r le =
+    ap (λ pool. Read.read 128 pool n.bytes i) r.view.pool
+      ∙ Read.load r.view.mem n.bytes r.view.ok r.view.at 128 r.tree le
+
+pub prove : (fs : List Function) (t : Table) → Exact t → All fs t → (r : Chain t) → Proof fs t r
+prove fs t exact all r =
+    let old = R.frame seed.image.mem 1 0 omega omega in
+    let v : H.View start.mem start = record { mem = start.mem; pool = refl; ok = start.ok;
+        at = start.at; base = old _ _ seed.image.base; mode = refl } in
+    let prog = old _ _ seed.prog in
+    let apply = H.apply t exact {origin = start.mem} 64 in
+    let f = apply start v seed.p seed.p U.optimizer U.optimizer U.fast prog prog refl r.first in
+    let g = apply r.first.next f.view r.first.root r.first.root U.fast U.fast U.fast
+        f.tree f.tree U.bootstrap r.second in
+    let p = apply r.second.next g.view r.second.root seed.c U.fast client duplicate
+        g.tree (g.old _ _ (f.old _ _ (old _ _ seed.code))) optimized r.emit in
+    let x = apply r.emit.next p.view r.emit.root seed.x duplicate datum (later pair datum datum)
+        p.tree (p.old _ _ (g.old _ _ (f.old _ _ (old _ _ seed.input)))) refl r.execute in
+    let go = λ (m : Arena). invocation fs t exact all m 64 0 in
+    record {
+      self = go start seed.p seed.p omega omega omega r.first;
+      again = go r.first.next r.first.root r.first.root omega r.first.size r.first.size r.second;
+      compile = go r.second.next r.second.root seed.c omega r.second.size omega r.emit;
+      client-run = go r.emit.next r.emit.root seed.x omega r.emit.size omega r.execute;
+      first = loaded f omega;
+      fixed = loaded g omega;
+      program = loaded p omega;
+      answer = loaded x omega }

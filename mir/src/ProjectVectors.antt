@@ -1,0 +1,87 @@
+from Mixer.Dependent use verdict
+from Mixer.Globals use Declared, declare, sound
+from Mixer.Packed use Image
+from Mixer.Pass use Shape, bit, both
+use Mixer.ProjectBits as Bits
+from Mixer.ProjectDependent use extract, sweep
+from Mixer.Registry use key
+from Mixer.Run use invoke
+from Mixer.VectorCheck use Checked, Different, validate
+from Mixer.VectorImage use heap, trial0, trial1, trial2, trial3, trial4, trial5, trial6, trial7
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use bool
+from RattleTrees.Tree use pure
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.Option use some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+abbrev row : Bool → Bool × Bool → ℕ
+row false x = cond x.0 (cond x.1 trial3 trial2) (cond x.1 trial1 trial0)
+row true x = cond x.0 (cond x.1 trial7 trial6) (cond x.1 trial5 trial4)
+
+abbrev pub candidate : Bool → Bool × Bool → Image
+candidate i x p = cond (eqb p (key 0 17)) (some (row i x)) (heap p)
+
+abbrev dynamic : Shape
+dynamic = both bit bit
+
+abbrev Case : Bool × (Bool × Bool) → Type 1
+Case x = Checked 3200 128 (candidate x.0 x.1) 17
+
+abbrev pub coverage : (x : Bool × (Bool × Bool)) → Case x
+coverage = extract (sweep (both bit dynamic) Case λ x. validate 3200 128 (candidate x.0 x.1) 17)
+
+abbrev answer : Bool → Bool × Bool → Bool
+answer i x = (coverage (i, x)).comparison.run.0
+
+abbrev pub residual : Bool → Function
+residual = Bits.residual bit dynamic answer
+
+abbrev pub result : Bool → Bool × Bool → Bool
+result = Bits.result bit dynamic answer
+
+pub end-to-end : (i : Bool) (x : Bool × Bool)
+    → (c : Case (i, x)) × (invoke dynamic (residual i).body x ≡ pure (bool c.comparison.run.0))
+end-to-end i x = (coverage (i, x), Bits.computes bit dynamic answer i x λ v. v)
+
+pub agreement :
+    (i : Bool) (x : Bool × Bool) → verdict (declare 3200 (candidate i x) 17) ≡ some (result i x)
+agreement i x = (coverage (i, x)).agrees ∙ ap some (sym (Bits.agreement bit dynamic answer i x))
+
+pub accepts : (i : Bool) (x : Bool × Bool) → result i x ≡ true → Declared (candidate i x) 17
+accepts i x h = sound 3200 (candidate i x) 17 (agreement i x ∙ ap some h)
+
+pub rejects : (i : Bool) (x : Bool × Bool) → result i x ≡ false → Different (coverage (i, x))
+rejects i x h =
+    Mixer.VectorCheck.rejects (coverage (i, x)) (sym (Bits.agreement bit dynamic answer i x) ∙ h)
+
+pub bit-xs : Function
+bit-xs = residual false
+
+pub nat-ys : Function
+nat-ys = residual true
+
+pub first : Declared (candidate false (false, false)) 17
+first = accepts false (false, false) (Bits.agreement bit dynamic answer false (false, false))
+
+pub second : Declared (candidate true (true, true)) 17
+second = accepts true (true, true) (Bits.agreement bit dynamic answer true (true, true))
+
+pub wrong-index : result false (false, true) ≡ false
+wrong-index = Bits.agreement bit dynamic answer false (false, true)
+
+pub wrong-parameter : result false (true, false) ≡ false
+wrong-parameter = Bits.agreement bit dynamic answer false (true, false)
+
+pub converts : (i : Bool) (x : Bool × Bool)
+    → result i x ≡ true
+    → Mixer.VectorCheck.Conversion (coverage (i, x))
+converts i x h =
+    Mixer.VectorCheck.converts (coverage (i, x)) (sym (Bits.agreement bit dynamic answer i x) ∙ h)
+
+pub distinct :
+    (i : Bool) (x : Bool × Bool) → result i x ≡ false → Mixer.VectorCheck.Distinct (coverage (i, x))
+distinct i x h =
+    Mixer.VectorCheck.distinct (coverage (i, x)) (sym (Bits.agreement bit dynamic answer i x) ∙ h)

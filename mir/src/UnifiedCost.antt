@@ -1,0 +1,60 @@
+-- Count syntax visits by Stage.eval in residual mode. Select evaluates
+-- both arguments, branch evaluates just its chosen arm. Stage.run also
+-- visits both children of every dynamic branch or constructor.
+use Mixer.Stage as S
+use Mixer.Unified as U
+from Mixer.Stage use Tree, arg, atom, branch, here, later, loopL, loopR, quote, walkL, walkR
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌*◌, ◌≤◌, ◌<◌
+from std.Bool use Bool, cond, true, false
+from std.Path use ◌≡◌
+
+abbrev pub visits : Tree → ℕ
+visits (branch k y n) = suc (cond (S.hits k arg) (visits y) (visits n))
+visits (later _ a b) = suc (visits a + visits b)
+visits _ = 1
+
+abbrev pub nodes : Tree → ℕ
+nodes (branch _ a b) = suc (nodes a + nodes b)
+nodes (later _ a b) = suc (nodes a + nodes b)
+nodes _ = 1
+
+abbrev pub work : Tree → Tree → ℕ
+work p x = visits p * nodes x
+
+bound : (p : Tree) → visits (U.version arg p) ≤ visits p
+bound (branch k a b) = choose (S.hits k arg) (bound a) (bound b)
+  where
+    choose : (c : Bool) → visits (U.version arg a) ≤ visits a → visits (U.version arg b) ≤ visits b
+        → visits (cond c (U.version arg a) (U.version arg b)) ≤ suc (cond c (visits a) (visits b))
+    choose true h _ = omega
+    choose false _ h = omega
+bound (later k a b) = omega (bound a, bound b)
+bound arg = omega
+bound here = omega
+bound walkL = omega
+bound walkR = omega
+bound loopL = omega
+bound loopR = omega
+bound (atom _) = omega
+bound (quote _) = omega
+
+pub cheaper : (p : Tree) → visits (U.optimize p) ≤ visits p
+cheaper p = rw (U.exact p) (bound p)
+
+pub saved : (x : Tree) → work U.optimizer x ≡ work U.fast x + 2 * nodes x
+saved x = omega
+
+positive : (x : Tree) → 0 < nodes x
+positive (branch _ _ _) = omega
+positive (later _ _ _) = omega
+positive arg = omega
+positive here = omega
+positive walkL = omega
+positive walkR = omega
+positive loopL = omega
+positive loopR = omega
+positive (atom _) = omega
+positive (quote _) = omega
+
+pub strict : (x : Tree) → work U.fast x < work U.optimizer x
+strict x = omega (positive x)

@@ -1,0 +1,57 @@
+-- Manual MIR translation of the tag predicate is_plain in the proved
+-- kernel's rewrite.rs. test.py compares against the original Rust.
+from Mixer.Emit use ctx, literal
+from Mixer.Tags use at-tag, specialize
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleDenotation.Denotation use run_function
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use Arms, Function, Ty, arm, copy, otherwise, seq, skip, switch, u8
+from RattleLanguage.Value use Value, bool, int, to_bits
+from RattleTrees.Node use ret
+from RattleTrees.Tree use root
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+abbrev pub tags : Arms
+tags = arm [ 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26 ] (literal true) (
+    arm [ 29, 30, 31, 32, 33, 34, 35, 36, 37, 38 ] (literal true)
+      (arm [ 45, 65 ] (literal true) (otherwise (literal false))))
+
+abbrev pub is-plain : Function
+is-plain = record {
+  generics = record { parameter_count = 0; terms = [] };
+  parameters = [ Ty.int u8 ];
+  variables = [];
+  result = Ty.bool;
+  body = seq (switch (copy 0) tags) skip;
+}
+
+abbrev args : ℕ → List Value
+args n = [ int u8 (pos n) ]
+
+abbrev pub fixed : ℕ → Function
+fixed n = specialize 0 (to_bits u8 (pos n)) is-plain
+
+pub same : (n : ℕ) → run_function ctx is-plain (args n) ≡ run_function ctx (fixed n) (args n)
+same n = at-tag 0 (to_bits u8 (pos n)) is-plain ctx (args n) refl
+
+pub record-tag : (fixed 65).body ≡ literal true
+record-tag = refl
+
+pub variable-tag : (fixed 1).body ≡ literal false
+variable-tag = refl
+
+abbrev result : (f : Function) (n : ℕ) → Option Bool
+result f n = elim (root (run_function ctx f (args n))) [ ret (bool b) ↦ some b | _ ↦ none ]
+
+abbrev sweep : (ℕ → Function) → ℕ → List (Option Bool)
+sweep f zero = []
+sweep f (suc n) = result (f n) n ∷ sweep f n
+
+pub original : List (Option Bool)
+original = sweep (λ _. is-plain) 256
+
+pub specialized : List (Option Bool)
+specialized = sweep fixed 256

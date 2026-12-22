@@ -1,0 +1,143 @@
+-- Sparse must facts. No binding means unknown. No environment means
+-- there is no fallthrough edge, including after a return or a break.
+from Mixer.Arena use num
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Expressions use Locals, update
+from RattleLanguage.Value use Value, bool
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, cond, true, false, false≢true, ◌&&◌, and-eq-true_iff
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub data Const : Type 0 where
+  word : ℕ → Const
+  flag : Bool → Const
+
+abbrev pub value : Const → Value
+value (word x) = num x
+value (flag b) = bool b
+
+abbrev pub Env : Type 0
+Env = List (ℕ × Const)
+
+abbrev pub State : Type 0
+State = Option Env
+
+abbrev pub top : State
+top = some []
+
+abbrev pub Holds : Env → Locals → Type 0
+Holds [] _ = Unit
+Holds ((i, x) ∷ xs) l = (l i ≡ some (value x)) × Holds xs l
+
+abbrev pub Valid : State → Locals → Type 0
+Valid none _ = ⊥
+Valid (some xs) l = Holds xs l
+
+abbrev pub Agrees : Option Const → Option Value → Type 0
+Agrees none _ = Unit
+Agrees (some x) v = v ≡ some (value x)
+
+abbrev pub find : Env → ℕ → Option Const
+find [] _ = none
+find ((j, x) ∷ xs) i = cond (eqb i j) (some x) (find xs i)
+
+pub found : (xs : Env) (l : Locals) (i : ℕ) → Holds xs l → Agrees (find xs i) (l i)
+found [] l i h = tt
+found ((j, x) ∷ xs) l i h = check (found xs l i h.1) (eqb i j) refl
+  where
+    check : Agrees (find xs i) (l i) → (b : Bool) → eqb i j ≡ b → Agrees (cond b (some x) (find xs i)) (l i)
+    check _ true e = ap l ((eqb-eq-true_iff i j).0 e) ∙ h.0
+    check ih false _ = ih
+
+abbrev pub drop : Env → ℕ → Env
+drop [] _ = []
+drop ((j, x) ∷ xs) i = cond (eqb j i) (drop xs i) ((j, x) ∷ drop xs i)
+
+kept : (xs : Env) (l : Locals) (i : ℕ) (v : Value) → Holds xs l → Holds (drop xs i) (update l i v)
+kept [] l i v h = tt
+kept ((j, x) ∷ xs) l i v h = check (kept xs l i v h.1) (eqb j i) refl
+  where
+    check : Holds (drop xs i) (update l i v) → (b : Bool) → eqb j i ≡ b →
+        Holds (cond b (drop xs i) ((j, x) ∷ drop xs i)) (update l i v)
+    check ih true _ = ih
+    check ih false e = (rw e h.0, ih)
+
+abbrev pub set : Env → ℕ → Option Const → Env
+set xs i none = drop xs i
+set xs i (some x) = (i, x) ∷ drop xs i
+
+pub changed : (xs : Env) (l : Locals) (i : ℕ) (a : Option Const) (v : Value) →
+    Holds xs l → Agrees a (some v) → Holds (set xs i a) (update l i v)
+changed xs l i none v h _ = kept xs l i v h
+changed xs l i (some x) v h e = (rw ((eqb-eq-true_iff i i).1 refl) e, kept xs l i v h)
+
+abbrev pub same : Const → Option Const → Bool
+same (word x) (some (word y)) = eqb x y
+same (flag true) (some (flag true)) = true
+same (flag false) (some (flag false)) = true
+same _ _ = false
+
+pub equal : (x : Const) (y : Option Const) → same x y ≡ true → y ≡ some x
+equal (word x) (some (word y)) e = rw ((eqb-eq-true_iff x y).0 e) refl
+equal (flag true) (some (flag true)) _ = refl
+equal (flag false) (some (flag false)) _ = refl
+equal _ _ e = absurd (false≢true e)
+
+abbrev pub common : Env → Env → Env
+common [] _ = []
+common ((i, x) ∷ xs) ys =
+    cond (same x (find ys i)) ((i, x) ∷ common xs ys) (common xs ys)
+
+abbrev pub join : State → State → State
+join none y = y
+join x none = x
+join (some xs) (some ys) = some (common xs ys)
+
+abbrev pub Le : State → State → Type 0
+Le e f = (l : Locals) → Valid e l → Valid f l
+
+both : (xs ys : Env) (l : Locals) →
+    (Holds xs l → Holds (common xs ys) l) × (Holds ys l → Holds (common xs ys) l)
+both [] _ _ = (λ _. tt, λ _. tt)
+both ((i, x) ∷ xs) ys l =
+    let ih = both xs ys l in
+    check ih (same x (find ys i)) refl
+  where
+    check : ((Holds xs l → Holds (common xs ys) l) × (Holds ys l → Holds (common xs ys) l)) →
+        (b : Bool) → same x (find ys i) ≡ b →
+        (Holds ((i, x) ∷ xs) l → Holds (cond b ((i, x) ∷ common xs ys) (common xs ys)) l) ×
+        (Holds ys l → Holds (cond b ((i, x) ∷ common xs ys) (common xs ys)) l)
+    check ih false _ = (λ h. ih.0 h.1, ih.1)
+    check ih true e = (λ h. (h.0, ih.0 h.1), λ h. (rw (equal x _ e) at (found ys l i h), ih.1 h))
+
+pub left : (x y : State) → Le x (join x y)
+left none _ _ h = absurd h
+left (some _) none _ h = h
+left (some xs) (some ys) l h = (both xs ys l).0 h
+
+pub right : (x y : State) → Le y (join x y)
+right none _ _ h = h
+right (some _) none _ h = absurd h
+right (some xs) (some ys) l h = (both xs ys l).1 h
+
+abbrev pub subset : Env → Env → Bool
+subset _ [] = true
+subset xs ((i, x) ∷ ys) = same x (find xs i) && subset xs ys
+
+abbrev pub below : State → State → Bool
+below none _ = true
+below (some _) none = false
+below (some xs) (some ys) = subset xs ys
+
+subset-ok : (xs ys : Env) → subset xs ys ≡ true → Le (some xs) (some ys)
+subset-ok _ [] _ _ _ = tt
+subset-ok xs ((i, x) ∷ ys) e l h =
+    let a = (and-eq-true_iff _ _).0 e in
+    (rw (equal x _ a.0) at (found xs l i h), subset-ok xs ys a.1 l h)
+
+pub weaken : (x y : State) → below x y ≡ true → Le x y
+weaken none _ _ _ h = absurd h
+weaken (some _) none e _ _ = absurd (false≢true e)
+weaken (some xs) (some ys) e l h = subset-ok xs ys e l h

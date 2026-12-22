@@ -1,0 +1,113 @@
+-- Proof-producing execution with a word cache for long chains of stores.
+-- Every transition constructs a StageTrace derivation on the actual bytes.
+use Mixer.StageBytes as B
+use Mixer.StageTrace as D
+use Mixer.SoloSteps as Solo
+use RattleMachine.Machine as M
+from Mixer.Arena use num
+from Mixer.StageLift use Executes, limited
+from Mixer.StageRecover use Accepted
+from Mixer.Words use link
+from RattleLanguage.Syntax use stack_overflow
+from RattleTrees.Proofs.Tree use root-node
+from RattleTrees.Tree use root
+from Mixer.StageCode use Exact
+from Mixer.StageGuard use Good
+from Mixer.StageLink use All, invoke
+from Mixer.StageMachine use Code, Table, Mem, bad, call, get, put, ret, store
+from Mixer.StageNumbers use small
+from Mixer.StageReplay use bind, below, safe
+from Mixer.StageUpstream use preserved, realize
+from Prim.Native.Nat use zero, suc, ℕ, ◌<◌
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Syntax use Function
+from std.List use List, []
+from std.Option use Option, some, none
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+pub record Arena : Type 0 where
+  pub mem : Mem
+  pub bytes : Bytes
+  pub ok : B.Words mem
+  pub at : B.At mem bytes
+  pub good : Good mem
+
+abbrev pub initial : (m : Mem) → B.Words m → Good m → Arena
+initial m ok good = record { mem = m; bytes = B.contents m; ok = ok; at = B.initial m; good = good }
+
+abbrev pub change : (m : Arena) (i x : ℕ) → small i → B.Word x → (i ≡ 0 → x < 65537) → Arena
+change m i x h w p = record {
+  mem = store m.mem i x; bytes = B.update m.bytes i x;
+  ok = B.updated m.mem i x m.ok w; at = B.change m.mem m.bytes i x m.at;
+  good = preserved m.mem i x p m.good }
+
+abbrev pub clear : Arena → Arena
+clear m = change m 1 0 omega omega (λ _. omega)
+
+pub reset : (m : Arena) → D.write m.bytes 1 0 ≡ some (clear m).bytes
+reset m = D.writes m.bytes 1 0 omega
+
+pub record Result (t : Table) (n : ℕ) (m : Arena) (e : Code) : Type 0 where
+  pub next : Arena
+  pub root : ℕ
+  pub size : B.Word root
+  pub trace : D.Trace t n m.bytes e next.bytes root
+
+abbrev pub run : ℕ → (t : Table) (n : ℕ) (m : Arena) (e : Code) → Option (Result t n m e)
+run zero _ _ _ _ = none
+run (suc fuel) t n m bad = none
+run (suc fuel) t n m (ret v) = bind (below v 18446744073709551616) λ sz.
+    some (record { next = m; root = v; size = sz; trace = D.finish })
+run (suc fuel) t n m (get i f) =
+    bind (below i 65536) λ h.
+      bind (run fuel t n m (f (m.mem.ram i))) λ r.
+        some (record { next = r.next; root = r.root; size = r.size;
+          trace = D.load h (D.reads m.mem m.bytes i m.ok m.at h) r.trace })
+run (suc fuel) t n m (put i x e) =
+    bind (below i 65536) λ h.
+      bind (below x 18446744073709551616) λ sz.
+        bind (safe i x) λ p.
+          bind (run fuel t n (change m i x h sz p) e) λ r.
+            some (record { next = r.next; root = r.root; size = r.size;
+              trace = D.store-at h sz p (D.writes m.bytes i x h) r.trace })
+run (suc fuel) t zero m (call _ _ _ _) = none
+run (suc fuel) t (suc n) m (call i x y f) =
+    bind (run fuel t n m (t i x y)) λ child.
+      bind (run fuel t (suc n) child.next (f child.root)) λ r.
+        some (record { next = r.next; root = r.root; size = r.size;
+          trace = D.enter child.trace r.trace })
+
+-- Fuel bounds the search. Depth also bounds the machine caller list below.
+abbrev pub Call : Table → Arena → ℕ → ℕ → Type 0
+Call t m p x = Result t 48 m (t 0 p x)
+
+abbrev pub execute : (t : Table) (m : Arena) (p x : ℕ) → Option (Call t m p x)
+execute t m p x = run 256 t 48 m (t 0 p x)
+
+-- Each invocation starts a single thread on the indicated arena.
+-- n further calls plus the initial caller pushed by new_thread.
+pub record InvocationProof (fs : List Function) (t : Table) (m : Arena) (n i p x : ℕ)
+    (r : Result t n m (t i p x)) : Type 1 where
+  pub replay : Executes fs i p x m.bytes r.next.bytes r.root × Accepted (B.block r.next.bytes)
+  pub machine : Solo.Returned (link fs) (suc n) (B.block m.bytes) (invoke i p x) (num r.root) (B.block r.next.bytes)
+  pub denied : M.Steps (link fs) (Solo.start (B.block m.bytes) (invoke i p x))
+      (M.halted (M.aborted stack_overflow) [])
+
+pub invocation : (fs : List Function) (t : Table) → Exact t → All fs t
+    → (m : Arena) (n i p x : ℕ) → i < 6 → B.Word p → B.Word x
+    → (r : Result t n m (t i p x)) → InvocationProof fs t m n i p x r
+invocation fs t exact all m n i p x h a b r =
+    let entry = all i h p x a b in
+    record {
+      replay = realize fs t exact all i p x r.root m.mem m.ok m.at m.good h a b r.trace;
+      machine = Solo.run (invoke i p x)
+        (limited all {i = i} {x = p} {y = x} m.mem m.ok m.at h a b r.trace);
+      denied = Solo.denied (link fs) (B.block m.bytes) (invoke i p x) (λ _. entry.0)
+        (ap root entry.1.0 ∙ root-node _) }
+
+abbrev pub Checked : List Function → (t : Table) (m : Arena) (p x : ℕ) → Call t m p x → Type 1
+Checked fs t m p x = InvocationProof fs t m 48 0 p x
+
+pub check : (fs : List Function) (t : Table) → Exact t → All fs t
+    → (m : Arena) (p x : ℕ) → B.Word p → B.Word x → (r : Call t m p x) → Checked fs t m p x r
+check fs t exact all m p x = invocation fs t exact all m 48 0 p x omega

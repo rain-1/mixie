@@ -1,0 +1,117 @@
+from Mixer.Program use Equivalent, Table, entry, install, specialize
+from RattleDenotation.Operations use Invocation
+from RattleDenotation.Platform use Event
+from RattleDenotation.Program use Program
+from RattleMachine.Fairness use IsFair, MayHang, NeverHalts, Run, Terminates, missed_writes, mover
+from RattleMachine.Machine use
+    MayDeadlock, MayEnd, MayHaveTrace, Outcome, State, Step, StepBy, Steps, calls_platform,
+    cleans_up, exhausts, first_step, halts, misuses_platform, moves, no_steps, pauses, performs,
+    schedules, spawn_fails, spawns, violates, wakes_up
+from RattleMachine.Thread use Thread, ThreadStep, at_node, calls, chooses, reserves, returns
+from RattleMachine.World use World
+from RattleMemory.Memory use ThreadId
+from RattleTrees.Node use op
+from RattleTrees.Tree use root
+from std.List use List, ◌∷◌
+from std.Logic use inr
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Parameterize over a change to the function table alone. The transfer
+-- proof works in either direction and also for partial table replacement.
+mod _ (p : Program) (fs gs : Table) (eq : Equivalent p fs gs) where
+  pub thread : {a b : Thread} → ThreadStep (install p fs) a b → ThreadStep (install p gs) a b
+  thread (chooses a k stack v) = chooses a k stack v
+  thread (reserves r k stack) = reserves r k stack
+  thread (calls i k stack) =
+      subst
+        (λ t.
+          ThreadStep (install p gs) (at_node (op (inr i) k) stack) (at_node (root t) (k ∷ stack)))
+        (sym (eq i)) (calls i k stack)
+  thread (returns v k stack) = returns v k stack
+
+  abbrev pub local : {ts : List Thread} {w : World} {id : ThreadId} {t : Thread} {s : State}
+      → StepBy (install p fs) ts w id t s
+      → StepBy (install p gs) ts w id t s
+  local (moves m) = moves (thread m)
+  local (halts t o h) = halts t o h
+  local (performs r k st c a w h) = performs r k st c a w h
+  local (violates r k st c h) = violates r k st c h
+  local (calls_platform n v k st j i w h) = calls_platform n v k st j i w h
+  local (misuses_platform n v k st j h) = misuses_platform n v k st j h
+  local (exhausts t h) = exhausts t h
+  local (cleans_up v i o h) = cleans_up v i o h
+  local (spawns i k st) = spawns i k st
+  local (spawn_fails i k st) = spawn_fails i k st
+
+  abbrev pub step : {a b : State} → Step (install p fs) a b → Step (install p gs) a b
+  step (schedules ts w id t v awake m) = schedules ts w id t v awake (local m)
+  step (wakes_up ts w id h) = wakes_up ts w id h
+  step (pauses a) = pauses a
+
+  pub steps : {a b : State} → Steps (install p fs) a b → Steps (install p gs) a b
+  steps (no_steps a) = no_steps a
+  steps (first_step m rest) = first_step (step m) (steps rest)
+
+  pub outcome : (i : Invocation) (o : Outcome) (events : List Event)
+      → MayEnd (install p fs) i o events
+      → MayEnd (install p gs) i o events
+  outcome i o events (first, start, ms) = (first, start, steps ms)
+
+  pub trace : (i : Invocation) (events : List Event)
+      → MayHaveTrace (install p fs) i events
+      → MayHaveTrace (install p gs) i events
+  trace i events (first, last, start, ms, h) = (first, last, start, steps ms, h)
+
+  pub deadlock : (i : Invocation) → MayDeadlock (install p fs) i → MayDeadlock (install p gs) i
+  deadlock i (first, last, start, ms, h) = (first, last, start, steps ms, h)
+
+  abbrev pub run : Run (install p fs) → Run (install p gs)
+  run r = record { state = r.state; step = λ n. step (r.step n) }
+
+  pub infinite : (r : Run (install p fs)) → NeverHalts r → NeverHalts (run r)
+  infinite r h = h
+
+  moved : {a b : State} (m : Step (install p fs) a b) → mover (step m) ≡ mover m
+  moved (schedules _ _ _ _ _ _ _) = refl
+  moved (wakes_up _ _ _ _) = refl
+  moved (pauses _) = refl
+
+  writes : {a b : State} (m : Step (install p fs) a b) → missed_writes (step m) ≡ missed_writes m
+  writes (schedules _ _ _ _ _ _ (performs _ _ _ _ _ _ _)) = refl
+  writes (schedules _ _ _ _ _ _ (moves _)) = refl
+  writes (schedules _ _ _ _ _ _ (halts _ _ _)) = refl
+  writes (schedules _ _ _ _ _ _ (violates _ _ _ _ _)) = refl
+  writes (schedules _ _ _ _ _ _ (calls_platform _ _ _ _ _ _ _ _)) = refl
+  writes (schedules _ _ _ _ _ _ (misuses_platform _ _ _ _ _ _)) = refl
+  writes (schedules _ _ _ _ _ _ (exhausts _ _)) = refl
+  writes (schedules _ _ _ _ _ _ (cleans_up _ _ _ _)) = refl
+  writes (schedules _ _ _ _ _ _ (spawns _ _ _)) = refl
+  writes (schedules _ _ _ _ _ _ (spawn_fails _ _ _)) = refl
+  writes (wakes_up _ _ _ _) = refl
+  writes (pauses _) = refl
+
+  pub fair : (hang : MayHang) (r : Run (install p fs)) → IsFair hang r → IsFair hang (run r)
+  fair hang r h = record {
+    to_threads = λ id now.
+        let t = h.to_threads id now in
+        (t.0, t.1, λ awake. let w = t.2 awake in (w.0, moved (r.step t.0) ∙ w.1));
+    to_writes =
+        λ now. let t = h.to_writes now in (t.0, λ time le. rw (writes (r.step time)) (t.1 time le));
+  }
+
+  pub termination : (i : Invocation) (hang : MayHang)
+      → Terminates (install p gs) i (IsFair hang)
+      → Terminates (install p fs) i (IsFair hang)
+  termination i hang term r start h never = term (run r) start (fair hang r h) (infinite r never)
+
+pub forward : (p : Program) → Equivalent p p.functions (specialize p).functions
+forward p = entry p
+
+pub backward : (p : Program) → Equivalent p (specialize p).functions p.functions
+backward p i = sym (entry p i)
+
+pub preserves : (p : Program) (i : Invocation) (o : Outcome) (events : List Event)
+    → (MayEnd p i o events → MayEnd (specialize p) i o events)
+      × (MayEnd (specialize p) i o events → MayEnd p i o events)
+preserves p i o events = (outcome p p.functions (specialize p).functions (forward p) i o events,
+    outcome p (specialize p).functions p.functions (backward p) i o events)

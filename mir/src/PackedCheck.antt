@@ -1,0 +1,116 @@
+-- Feed the output of the MIR normalizer into the recursive scope program.
+from Mixer.Closure use Normal, Term, arrow, free, lam, ok, universe, var
+from Mixer.Dependent use Accepted, certify, sound, verdict
+from Mixer.Effects use T
+from Mixer.Engine use link, request, run
+from Mixer.Execute use Run
+from Mixer.Packed use Image
+from Mixer.Place use Translation, translate
+from Mixer.Readback use Certified, read, validate
+from Mixer.Replay use Replay, replay
+from Mixer.Scope use arena, arguments, functions
+from Mixer.Validate use equal
+from Prim.Native.Nat use suc, ℕ, ◌+◌
+from RattleDenotation.Program use enter
+from RattleLanguage.Syntax use Ty
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, bool
+from RattleMemory.Memory use Memory
+from native.Bool use ltb
+from std.Bool use Bool, cond, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev Signature : Type 0
+Signature = List ℕ × ℕ
+
+-- Levels identify type variables. Keep them disjoint from universe IDs.
+abbrev atom : Normal → Option ℕ
+atom (free k) = cond (ltb k 8192) (some k) none
+atom (universe i) = cond (ltb i 8192) (some (8192 + i)) none
+atom _ = none
+
+abbrev signature : Normal → Option Signature
+signature (arrow a b) = elim (atom a) [
+  | some d ↦ elim (signature b) [ some (ds, r) ↦ some (d ∷ ds, r) | none ↦ none ]
+  | none ↦ none
+]
+signature t = elim (atom t) [ some r ↦ some ([], r) | none ↦ none ]
+
+abbrev links : ℕ → Term → Option (List ℕ)
+links i (var j) = some [ j ]
+links i (lam b) = elim (links (suc i) b) [ some xs ↦ some (suc i ∷ xs) | none ↦ none ]
+links _ _ = none
+
+pub record Site : Type 0 where
+  pub tags : List ℕ
+  pub edges : List ℕ
+  pub domains : List ℕ
+  pub result : ℕ
+
+abbrev prepare : {m : Image} {w : ℕ} → Memory → Translation m w → Option Site
+prepare mem t = elim (read mem) [
+  | some nf ↦ elim (signature nf) [
+    | some (ds, r) ↦ elim (links 0 t.term) [
+      | some xs ↦ some (record { tags = t.columns.tags; edges = xs; domains = ds; result = r })
+      | none ↦ none
+    ]
+    | none ↦ none
+  ]
+  | none ↦ none
+]
+
+abbrev initial : Site → Memory
+initial s = arena s.tags s.edges s.domains s.domains
+
+abbrev args : Site → List Value
+args s = arguments s.tags s.domains s.result
+
+abbrev tree : Site → T Value
+tree s = enter (link functions) (request 0 (args s) (scalar Ty.bool))
+
+pub record Decision (fuel room : ℕ) (m : Image) (a t : ℕ) : Type 1 where
+  pub goal : Certified fuel room m a
+  pub subject : Translation m t
+  pub site : Site
+  pub prepared : prepare goal.final subject ≡ some site
+  pub answer : Bool
+  pub final : Memory
+  pub checked : Replay (link functions) Value (initial site) (tree site) (bool answer) final
+  pub agrees : verdict (certify fuel goal.input.term subject.term) ≡ some answer
+
+mod _ (n room : ℕ) (m : Image) (a t : ℕ) where
+  pub typed :
+      (d : Decision n room m a t) → d.answer ≡ true → Accepted d.goal.input.term d.subject.term
+  typed d e = sound n d.goal.input.term d.subject.term (d.agrees ∙ ap some e)
+
+  mod _ (g : Certified n room m a) (x : Translation m t) where
+    abbrev finish : (s : Site)
+        → prepare g.final x ≡ some s
+        → Run (link functions) (initial s) (tree s)
+        → Option (Decision n room m a t)
+    finish s p (some (bool b, w, h)) = elim (equal (verdict (certify n g.input.term x.term)) b) [
+      | some e ↦ some (record {
+        goal = g;
+        subject = x;
+        site = s;
+        prepared = p;
+        answer = b;
+        final = w;
+        checked = replay (link functions) h;
+        agrees = e;
+      })
+      | none ↦ none
+    ]
+    finish _ _ _ = none
+
+    abbrev start : (o : Option Site) → prepare g.final x ≡ o → Option (Decision n room m a t)
+    start none _ = none
+    start (some s) p = finish s p (run functions n 0 (args s) (scalar Ty.bool) (initial s))
+
+  abbrev pub decide : Option (Decision n room m a t)
+  decide = elim (validate n room m a) [
+    | some g ↦ elim (translate n m t) [ ok x ↦ start g x (prepare g.final x) refl | _ ↦ none ]
+    | none ↦ none
+  ]

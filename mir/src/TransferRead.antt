@@ -1,0 +1,75 @@
+-- Read exactly n slots from a returned block, including the terminator.
+-- An absent load, a bad descriptor or a wrong spine length fails.
+use Mixer.StageUpstream as U
+use Mixer.Transfer as T
+use Mixer.Phases as P
+from Mixer.Arena use num
+from Mixer.StageStore use Base
+from Mixer.StageRecover use Accepted
+from Mixer.Summary use Plan
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+use Mixer.StageBytes as B
+use Mixer.StageRep as R
+use Mixer.StageTrace as D
+from Mixer.Phases use Facts
+from Mixer.StageMachine use Mem, desc, left, right
+from Mixer.StageReplay use bind
+from Mixer.TransferData use fact, vector
+from Prim.Native.Nat use ℕ, suc, zero
+from RattleLanguage.Bytes use Bytes
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, true, false
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use refl, subst, ◌≡◌
+
+abbrev flag : Bytes → ℕ → Option (Option Bool)
+flag bs h = bind (D.fetch bs h) λ w.
+    cond (eqb (desc w) 0) (some none)
+      (cond (eqb (desc w) 8) (some (some true))
+        (cond (eqb (desc w) 264) (some (some false)) none))
+
+abbrev pub read : ℕ → Bytes → ℕ → Option Facts
+read zero bs h = bind (D.fetch bs h) λ w. cond (eqb (desc w) 0) (some []) none
+read (suc n) bs h = bind (D.fetch bs h) λ w.
+    cond (eqb (desc w) 9)
+      (bind (flag bs (left w)) λ a. bind (read n bs (right w)) λ f. some (a ∷ f)) none
+
+mod _ (m : Mem) (bs : Bytes) (ok : B.Words m) (at : B.At m bs) where
+  key : (h : ℕ) (b : Option Bool) → R.Rep m h (fact b) → flag bs h ≡ some b
+  key _ (some true) (R.slot _ k) = elim k [ ]
+  key _ (some false) (R.slot _ k) = elim k [ ]
+  key h none (R.slot z R.x) = rw (D.reads m bs h ok at z.live.1.0, R.head z) refl
+  key h (some true) (R.branch z (R.form _) _ _) = rw (D.reads m bs h ok at z.live.1.0, R.head z) refl
+  key h (some false) (R.branch z (R.form _) _ _) = rw (D.reads m bs h ok at z.live.1.0, R.head z) refl
+
+  pub spine : (h : ℕ) (f : Facts) → R.Rep m h (vector f) → read (length f) bs h ≡ some f
+  spine _ (_ ∷ _) (R.slot _ k) = elim k [ ]
+  spine h [] (R.slot z R.x) = rw (D.reads m bs h ok at z.live.1.0, R.head z) refl
+  spine h (b ∷ f) (R.later {a = x} {b = y} z R.pair u v) =
+      rw (D.reads m bs h ok at z.live.1.0, R.head z, R.lhs z, R.rhs z, key x b u, spine y f v) refl
+
+pub decoded : {m : Mem} {bs : Bytes} {h : ℕ} (f : Facts)
+    → D.Holds m bs h (vector f) → read (length f) bs h ≡ some f
+decoded {bs = bs} {h} f (o, (_, (ok, (at, tree)))) = spine o bs ok at h f tree
+
+-- No fixture, search fuel or final memory supplied as a prediction.
+-- Every accepted denotation replay on represented inputs has this
+-- byte-level result, including different input and output lengths.
+abbrev pub Correct : List Function → Type 1
+Correct fs = (p : Plan) (f : Facts) (m : Mem) (bs : Bytes) (code input : ℕ)
+    → B.Words m → B.At m bs → Base m → R.Rep m code (T.compile p)
+    → R.Rep m input (vector f) → m.ram 1 ≡ 0
+    → (v : Value) (w : Memory) → U.Returned fs 0 code input bs v w → Accepted w
+    → (out : Bytes) × ((h : ℕ) × ((v ≡ num h) × ((w ≡ B.block out)
+        × (read (length (P.next p f)) out h ≡ some (P.next p f)))))
+
+pub universal : (fs : List Function) → U.Sound fs → Correct fs
+universal fs sound p f m bs code input ok at base prog datum mode v w run accepted =
+    let r = sound m bs code input (T.compile p) (vector f) none
+          ok at base prog datum mode v w run accepted in
+    let tree = subst (D.Holds m r.0 r.1.0) (T.generated p f) r.1.1.1.1 in
+    (r.0, (r.1.0, (r.1.1.0, (r.1.1.1.0, decoded {m = m} (P.next p f) tree))))

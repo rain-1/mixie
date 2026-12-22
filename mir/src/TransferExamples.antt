@@ -1,0 +1,59 @@
+use Mixer.Phases as P
+use Mixer.Transfer as T
+use Mixer.TransferPack as Pack
+from Mixer.Recurrence use discover
+from Mixer.Stage use arg, branch, symbol
+from Mixer.StageReplay use succeeds
+from Mixer.Summary use Plan, Table, ask, bin, empty, flag, item, lit, mux, plus, pos, read, slot
+from std.Bool use true, false
+from std.List use [], ◌∷◌
+from std.Option use some, none
+from std.Path use refl, ◌≡◌
+
+abbrev pub swap : Plan
+swap = record { seed = [ flag true, flag false ]; updates = [ read (slot 1), read (slot 0) ] }
+
+-- The equations in dp/examples/three-strides.rec, with the actual
+-- inferred register order including all three numeric slots.
+abbrev pub equations : Table
+equations = [ (0, mux (read (empty 0)) (lit (pos 1))
+    (mux (read (empty 1)) (lit (pos 1))
+      (mux (read (empty 2)) (lit (pos 2))
+        (bin plus (bin plus (read (ask 0 1)) (read (ask 0 2))) (read (ask 0 3)))))) ]
+
+abbrev pub strides : Plan
+strides = discover equations
+
+abbrev pub first : P.Facts
+first = [ none, some false, some true, none, none ]
+
+abbrev pub fixed : P.Facts
+fixed = [ none, some false, some false, none, none ]
+
+pub swapped : T.transfer swap (P.start swap) ≡ [ some false, some true ]
+swapped = T.correct swap (P.start swap)
+
+pub startup : T.transfer strides (P.start strides) ≡ first
+startup = T.correct strides (P.start strides)
+
+pub second : T.transfer strides first ≡ fixed
+second = T.correct strides first
+
+pub stable : T.transfer strides fixed ≡ fixed
+stable = T.correct strides fixed
+
+-- Unknown never becomes a known branch, even for equal arms.
+abbrev pub edge : Plan
+edge = record { seed = []; updates = [
+  read (slot 5), mux (read item) (lit (flag true)) (lit (flag true)),
+  mux (read (slot 0)) (mux (read (slot 1)) (lit (flag true)) (lit (flag false))) (read (slot 9)),
+  bin plus (lit (pos 1)) (lit (pos 1)) ] }
+
+pub nested : T.transfer edge [ some true, some false ] ≡ [ none, none, some false, none ]
+nested = T.correct edge [ some true, some false ]
+
+pub absent : T.transfer edge [] ≡ [ none, none, none, none ]
+absent = T.correct edge []
+
+pub oversized : succeeds (Pack.encode Pack.start (branch (symbol 16777216) arg arg)) ≡ false
+oversized = refl

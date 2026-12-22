@@ -1,0 +1,69 @@
+"""Recheck the generated project and its dependencies with both AnTT kernels."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+from build import LIMIT
+from project import options
+
+
+def main():
+    args = options(analyzer=True)
+    # A surface-file check alone need not cache its root. Seed an isolated
+    # directory with just its dependencies, then check the project there.
+    # Both kernels will recheck *all* these artifacts, including the seeds.
+    xdg = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    cache = Path(os.environ.get("ANTT_CACHE_DIR") or xdg / "antt")
+    report = json.loads(subprocess.check_output(
+        ["antt", "report", "--step-limit", LIMIT, f"src/{args.root}.antt"], cwd=args.dest))
+    if report["verdict"] != "accepted":
+        raise RuntimeError(report["verdict"])
+    with tempfile.TemporaryDirectory() as work:
+        for module in report["modules"]:
+            path = cache / (module["name"] + ".oantt")
+            if path.is_file():
+                shutil.copyfile(path, Path(work) / path.name)
+        env = dict(os.environ, ANTT_CACHE_DIR=work)
+        project = subprocess.run(["antt", "check", "--step-limit", LIMIT, "-j", "3", "src"],
+                                 env=env, cwd=args.dest, text=True, capture_output=True)
+        if project.returncode:
+            raise RuntimeError(project.stdout + project.stderr)
+        print("Rechecking the generated native project with both kernels.", flush=True)
+        # Match Rattle bootstrap/recheck/recheck.sh. Unrelated library
+        # declarations use classical axioms. Demand empty axiom lists
+        # for the complete dependency closures of all conclusions.
+        names = ("Build.EndToEnd.kernel", "Build.Exit.normal_exit")
+        if args.analyzer:
+            names = ("Build.Checked.executable", "Build.AnalyzerRuns.runs",
+                     "Build.AnalyzerRuns.replay", "Build.Analyzer.mir-correct",
+                     "Build.Client.correct-layout", "Build.Analyzer.frame-contracts",
+                     "Build.Analyzer.fixed", "Build.Analyzer.one-bit")
+        if args.packed:
+            # observed depends on normal_exit, including its entire closure.
+            names = ("Build.EndToEnd.kernel", "Build.EndToEnd.generated",
+                     "Build.Trace.coverage", "Build.Observed.observed")
+        show = [flag for name in names for flag in ("--show", name)]
+        cmd = ["antt-core", "--kernel", "both", "--step-limit", LIMIT,
+               "--allow-native-ext", "nat,char,string", "--allow-axioms",
+               "Prim.Axiom.lem,Prim.Axiom.ac", "-j", "4", *show, work]
+        clean = []
+        # The listings include hundreds of MB of proof terms.
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE) as proc:
+            for line in proc.stdout:
+                if line.startswith(b"-- it rests on "):
+                    clean.append(line.rstrip().endswith(b"; axioms: none"))
+                    print(line.decode().strip(), flush=True)
+                elif line.startswith((b"checked:", b"kernel:", b"passed", b"native extensions")):
+                    print(line.decode().strip(), flush=True)
+            if proc.wait():
+                raise subprocess.CalledProcessError(proc.returncode, cmd)
+        if clean != [True] * len(names):
+            raise RuntimeError("missing theorem or axiom in a native proof dependency")
+        print("Both kernels checked the source and native conclusions without axioms.")
+
+
+if __name__ == "__main__":
+    main()

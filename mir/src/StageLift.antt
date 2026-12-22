@@ -1,0 +1,82 @@
+-- Lift any successful packed execution through the actual denotation.
+from Mixer.Arena use num
+use Mixer.Replay as R
+use Mixer.FrameBudget as Q
+use Mixer.StageBytes as B
+use Mixer.StageTrace as D
+use Mixer.StageWitness as W
+from Mixer.StageLink use All, Link, Tree, invoke
+from Mixer.StageMachine use Code, Table, Mem, store
+from Mixer.Words use link
+from Prim.Native.Nat use ℕ, ◌<◌
+from RattleDenotation.Program use enter
+from RattleLanguage.Bytes use Bytes
+use RattleLanguage.MemoryOp as Op
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from std.List use List
+from std.Option use some-injective
+from std.Path use refl, subst, sym, ◌∙◌
+
+abbrev pub Run : List Function → Bytes → Tree → Bytes → ℕ → Type 1
+Run fs bs t w v = R.Replay (link fs) Value (B.block bs) t (num v) (B.block w)
+
+abbrev pub Executes : List Function → ℕ → ℕ → ℕ → Bytes → Bytes → ℕ → Type 1
+Executes fs i x y bs w v = Run fs bs (enter (link fs) (invoke i x y)) w v
+
+abbrev pub Limited : List Function → ℕ → ℕ → ℕ → ℕ → Bytes → Bytes → ℕ → Type 1
+Limited fs n i x y bs w v = Q.Budget (link fs) n (B.block bs)
+    (enter (link fs) (invoke i x y)) (num v) (B.block w)
+
+pub record Result (fs : List Function) (n : ℕ) (bs : Bytes) (t : Tree) (w : Bytes) (v : ℕ) : Type 1 where
+  pub mem : Mem
+  pub ok : B.Words mem
+  pub at : B.At mem w
+  pub size : B.Word v
+  pub proof : Q.Budget (link fs) n (B.block bs) t (num v) (B.block w)
+
+mod _ {fs : List Function} {tab : Table} (all : All fs tab) where
+  pub lift : {n : ℕ} {bs w : Bytes} {e : Code} {v : ℕ}
+      → D.Trace tab n bs e w v → (m : Mem) → B.Words m → B.At m bs
+      → (t : Tree) → Link e t → Result fs n bs t w v
+  lift D.finish m ok at t (size, eq) = record {
+    mem = m; ok = ok; at = at; size = size; proof = rw eq (Q.finish _ _) }
+  lift (D.load {i = i} {x} {m = bs} {f = f} h p rest) m ok at t (_, (k, (eq, next))) =
+      let same = some-injective x (m.ram i) (sym p ∙ D.reads m bs i ok at h) in
+      let g = next (B.slice bs i) (m.ram i) (ok i h) (B.decoded m bs i ok at h) in
+      let a = lift rest m ok at (k (B.slice bs i))
+            (subst (λ z. Link (f z) (k (B.slice bs i))) (sym same) g) in
+      record { mem = a.mem; ok = a.ok; at = a.at; size = a.size;
+        proof = rw eq (Q.access {m = B.block bs} {u = B.block bs} (Op.load (B.ptr i) 8 8) tt (B.slice bs i) k (rw (B.load bs i h) refl) refl a.proof) }
+  lift (D.store-at {i = i} {x} {m = bs} {u} h size safe p rest) m ok at t (_, (_, (s, (eq, next)))) =
+      let same = some-injective (B.update bs i x) u (sym (D.writes bs i x h) ∙ p) in
+      let a = lift rest (store m i x) (B.updated m i x ok size)
+          (subst (B.At (store m i x)) same (B.change m bs i x at)) s next in
+      record { mem = a.mem; ok = a.ok; at = a.at; size = a.size;
+        proof = rw eq (Q.access {m = B.block bs} {u = B.block u} (Op.store (B.ptr i) 8 8 (B.encode x)) tt tt (λ _. s)
+          (rw (← same, B.write bs i x h) refl) refl a.proof) }
+  lift (D.enter {i = i} {x} {y} {a} child rest) m ok at t (h, (sx, (sy, (k, (eq, next))))) =
+      let g = all i h x y sx sy in
+      let first = lift child m ok at g.0 g.1.1 in
+      let last = lift rest first.mem first.ok first.at (k (num a)) (next a first.size) in
+      record { mem = last.mem; ok = last.ok; at = last.at; size = last.size;
+        proof = rw eq (Q.call (invoke i x y) (num a) k
+          (rw g.1.0 (Q.frame (λ _. g.0) first.proof)) last.proof) }
+
+  pub limited : {n i x y v : ℕ} {bs w : Bytes} (m : Mem)
+      → B.Words m → B.At m bs → i < 6 → B.Word x → B.Word y
+      → D.Trace tab n bs (tab i x y) w v → Limited fs n i x y bs w v
+  limited {i = i} {x} {y} m ok at h a b trace =
+      let g = all i h x y a b in
+      rw g.1.0 (Q.frame (λ _. g.0) (lift trace m ok at g.0 g.1.1).proof)
+
+  pub forward : {n i x y v : ℕ} {bs w : Bytes} (m : Mem)
+      → B.Words m → B.At m bs → i < 6 → B.Word x → B.Word y
+      → D.Trace tab n bs (tab i x y) w v → Executes fs i x y bs w v
+  forward {i = i} {x} {y} m ok at h a b trace =
+      Q.replay (limited {i = i} {x = x} {y = y} m ok at h a b trace)
+
+  pub bootstrap : (p : W.Ran tab) → Executes fs 0 23 23 (B.contents W.start)
+      (W.result tab p).0 (W.result tab p).1.0
+  bootstrap p = forward {i = 0} {x = 23} {y = 23} W.start W.words (B.initial W.start)
+      omega omega omega (W.result tab p).1.1

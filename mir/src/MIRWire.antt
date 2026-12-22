@@ -1,0 +1,46 @@
+-- Prefix events for the supported MIR syntax. No instruction fusion,
+-- operand splitting, traversal reversal or Words constructors here.
+-- Only use after MIRFront admission. ABI/places are fixed by reconstruction.
+from Mixer.ReflectCodec use Stream
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Function, Body, Operand, BinaryOp, Statement, copy,
+    constant, seq, skip, assign, binary, operand, load, store, call, function, return,
+    exit, block, loop, add, sub, mul, rem, shr, wrapping, strict, bit_and, bit_xor, lt, le, eq, ne
+from native.List use length
+from std.List use List, [], ◌∷◌
+
+abbrev arg : Operand → Stream → Stream
+arg (copy i) k = 0 ∷ i ∷ k
+arg (constant _ n) k = 1 ∷ n ∷ k
+
+abbrev operator : BinaryOp → ℕ
+operator (add wrapping) = 21
+operator (sub wrapping) = 22
+operator (mul wrapping) = 23
+operator (rem strict) = 24
+operator bit_and = 25
+operator bit_xor = 26
+operator (shr wrapping) = 27
+operator lt = 32
+operator le = 33
+operator eq = 34
+operator ne = 35
+operator _ = 99
+
+abbrev body : Body → Stream → Stream
+body skip k = 0 ∷ k
+body (seq (assign d (operand a)) p) k = 1 ∷ d ∷ arg a (body p k)
+body (seq (assign d (binary o _ a b)) p) k = 2 ∷ d ∷ operator o ∷ arg a (arg b (body p k))
+body (seq (assign d (load _)) p) k = 3 ∷ d ∷ body p k
+body (seq (store _ v) p) k = 4 ∷ arg v (body p k)
+body (seq (call d (function f []) (_ ∷ a ∷ b ∷ [])) p) k = 5 ∷ d ∷ f ∷ arg a (arg b (body p k))
+body (seq (return a) p) k = 6 ∷ arg a (body p k)
+body (seq (exit i) p) k = 7 ∷ i ∷ body p k
+body (seq (Statement.cond v x y) p) k = 8 ∷ arg v (body x (body y (body p k)))
+body (seq (block x) p) k = 9 ∷ body x (body p k)
+body (seq (loop x) p) k = 10 ∷ body x (body p k)
+body _ _ = [ 99 ]
+
+abbrev pub encode : List Function → Stream
+encode [] = []
+encode (f ∷ fs) = 11 ∷ length f.variables ∷ body f.body (encode fs)

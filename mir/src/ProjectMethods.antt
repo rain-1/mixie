@@ -1,0 +1,66 @@
+from Mixer.Candidates use candidate
+from Mixer.Dependent use verdict
+from Mixer.Globals use Declared, declare
+from Mixer.Methods use Checked, WrongFamily, failed, typed, validate
+from Mixer.Pass use Shape, bit, both
+use Mixer.ProjectBits as Bits
+from Mixer.ProjectDependent use extract, sweep
+from Mixer.Run use invoke
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use bool
+from RattleTrees.Tree use pure
+from std.Bool use Bool, false, true
+from std.Option use some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+abbrev dynamic : Shape
+dynamic = both bit bit
+
+abbrev Case : Bool × (Bool × Bool) → Type 1
+Case x = Checked 960 64 (candidate x.0 x.1) 12
+
+abbrev pub coverage : (x : Bool × (Bool × Bool)) → Case x
+coverage = extract (sweep (both bit dynamic) Case λ x. validate 960 64 (candidate x.0 x.1) 12)
+
+abbrev answer : Bool → Bool × Bool → Bool
+answer i x = (coverage (i, x)).answer
+
+abbrev pub residual : Bool → Function
+residual = Bits.residual bit dynamic answer
+
+abbrev pub result : Bool → Bool × Bool → Bool
+result = Bits.result bit dynamic answer
+
+pub end-to-end : (i : Bool) (x : Bool × Bool)
+    → (c : Case (i, x)) × (invoke dynamic (residual i).body x ≡ pure (bool c.answer))
+end-to-end i x = (coverage (i, x), Bits.computes bit dynamic answer i x λ v. v)
+
+pub agreement :
+    (i : Bool) (x : Bool × Bool) → verdict (declare 960 (candidate i x) 12) ≡ some (result i x)
+agreement i x = (coverage (i, x)).agrees ∙ ap some (sym (Bits.agreement bit dynamic answer i x))
+
+pub accepts : (i : Bool) (x : Bool × Bool) → result i x ≡ true → Declared (candidate i x) 12
+accepts i x h =
+    typed 960 64 (candidate i x) 12 (coverage (i, x))
+      (sym (Bits.agreement bit dynamic answer i x) ∙ h)
+
+pub rejects : (i : Bool) (x : Bool × Bool) → result i x ≡ false → WrongFamily (coverage (i, x))
+rejects i x h = failed (coverage (i, x)) (sym (Bits.agreement bit dynamic answer i x) ∙ h)
+
+pub nat-bit : Function
+nat-bit = residual false
+
+pub bit-nat : Function
+bit-nat = residual true
+
+pub original : Declared (candidate false (false, true)) 12
+original = accepts false (false, true) (Bits.agreement bit dynamic answer false (false, true))
+
+pub reversed : Declared (candidate true (true, false)) 12
+reversed = accepts true (true, false) (Bits.agreement bit dynamic answer true (true, false))
+
+pub wrong-second : result false (false, false) ≡ false
+wrong-second = Bits.agreement bit dynamic answer false (false, false)
+
+pub wrong-first : result false (true, true) ≡ false
+wrong-first = Bits.agreement bit dynamic answer false (true, true)

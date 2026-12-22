@@ -1,0 +1,54 @@
+from Build.Whole use value, main
+from Mixer.Arena use num
+from Mixer.Words use word, make
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleDenotation.Operations use Invocation, call, for_frame, reserve
+from RattleDenotation.Program use enter
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use Ty, u8, add, wrapping, binary, seq, assign, copy, skip, return
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, int, ptr, no_provenance
+from RattleMachine.Thread use Thread, at_node, new_thread
+from RattleMini.Program use program_of
+from RattleTrees.Node use op, ret
+from RattleTrees.Proofs.Tree use node-bind, pure-bind, root-node
+from RattleTrees.Tree use node, pure, root
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, ◌≡◌
+from RattleDenotation.Program use Program
+from native.List use get_elem?
+
+abbrev pub p : Program
+p = program_of (record value { functions = get_elem? [ main,
+    make 1 (seq (assign 5 (binary (add wrapping) word (copy 1) (copy 2))) (seq (return (copy 5)) skip)) ] }) []
+
+pub actual : p ≡ program_of value []
+actual = refl
+
+abbrev pub entry : Invocation
+entry = call (record { id = 0; generic_args = [] }) [] (scalar (Ty.int u8))
+
+abbrev inner : Invocation
+inner = call (record { id = 1; generic_args = [] })
+    [ ptr (record { address = 0; provenance = no_provenance }), num 19, num 23 ] (scalar word)
+
+abbrev pub status : ℕ
+status = 42
+
+abbrev pub answer : Value
+answer = int u8 (pos status)
+
+pub body : enter p inner ≡ node (op (inl (reserve for_frame)) (λ _. pure (num 42)))
+body = simp pure-bind refl
+
+abbrev pub Good : ℕ → Thread → Type 0
+Good zero _ = ⊥
+Good (suc _) (at_node (ret v) []) = v ≡ answer
+Good (suc n) (at_node (ret v) (k ∷ ks)) = Good n (at_node (root (k v)) ks)
+Good (suc n) (at_node (op (inr i) k) ks) = Good n (at_node (root (enter p i)) (k ∷ ks))
+Good (suc n) (at_node (op (inl (reserve for_frame)) k) ks) = Good n (at_node (root (k tt)) ks)
+Good (suc _) _ = ⊥
+
+pub initial : Good 8 (new_thread entry)
+initial = simp (root-node, pure-bind, node-bind) refl

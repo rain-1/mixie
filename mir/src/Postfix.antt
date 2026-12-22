@@ -1,0 +1,101 @@
+-- Prefix operands for levels, postfix operators for compound terms.
+from Mixer.Closure use
+    Normal, Term, app, arrow, call, cell, elim-head, family, free, index-head, indexed, lam, lambda,
+    nullary, pi, point, recursor, successor, triple-nf, type-name, unary, univ, universe, var
+from Prim.Native.Nat use suc, ℕ, ◌-◌
+from native.Bool use eqb, ltb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+abbrev pub encode : Normal → List ℕ → List ℕ
+encode (triple-nf k i x xs) r = encode i (encode x (encode xs (47 ∷ k ∷ r)))
+encode (index-head k u) r = 86 ∷ k ∷ u ∷ r
+encode (elim-head k u) r = 85 ∷ k ∷ u ∷ r
+encode (type-name k) r = 83 ∷ k ∷ r
+encode (point k) r = 45 ∷ k ∷ r
+encode (successor k x) r = encode x (46 ∷ k ∷ r)
+encode (free l) r = 2 ∷ l ∷ r
+encode (universe i) r = 80 ∷ i ∷ r
+encode (lambda b) r = encode b (97 ∷ r)
+encode (arrow a b) r = encode a (encode b (96 ∷ r))
+encode (call f x) r = encode f (encode x (24 ∷ r))
+
+abbrev mutual
+  parse : List ℕ → List Normal → Option Normal
+  parse [] [ a ] = some a
+  parse [] _ = none
+  parse (k ∷ r) s =
+      cond (eqb k 47) (elim s [ xs ∷ x ∷ i ∷ t ↦ payload r (λ j. triple-nf j i x xs) t | _ ↦ none ])
+        (cond (eqb k 86) (head-payload r index-head s) (
+          cond (eqb k 85) (head-payload r elim-head s) (
+            cond (eqb k 83) (payload r type-name s) (
+              cond (eqb k 45) (payload r point s) (
+                cond (eqb k 46) (elim s [ a ∷ t ↦ payload r (λ i. successor i a) t | _ ↦ none ])
+                  (cond (eqb k 2) (payload r free s) (
+                    cond (eqb k 80) (payload r universe s) (
+                      cond (eqb k 97) (elim s [ b ∷ t ↦ parse r (lambda b ∷ t) | _ ↦ none ])
+                        (elim s [
+                          | b ∷ a ∷ t ↦
+                              cond (eqb k 96) (parse r (arrow a b ∷ t))
+                                (cond (eqb k 24) (parse r (call a b ∷ t)) none)
+                          | _ ↦ none
+                        ])))))))))
+
+  head-payload : List ℕ → (ℕ → ℕ → Normal) → List Normal → Option Normal
+  head-payload [] _ _ = none
+  head-payload (i ∷ xs) f s = payload xs (f i) s
+
+  payload : List ℕ → (ℕ → Normal) → List Normal → Option Normal
+  payload [] _ _ = none
+  payload (i ∷ t) k s = parse t (k i ∷ s)
+
+abbrev pub decode : List ℕ → Option Normal
+decode xs = parse xs []
+
+pub stack : (v : Normal) (r : List ℕ) (s : List Normal) → parse (encode v r) s ≡ parse r (v ∷ s)
+stack (triple-nf k i x xs) r s =
+    stack i (encode x (encode xs (47 ∷ k ∷ r))) s
+    ∙ stack x (encode xs (47 ∷ k ∷ r)) (i ∷ s)
+    ∙ stack xs (47 ∷ k ∷ r) (x ∷ i ∷ s)
+stack (index-head k u) r s = refl
+stack (elim-head k u) r s = refl
+stack (type-name k) r s = refl
+stack (point k) r s = refl
+stack (successor k x) r s = stack x (46 ∷ k ∷ r) s
+stack (free l) r s = refl
+stack (universe i) r s = refl
+stack (lambda b) r s = stack b (97 ∷ r) s
+stack (arrow a b) r s = stack a (encode b (96 ∷ r)) s ∙ stack b (96 ∷ r) (a ∷ s)
+stack (call f x) r s = stack f (encode x (24 ∷ r)) s ∙ stack x (24 ∷ r) (f ∷ s)
+
+pub roundtrip : (v : Normal) → decode (encode v []) ≡ some v
+roundtrip v = stack v [] []
+
+-- Turn a closed readback back into checkable syntax. Reject escaping
+-- levels even when given an arbitrary output buffer.
+abbrev pub syntax : ℕ → Normal → Option Term
+syntax d (free l) = cond (ltb l d) (some (var (d - suc l))) none
+syntax d (universe i) = some (univ i)
+syntax d (lambda b) = elim (syntax (suc d) b) [ some t ↦ some (lam t) | _ ↦ none ]
+syntax d (call f a) = elim (syntax d f) [
+  | some g ↦ elim (syntax d a) [ some x ↦ some (app g x) | _ ↦ none ]
+  | _ ↦ none
+]
+syntax d (arrow a b) = elim (syntax d a) [
+  | some u ↦ elim (syntax (suc d) b) [ some v ↦ some (pi u v) | _ ↦ none ]
+  | _ ↦ none
+]
+syntax d (triple-nf k i x xs) = elim (syntax d i) [
+  | some j ↦ elim (syntax d x) [
+    | some y ↦ elim (syntax d xs) [ some ys ↦ some (cell k j y ys) | _ ↦ none ]
+    | _ ↦ none
+  ]
+  | _ ↦ none
+]
+syntax d (index-head k u) = some (indexed k u)
+syntax d (elim-head k u) = some (recursor k u)
+syntax d (type-name k) = some (family k)
+syntax d (point k) = some (nullary k)
+syntax d (successor k x) = elim (syntax d x) [ some t ↦ some (unary k t) | _ ↦ none ]

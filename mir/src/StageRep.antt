@@ -1,0 +1,136 @@
+use Mixer.Stage as S
+from Mixer.StageArena use makers
+from Mixer.StageMachine use Mem, store, pack, link, tag, desc, left, right, low
+use Mixer.StageNumbers as N
+from Mixer.StageNumbers use small, fits, byte
+from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌, ◌<◌
+from native.List use get_elem?
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Live : Mem → ℕ → Type 0
+Live m h = (7 < h) × (small h × (h < m.ram 0))
+
+pub record Row (m : Mem) (h d a b : ℕ) : Type 0 where
+  pub live : Live m h
+  pub size : fits d
+  pub lo : small a
+  pub hi : small b
+  pub word : m.ram h ≡ pack d (link a b)
+
+pub data Slot : ℕ → S.Tree → Type 0 where
+  x : Slot 0 S.arg
+  s : Slot 1 S.here
+  l : Slot 2 S.walkL
+  r : Slot 3 S.walkR
+  u : Slot 4 S.loopL
+  v : Slot 5 S.loopR
+
+pub data Test : ℕ → S.Key → Type 0 where
+  form : (i : ℕ) → Test (byte i 8) (S.form i)
+  symbol : (i : ℕ) → Test (byte i 24) (S.symbol i)
+
+pub data Op : ℕ → S.Prim → Type 0 where
+  pair : Op 9 S.pair
+  wrap : Op 25 S.wrap
+  rebuild : Op 41 S.rebuild
+  select : Op 57 S.select
+  label : (i : ℕ) → Op (byte i 73) (S.label i)
+  build : (i : ℕ) (k : S.Maker) → get_elem? makers i ≡ some k → Op (byte i 89) (S.build k)
+
+-- A finite derivation witnesses all reachable nodes, including under
+-- quotes. Handles can be shared. No limit on the readback depth.
+pub data Rep (m : Mem) : ℕ → S.Tree → Type 0 where
+  slot : {h d : ℕ} {t : S.Tree} → Row m h d 0 0 → Slot d t → Rep m h t
+  atom : {h i : ℕ} {a : S.Fields} → Row m h (byte i 6) 0 0 → get_elem? m.pool i ≡ some a → Rep m h (S.atom a)
+  quote : {h a : ℕ} {t : S.Tree} → Row m h 7 a 0 → Rep m a t → Rep m h (S.quote t)
+  branch : {h d a b : ℕ} {k : S.Key} {p q : S.Tree}
+      → Row m h d a b → Test d k → Rep m a p → Rep m b q → Rep m h (S.branch k p q)
+  later : {h d a b : ℕ} {k : S.Prim} {p q : S.Tree}
+      → Row m h d a b → Op d k → Rep m a p → Rep m b q → Rep m h (S.later k p q)
+
+mod _ {m : Mem} {h d a b : ℕ} where
+  pub head : Row m h d a b → desc (m.ram h) ≡ d
+  head z = ap desc z.word ∙ N.header d a b z.size z.lo z.hi
+
+  pub lhs : Row m h d a b → left (m.ram h) ≡ a
+  lhs z = ap left z.word ∙ N.l d a b z.size z.lo z.hi
+
+  pub rhs : Row m h d a b → right (m.ram h) ≡ b
+  rhs z = ap right z.word ∙ N.r d a b z.size z.lo z.hi
+
+  pub children : Row m h d a b → m.ram h / 4294967296 ≡ link a b
+  children z = ap (λ w. w / 4294967296) z.word ∙ N.both d a b z.size z.lo z.hi
+
+  pub kind : Row m h d a b → tag (m.ram h) ≡ d % 16
+  kind z = ap tag z.word ∙ N.nibble d a b z.size z.lo z.hi
+
+  pub index : Row m h d a b → low h ≡ h
+  index z = N.mask h z.live.1.0
+
+pub live : {m : Mem} {h : ℕ} {t : S.Tree} → Rep m h t → Live m h
+live (slot z _) = z.live
+live (atom z _) = z.live
+live (quote z _) = z.live
+live (branch z _ _ _) = z.live
+live (later z _ _ _) = z.live
+
+pub bounded : {m : Mem} {h : ℕ} {t : S.Tree} → Rep m h t → small h
+bounded e = (live e).1.0
+
+pub test-tag : {d : ℕ} {k : S.Key} → Test d k → d % 16 ≡ 8
+test-tag (form i) = omega
+test-tag (symbol i) = omega
+
+pub op-tag : {d : ℕ} {k : S.Prim} → Op d k → d % 16 ≡ 9
+op-tag pair = refl
+op-tag wrap = refl
+op-tag rebuild = refl
+op-tag select = refl
+op-tag (label i) = omega
+op-tag (build i k p) = omega
+
+pub slot-tag : {d : ℕ} {t : S.Tree} → Slot d t → d % 16 ≡ S.tag t
+slot-tag x = refl
+slot-tag s = refl
+slot-tag l = refl
+slot-tag r = refl
+slot-tag u = refl
+slot-tag v = refl
+
+pub atom-tag : (i : ℕ) → byte i 6 % 16 ≡ 6
+atom-tag i = omega
+
+pub classify : {m : Mem} {h : ℕ} {t : S.Tree} → Rep m h t → tag (m.ram h) ≡ S.tag t
+classify (slot z k) = kind z ∙ slot-tag k
+classify (atom {i = i} z _) = kind z ∙ atom-tag i
+classify (quote z _) = kind z
+classify (branch z k _ _) = kind z ∙ test-tag k
+classify (later z k _ _) = kind z ∙ op-tag k
+
+abbrev pub Ext : Mem → Mem → Type 0
+Ext m n = (h : ℕ) (t : S.Tree) → Rep m h t → Rep n h t
+
+pub record Prefix (m n : Mem) : Type 0 where
+  pub pool : m.pool ≡ n.pool
+  pub keep : (h : ℕ) → Live m h → Live n h × (m.ram h ≡ n.ram h)
+
+mod _ {m n : Mem} (p : Prefix m n) where
+  old : {h d a b : ℕ} → Row m h d a b → Row n h d a b
+  old {h} z = record { live = (p.keep h z.live).0; size = z.size; lo = z.lo; hi = z.hi;
+    word = sym (p.keep h z.live).1 ∙ z.word }
+
+  pub extend : {h : ℕ} {t : S.Tree} → Rep m h t → Rep n h t
+  extend (slot z k) = slot (old z) k
+  extend (atom {i = i} z e) = atom (old z) (ap (λ ys. get_elem? ys i) (sym p.pool) ∙ e)
+  extend (quote z e) = quote (old z) (extend e)
+  extend (branch z k e f) = branch (old z) k (extend e) (extend f)
+  extend (later z k e f) = later (old z) k (extend e) (extend f)
+
+pub frame : (m : Mem) (i val : ℕ) → 0 < i → i < 8 → Ext m (store m i val)
+frame m i val lo hi h t = extend (record { pool = refl; keep = keep })
+  where
+    show : (h : ℕ) → 7 < h → i < h
+    show h a = omega
+    keep : (h : ℕ) → Live m h → Live (store m i val) h × (m.ram h ≡ (store m i val).ram h)
+    keep h (a, (b, c)) = rw (N.diff i 0 lo, N.other i h (show h a)) ((a, (b, c)), refl)

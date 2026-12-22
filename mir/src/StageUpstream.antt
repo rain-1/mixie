@@ -1,0 +1,89 @@
+-- Public statements about the linked MIR. The premises mention no
+-- fragment execution, intermediate state, or predicted output.
+from Mixer.Arena use num
+from Mixer.Replay use Replay
+use Mixer.Stage as S
+use Mixer.StageBytes as B
+use Mixer.StageTrace as D
+use Mixer.StageRefine as F
+use Mixer.StageWitness as W
+from Mixer.StageCode use Exact
+from Mixer.StageMachine use Code, Table, Mem, store
+from Mixer.StageLink use All, invoke
+from Mixer.StageLift use Executes, forward
+from Mixer.StageRecover use Accepted, reverse, good
+from Mixer.StageGuard use Good
+from Mixer.StageRep use Rep, bounded
+from Mixer.StageStore use Base, cursor
+from Mixer.StageMain use Mode, meaning
+from Mixer.Words use link
+from Prim.Native.Nat use ℕ, ◌<◌
+from RattleDenotation.Program use enter
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from native.Bool use eqb
+from std.Bool use Bool, cond, true, false
+from std.List use List
+from std.Option use Option
+from std.Path use refl, ◌≡◌
+
+pub preserved : (m : Mem) (i x : ℕ) → (i ≡ 0 → x < 65537) → Good m → Good (store m i x)
+preserved m i x safe h = split (eqb i 0) refl
+  where
+    split : (b : Bool) → eqb i 0 ≡ b → cond b x (m.ram 0) < 65537
+    split true eq = safe (grind_qf)
+    split false _ = h
+
+kept : {tab : Table} {n : ℕ} {m o : Mem} {e : Code} {v : ℕ}
+    → F.Steps tab n m e o v → Good m → Good o
+kept F.finish h = h
+kept (F.load rest) h = kept rest h
+kept (F.write {i = i} {x} {m} ok rest) h = kept rest (preserved m i x ok h)
+kept (F.enter child rest) h = kept rest (kept child h)
+
+abbrev pub Returned : List Function → ℕ → ℕ → ℕ → Bytes → Value → Memory → Type 1
+Returned fs i a b bs v w =
+    Replay (link fs) Value (B.block bs) (enter (link fs) (invoke i a b)) v w
+
+abbrev pub Answer : Mem → Value → Memory → S.Tree → Type 0
+Answer m v w tree = (bs : Bytes) × ((x : ℕ) ×
+    ((v ≡ num x) × ((w ≡ B.block bs) × D.Holds m bs x tree)))
+
+abbrev pub Sound : List Function → Type 1
+Sound fs = (m : Mem) (bs : Bytes) (p x : ℕ) (prog a : S.Tree) (mode : Option S.Tree)
+    → B.Words m → B.At m bs → Base m → Rep m p prog → Rep m x a → Mode m mode
+    → (v : Value) (w : Memory) → Returned fs 0 p x bs v w → Accepted w
+    → Answer m v w (meaning prog mode a)
+
+abbrev pub Build : List Function → Type 1
+Build fs = (bs : Bytes) × ((x : ℕ) ×
+    (Executes fs 0 23 23 (B.contents W.start) bs x ×
+      (Accepted (B.block bs) × D.Holds W.start bs x S.generator)))
+
+mod _ (fs : List Function) (tab : Table) (exact : Exact tab) (all : All fs tab) where
+  pub sound : Sound fs
+  sound m bs p x prog a mode ok at base rp rx phase v w run accepted =
+      let ps = bounded rp in
+      let xs = bounded rx in
+      let h = reverse fs tab exact all 0 p x omega omega omega m ok at (cursor base) run in
+      let r = h.1 in
+      (r.bytes, (r.x, (r.value, (r.heap, D.universal tab exact m bs r.bytes p x r.x prog a mode
+        ok at base rp rx phase (h.0, (r.accept (good r accepted)).1)))))
+
+  pub realize : {bs w : Bytes} {n : ℕ} (i a b v : ℕ) (m : Mem)
+      → B.Words m → B.At m bs → Good m → i < 6 → B.Word a → B.Word b
+      → D.Trace tab n bs (tab i a b) w v
+      → Executes fs i a b bs w v × Accepted (B.block w)
+  realize {w = w} i a b v m ok at good h x y trace =
+      let r = D.simulate trace m ok at in
+      (forward all {i = i} {x = a} {y = b} m ok at h x y trace,
+        (r.0.ram 0, (D.reads r.0 w 0 r.1.0 r.1.1.0 omega, kept r.1.1.1 good)))
+
+  pub boot : W.Ran tab → Build fs
+  boot p =
+      let r = W.result tab p in
+      let run = realize 0 23 23 r.1.0 W.start W.words (B.initial W.start)
+            omega omega omega omega r.1.1 in
+      (r.0, (r.1.0, (run.0, (run.1, W.bootstrap tab exact p))))

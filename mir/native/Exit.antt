@@ -1,0 +1,50 @@
+-- A reachable native snapshot with a normal exit returns the proved status.
+from Build.Execution use status as expected
+from Build.Checked use executable, image
+from Build.EndToEnd use locals, runs
+from Build.Launch use source, started
+from Build.Safety use Safe, steps
+from Prim.Native.Nat use ℕ
+from Rattle.link.specs.Loading use file_of
+from Rattle.linux.specs.Executable use IsHost, IsStart, Process, linux_with, outside, snapshot
+from Rattle.linux.specs.Lemmas.Inputs use inputs_are_possible
+from Rattle.linux.specs.Settings use launched, inputs_of
+from RattleBehavior.Behavior use HangingCalls, Shows, Status, is_running, is_deadlocked,
+    has_aborted, has_returned, has_exited, exited
+from RattleBehavior.Proofs.Behavior use steps_to
+from RattleDenotation.Platform use Event
+use RattleMachine.Machine as M
+from X86.Isa use x86Isa
+from X86User.Linux.Execve.Loaded use Launch, Launch-valid
+from X86User.Linux.Host use Host
+from X86User.Linux.Mm.Allocator use Allocator
+from X86User.Machine.Properties use Reachable
+from native.Nat use ℕ_set
+from std.Bool use true
+from std.List use List
+from std.Logic use inl, inr, ∥∥₁_elim
+from std.Path use ◌≡◌
+
+exit : {s : M.State} {status : Status} {trace : List Event}
+    → Shows s status trace → Safe s → (n : ℕ) → status ≡ exited n → n ≡ expected
+exit is_running _ _ eq = absurd (cc only eq)
+exit (is_deadlocked _) _ _ eq = absurd (cc only eq)
+exit has_returned (inl ret) _ eq = cc only (ret, eq)
+exit has_returned (inr bad) _ _ = absurd (cc only bad)
+exit has_aborted (inl bad) _ _ = absurd (cc only bad)
+exit has_aborted (inr kind) _ eq = absurd (cc only (kind, eq))
+exit (has_exited _ _ _ _) (inl bad) _ _ = absurd (cc only bad)
+exit (has_exited _ _ _ _) (inr bad) _ _ = absurd (cc only bad)
+
+pub normal_exit : (h : Host) (l : Launch) (hang : HangingCalls) (start : Process)
+    → Launch-valid l ≡ true
+    → IsHost (launched l locals source) h l
+    → IsStart h hang (file_of image) l start
+    → (alloc : Allocator) (now : Process)
+    → Reachable x86Isa h.config (linux_with alloc) (outside hang) start now
+    → (n : ℕ) → (snapshot now).status ≡ exited n → n ≡ expected
+normal_exit h l hang start valid host first alloc now reached n eq =
+    let proof = runs h l hang start valid host first alloc in
+    let ok = inputs_are_possible (file_of image) l (executable.is_executable.loads l valid) in
+    ∥∥₁_elim (proof.is_explained now reached) (ℕ_set n expected) λ (r, t, init, why).
+      exit why.0 (steps (steps_to r t) (started (inputs_of l) ok (r.state 0) init)) n eq

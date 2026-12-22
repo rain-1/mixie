@@ -1,0 +1,117 @@
+-- A small-step semantics for the part of MIR that the driver transforms.
+-- Only this module manipulates the versioned program counter and stack.
+from Mixer.Graph use
+    Arg, Block, Exit, Image, Tag, block, branch, call, dynamic, fetch, fixed, inherit, invalid,
+    jump, lookup, other, resume, ret, switch
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+-- Each unchanged piece of code has an interned key. The interpretation
+-- can depend on all ordinary runtime data, including the program point
+-- and mode, but cannot distinguish physical versions of one function.
+pub data Request : Type 0 where
+  execute : ℕ → Bool → ℕ → ℕ → Request
+  restore : ℕ → Bool → ℕ → Bool → Request
+
+-- Dynamic control includes callbacks into the table at generic entries.
+pub data Action : Type 0 where
+  go : ℕ → Action
+  enter : ℕ → Bool → ℕ → Option ℕ → Action
+  leave : Bool → Action
+  halt : ℕ → Action
+
+pub record Model : Type 1 where
+  pub Heap : Type 0
+  pub Local : Type 0
+  pub Event : Type 0
+  pub Choice : Type 0
+  -- The second local input is the returning child's state on restore.
+  -- Outputs are heap, caller locals, argument locals, dynamic mode,
+  -- events, optional failure, action for an opaque terminator and
+  -- discriminant for a dynamic switch.
+  pub perform :
+      Choice
+      → Request
+      → Heap
+      → Local
+      → Local
+      → Heap × Local × Local × Bool × List Event × Option ℕ × Action × ℕ
+
+pub data Status : Type 0 where
+  finished : Bool → Status
+  stopped : ℕ → Status
+  missing : Status
+
+abbrev pub actual : Bool → Bool → Arg → Bool
+actual _ _ (fixed b) = b
+actual b _ inherit = b
+actual _ b dynamic = b
+
+abbrev pub select : ℕ → List (ℕ × ℕ) → ℕ → ℕ
+select _ [] f = f
+select n (a ∷ xs) f = cond (eqb n a.0) a.1 (select n xs f)
+
+mod _ (m : Model) where
+  pub data Stack : Type 0 where
+    bottom : Stack
+    save : ℕ → Bool → Tag → ℕ → ℕ → Option ℕ → m.Local → Stack → Stack
+
+  pub data Control : Type 0 where
+    active : ℕ → Bool → Tag → ℕ → m.Local → Stack → Control
+    popping : Bool → m.Local → Stack → Control
+    terminal : Status → m.Local → Control
+
+  abbrev pub State : Type 0
+  State = m.Heap × Control
+
+  abbrev pub Result : Type 0
+  Result = List m.Event × State
+
+  abbrev pub start : ℕ → Bool → m.Heap → m.Local → State
+  start id b h l = (h, active id b none 0 l bottom)
+
+  mod _ (id : ℕ) (b : Bool) (v : Tag) (pc : ℕ) (l args : m.Local) (s : Stack) where
+    abbrev pub action : Action → Control
+    action (go j) = active id b v j l s
+    action (enter f a r u) = active f a none 0 args (save id b v pc r u l s)
+    action (leave e) = popping e l s
+    action (halt n) = terminal (stopped n) l
+
+    abbrev pub dispatch : ℕ → Bool → Action → Exit → Control
+    dispatch n _ _ (switch xs f) = active id b v (select n xs f) l s
+    dispatch _ _ _ (jump j) = active id b v j l s
+    dispatch _ _ _ (branch f t) = active id b v (cond b t f) l s
+    dispatch _ d _ (call f a w r u) = active f (actual b d a) w 0 args (save id b v pc r u l s)
+    dispatch _ _ _ ret = popping false l s
+    dispatch _ _ _ resume = popping true l s
+    dispatch _ _ _ invalid = terminal missing l
+    dispatch _ _ a other = action a
+
+  abbrev pub back : ℕ → Bool → Tag → m.Local → Stack → Bool → ℕ → Option ℕ → Control
+  back id b v l s false r _ = active id b v r l s
+  back id b v l s true _ (some u) = active id b v u l s
+  back id b v l s true _ none = popping true l s
+
+  abbrev pub commit : Option ℕ → m.Local → Control → Control
+  commit (some n) l _ = terminal (stopped n) l
+  commit none _ k = k
+
+  mod _ (c : m.Choice) (h : m.Heap) where
+    abbrev pub run-block : ℕ → Bool → Tag → ℕ → m.Local → Stack → Block → Result
+    run-block id b v pc l s (block k x) =
+        let q = m.perform c (execute id b pc k) h l l in
+        (q.4, (q.0, commit q.5 q.1 (dispatch id b v pc q.1 q.2 s q.7 q.3 q.6 x)))
+
+    abbrev pub tick : Image → Control → Result
+    tick p (active id b v pc l s) = run-block id b v pc l s (fetch (lookup p v) id pc)
+    tick _ (popping e a (save id b v pc r u l s)) =
+        let q = m.perform c (restore id b pc e) h l a in
+        (q.4, (q.0, commit q.5 q.1 (back id b v q.1 s e r u)))
+    tick _ (popping e a bottom) = ([], (h, terminal (finished e) a))
+    tick _ (terminal z l) = ([], (h, terminal z l))
+
+  abbrev pub step : Image → m.Choice → State → Result
+  step p c s = tick c s.0 p s.1

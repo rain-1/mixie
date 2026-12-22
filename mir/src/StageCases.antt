@@ -1,0 +1,163 @@
+-- Unconditional uses of the linked denotation, including the path that
+-- returns a real value while marking exhaustion in memory.
+from Mixer.Arena use num
+use Mixer.Replay as R
+use Mixer.Stage as S
+use Mixer.StageBytes as B
+use Mixer.StageCode as C
+use Mixer.StageLink as L
+use Mixer.StageTrace as D
+use Mixer.StageRecover as U
+from Mixer.StageMachine use Table, Mem, bit, ret, put, store, pack, link as children
+from Mixer.StageMatch use decision
+from Mixer.StageLift use Executes, forward
+from Mixer.StageUpstream use Returned, realize
+from Mixer.StageNumbers use fits, mask
+from Mixer.StageObserve use cost, expose
+from Mixer.StageRep use Rep, Test, bounded, slot, x as x-slot, later, label, symbol, form
+from Mixer.Words use link
+from Prim.Native.Nat use ℕ, zero, suc, ◌<◌
+from RattleDenotation.Operations use for_frame
+from RattleLanguage.Bytes use Bytes
+use RattleLanguage.MemoryOp as Op
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from RattleTrees.Proofs.Tree use root-node
+from native.Bool use leb, eqb
+from std.Bool use cond, true
+from std.Option use some-injective
+from std.List use List, []
+from std.Path use refl, sym, subst, ◌∙◌, ◌≡◌
+
+abbrev pub Matches : List Function → Type 1
+Matches fs = (m : Mem) (bs : Bytes) (d h : ℕ) (k : S.Key) (t : S.Tree)
+    → B.Words m → B.At m bs → fits d → Test d k → Rep m h t
+    → Executes fs 3 d h bs bs (bit (S.hits k t)) ×
+      ((v : Value) (w : Memory) → Returned fs 3 d h bs v w →
+        (v ≡ num (bit (S.hits k t))) × (w ≡ B.block bs))
+
+only : (fs : List Function) (bs : Bytes) (s : L.Tree) (x : ℕ)
+    → L.Link (ret x) s → (n : ℕ) (v : Value) (w : Memory)
+    → U.Run fs n bs s v w → (v ≡ num x) × (w ≡ B.block bs)
+only fs bs s x g zero v w z = absurd z
+only fs bs s x g (suc n) v w z =
+    let a = simp root-node at (rw g.1 at z) in
+    (sym a.0, sym a.1)
+
+mod _ (fs : List Function) (tab : Table) (exact : C.Exact tab) (all : L.All fs tab) where
+  pub matches : Matches fs
+  matches m bs d h k t ok at sz key rep =
+      let a = bounded rep in
+      let g = all 3 omega d h omega omega in
+      let p = rw (exact.test, mask h a) at g.1.1 in
+      let answer = p.1.1.1 (B.slice bs h) (m.ram h) (ok h a) (B.decoded m bs h ok at a) in
+      let eq = decision m d h k t sz key rep in
+      (forward all {n = 0} {i = 3} {x = d} {y = h} m ok at omega omega omega
+        (rw (exact.test, mask h a) (D.load a (D.reads m bs h ok at a) (rw eq D.finish))),
+       λ v w r.
+          let n = cost (link fs) r in
+          let z = expose (link fs) (suc (suc n)) r omega in
+          let u = U.unframe fs {n = suc n} {bs = bs} {t = g.0} {v = v} {w = w}
+              (subst (λ t. U.Run fs (suc (suc n)) bs t v w) g.1.0 z) in
+          let b = U.fetched fs {n = n} {bs = bs} {v = v} {w = w} h p.1.0 a
+              (subst (λ t. U.Run fs (suc n) bs t v w) p.1.1.0 u) in
+          only fs bs (p.1.0 (B.slice bs h)) (bit (S.hits k t)) (rw eq at answer) n v w b)
+
+-- Even a correct MIR return can signal failure. This statement gives
+-- the exact final block, so a second invocation can use it directly.
+abbrev pub Exhaustion : List Function → Type 1
+Exhaustion fs = (m : Mem) (bs : Bytes) (d k : ℕ)
+    → B.Words m → B.At m bs → 65535 < m.ram 0 → B.Word d → B.Word k
+    → Executes fs 5 d k bs (B.update bs 0 65537) 8 ×
+        (U.Accepted (B.block (B.update bs 0 65537)) → ⊥)
+
+pub exhaust : (fs : List Function) (tab : Table) → C.Exact tab → L.All fs tab → Exhaustion fs
+exhaust fs tab exact all m bs d k ok at full a b =
+    let g = all 5 omega d k a b in
+    let p = rw exact.allocate at g.1.1 in
+    let q = p.1.1.1 (B.slice bs 0) (m.ram 0) (ok 0 omega) (B.decoded m bs 0 ok at omega) in
+    let r : L.Link (put 0 65537 (ret 8)) (p.1.0 (B.slice bs 0)) = rw (overflow (m.ram 0) full) at q in
+    let s = r.1.1 in
+    (rw g.1.0 (R.frame for_frame (λ _. g.0)
+       (rw p.1.1.0 (R.access {m = B.block bs} {u = B.block bs}
+        (Op.load (B.ptr 0) 8 8) tt (B.slice bs 0) p.1.0 refl
+        (rw s.1.0 (R.access {m = B.block bs} {u = B.block (B.update bs 0 65537)}
+          (Op.store (B.ptr 0) 8 8 (B.encode 65537)) tt tt (λ _. s.0)
+          refl (rw s.1.1.1 (R.finish _ _))))))),
+     reject)
+  where
+    overflow : (n : ℕ) → 65535 < n → leb 65536 n ≡ true
+    overflow n h = grind_qf
+    reject : U.Accepted (B.block (B.update bs 0 65537)) → ⊥
+    reject (n, (eq, h)) =
+        let proof = D.reads (store m 0 65537) (B.update bs 0 65537) 0
+            (B.updated m 0 65537 ok omega) (B.change m bs 0 65537 at) omega in
+        let same = some-injective n 65537 (sym eq ∙ proof) in
+        omega
+
+abbrev sample : Mem
+sample = record { ram = λ i. cond (eqb i 0) 10
+    (cond (eqb i 9) (pack 2121 (children 8 8)) 0); pool = [] }
+
+words : B.Words sample
+words i _ = grind_qf
+
+abbrev node : S.Tree
+node = S.later (S.label 8) S.arg S.arg
+
+root : Rep sample 9 node
+root = later (record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl })
+    (label 8) arg arg
+  where
+    arg : Rep sample 8 S.arg
+    arg = slot (record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }) x-slot
+
+abbrev pub Examples : List Function → Type 1
+Examples fs = let bs = B.contents sample in
+    Executes fs 3 2312 9 bs bs 1 × (Executes fs 3 2056 9 bs bs 0 ×
+    (Executes fs 3 2072 9 bs bs 1 × Executes fs 3 2328 9 bs bs 0))
+
+pub examples : (fs : List Function) → Matches fs → Examples fs
+examples fs h =
+    ((h sample _ 2312 9 _ node words (B.initial sample) omega (form 9) root).0,
+    ((h sample _ 2056 9 _ node words (B.initial sample) omega (form 8) root).0,
+    ((h sample _ 2072 9 _ node words (B.initial sample) omega (symbol 8) root).0,
+     (h sample _ 2328 9 _ node words (B.initial sample) omega (symbol 9) root).0)))
+
+abbrev last : Mem
+last = store sample 0 65535
+
+abbrev start : Bytes
+start = B.contents last
+
+abbrev full : Bytes
+full = B.update (B.update start 65535 (pack 7 8)) 0 65536
+
+abbrev marked : Bytes
+marked = B.update full 0 65537
+
+abbrev pub Boundary : List Function → Type 1
+Boundary fs = (Executes fs 5 7 8 start full 65535 × U.Accepted (B.block full)) ×
+    ((Executes fs 5 7 8 full marked 8 × (U.Accepted (B.block marked) → ⊥)) ×
+     (Executes fs 5 7 8 marked (B.update marked 0 65537) 8 ×
+        (U.Accepted (B.block (B.update marked 0 65537)) → ⊥)))
+
+pub boundary : (fs : List Function) (tab : Table) → C.Exact tab → L.All fs tab → Boundary fs
+boundary fs tab exact all =
+    let ok = B.updated sample 0 65535 words omega in
+    let at = B.initial last in
+    let node = store last 65535 (pack 7 8) in
+    let m = store node 0 65536 in
+    let next = B.updated node 0 65536 (B.updated last 65535 (pack 7 8) ok omega) omega in
+    let heap = B.change node (B.update start 65535 (pack 7 8)) 0 65536
+                   (B.change last start 65535 (pack 7 8) at) in
+    let fail = exhaust fs tab exact all in
+    (realize fs tab exact all {bs = start} {w = full} {n = 0} 5 7 8 65535 last ok at
+       omega omega omega omega (rw exact.allocate
+        (D.load {x = 65535} omega (D.reads last start 0 ok at omega)
+          (D.store-at omega omega (λ h. omega) refl
+            (D.store-at omega omega (λ h. omega) refl D.finish)))),
+     (fail m full 7 8 next heap omega omega omega,
+      fail (store m 0 65537) marked 7 8 (B.updated m 0 65537 next omega)
+        (B.change m full 0 65537 heap) omega omega omega))

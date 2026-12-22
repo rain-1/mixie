@@ -1,0 +1,138 @@
+from Mixer.Arena use fn
+from Mixer.Effects use T
+from Mixer.Emit use ctx, literal
+from Mixer.ReadOnly use Check, Reads, cast, fetched, result, silent, then-check
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleDenotation.Context use Action, as_bool, have_types
+from RattleDenotation.Denotation use
+    Flow, after_iteration, and_then, finish_with, normally, or_fault, reserving, returned_value,
+    returning, run_action, run_body, run_function, run_statement, write
+from RattleDenotation.Expressions use Locals, evaluate, read
+from RattleDenotation.Operations use for_tables, on_world, plain
+from RattleDenotation.Tables use late_method
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.MemoryOp use MemoryOp
+from RattleLanguage.Options use bind, is_some, only_if
+from RattleLanguage.Syntax use
+    Body, Function, Statement, Ty, assign, binary, load, local_types, loop, operand, return, seq,
+    skip
+from RattleLanguage.Value use Value, bool
+from RattleMemory.Memory use Memory, load_bytes
+from RattleMemory.Result use Result, done
+from RattleTrees.Node use op, ret
+from RattleTrees.Proofs.Tree use again, iterate_unfold, pure-bind
+from RattleTrees.Tree use pure, ◌>>=◌
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, true
+from std.List use List, []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+abbrev pub option : {A : Type 0} (m : Memory) (v : Option A) → Check m (or_fault v)
+option m (some v) = some (v, result v)
+option m none = none
+
+abbrev action : (m : Memory) (a : Option Action) → Check m (run_action a)
+action m (some (ret v)) = some (v, result v)
+action m (some (op (inl (on_world (plain (MemoryOp.load p size align)))) k)) =
+    fetch (load_bytes m p size align) refl
+  where
+    fetch : (o : Result Bytes)
+        → load_bytes m p size align ≡ o
+        → Check m (run_action (some (op (inl (on_world (plain (MemoryOp.load p size align)))) k)))
+    fetch (done b) e = elim (option m (k b)) [
+      | some (x, h) ↦ some (x, fetched p size align (λ v. or_fault (k v)) b e h)
+      | none ↦ none
+    ]
+    fetch _ _ = none
+action m _ = none
+
+mod _ (m : Memory) (ts : List Ty) where
+  abbrev Exec : Type 0
+  Exec = (p : Body) (l : Locals) → Check m (run_body ctx ts p l)
+
+  abbrev pub head : (s : Statement) → Locals → T Flow
+  head s l = reserving (is_some (late_method s)) for_tables (run_statement ctx ts s l)
+
+  abbrev First : Type 0
+  First = (s : Statement) (l : Locals) → Check m (head s l)
+
+  abbrev tail : Exec → (r : Body) (f : Flow) → Check m (and_then (run_body ctx ts r) f)
+  tail go r (normally l) = go r l
+  tail go r f = some (f, result f)
+
+  abbrev body : First → Exec → Exec
+  body first go skip l = some (normally l, result (normally l))
+  body first go (seq s r) l =
+      then-check m {k = and_then (run_body ctx ts r)} (first s l) (tail go r)
+
+  abbrev turn : Body → Locals → T (Locals ⊎ Flow)
+  turn p l = run_body ctx ts p l >>= λ f. pure (after_iteration f)
+
+  abbrev next : First → (p : Body) (x : Locals ⊎ Flow) → Check m (again (turn p) x)
+  next first p (inr f) = some (f, result f)
+  next first p (inl l) = elim (first (loop p) l) [ none ↦ none | some (f, h) ↦ some (f, silent h) ]
+
+  abbrev assign-value :
+      (n : ℕ) (l : Locals) (a : Option Action) → Check m (run_action a >>= finish_with ctx ts l n)
+  assign-value n l a =
+      then-check m {k = finish_with ctx ts l n} (action m a)
+        λ v. option m (bind (write ctx ts l n v) λ r. some (normally r))
+
+  abbrev pub statement : First → Exec → First
+  statement first go (Statement.cond v a b) l =
+      then-check m {k = λ d. cond d (run_body ctx ts a l) (run_body ctx ts b l)}
+        (option m (bind (read ctx l v) as_bool)) branch
+    where
+      branch : (d : Bool) → Check m (cond d (run_body ctx ts a l) (run_body ctx ts b l))
+      branch true = go a l
+      branch false = go b l
+  statement first go (loop p) l = cast m (iterate_unfold (turn p) l) (
+      then-check m {k = again (turn p)}
+        (then-check m {k = λ f. pure (after_iteration f)} (go p l)
+          λ f. some (after_iteration f, result (after_iteration f)))
+        (next first p))
+  statement first go (assign n (load p)) l =
+      assign-value n l (RattleDenotation.Expressions.evaluate ctx l (load p))
+  statement first go (assign n (operand o)) l =
+      assign-value n l (RattleDenotation.Expressions.evaluate ctx l (operand o))
+  statement first go (assign n (binary how ty a b)) l =
+      assign-value n l (RattleDenotation.Expressions.evaluate ctx l (binary how ty a b))
+  statement first go (return o) l = option m (bind (read ctx l o) λ v. some (returning v))
+  statement first go s l = none
+
+  abbrev pub run : ℕ → First × Exec
+  run zero = (λ _ _. none, λ _ _. none)
+  run (suc n) =
+      let prev = run n in let first = statement prev.0 prev.1 in (first, body first prev.1)
+
+abbrev pub reduce :
+    (fuel : ℕ) (m : Memory) (f : Function) (args : List Value) → Check m (run_function ctx f args)
+reduce fuel m f args =
+    let entry = only_if (have_types ctx args f.parameters) (get_elem? args) in
+    let finish = λ (flow : Flow). or_fault (returned_value ctx f.result flow) in
+    let ts = local_types f in
+    then-check m {k = λ l. run_body ctx ts f.body l >>= finish} (option m entry) λ l.
+      then-check m {k = finish} ((run m ts fuel).1 f.body l)
+        λ flow. option m (returned_value ctx f.result flow)
+
+-- A closed answer is valid for this exact input and immutable snapshot.
+abbrev pub Certificate : Memory → Function → List Value → Type 0
+Certificate m f xs =
+    (b : Bool) × (q : Function) × Reads m Value (run_function ctx f xs) (bool b)
+    × (run_function ctx q [] ≡ pure (bool b))
+
+pub const-law : (b : Bool) → run_function ctx (fn [] [] (literal b)) [] ≡ pure (bool b)
+const-law true = simp pure-bind
+const-law false = simp pure-bind
+
+abbrev pub freeze : ℕ → (m : Memory) (f : Function) (xs : List Value) → Option (Certificate m f xs)
+freeze fuel m f xs = finish (reduce fuel m f xs)
+  where
+    finish : Check m (run_function ctx f xs) → Option (Certificate m f xs)
+    finish (some (bool b, h)) = some (b, fn [] [] (literal b), h, const-law b)
+    finish _ = none
+
+abbrev pub answer : ℕ → Memory → Function → List Value → Option Bool
+answer fuel m f xs = elim (freeze fuel m f xs) [ none ↦ none | some c ↦ some c.0 ]

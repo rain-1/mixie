@@ -1,0 +1,67 @@
+-- Proof regressions independent of the executable search.
+use Mixer.AIAnalyze as A
+from Mixer.AIState use State, word, top, join
+from Mixer.Words use imm, make, emit, test, move
+from Mixer.Drive use append
+from Mixer.StageBytes use ptr
+from Mixer.Emit use ctx
+from RattleDenotation.Denotation use run_body
+from RattleLanguage.MemoryOp use load
+from RattleLanguage.Syntax use Body, Statement, seq, skip, assign, operand, copy, eq,
+    local_types
+from RattleMemory.Memory use perform_memory
+from RattleMemory.Result use undefined
+from std.Bool use true, false
+from std.List use [], ◌∷◌
+from std.Option use some, none
+from std.Path use refl, ◌≡◌
+
+abbrev seven : State
+seven = some [ (5, word 7) ]
+
+abbrev eight : State
+eight = some [ (5, word 8) ]
+
+pub agreement : join seven seven ≡ seven
+agreement = refl
+
+pub disagreement : join seven eight ≡ top
+disagreement = refl
+
+pub bottom : join none seven ≡ seven
+bottom = refl
+
+pub stable : A.edges seven seven seven ≡ true
+stable = refl
+
+pub changed : A.edges seven seven eight ≡ false
+changed = refl
+
+pub invented : A.edges seven eight eight ≡ false
+invented = refl
+
+pub fault : perform_memory ctx.declarations.target (load (ptr 65535) 8 8) tt [] ≡ undefined
+fault = refl
+
+abbrev yes : Body
+yes = emit move 6 (imm 11) (imm 0) 0
+
+abbrev no : Body
+no = emit move 6 (imm 22) (imm 0) 0
+
+abbrev inspect : Body → Body
+inspect = append (emit (test eq) 1 (copy 5) (imm 7) 0)
+
+abbrev set : Body → Body
+set = seq (assign 5 (operand (imm 7)))
+
+abbrev input : Body
+input = set (inspect (seq (Statement.cond (copy 3) yes no) skip))
+
+-- The flag assignment must survive even when the choice disappears.
+pub folded : A.optimize 2 input ≡ set (inspect yes)
+folded = refl
+
+pub open-tree : run_body ctx (local_types (make 2 input)) input ≡
+    run_body ctx (local_types (make 2 input)) (set (inspect yes))
+open-tree = A.exact 2 input ctx (local_types (make 2 input))

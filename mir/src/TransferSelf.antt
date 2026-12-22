@@ -1,0 +1,92 @@
+-- Use the self-specialized shape analyzer on the transfer's own code.
+-- Specializing a step in two stages (shape, then fields) must generate
+-- exactly the same residual syntax as the bootstrapped compiler.
+use Mixer.Stage as S
+use Mixer.StageAnalysis as A
+use Mixer.Transfer as T
+from Mixer.Stage use Tree, arg, atom, branch, here, later, loopL, loopR, quote, walkL, walkR
+from Mixer.Summary use Plan
+from std.Bool use Bool, cond, true, false, ◌&&◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+split : (g : Tree → Tree) (b : Bool) (x y : Tree) → g (cond b x y) ≡ cond b (g x) (g y)
+split _ true _ _ = refl
+split _ false _ _ = refl
+
+-- Pruning resolves the test but preserves the data dependence of here
+-- and the two walks. The second stage substitutes the real fields.
+prune : (p s l r : Tree) → S.spec (A.prune s p) s l r ≡ S.spec p s l r
+prune (branch k a b) s l r =
+    split (λ t. S.spec t s l r) (S.hits k s) (A.prune s a) (A.prune s b)
+    ∙ λ i. cond (S.hits k s) (prune a s l r i) (prune b s l r i)
+prune (later k a b) s l r = λ i. later k (prune a s l r i) (prune b s l r i)
+prune arg _ _ _ = refl
+prune here _ _ _ = refl
+prune walkL _ _ _ = refl
+prune walkR _ _ _ = refl
+prune loopL _ _ _ = refl
+prune loopR _ _ _ = refl
+prune (atom _) _ _ _ = refl
+prune (quote _) _ _ _ = refl
+
+abbrev pub handler : Tree → Tree
+handler = A.analyze T.T
+
+pub specialized : (s : Tree) → A.straight (handler s) ≡ true
+specialized s = ap A.straight (A.recursive T.T s) ∙ A.pruned s T.T
+
+-- The same self-specialized handlers apply to any interpreter, including
+-- the search controller with its embedded transfer.
+mod _ (lang : Tree) where
+  abbrev emit : S.Step
+  emit s l r = S.spec (A.analyze lang s) s l r
+
+  same : (s l r : Tree) → emit s l r ≡ S.spec lang s l r
+  same s l r = ap (λ p. S.spec p s l r) (A.recursive lang s) ∙ prune lang s l r
+
+  abbrev pub assemble : Tree → Tree
+  assemble = S.fold emit arg
+
+  pub generated : (src : Tree) → assemble src ≡ S.run (S.generate lang) src
+  generated src = S.fusion (λ t. t) emit (S.spec lang) arg same src ∙ sym (S.builds lang src)
+
+abbrev pub staged : Plan → Tree
+staged p = assemble T.T (T.source p)
+
+pub identical : (p : Plan) → staged p ≡ T.compile p
+identical p = generated T.T (T.source p)
+
+-- The static syntax tests disappear. Dynamic selects on facts remain.
+closed : (p s l r : Tree) → A.straight l ≡ true → A.straight r ≡ true
+    → A.straight (S.spec p s l r) ≡ true
+closed (branch k a b) s l r x y =
+    choose (S.hits k s) (S.spec a s l r) (S.spec b s l r) (closed a s l r x y) (closed b s l r x y)
+  where
+    choose : (c : Bool) (a b : Tree) → A.straight a ≡ true → A.straight b ≡ true
+        → A.straight (cond c a b) ≡ true
+    choose true _ _ h _ = h
+    choose false _ _ _ h = h
+closed (later k a b) s l r x y = λ i. closed a s l r x y i && closed b s l r x y i
+closed walkL _ _ _ x _ = x
+closed walkR _ _ _ _ y = y
+closed arg _ _ _ _ _ = refl
+closed here _ _ _ _ _ = refl
+closed loopL _ _ _ _ _ = refl
+closed loopR _ _ _ _ _ = refl
+closed (atom _) _ _ _ _ _ = refl
+closed (quote _) _ _ _ _ _ = refl
+
+pub residual : (p s : Tree) → A.straight (S.mix p s) ≡ true
+residual p (branch k a b) = closed p (branch k a b) _ _ (residual p a) (residual p b)
+residual p (later k a b) = closed p (later k a b) _ _ (residual p a) (residual p b)
+residual p arg = closed p arg arg arg refl refl
+residual p here = closed p here arg arg refl refl
+residual p walkL = closed p walkL arg arg refl refl
+residual p walkR = closed p walkR arg arg refl refl
+residual p loopL = closed p loopL arg arg refl refl
+residual p loopR = closed p loopR arg arg refl refl
+residual p (atom x) = closed p (atom x) arg arg refl refl
+residual p (quote x) = closed p (quote x) arg arg refl refl
+
+pub compiled : (p : Plan) → A.straight (T.compile p) ≡ true
+compiled p = ap A.straight (S.builds T.T (T.source p)) ∙ residual T.T (T.source p)

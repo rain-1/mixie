@@ -1,0 +1,64 @@
+-- Bounded concrete sanity check. The machine preservation theorem
+-- itself has no fuel bound. Supply space and one writable block.
+from Mixer.Arena use column, num, pointer
+from Mixer.Words use link, word
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleDenotation.Context use as_bits
+from RattleDenotation.Operations use Invocation, on_world, plain, reserve
+from RattleDenotation.Program use Program, enter
+from RattleLanguage.MemoryOp use MemoryAnswer, MemoryOp, allocate_stack, map_pages
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Types use scalar
+from RattleMachine.Thread use Caller, Computation, Thread, at_node, new_thread
+from RattleMemory.Memory use Memory, MemoryChoice, perform_memory
+from RattleMemory.Result use done
+from RattleTrees.Node use choose, fin, op, ret
+from RattleTrees.Tree use root
+from native.Nat use zero-lt-suc
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none
+
+abbrev choice : (o : MemoryOp) → MemoryChoice o
+choice (allocate_stack _ _) = 4096
+choice (map_pages _) = none
+choice _ = tt
+
+abbrev Next : Type 0
+Next = Thread → Memory → Option ℕ
+
+abbrev access :
+    Program
+    → Next
+    → Memory
+    → List Caller
+    → (o : MemoryOp) → (MemoryAnswer o → Computation)
+    → Option ℕ
+access p go m st o k = elim (perform_memory p.declarations.target o (choice o) m) [
+  | done a ↦ go (at_node (root (k a.0)) st) a.1
+  | _ ↦ none
+]
+
+abbrev tick : Program → Next → Next
+tick p go (at_node (choose (fin zero) k) st) m = go (at_node (root (k (0, zero-lt-suc 0))) st) m
+tick p go (at_node (op (inr i) k) st) m = go (at_node (root (enter p i)) (k ∷ st)) m
+tick p go (at_node (op (inl (reserve _)) k) st) m = go (at_node (root (k tt)) st) m
+tick p go (at_node (op (inl (on_world (plain o))) k) st) m = access p go m st o k
+tick p go (at_node (ret v) (k ∷ st)) m = go (at_node (root (k v)) st) m
+tick p go (at_node (ret v) []) m = as_bits v
+tick _ _ _ _ = none
+
+abbrev walk : ℕ → Program → Next
+walk zero _ _ _ = none
+walk (suc n) p t m = tick p (walk n p) t m
+
+abbrev pub probe-at : ℕ → List Function → ℕ → ℕ → List ℕ → Option ℕ
+probe-at id fs a b xs =
+    let i =
+      Invocation.call (record { id = id; generic_args = [] }) [ pointer 0, num a, num b ]
+        (scalar word) in
+    walk 200 (link fs) (new_thread i) [ record (column 0 xs) { writable = true } ]
+
+abbrev pub probe : List Function → ℕ → ℕ → List ℕ → Option ℕ
+probe = probe-at 0

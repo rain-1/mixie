@@ -1,0 +1,66 @@
+use Mixer.Stage as S
+use Mixer.StageBytes as B
+use Mixer.StageRefine as R
+use Mixer.StageTrace as D
+from Mixer.StageCode use Exact
+from Mixer.StageMachine use Mem, Table, store
+from Mixer.StageRep use Ext, Rep, frame
+from Mixer.StageRun use Arena, Result, clear
+from Mixer.StageStore use Base
+from Prim.Native.Nat use ℕ
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The word cache used by the search is not assumed to be the semantic
+-- heap. Recover a representation from the trace on actual bytes.
+pub record View (origin : Mem) (m : Arena) : Type 0 where
+  pub mem : Mem
+  pub pool : origin.pool ≡ mem.pool
+  pub ok : B.Words mem
+  pub at : B.At mem m.bytes
+  pub base : Base mem
+  pub mode : mem.ram 1 ≡ 0
+
+pub record After (origin : Mem) (m n : Arena) (v : View origin m) (i : ℕ) (a : S.Tree) : Type 0 where
+  pub view : View origin n
+  pub old : Ext v.mem view.mem
+  pub tree : Rep view.mem i a
+
+mod _ (t : Table) (exact : Exact t) where
+  -- Any residual program and any proved result equation.
+  pub apply : {origin : Mem} (n : ℕ) (m : Arena) (v : View origin m) (p x : ℕ) (e a b : S.Tree)
+      → Rep v.mem p e → Rep v.mem x a → S.run e a ≡ b
+      → (r : Result t n m (t 0 p x)) → After origin m r.next v r.root b
+  apply n m v p x e a b prog input law r =
+      let h = D.simulate r.trace v.mem v.ok v.at in
+      let g = R.residual t exact v.base prog input v.mode (n, h.1.1.1) in
+      record {
+        view = record { mem = h.0; pool = v.pool ∙ D.pool h.1.1.1; ok = h.1.0; at = h.1.1.0;
+          base = g.0.old _ _ v.base; mode = sym g.0.mode ∙ v.mode };
+        old = g.0.old; tree = subst (Rep h.0 r.root) law g.1 }
+
+pub readback : {origin : Mem} {m n : Arena} {v : View origin m} {i : ℕ} {a : S.Tree}
+    → After origin m n v i a → D.Holds origin n.bytes i a
+readback h = (h.view.mem, (h.view.pool, (h.view.ok, (h.view.at, h.tree))))
+
+-- Bootstrap M on itself. After resetting the mode the generator and all
+-- pre-existing inputs remain accessible through their original handles.
+pub record Boot (m n : Arena) (i : ℕ) : Type 0 where
+  pub generator : D.Holds m.mem n.bytes i S.generator
+  pub view : View m.mem (clear n)
+  pub old : Ext m.mem view.mem
+  pub tree : Rep view.mem i S.generator
+
+pub start : (t : Table) → Exact t → (n : ℕ) (m : Arena) (p : ℕ)
+    → Base m.mem → Rep m.mem p S.M → m.mem.ram 1 ≡ p
+    → (r : Result t n m (t 0 p p)) → Boot m r.next r.root
+start t exact n m p base mixie mode r =
+    let h = D.simulate r.trace m.mem m.ok m.at in
+    let gen = R.specialize t exact base mixie
+        (subst (λ j. Rep m.mem j S.M) (sym mode) mixie) mixie (n, h.1.1.1) in
+    let grow = frame h.0 1 0 omega omega in
+    let v : View m.mem (clear r.next) = record { mem = store h.0 1 0; pool = D.pool h.1.1.1;
+        ok = B.updated h.0 1 0 h.1.0 omega; at = B.change h.0 r.next.bytes 1 0 h.1.1.0;
+        base = grow _ _ (gen.0.old _ _ base); mode = refl } in
+    record {
+      generator = (h.0, (D.pool h.1.1.1, (h.1.0, (h.1.1.0, gen.1))));
+      view = v; old = λ i a z. grow i a (gen.0.old i a z); tree = grow _ _ gen.1 }

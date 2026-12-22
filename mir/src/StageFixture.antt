@@ -1,0 +1,92 @@
+-- All data for the closed projections example is present before boot.
+-- The first 24 cells are the original witness, with an advanced cursor.
+use Mixer.Stage as S
+use Mixer.StageWitness as W
+use Mixer.StageBytes as B
+use Mixer.StageRep as R
+from Mixer.StageMachine use Mem, pack, link, wide
+from Prim.Native.Nat use ℕ, ◌-◌
+from native.Bool use eqb, ltb
+from native.List use get_elem?
+from std.Bool use Bool, cond, true, false
+from std.List use [], ◌∷◌
+from std.Option use some, none
+from std.Path use refl, ◌≡◌
+
+abbrev pub pair : S.Tree → S.Tree → S.Tree
+pair = S.later S.pair
+
+abbrev pub twice : S.Tree → S.Tree
+twice a = pair a a
+
+abbrev pub language : S.Tree
+language = S.branch (S.symbol 0) (twice S.arg) S.arg
+
+abbrev pub dup : S.Tree
+dup = S.later (S.label 0) S.arg S.arg
+
+abbrev pub identity : S.Tree
+identity = S.later (S.label 1) S.arg S.arg
+
+abbrev pub box : S.Tree
+box = S.quote S.arg
+
+abbrev pub nested : S.Tree
+nested = pair S.arg box
+
+-- 24 is the yes arm, 25 the interpreter, 26 and 27 the sources.
+-- Inputs are the shared arg at 8, the quote at 28 and the pair at 29.
+abbrev pub start : Mem
+start = record W.start { ram = λ i.
+    cond (eqb i 0) 30 (cond (ltb i 24) (W.start.ram i)
+      (wide (elim (get_elem? [
+        pack 9 (link 8 8), pack 24 (link 24 8),
+        pack 73 (link 8 8), pack 329 (link 8 8),
+        pack 7 (link 8 0), pack 9 (link 8 28) ] (i - 24)) [
+          some a ↦ a | none ↦ 0 ]))) }
+
+pub words : B.Words start
+words i h = choose (eqb i 0) (ltb i 24) _
+  where
+    choose : (a b : Bool) (w : ℕ) → B.Word (cond a 30 (cond b (W.start.ram i) (wide w)))
+    choose true _ _ = omega
+    choose false true _ = W.words i h
+    choose false false w = omega
+
+prefix : R.Prefix W.start start
+prefix = record { pool = refl; keep = keep }
+  where
+    keep : (h : ℕ) → R.Live W.start h → R.Live start h × (W.start.ram h ≡ start.ram h)
+    keep h (a, (b, c)) =
+        let nz : eqb h 0 ≡ false = grind_qf in
+        let old : ltb h 24 ≡ true = grind_qf in
+        rw (nz, old) ((a, (b, omega)), refl)
+
+pub mixie : R.Rep start 23 S.M
+mixie = R.extend prefix W.loaded
+
+pub arg : R.Rep start 8 S.arg
+arg = R.slot (record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }) R.x
+
+yes-arm : R.Rep start 24 (twice S.arg)
+yes-arm = R.later (record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl })
+    R.pair arg arg
+
+pub interpreter : R.Rep start 25 language
+interpreter = R.branch (record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl })
+    (R.symbol 0) yes-arm arg
+
+pub duplicate : R.Rep start 26 dup
+duplicate = R.later (record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl })
+    (R.label 0) arg arg
+
+pub control : R.Rep start 27 identity
+control = R.later (record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl })
+    (R.label 1) arg arg
+
+pub quoted : R.Rep start 28 box
+quoted = R.quote (record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl }) arg
+
+pub branch : R.Rep start 29 nested
+branch = R.later (record { live = (omega, (omega, omega)); size = omega; lo = omega; hi = omega; word = refl })
+    R.pair arg quoted

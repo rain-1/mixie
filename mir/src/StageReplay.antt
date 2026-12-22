@@ -1,0 +1,62 @@
+-- Proof-producing interpreter for small examples. Its two limits are
+-- local to examples. Neither occurs in the refinement statements.
+from Mixer.StageMachine use Code, Table, bad, call, get, put, ret
+from Mixer.StageTrace use Trace, enter, fetch, finish, load, store-at, write
+from Prim.Native.Nat use zero, suc, ℕ, ◌<◌
+from RattleLanguage.Bytes use Bytes
+from native.Bool use ltb, ltb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+abbrev witness : {A : Type 0} (x : Option A) → Option ((v : A) × (x ≡ some v))
+witness none = none
+witness (some a) = some (a, refl)
+
+abbrev test : (b : Bool) → Option (b ≡ true)
+test false = none
+test true = some refl
+
+abbrev pub bind : {A B : Type 0} → Option A → (A → Option B) → Option B
+bind none _ = none
+bind (some a) f = f a
+
+abbrev pub below : (x y : ℕ) → Option (x < y)
+below x y = bind (test (ltb x y)) λ h. some ((ltb-eq-true_iff x y).0 h)
+
+abbrev pub safe : (i x : ℕ) → Option (i ≡ 0 → x < 65537)
+safe zero x = bind (below x 65537) λ h. some (λ _. h)
+safe (suc i) x = some (λ h. omega)
+
+abbrev pub Result : Table → ℕ → Bytes → Code → Type 0
+Result t n bs e = (w : Bytes) × ((v : ℕ) × Trace t n bs e w v)
+
+abbrev pub replay : ℕ → (t : Table) (n : ℕ) (bs : Bytes) (e : Code) → Option (Result t n bs e)
+replay zero _ _ _ _ = none
+replay (suc fuel) t n bs bad = none
+replay (suc fuel) t n bs (ret x) = some (bs, (x, finish))
+replay (suc fuel) t n bs (get i f) =
+    bind (below i 65536) λ bound.
+      bind (witness (fetch bs i)) λ read.
+        bind (replay fuel t n bs (f read.0)) λ next.
+          some (next.0, (next.1.0, load bound read.1 next.1.1))
+replay (suc fuel) t n bs (put i x tail) =
+    bind (below i 65536) λ bound.
+      bind (below x 18446744073709551616) λ sz.
+        bind (safe i x) λ valid.
+          bind (witness (write bs i x)) λ wr.
+            bind (replay fuel t n wr.0 tail) λ next.
+              some (next.0, (next.1.0, store-at bound sz valid wr.1 next.1.1))
+replay (suc fuel) t zero bs (call _ _ _ _) = none
+replay (suc fuel) t (suc n) bs (call i x y f) =
+    bind (replay fuel t n bs (t i x y)) λ child.
+      bind (replay fuel t (suc n) child.0 (f child.1.0)) λ next.
+        some (next.0, (next.1.0, enter child.1.1 next.1.1))
+
+abbrev pub succeeds : {A : Type 0} → Option A → Bool
+succeeds none = false
+succeeds (some _) = true
+
+abbrev pub extract : {A : Type 0} (o : Option A) → succeeds o ≡ true → A
+extract none h = absurd (false≢true h)
+extract (some a) _ = a

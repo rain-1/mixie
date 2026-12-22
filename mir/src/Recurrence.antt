@@ -1,0 +1,93 @@
+-- Infer a finite set of suffix observations from forward dependencies.
+-- The resulting candidate is always checked by Summary.Invariant against
+-- the original equations. Missing lookups cannot justify a certificate.
+from Mixer.Summary use
+    Expr, Literal, Plan, Ref, Table, ask, bin, empty, flag, head, item, lit, mux,
+    pos, present, read, slot
+from Prim.Native.Nat use zero, suc, ℕ
+from native.Bool use eqb
+from std.Bool use Bool, cond, true, false, ◌&&◌
+from std.List use List, [], map, ◌∷◌
+
+abbrev matches : Ref → Ref → Bool
+matches (ask k i) (ask j d) = eqb k j && eqb i d
+matches (head i) (head d) = eqb i d
+matches (empty i) (empty d) = eqb i d
+matches (present i) (present d) = eqb i d
+matches _ _ = false
+
+abbrev insert : Ref → List Ref → List Ref
+insert r [] = [ r ]
+insert r (a ∷ rs) = a ∷ cond (matches r a) rs (insert r rs)
+
+-- Reading d positions ahead on x :: xs requires d-1 on xs. Every
+-- intermediate lag is needed to maintain that answer at the next step.
+abbrev need : (ℕ → Ref) → ℕ → List Ref → List Ref
+need _ zero rs = rs
+need tag (suc d) rs = insert (tag d) (need tag d rs)
+
+abbrev collect : Expr → List Ref → List Ref
+collect (read (ask k d)) rs = need (ask k) d rs
+collect (read (head d)) rs = need head d rs
+collect (read (empty d)) rs = need empty d rs
+collect (read (present d)) rs = need present d rs
+collect (bin _ a b) rs = collect b (collect a rs)
+collect (mux t a b) rs = collect b (collect a (collect t rs))
+collect _ rs = rs
+
+abbrev demands : Table → List Ref → List Ref
+demands [] rs = rs
+demands ((_, e) ∷ t) rs = demands t (collect e rs)
+
+abbrev pub basis : Table → List Ref
+basis t = demands t [ ask 0 0 ]
+
+abbrev index : List Ref → Ref → ℕ
+index [] _ = 0
+index (r ∷ rs) a = cond (matches a r) 0 (suc (index rs a))
+
+abbrev body : Table → ℕ → Expr
+body [] _ = lit (pos 0)
+body ((i, e) ∷ t) k = cond (eqb i k) e (body t k)
+
+abbrev base : Expr → Literal
+base (mux (read (empty zero)) (lit v) _) = v
+base _ = pos 0
+
+abbrev seed : Table → Ref → Literal
+seed t (ask k _) = base (body t k)
+seed _ (empty _) = flag true
+seed _ (present _) = flag false
+seed _ _ = pos 0
+
+abbrev old : List Ref → Ref → Expr
+old rs r = read (slot (index rs r))
+
+abbrev shift : List Ref → Ref → Expr
+shift rs (ask k (suc d)) = old rs (ask k d)
+shift rs (head (suc d)) = old rs (head d)
+shift rs (empty (suc d)) = old rs (empty d)
+shift rs (present (suc d)) = old rs (present d)
+shift _ (head zero) = read item
+shift _ (empty zero) = lit (flag false)
+shift _ (present zero) = lit (flag true)
+shift _ r = read r
+
+abbrev push : List Ref → Expr → Expr
+push rs (read a) = shift rs a
+push rs (bin op a b) = bin op (push rs a) (push rs b)
+push rs (mux (read (empty zero)) _ n) = push rs n
+push rs (mux t y n) = mux (push rs t) (push rs y) (push rs n)
+push _ e = e
+
+abbrev update : Table → List Ref → Ref → Expr
+update t rs (ask k zero) = push rs (body t k)
+update _ rs r = shift rs r
+
+abbrev pub observations : Table → List Expr
+observations t = map read (basis t)
+
+abbrev pub discover : Table → Plan
+discover t =
+    let rs = basis t in
+    record { seed = map (seed t) rs; updates = map (update t rs) rs }

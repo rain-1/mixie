@@ -1,0 +1,13 @@
+[ record {
+    generics = record { parameter_count = 0; terms = [] };
+    parameters = [ raw_pointer, int u64, int u64 ];
+    variables = [ Ty.bool, int u64, int u64 ];
+    result = int u64;
+    body =
+      seq (assign 5 (operand (constant (int u64) 7)))
+      (seq (assign 3 (binary eq (int u64) (copy 5) (constant (int u64) 7)))
+      (seq (cond (copy 3)
+          (seq (assign 5 (binary (add wrapping) (int u64) (copy 2) (constant (int u64) 1))) skip)
+          (seq (assign 5 (operand (constant (int u64) 99))) skip))
+      (seq (return (copy 5)) skip)))
+  } ]

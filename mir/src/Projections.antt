@@ -1,0 +1,83 @@
+from Mixer.Emit use ctx, residual, returns, source, specializes
+from Mixer.Pass use Shape, Val, both, mix, next, preserve, trace
+from Mixer.Run use Bundle, args, fn, invoke, lift, placed, pure-result, run, sound
+from Mixer.Tables use M, code, eval, lookup, representation, specialize, tab
+from RattleDenotation.Denotation use returning
+from RattleLanguage.Syntax use local_types
+from RattleLanguage.Value use bool
+from RattleTrees.Tree use pure
+from native.List use get_elem?
+from std.Bool use Bool
+from std.List use []
+from std.Path use ap, fun_ext, sym, ◌∙◌, ◌≡◌
+
+-- Run the unmodified MIR specializer on each output component.
+abbrev pub stage : (s d o : Shape) → Val (code s d o) → Val s → Bundle o
+stage s d o p a f = mix s (next d 0) a (source s d o p f)
+
+pub syntax : (s d o : Shape) (p : Val (code s d o)) (a : Val s)
+    → stage s d o p a ≡ residual d o (specialize s d o p a)
+syntax s d o p a = fun_ext (specializes s d o p a)
+
+pub before : (s d o : Shape) (p : Val (code s d o)) (a : Val s) (x : Val d) (f : Val o → Bool)
+    → invoke (both d s) (source s d o p f) (x, a) ≡ pure (bool (f (eval s d o p a x)))
+before s d o p a x f =
+    let l = get_elem? (args d x (args s a [])) in
+    let body = source s d o p f in
+    let ts = local_types (fn (both d s) body) in
+    let h = (placed (both d s) (x, a) []).0 in
+    lift (both d s) body (x, a) (f (eval s d o p a x))
+      (preserve ctx ts l s (next d 0) a h.1 body
+        ∙ ap (λ t. trace ctx ts l t) (specializes s d o p a f)
+        ∙ returns d o (specialize s d o p a) f ts l x h.0
+        ∙ ap (λ t. pure (returning (bool (f t)))) (lookup d o (eval s d o p a) x))
+
+pub after : (s d o : Shape) (p : Val (code s d o)) (a : Val s) (x : Val d) (f : Val o → Bool)
+    → invoke d (stage s d o p a f) x ≡ pure (bool (f (eval s d o p a x)))
+after s d o p a x f =
+    ap (λ t. invoke d t x) (specializes s d o p a f)
+    ∙ pure-result d o (specialize s d o p a) x f
+    ∙ ap (λ t. pure (bool (f t))) (lookup d o (eval s d o p a) x)
+
+-- Equal full MIR execution trees, dropping all static parameters.
+pub first : (s d o : Shape) (p : Val (code s d o)) (a : Val s) (x : Val d) (f : Val o → Bool)
+    → invoke d (stage s d o p a f) x ≡ invoke (both d s) (source s d o p f) (x, a)
+first s d o p a x f = after s d o p a x f ∙ sym (before s d o p a x f)
+
+abbrev pub compiler : (s d o : Shape) → Val (code s d o) → Bundle (tab d o)
+compiler s d o p = stage (code s d o) s (tab d o) (M s d o) p
+
+-- The compiler is a MIR program. Its output is the complete code of
+-- the residual, ordered by dynamic input, not a single test execution.
+pub second : (s d o : Shape) (p : Val (code s d o)) (a : Val s)
+    → run s (tab d o) (compiler s d o p) a ≡ specialize s d o p a
+second s d o p a =
+    sound s (tab d o) (compiler s d o p) a (eval (code s d o) s (tab d o) (M s d o) p a)
+      (after (code s d o) s (tab d o) (M s d o) p a)
+    ∙ representation s d o p a
+
+pub second-mir : (s d o : Shape) (p : Val (code s d o)) (a : Val s)
+    → residual d o (run s (tab d o) (compiler s d o p) a) ≡ stage s d o p a
+second-mir s d o p a = ap (residual d o) (second s d o p a) ∙ sym (syntax s d o p a)
+
+-- Same source at the next type. The static argument is the specializer's own encoding.
+abbrev pub generator : (s d o : Shape) → Bundle (tab s (tab d o))
+generator s d o = compiler (code s d o) s (tab d o) (M s d o)
+
+abbrev pub generated : (s d o : Shape) → Val (code s d o) → Bundle (tab d o)
+generated s d o p = residual s (tab d o) (run (code s d o) (tab s (tab d o)) (generator s d o) p)
+
+pub third : (s d o : Shape) (p : Val (code s d o)) → generated s d o p ≡ compiler s d o p
+third s d o = second-mir (code s d o) s (tab d o) (M s d o)
+
+abbrev pub compile : (s d o : Shape) → Val (code s d o) → Val s → Bundle o
+compile s d o p a = residual d o (run s (tab d o) (generated s d o p) a)
+
+pub agreement :
+    (s d o : Shape) (p : Val (code s d o)) (a : Val s) → compile s d o p a ≡ stage s d o p a
+agreement s d o p a =
+    ap (λ c. residual d o (run s (tab d o) c a)) (third s d o p) ∙ second-mir s d o p a
+
+pub correct : (s d o : Shape) (p : Val (code s d o)) (a : Val s) (x : Val d) (f : Val o → Bool)
+    → invoke d (compile s d o p a f) x ≡ invoke (both d s) (source s d o p f) (x, a)
+correct s d o p a x f = ap (λ b. invoke d (b f) x) (agreement s d o p a) ∙ first s d o p a x f

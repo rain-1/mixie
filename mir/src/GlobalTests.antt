@@ -1,0 +1,129 @@
+from Mixer.Candidates use body, child, choose, edit, entry, get
+from Mixer.Closure use Term, app, delta, family, lam, nullary, pi, recursor, unary, univ, var
+from Mixer.Dependent use verdict
+from Mixer.Globals use declare
+from Mixer.Judgment use certify
+from Mixer.Methods use validate
+from Mixer.Packed use Image
+from Mixer.Registry use key
+from Mixer.RuntimeImage use heap
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, false, true
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+abbrev nat : Term
+nat = family 12884901888
+
+abbrev bit : Term
+bit = family 25769803776
+
+abbrev z : Term
+z = nullary 12884901888
+
+abbrev s : Term → Term
+s = unary 12884901889
+
+abbrev lo : Term
+lo = nullary 25769803776
+
+abbrev hi : Term
+hi = nullary 25769803777
+
+abbrev fold : Term → Term → Term → Term → Term
+fold p a b x = app (app (app (app (recursor 12884901888 0) p) a) b) x
+
+abbrev test : Term → Term → Option Bool
+test a t = verdict (certify heap 192 a t)
+
+-- An independent statement of natural induction. In the step,
+-- the input hypothesis lives at x, the result must live at s x.
+abbrev induction : Term
+induction = pi (pi nat (univ 0)) (
+    pi (app (var 0) z) (
+      pi (pi nat (pi (app (var 2) (var 0)) (app (var 3) (s (var 1)))))
+        (pi nat (app (var 3) (var 0)))))
+
+abbrev under : Term → Term
+under f = lam (lam (lam (lam (fold (var 3) (var 2) f (var 0)))))
+
+pub dependent-recursion : test induction (under (var 1)) ≡ some true
+dependent-recursion = refl
+
+pub wrong-hypothesis : test induction (under (lam (lam (var 0)))) ≡ some false
+wrong-hypothesis = refl
+
+pub constant : test bit (fold (lam bit) lo (lam (lam (var 0))) (s z)) ≡ some true
+constant = refl
+
+pub wrong-step : test bit (fold (lam bit) lo (lam (lam (var 1))) z) ≡ some false
+wrong-step = refl
+
+pub wrong-base : test bit (fold (lam bit) z (lam (lam hi)) (s z)) ≡ some false
+wrong-base = refl
+
+pub wrong-motive : test bit (fold (lam lo) lo (lam (lam hi)) z) ≡ some false
+wrong-motive = refl
+
+pub wrong-scrutinee : test bit (fold (lam bit) lo (lam (lam hi)) lo) ≡ some false
+wrong-scrutinee = refl
+
+pub wrong-field : test nat (s hi) ≡ some false
+wrong-field = refl
+
+pub wrong-arity : test nat (nullary 12884901889) ≡ some false
+wrong-arity = refl
+
+-- Matching the type of the referenced global is insufficient.
+pub forged-body : test (pi bit bit) (delta 7 (lam (var 0))) ≡ some false
+forged-body = refl
+
+abbrev recheck : Image → ℕ → Option Bool
+recheck m id = verdict (declare 192 m id)
+
+abbrev nat-row : ℕ
+nat-row = get (key 1 3)
+
+pub bad-sort : recheck (edit heap nat-row 1 (child choose 2)) 8 ≡ some false
+bad-sort = refl
+
+pub bad-face : recheck (edit heap (child (child nat-row 4) 1) 3 18) 8 ≡ some false
+bad-face = refl
+
+-- The motive of choose returns Type 0, so its ELIM needs level 1.
+abbrev levels : ℕ
+levels = child (child choose 0) 0
+
+pub wrong-level : recheck (edit heap levels 0 8) 10 ≡ some false
+wrong-level = refl
+
+pub wrong-signature : recheck (edit heap (entry 8) 0 (child (entry 11) 0)) 8 ≡ some false
+wrong-signature = refl
+
+pub open-signature : recheck (edit heap (entry 8) 0 2049) 8 ≡ some false
+open-signature = refl
+
+-- Break invert, three calls away from the type of witness.
+abbrev broken : Image
+broken = edit heap (entry 7) 1 (body 11)
+
+pub transitive : recheck broken 12 ≡ some false
+transitive = refl
+
+-- Both extracted method tests succeed here. Whole-item validation must
+-- block a residual if its dependency is invalid.
+pub blocked : validate 960 64 broken 12 ≡ none
+blocked = refl
+
+pub unsupported : validate 960 64 heap 8 ≡ none
+unsupported = refl
+
+pub insufficient : verdict (declare 4 heap 12) ≡ none
+insufficient = refl
+
+-- Body expansion is acyclic here, but the declared type refers to itself.
+abbrev self-type : Image
+self-type = edit heap (entry 10) 0 (child (child (child (entry 12) 0) 1) 0)
+
+pub cycle : verdict (declare 96 self-type 10) ≡ none
+cycle = refl

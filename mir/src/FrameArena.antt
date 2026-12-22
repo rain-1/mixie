@@ -1,0 +1,58 @@
+-- An initialized Rattle block, with a word view justified at every address.
+use Mixer.StageBytes as B
+from Mixer.StageMachine use Mem, store
+from Mixer.StageNumbers use small
+from Mixer.StageTrace use fetch, reads
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌, ◌+◌, ◌-◌
+from RattleLanguage.Bytes use Bytes
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use false
+from std.Option use some
+from std.Path use refl, ap, sym, ◌∙◌, ◌≡◌
+
+pub record Arena : Type 0 where
+  pub mem : Mem
+  pub bs : Bytes
+  pub ok : B.Words mem
+  pub at : B.At mem bs
+
+abbrev pub get : Arena → ℕ → ℕ
+get m i = m.mem.ram i
+
+abbrev pub put : Arena → ℕ → (x : ℕ) → B.Word x → Arena
+put m i x h = record { mem = store m.mem i x; bs = B.update m.bs i x;
+    ok = B.updated m.mem i x m.ok h; at = B.change m.mem m.bs i x m.at }
+
+pub here : (m : Arena) (i x : ℕ) (h : B.Word x) → get (put m i x h) i ≡ x
+here m i x h = rw ((eqb-eq-true_iff i i).1 refl) refl
+
+pub other : (m : Arena) (i x : ℕ) (h : B.Word x) (j : ℕ) → ¬ (i ≡ j) →
+    get (put m i x h) j ≡ get m j
+other m i x h j ne = let e : eqb i j ≡ false = grind_qf in rw e refl
+
+abbrev pub Room : ℕ → Type 0
+Room d = d + 128 ≤ 65536
+
+-- The two frames can occur in either order. The gap is arbitrary.
+abbrev pub Apart : ℕ → ℕ → Type 0
+Apart d s = (i j : ℕ) → i < 128 → j < 128 → ¬ (d + i ≡ s + j)
+
+pub forward : (d s : ℕ) → d + 128 ≤ s → Apart d s
+forward d s gap i j a b e = absurd omega
+
+pub reverse : (d s : ℕ) → s + 128 ≤ d → Apart d s
+reverse d s gap i j a b e = absurd omega
+
+abbrev pub Outside : Arena → Arena → ℕ → ℕ → Type 0
+Outside m z lo hi = (j : ℕ) → (lo ≤ j → j < hi → ⊥) → get z j ≡ get m j
+
+pub physical : (m z : Arena) (lo hi : ℕ) → Outside m z lo hi →
+    (j : ℕ) → small j → (lo ≤ j → j < hi → ⊥) → fetch z.bs j ≡ fetch m.bs j
+physical m z lo hi h j sz away = reads z.mem z.bs j z.ok z.at sz ∙
+    ap some (h j away) ∙ sym (reads m.mem m.bs j m.ok m.at sz)
+
+abbrev pub Same : Arena → ℕ → Arena → ℕ → Type 0
+Same z d m s = (i : ℕ) → i < 128 → get z (d + i) ≡ get m (s + i)
+
+pub separate : (m z : Arena) (d s : ℕ) → Apart d s → Outside m z d (d + 128) → Same z s m s
+separate m z d s sep h i hi = h (s + i) λ a b. sep (s + i - d) i omega hi omega

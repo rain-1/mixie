@@ -1,0 +1,137 @@
+-- A closed Mixie program. Specialize on a plan once, then apply the
+-- residual repeatedly to different fact vectors.
+use Mixer.Stage as S
+use Mixer.Phases as P
+from Mixer.Phases use Facts, known, simplify
+from Mixer.Stage use Tree, arg, branch, form, here, later, pair, quote, select, symbol, walkL, walkR
+from Mixer.Summary use Expr, Ops, Plan, Val, ask, bin, empty, flag, get, head, item, lit, mux,
+    neg, pos, present, read, slot, step
+from Mixer.TransferData use expr, fact, index, unpack, updates, vector, vector-ok
+from Prim.Native.Nat use zero, suc, ℕ
+from std.Bool use Bool, true, false
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, some, none
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- select on the constant arg tests a Boolean key. With a constant key
+-- it projects a pair. With a computed key it implements the mux. Either
+-- a missing pair or a missing key yields arg (unknown).
+abbrev project : Bool → Tree
+project b = later select (quote (fact (some b))) (later pair (quote arg) walkL)
+
+abbrev pub with-input : Tree → Tree
+with-input input = branch (symbol 0) (project true)
+     (branch (symbol 1) (project false)
+      (branch (symbol 2) (later select walkL (later pair (quote arg) walkR))
+       (branch (form 9) (later pair walkL walkR)
+        (branch (form 1) input (branch (form 7) (quote arg) here)))))
+
+abbrev pub T : Tree
+T = with-input arg
+
+abbrev pub tail : Facts → Facts
+tail [] = []
+tail (_ ∷ f) = f
+
+abbrev pub drop : ℕ → Facts → Facts
+drop zero f = f
+drop (suc i) f = tail (drop i f)
+
+commute : (i : ℕ) (f : Facts) → tail (drop i f) ≡ drop i (tail f)
+commute zero f = refl
+commute (suc i) f = ap tail (commute i f)
+
+pub at-zero : (i : ℕ) (f : Facts) → get none (drop i f) 0 ≡ get none f i
+at-zero zero f = refl
+at-zero (suc i) [] = ap (λ s. get none s 0) (commute i []) ∙ at-zero i []
+at-zero (suc i) (b ∷ f) = ap (λ s. get none s 0) (commute i (b ∷ f)) ∙ at-zero i f
+
+abbrev pub pick : Bool → Tree → Tree
+pick b t = S.apply select (fact (some b)) (later pair arg t)
+
+pub first : (f : Facts) → pick true (vector f) ≡ fact (get none f 0)
+first [] = refl
+first (_ ∷ _) = refl
+
+pub rest : (f : Facts) → pick false (vector f) ≡ vector (tail f)
+rest [] = refl
+rest (_ ∷ _) = refl
+
+abbrev decide : Tree → Tree → Tree → Tree
+decide t y n = S.apply select t (later pair arg (later pair y n))
+
+choice : (t y n : Expr) → decide (fact (known t)) (fact (known y)) (fact (known n))
+    ≡ fact (known (P.choose t y n))
+choice (lit (flag true)) y n = refl
+choice (lit (flag false)) y n = refl
+choice (lit (pos _)) y n = refl
+choice (lit (neg _)) y n = refl
+choice (read _) y n = refl
+choice (bin _ _ _) y n = refl
+choice (mux _ _ _) y n = refl
+
+-- u and v are arbitrary. No update depends on recursive answers for
+-- pieces of the dynamic input. Every index starts at the same vector f.
+mod _ (f : Facts) (u v : Tree) where
+  abbrev apply : Tree → Tree
+  apply t = S.execute (S.mix T t) (vector f) u v
+
+  offset : (i : ℕ) → apply (index i) ≡ vector (drop i f)
+  offset zero = refl
+  offset (suc i) = ap (pick false) (offset i) ∙ rest (drop i f)
+
+  pub expression : (e : Expr) → apply (expr e) ≡ fact (known (simplify f e))
+  expression (lit (flag true)) = refl
+  expression (lit (flag false)) = refl
+  expression (lit (pos _)) = refl
+  expression (lit (neg _)) = refl
+  expression (read (ask _ _)) = refl
+  expression (read (head _)) = refl
+  expression (read (empty _)) = refl
+  expression (read (present _)) = refl
+  expression (read item) = refl
+  expression (read (slot i)) = ap (pick true) (offset i) ∙ first (drop i f)
+      ∙ ap fact (at-zero i f) ∙ lookup i (get none f i)
+    where
+      lookup : (j : ℕ) (b : Option Bool) → fact b ≡ fact (known (P.lookup j b))
+      lookup _ none = refl
+      lookup _ (some _) = refl
+  expression (bin _ _ _) = refl
+  expression (mux t y n) =
+      (λ i. decide (expression t i) (expression y i) (expression n i))
+      ∙ choice (simplify f t) (simplify f y) (simplify f n)
+
+  pub simultaneous : (es : List Expr) → apply (updates es) ≡ vector (map known (map (simplify f) es))
+  simultaneous [] = refl
+  simultaneous (e ∷ es) = λ i. later pair (expression e i) (simultaneous es i)
+
+abbrev pub source : Plan → Tree
+source p = updates p.updates
+
+abbrev pub residual : Plan → Tree
+residual p = S.mix T (source p)
+
+pub computed : (p : Plan) (f : Facts) → S.run (residual p) (vector f) ≡ vector (P.next p f)
+computed p [] = simultaneous [] arg arg p.updates
+computed p (b ∷ f) = simultaneous (b ∷ f) (S.run (residual p) (fact b))
+    (S.run (residual p) (vector f)) p.updates
+
+pub semantics : (p : Plan) (f : Facts) → S.interpret T (source p) (vector f) ≡ vector (P.next p f)
+semantics p f = sym (S.first T (source p) (vector f)) ∙ computed p f
+
+abbrev pub compile : Plan → Tree
+compile p = S.run (S.generate T) (source p)
+
+abbrev pub transfer : Plan → Facts → Facts
+transfer p f = unpack (S.run (compile p) (vector f))
+
+pub generated : (p : Plan) (f : Facts) → S.run (compile p) (vector f) ≡ vector (P.next p f)
+generated p f = S.executes T (source p) (vector f) ∙ semantics p f
+
+pub correct : (p : Plan) (f : Facts) → transfer p f ≡ P.next p f
+correct p f = ap unpack (generated p f) ∙ vector-ok (P.next p f)
+
+pub sound : {X : Type 0} (m : Ops X) (p : Plan) (f : Facts) (s : List (Val X)) (x : X)
+    → P.Valid m f s → P.Valid m (transfer p f) (step m p x s)
+sound m p f s x h = subst (λ g. P.Valid m g (step m p x s)) (sym (correct p f))
+    (subst (P.Valid m (P.next p f)) (P.rows m f s x h p.updates) (P.facts m x s (P.rewrite p f).updates))

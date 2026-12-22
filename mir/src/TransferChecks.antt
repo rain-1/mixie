@@ -1,0 +1,36 @@
+-- Six separate byte-level observations. The handle can change at a
+-- fixed point, and equality of two non-adjacent states can be a cycle.
+use Mixer.TransferExamples as E
+use Mixer.TransferProof as P
+use Mixer.TransferOptimize as O
+from Mixer.StageMachine use Table
+from Mixer.TransferRead use decoded, read
+from Mixer.TransferRun use Chain, arena
+from RattleLanguage.Syntax use Function
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌
+from std.Option use some, none
+from std.Path use refl, ◌≡◌
+
+pub record Observations (t : Table) (r : Chain t) : Type 0 where
+  pub exchange : read 2 r.swap.first.next.bytes r.swap.first.root ≡ some [ some false, some true ]
+  pub restore : read 2 r.swap.second.next.bytes r.swap.second.root ≡ some [ some true, some false ]
+  pub repeat : read 2 r.swap.third.next.bytes r.swap.third.root ≡ some [ some false, some true ]
+  pub startup : read 5 r.strides.first.next.bytes r.strides.first.root ≡ some E.first
+  pub second : read 5 r.strides.second.next.bytes r.strides.second.root ≡ some E.fixed
+  pub stable : read 5 r.strides.third.next.bytes r.strides.third.root ≡ some E.fixed
+
+pub observe : (fs : List Function) (t : Table) (r : Chain t) → P.Proof fs t r → Observations t r
+observe fs t r h = record {
+  exchange = decoded {m = arena.mem} [ some false, some true ] h.swap.first;
+  restore = decoded {m = arena.mem} [ some true, some false ] h.swap.second;
+  repeat = decoded {m = arena.mem} [ some false, some true ] h.swap.third;
+  startup = decoded {m = arena.mem} E.first h.strides.first;
+  second = decoded {m = arena.mem} E.fixed h.strides.second;
+  stable = decoded {m = arena.mem} E.fixed h.strides.third }
+
+pub fallback : O.analyze E.strides 1 ≡ none
+fallback = refl
+
+pub depth : O.analyze E.strides 2 ≡ some 2
+depth = refl

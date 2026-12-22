@@ -1,0 +1,42 @@
+-- Keep the six evaluator ids unchanged, and enter through function 6.
+from Build.Evaluator use output
+from Mixer.Arena use index, imm, word
+from Mixer.Emit use ctx
+from Mixer.StageMachine use link, pack
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Function, Ty, Statement, function, copy, raw_pointer,
+    Static, Constants, no_constants, next_constant, aggregate_constant, scalar_constant,
+    static_pointer, load, binary, shr, wrapping, u8, seq, skip, return, assign, truncating_cast
+from RattleMini.Source use Source
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Bool use true
+
+abbrev pub words : List ℕ
+words = [ 13, 11, 0, 0, 0, 0, 0, 0,
+    0, 2, 3, pack 9 (link 9 10), pack 2312 (link 11 8), 0, 0, 0 ]
+
+abbrev fields : List ℕ → Constants
+fields [] = no_constants
+fields (n ∷ ns) = next_constant (scalar_constant word n) (fields ns)
+
+abbrev pub arena : Static
+arena = record { id = 0; terms = []; type = Ty.array word 16;
+    initial = aggregate_constant (Ty.array word 16) 0 (fields words); writable = true }
+
+abbrev pub main : Function
+main = record {
+  generics = record { parameter_count = 0; terms = [] };
+  parameters = [];
+  variables = [ raw_pointer, word, word, word, Ty.int u8 ];
+  result = Ty.int u8;
+  body = seq (assign 0 (static_pointer 0))
+    (seq (Statement.call 1 (function 0 []) [ copy 0, imm 12, imm 11 ])
+    (seq (assign 2 (load (index 0 (copy 1))))
+    (seq (assign 3 (binary (shr wrapping) word (copy 2) (imm 32)))
+    (seq (assign 4 (truncating_cast word (Ty.int u8) (copy 3)))
+    (seq (return (copy 4)) skip))))) }
+
+abbrev pub value : Source
+value = record { declarations = ctx.declarations; functions = get_elem? (output ++ [ main ]);
+    statics = get_elem? [ arena ]; main = 6 }

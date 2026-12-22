@@ -1,0 +1,90 @@
+-- Process a postfix body from its highest address downwards. The
+-- counter is the number of unvisited subtrees, including continuations.
+from Mixer.FrameArena use Arena, get
+from Mixer.ReflectCodec use Stream, emit, operand, field
+from Mixer.Words use Code, op, branch, while, end, leave
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌≤◌
+from RattleLanguage.Syntax use Operand, copy, constant
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use [], ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub adjust : ℕ → ℕ → ℕ
+adjust zero (suc n) = n
+adjust (suc zero) n = suc (suc n)
+adjust (suc (suc zero)) (suc n) = n
+adjust (suc (suc (suc (suc zero)))) n = suc n
+adjust _ n = n
+
+abbrev pub compute : ℕ → ℕ → ℕ
+compute t n =
+    let a = cond (eqb t 1) (n + 2) n in
+    let b = cond (eqb t 4) (a + 1) a in
+    let c = cond (eqb t 0) (b - 1) b in
+    cond (eqb t 2) (c - 1) c
+
+pub adjusts : (t n : ℕ) → compute t (suc n) ≡ adjust t (suc n)
+adjusts zero n = omega
+adjusts (suc zero) n = omega
+adjusts (suc (suc zero)) n = omega
+adjusts (suc (suc (suc zero))) n = omega
+adjusts (suc (suc (suc (suc zero)))) n = omega
+adjusts (suc (suc (suc (suc (suc t))))) n = grind_qf
+
+-- A span covers (i,j]. Adjacent subtrees need no guessed lengths.
+abbrev pub Span : Arena → ℕ → Stream → ℕ → Type 0
+Span m i [] j = i ≡ j
+Span m i (x ∷ xs) j = (get m (suc i) ≡ x) × Span m (suc i) xs j
+
+mod _ (m : Arena) (start : ℕ) where
+  pub data Trail : ℕ → ℕ → Type 0 where
+    done : Trail start 0
+    step : (i n t : ℕ) → get m (suc i) ≡ t → Trail i (adjust t (suc n)) → Trail (suc i) (suc n)
+
+  pub bound : (i n : ℕ) → Trail i n → n ≤ i
+  bound _ _ done = omega
+  bound _ _ (step i n t e h) =
+      let a = bound i _ h in
+      let b : n ≤ compute t (suc n) = grind_qf in omega (adjusts t n)
+
+  abbrev After : ℕ → Stream → ℕ → Type 0
+  After n xs j = (k : ℕ) × Trail k n × Span m k xs j
+
+  arg : (a : Operand) (xs : Stream) (i j n : ℕ) → Trail i (suc n) →
+      Span m i (operand a xs) j → After (suc n) xs j
+  arg (copy x) xs i j n h v =
+      (suc (suc i), step _ n 6 v.1.0 (step i n (field x) v.0 h), v.1.1)
+  arg (constant _ x) xs i j n h v =
+      (suc (suc (suc i)), step _ n 7 v.1.1.0 (step _ n (field _) v.1.0
+        (step i n (field _) v.0 h)), v.1.1.1)
+
+  pair : (a b : Operand) (xs : Stream) (i j n : ℕ) → Trail i (suc n) →
+      Span m i (operand a (operand b xs)) j → After (suc n) xs j
+  pair a b xs i j n h v = let u = arg a (operand b xs) i j n h v in arg b xs u.0 j n u.1 u.2
+
+  tree : (c : Code) (xs : Stream) (i j n : ℕ) → Trail i n →
+      Span m i (emit c xs) j → After (suc n) xs j
+  tree end xs i j n h v = (suc i, step i n 0 v.0 h, v.1)
+  tree leave xs i j n h v = (suc i, step i n 2 v.0 h, v.1)
+  tree (op o d a b f k) xs i j n h v =
+      let w = tree k (field o ∷ field d ∷ operand a (operand b (field f ∷ 3 ∷ xs))) i j n h v in
+      let u = pair a b (field f ∷ 3 ∷ xs) (suc (suc w.0)) j n
+          (step _ n (field d) w.2.1.0 (step _ n (field o) w.2.0 w.1)) w.2.1.1 in
+      (suc (suc u.0), step _ n 3 u.2.1.0 (step _ n (field f) u.2.0 u.1), u.2.1.1)
+  tree (branch o a b x y k) xs i j n h v =
+      let tail = field o ∷ operand a (operand b (1 ∷ xs)) in
+      let r = tree k (emit y (emit x tail)) i j n h v in
+      let s = tree y (emit x tail) r.0 j (suc n) r.1 r.2 in
+      let w = tree x tail s.0 j (suc (suc n)) s.1 s.2 in
+      let u = pair a b (1 ∷ xs) (suc w.0) j (suc (suc n)) (step _ _ (field o) w.2.0 w.1) w.2.1 in
+      (suc u.0, step _ n 1 u.2.0 u.1, u.2.1)
+  tree (while o a b x k) xs i j n h v =
+      let tail = field o ∷ operand a (operand b (4 ∷ xs)) in
+      let r = tree k (emit x tail) i j n h v in
+      let w = tree x tail r.0 j (suc n) r.1 r.2 in
+      let u = pair a b (4 ∷ xs) (suc w.0) j (suc n) (step _ _ (field o) w.2.0 w.1) w.2.1 in
+      (suc u.0, step _ n 4 u.2.0 u.1, u.2.1)
+
+  pub balanced : (c : Code) (i : ℕ) → Span m start (emit c []) i → Trail i 1
+  balanced c i h = let z = tree c [] start i 0 done h in rw (← z.2) z.1

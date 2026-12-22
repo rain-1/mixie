@@ -1,0 +1,95 @@
+from Mixer.Replay use Replay, replay-reads
+from RattleDenotation.Denotation use run_function
+from RattleDenotation.Program use Program
+from RattleTrees.Tree use pure
+-- Record field gate. check_rec compares lengths before same_labels.
+from Mixer.Arena use column, fn, imm, index, num, pointer, word
+from Mixer.Emit use ctx, literal
+from Mixer.Pass use fork
+from Mixer.Reduce use Certificate, answer, freeze
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use
+    Body, Function, Ty, add, assign, binary, copy, eq, load, loop, lt, operand, raw_pointer, seq,
+    skip, strict, unreachable
+from RattleLanguage.Value use Value, bool
+from RattleMemory.Memory use Memory
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- 0..5 lengths, child pointers, aux column and aux capacity. Locals
+-- 6..11 are index, condition, two child handles and two labels.
+abbrev checked-load : ℕ → ℕ → Body → Body
+checked-load handle dest rest =
+    seq (assign 7 (binary lt word (copy handle) (copy 5)))
+      (fork 7 (seq (assign dest (load (index 4 (copy handle)))) rest) (seq unreachable skip))
+
+abbrev compare : Body
+compare = seq (assign 8 (load (index 2 (copy 6)))) (
+    seq (assign 9 (load (index 3 (copy 6)))) (
+      checked-load 8 10 (
+        checked-load 9 11 (
+          seq (assign 7 (binary eq word (copy 10) (copy 11))) (
+            fork 7 (seq (assign 6 (binary (add strict) word (copy 6) (imm 1))) skip)
+              (literal false))))))
+
+abbrev pub same-labels : Body
+same-labels = seq (assign 6 (operand (imm 0))) (
+    seq (loop (seq (assign 7 (binary lt word (copy 6) (copy 0))) (fork 7 compare (literal true))))
+      skip)
+
+abbrev pub gate : Function
+gate =
+    fn [ word, word, raw_pointer, raw_pointer, raw_pointer, word ]
+      [ word, Ty.bool, word, word, word, word ]
+      (seq (assign 7 (binary eq word (copy 0) (copy 1))) (fork 7 same-labels (literal false)))
+
+abbrev pub args : List ℕ → List ℕ → List ℕ → List Value
+args a b v = [ num (length a), num (length b), pointer 0, pointer 1, pointer 2, num (length v) ]
+
+abbrev pub snapshot : List ℕ → List ℕ → List ℕ → Memory
+snapshot a b values = [ column 0 a, column 1 b, column 2 values ]
+
+abbrev pub check : List ℕ → List ℕ → List ℕ → Option Bool
+check a b v = answer 64 (snapshot a b v) gate (args a b v)
+
+abbrev pub specialize : (a b v : List ℕ) → Option (Certificate (snapshot a b v) gate (args a b v))
+specialize a b v = freeze 64 (snapshot a b v) gate (args a b v)
+
+pub example : Option Function
+example = elim (specialize [ 0, 1 ] [ 2, 1 ] [ 7, 42, 7 ]) [ some c ↦ some c.1 | none ↦ none ]
+
+pub checked : check [ 0, 1 ] [ 2, 1 ] [ 7, 42, 7 ] ≡ some true
+checked = refl
+
+pub early : check [ 0, 99 ] [ 1, 99 ] [ 7, 8 ] ≡ some false
+early = refl
+
+pub bounds : check [ 2305843009213693952 ] [ 0 ] [ 7 ] ≡ none
+bounds = refl
+
+pub bad-length : check [ 42 ] [] [] ≡ some false
+bad-length = refl
+
+pub wide : check [ 0 ] [ 1 ] [ 0, 4294967296 ] ≡ some false
+wide = refl
+
+pub fuel : answer 1 (snapshot [] [] []) gate (args [] [] []) ≡ none
+fuel = refl
+
+pub oversized : check [ 0 ] [ 0 ] [ 18446744073709551616 ] ≡ none
+oversized = refl
+
+-- Independent of the call table because a successful read-only
+-- reduction contains no calls.
+pub agreement :
+    (p : Program) (a b v : List ℕ) (out : Certificate (snapshot a b v) gate (args a b v))
+    → Replay p Value
+        (snapshot a b v)
+        (run_function ctx gate (args a b v))
+        (bool out.0)
+        (snapshot a b v)
+      × (run_function ctx out.1 [] ≡ pure (bool out.0))
+agreement p a b v out = (replay-reads p out.2, out.3)

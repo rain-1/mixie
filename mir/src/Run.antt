@@ -1,0 +1,109 @@
+-- Execute a multi-output program as one upstream MIR function per bit.
+from Mixer.Emit use ctx, residual, returns
+from Mixer.Pass use Holds, Shape, Val, bit, both, next, trace
+from Mixer.Tables use get, tab
+from Prim.Native.Nat use suc, ℕ, ◌+◌
+from RattleDenotation.Context use have_types
+from RattleDenotation.Denotation use returning, run_function
+from RattleDenotation.Expressions use Locals
+from RattleDenotation.Operations use Call, Op
+from RattleLanguage.Syntax use Body, Function, Ty, local_types
+from RattleLanguage.Value use Value, bool
+from RattleTrees.Node use Node, ret, ◌⊕◌
+from RattleTrees.Proofs.Tree use pure-bind, root-node
+from RattleTrees.Tree use Tree, pure, root
+from native.List use get_elem?
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, fun_ext, refl, ◌∙◌, ◌≡◌
+
+abbrev pub args : (s : Shape) → Val s → List Value → List Value
+args bit v tail = bool v ∷ tail
+args (both a b) v tail = args a v.0 (args b v.1 tail)
+
+abbrev pub params : Shape → List Ty → List Ty
+params bit tail = Ty.bool ∷ tail
+params (both a b) tail = params a (params b tail)
+
+typed : (s : Shape) (v : Val s) (vs : List Value) (ts : List Ty)
+    → have_types ctx vs ts ≡ true
+    → have_types ctx (args s v vs) (params s ts) ≡ true
+typed bit true vs ts h = h
+typed bit false vs ts h = h
+typed (both a b) v vs ts h = typed a v.0 (args b v.1 vs) (params b ts) (typed b v.1 vs ts h)
+
+abbrev Fits : Locals → ℕ → List Value → Type 0
+Fits l n vs = (i : ℕ) → l (n + i) ≡ get_elem? vs i
+
+layout : (s : Shape) (v : Val s) (n : ℕ) (l : Locals) (vs : List Value)
+    → Fits l n (args s v vs)
+    → Holds s n v l × Fits l (next s n) vs
+layout bit v n l vs h = (ap l (show-n n) ∙ h 0, λ i. ap l (step n i) ∙ h (suc i))
+  where
+    show-n : (k : ℕ) → k ≡ k + 0
+    show-n k = omega
+
+    step : (k i : ℕ) → suc k + i ≡ k + suc i
+    step k i = omega
+layout (both a b) v n l vs h =
+    let left = layout a v.0 n l (args b v.1 vs) h in
+    let right = layout b v.1 (next a n) l vs left.1 in ((left.0, right.0), right.1)
+
+pub placed : (s : Shape) (v : Val s) (vs : List Value)
+    → Holds s 0 v (get_elem? (args s v vs)) × Fits (get_elem? (args s v vs)) (next s 0) vs
+placed s v vs =
+    layout s v 0 (get_elem? (args s v vs)) vs λ i. ap (get_elem? (args s v vs)) (zero-plus i)
+  where
+    zero-plus : (i : ℕ) → 0 + i ≡ i
+    zero-plus i = omega
+
+abbrev pub fn : Shape → Body → Function
+fn d p = record {
+  generics = record { parameter_count = 0; terms = [] };
+  parameters = params d [];
+  variables = [];
+  result = Ty.bool;
+  body = p;
+}
+
+abbrev pub invoke : (d : Shape) → Body → Val d → Tree (Op ⊕ Call) Value
+invoke d p x = run_function ctx (fn d p) (args d x [])
+
+pub lift : (d : Shape) (p : Body) (x : Val d) (v : Bool)
+    → trace ctx (local_types (fn d p)) (get_elem? (args d x [])) p ≡ pure (returning (bool v))
+    → invoke d p x ≡ pure (bool v)
+lift d p x true h = simp (typed d x [] [] refl, pure-bind, h)
+lift d p x false h = simp (typed d x [] [] refl, pure-bind, h)
+
+-- This observation is used only after proving the whole tree is pure.
+abbrev observe : Node (Op ⊕ Call) Value (Tree (Op ⊕ Call) Value) → Bool
+observe (ret (bool b)) = b
+observe _ = false
+
+abbrev pub collect : (o : Shape) → ((Val o → Bool) → Bool) → Val o
+collect bit k = k λ x. x
+collect (both a b) k = (collect a λ f. k λ x. f x.0, collect b λ f. k λ x. f x.1)
+
+reassemble : (o : Shape) (v : Val o) → collect o (λ f. f v) ≡ v
+reassemble bit v = refl
+reassemble (both a b) v = λ i. (reassemble a v.0 i, reassemble b v.1 i)
+
+abbrev pub Bundle : Shape → Type 0
+Bundle o = (Val o → Bool) → Body
+
+abbrev pub run : (d o : Shape) → Bundle o → Val d → Val o
+run d o b x = collect o λ f. observe (root (invoke d (b f) x))
+
+pub pure-result : (d o : Shape) (q : Val (tab d o)) (x : Val d) (f : Val o → Bool)
+    → invoke d (residual d o q f) x ≡ pure (bool (f (get d o q x)))
+pure-result d o q x f = lift d (residual d o q f) x (f (get d o q x)) (
+    returns d o q f (local_types (fn d (residual d o q f))) (get_elem? (args d x [])) x
+      (placed d x []).0)
+
+pub sound : (d o : Shape) (b : Bundle o) (x : Val d) (v : Val o)
+    → ((f : Val o → Bool) → invoke d (b f) x ≡ pure (bool (f v)))
+    → run d o b x ≡ v
+sound d o b x v h =
+    ap (collect o)
+      (fun_ext λ f. ap (λ t. observe (root t)) (h f) ∙ ap observe (root-node (ret (bool (f v)))))
+    ∙ reassemble o v

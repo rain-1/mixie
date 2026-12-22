@@ -1,0 +1,88 @@
+-- Immutable sparse image of the word reads in proved/store/src/raw.rs.
+-- Keys are byte addresses. A SHORT node can be 4 mod 8.
+from Mixer.Closure use Result, bind, inspect, mismatch, ok
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+abbrev pub Image : Type 0
+Image = ℕ → Option ℕ
+
+abbrev pub image : List (ℕ × ℕ) → Image
+image [] _ = none
+image ((a, v) ∷ xs) p = cond (eqb a p) (some v) (image xs p)
+
+abbrev pub address : ℕ → ℕ
+address w = w / 65536
+
+abbrev pub tag : ℕ → ℕ
+tag w = w % 256
+
+abbrev full : ℕ → Bool
+full w = eqb ((w / 8192) % 2) 1
+
+abbrev short : ℕ → Bool
+short w = eqb ((w / 32768) % 2) 1
+
+abbrev fits : ℕ → Bool
+fits w = ltb w 18446744073709551616
+
+abbrev pub field : Image → ℕ → ℕ → Result ℕ
+field m w i =
+    let p = address w + 8 * i in
+    cond (ltb (p + 7) 281474976710656)
+      (elim (m p) [ some v ↦ cond (fits v) (ok v) mismatch | none ↦ mismatch ]) mismatch
+
+abbrev pub child : Image → ℕ → ℕ → Result ℕ
+child m w i = field m w (3 + i)
+
+abbrev pub Header : Type 0
+Header = ℕ × ℕ × ℕ
+
+-- Inline BVARs have only the OPEN flag and a 32-bit index below MAX.
+abbrev pub variable : ℕ → Bool
+variable w = eqb (w % 65536) 2049 && ltb (address w) 4294967295
+
+-- Independent equations describing the words used for the projection.
+pub data Layout (m : Image) (w : ℕ) : Header → Type 0 where
+  immediate : full w ≡ false → short w ≡ false → Layout m w (tag w, address w, 0)
+  compact : {h : ℕ}
+      → full w ≡ false
+      → short w ≡ true
+      → field m w 2 ≡ ok h
+      → Layout m w (tag w, 0, h % 4294967296)
+  indirect : {a h : ℕ}
+      → full w ≡ true
+      → field m w 1 ≡ ok a
+      → field m w 2 ≡ ok h
+      → Layout m w (tag w, a, h % 4294967296)
+
+abbrev pub guard : (b : Bool) → Result (b ≡ true)
+guard true = ok refl
+guard false = mismatch
+
+abbrev pub layout : (m : Image) (w : ℕ) → Result ((h : Header) × Layout m w h)
+layout m w = bind (guard (fits w && ltb (tag w) 128)) λ _. choose (full w) (short w) refl refl
+  where
+    aligned : Bool
+    aligned = ltb 0 (address w) && eqb (address w % 4) 0
+
+    lasting : Bool
+    lasting = eqb ((w / 16384) % 2) 0
+
+    -- FULL takes priority for nodes with memo cells. Only a full node
+    -- may be a task node. Read no link or memo fields.
+    choose : (f s : Bool) → full w ≡ f → short w ≡ s → Result ((h : Header) × Layout m w h)
+    choose true _ p _ = bind (guard aligned) λ _.
+        inspect (field m w 1)
+          λ a r. inspect (field m w 2) λ h q. ok ((tag w, a, h % 4294967296), indirect p r q)
+    choose false true p q =
+        bind (guard (aligned && lasting))
+          λ _. inspect (field m w 2) λ h r. ok ((tag w, 0, h % 4294967296), compact p q r)
+    choose false false p q = bind (guard lasting) λ _. ok ((tag w, address w, 0), immediate p q)
+
+abbrev pub view : Image → ℕ → Result Header
+view m w = bind (layout m w) λ h. ok h.0

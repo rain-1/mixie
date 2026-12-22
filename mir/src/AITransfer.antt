@@ -1,0 +1,150 @@
+-- Predict only pure u64 operations. Even a predicted instruction stays
+-- in place, including the comparison that writes scratch local 3.
+from Mixer.AIState use Env, Holds, Const, word, flag, value, Agrees, find, found, changed, set
+from Mixer.AITrace use Both, next, one, bad, through
+from Mixer.Arena use num
+from Mixer.Effects use T
+from Mixer.StageMachine use wide
+use Mixer.StageScalar as U
+from Mixer.StageBytes use Word
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌
+from RattleDenotation.Context use Context, concrete, has_type, gives
+from RattleDenotation.Denotation use Flow, normally, finish_with, run_rvalue, run_statement,
+    run_action, or_fault, choose_nans, aborting
+from RattleDenotation.Expressions use Locals, update, read, evaluate, gives_in, store_action,
+    callee_too_deep, read_callee
+from RattleDenotation.Operations use Invocation
+from RattleLanguage.Options use bind, traverse
+from RattleLanguage.Operators use binary_mode
+from RattleLanguage.Syntax use Operand, copy, constant, Ty, int, u64, Rvalue, operand, binary,
+    BinaryOp, lt, le, eq, ne, add, mul, wrapping, assign, store, Place, call, FunctionRef, type_overflow
+from RattleLanguage.Value use Value
+from RattleTrees.Tree use pure, trigger
+from RattleTrees.Proofs.Tree use pure-bind
+from native.List use get_elem?
+from native.Bool use eqb, ltb, leb, ltb-eq-true_iff
+from std.Bool use Bool, cond, true, false, not
+from std.List use List
+from std.Logic use inr
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+abbrev pub known : Env → Operand → Option Const
+known xs (copy i) = find xs i
+known _ (constant (int u64) n) = cond (ltb n 18446744073709551616) (some (word n)) none
+known _ _ = none
+
+typed : (c : Context) (n : ℕ) → Word n → has_type c (num n) (int u64) ≡ true
+typed c n h = rw (U.valid n h) refl
+
+pub reads : (xs : Env) (c : Context) (l : Locals) (a : Operand) → Holds xs l →
+    Agrees (known xs a) (read c l a)
+reads xs c l (copy i) h = found xs l i h
+reads xs c l (constant (int u64) n) h = test (ltb n 18446744073709551616) refl
+  where
+    test : (b : Bool) → ltb n 18446744073709551616 ≡ b →
+        Agrees (cond b (some (word n)) none) (read c l (constant (int u64) n))
+    test false _ = tt
+    test true e =
+        let sz = (ltb-eq-true_iff _ _).0 e in
+        rw (e, U.decode n sz, typed c n sz) refl
+reads _ _ _ _ _ = tt
+
+abbrev result : BinaryOp → ℕ → ℕ → Option Const
+result eq a b = some (flag (eqb a b))
+result ne a b = some (flag (not (eqb a b)))
+result lt a b = some (flag (ltb a b))
+result le a b = some (flag (leb a b))
+result (add wrapping) a b = some (word (wide (a + b)))
+result (mul wrapping) a b = some (word (wide (a * b)))
+result _ _ _ = none
+
+abbrev computes : BinaryOp → ℕ → ℕ → Option Const → Type 0
+computes _ _ _ none = Unit
+computes o a b (some x) = U.Calc o a b (value x) × (gives_in (binary_mode o) (value x) ≡ gives (value x))
+
+calc : (o : BinaryOp) (a b : ℕ) → computes o a b (result o a b)
+calc eq a b = (U.equal a b, refl)
+calc ne a b = (U.different a b, refl)
+calc lt a b = (U.less a b, refl)
+calc le a b = (U.below a b, refl)
+calc (add wrapping) a b = (U.plus a b, refl)
+calc (mul wrapping) a b = (U.times a b, refl)
+calc _ _ _ = tt
+
+abbrev combine : BinaryOp → Option Const → Option Const → Option Const
+combine o (some (word a)) (some (word b)) = cond (ltb a 18446744073709551616) (result o a b) none
+combine _ _ _ = none
+
+abbrev pub predict : Env → Rvalue → Option Const
+predict xs (operand a) = known xs a
+predict xs (binary o (int u64) a b) = combine o (known xs a) (known xs b)
+predict _ _ = none
+
+mod _ (c : Context) (l : Locals) where
+  abbrev Correct : Rvalue → Option Const → Type 0
+  Correct _ none = Unit
+  Correct r (some x) = run_rvalue c.declarations.target r (evaluate c l r) ≡ pure (value x)
+
+  move : (a : Operand) (v : Option Const) → Agrees v (read c l a) → Correct (operand a) v
+  move a none _ = tt
+  move a (some x) h = rw h refl
+
+  pair : (o : BinaryOp) (a b : Operand) (x y : Option Const) →
+      Agrees x (read c l a) → Agrees y (read c l b) → Correct (binary o (int u64) a b) (combine o x y)
+  pair o a b (some (word x)) (some (word y)) ha hb =
+      check (ltb x 18446744073709551616) refl (result o x y) (calc o x y)
+    where
+      check : (ok : Bool) → ltb x 18446744073709551616 ≡ ok →
+          (z : Option Const) → computes o x y z → Correct (binary o (int u64) a b) (cond ok z none)
+      check false _ _ _ = tt
+      check true _ none _ = tt
+      check true sz (some z) e =
+          rw (ha, hb, typed c x ((ltb-eq-true_iff _ _).0 sz), e.0, e.1) refl
+  pair _ _ _ _ _ _ _ = tt
+
+  prediction : (xs : Env) (r : Rvalue) → Holds xs l → Correct r (predict xs r)
+  prediction xs (operand a) h = move a _ (reads xs c l a h)
+  prediction xs (binary o (int u64) a b) h = pair o a b _ _ (reads xs c l a h) (reads xs c l b h)
+  prediction _ _ _ = tt
+
+mod _ (c : Context) (ts : List Ty) (l : Locals) (xs : Env) (ok : Holds xs l) where
+  write : (d : ℕ) (x : Option Const) (v : Value) → Agrees x (some v) →
+      Both (some (set xs d x)) (finish_with c ts l d v) (finish_with c ts l d v)
+  write d x v h = check (get_elem? ts d)
+    where
+      out : Option Ty → Option Locals
+      out o = bind o λ ty. cond (has_type c v ty) (some (update l d v)) none
+      finish : Option Locals → T Flow
+      finish o = or_fault (bind o λ m. some (normally m))
+      test : (b : Bool) → Both (some (set xs d x))
+          (finish (cond b (some (update l d v)) none)) (finish (cond b (some (update l d v)) none))
+      test true = one (next _ (changed xs l d x v ok h))
+      test false = bad
+      check : (o : Option Ty) → Both (some (set xs d x)) (finish (out o)) (finish (out o))
+      check none = bad
+      check (some ty) = test (has_type c v ty)
+
+  pub assigned : (d : ℕ) (r : Rvalue) → Both (some (set xs d (predict xs r)))
+      (run_statement c ts (assign d r) l) (run_statement c ts (assign d r) l)
+  assigned d r = check (predict xs r) (prediction c l xs r ok)
+    where
+      check : (x : Option Const) → Correct c l r x → Both (some (set xs d x))
+          (run_statement c ts (assign d r) l) (run_statement c ts (assign d r) l)
+      check none _ = through (run_rvalue c.declarations.target r (evaluate c l r))
+          (finish_with c ts l d) _ λ v. write d none v tt
+      check (some x) e = rw (e, pure-bind (value x) (finish_with c ts l d)) (write d (some x) _ refl)
+
+  pub stored : (p : Place) (v : Operand) → Both (some xs)
+      (run_statement c ts (store p v) l) (run_statement c ts (store p v) l)
+  stored p v = through (choose_nans (read c l v)) _ _ λ nans.
+      through (run_action (store_action c l p v nans)) (λ _. pure (normally l)) _ λ _. one (next l ok)
+
+  pub called : (d : ℕ) (name : FunctionRef) (args : List Operand) → Both (some (set xs d none))
+      (run_statement c ts (call d name args) l) (run_statement c ts (call d name args) l)
+  called d name args =
+      through (cond (callee_too_deep c l name) (aborting type_overflow) (or_fault (read_callee c l name))) _ _
+      λ callee. through (or_fault (traverse (read c l) args)) _ _ λ values.
+        through (or_fault (bind (get_elem? ts d) (concrete c))) _ _ λ ty.
+          through (trigger (inr (Invocation.call callee values ty))) (finish_with c ts l d) _
+            λ v. write d none v tt

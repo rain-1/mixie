@@ -1,0 +1,169 @@
+from Mixer.Closure use
+    Env, Result, Term, V, ann, app, atom, bind, cell, data-sort, delta, depth, empty, eval,
+    exhausted, family, indexed, inspect, lam, level, locals, lookup, mismatch, nullary, ok, pi,
+    product, push, recursor, roll, sort, spine, unary, univ, var
+from Mixer.Conversion use Converts, convert, number
+from Mixer.Packed use Image
+from Mixer.Registry use vector
+from Mixer.Signature use Linked, identical, load, point-type, schema, telescope, vector-rule
+from Prim.Native.Nat use max, suc, zero, ℕ, ◌+◌
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+abbrev pub vec-value : ℕ → V → V → V
+vec-value k a i = spine (spine (data-sort k) a) i
+
+mod _ (m : Image) where
+  -- A typing certificate retains evaluation equations and the common
+  -- normal form used by each conversion. Fuel is local to each equation.
+  -- Only synthesis can provide a function type for elimination. Conversion
+  -- discharges a checking obligation, never manufactures a new closure.
+  mutual
+    pub data Synth : Env → Term → V → Type 0 where
+      vector-former : {g : Env} {k nat : ℕ}
+          → vector m k ≡ ok nat
+          → Synth g (family k) (product (sort 0) (pi (family nat) (univ 0)) empty)
+      vector-induction : {g : Env} {k u nat i : ℕ} {a : V} (n : ℕ)
+          → vector m k ≡ ok nat
+          → Synth empty (vector-rule k nat u) (sort i)
+          → eval n empty (vector-rule k nat u) ≡ ok a
+          → Synth g (indexed k u) a
+      former : {g : Env} {k r : ℕ} → schema m k ≡ ok r → Synth g (family k) (sort 0)
+      global : {g : Env} {id i : ℕ} {a : V} {t : Term} (n : ℕ) (l : Linked m id)
+          → l.body ≡ t
+          → Synth empty l.ty (sort i)
+          → eval n empty l.ty ≡ ok a
+          → Typed empty l.body a
+          → Synth g (delta id t) a
+      induction : {g : Env} {k u r i : ℕ} {a : V} (n : ℕ)
+          → schema m k ≡ ok r
+          → Synth empty (telescope k u r) (sort i)
+          → eval n empty (telescope k u r) ≡ ok a
+          → Synth g (recursor k u) a
+      variable : {g : Env} {i : ℕ} {a : V} → lookup g i ≡ ok a → Synth g (var i) a
+      universe-rule : {g : Env} (i : ℕ) → Synth g (univ i) (sort (suc i))
+      formation : {g : Env} {a b : Term} {d : V} {i j : ℕ} (n : ℕ)
+          → Synth g a (sort i)
+          → eval n (locals g) a ≡ ok d
+          → Synth (push d g) b (sort j)
+          → Synth g (pi a b) (sort (max i j))
+      elimination : {g e : Env} {a x v : V} {b f t : Term} (n : ℕ)
+          → Synth g f (product a b e)
+          → Typed g t a
+          → eval n (locals g) t ≡ ok x
+          → eval n (push x e) b ≡ ok v
+          → Synth g (app f t) v
+      annotation : {g : Env} {a t : Term} {d : V} {i : ℕ} (n : ℕ)
+          → Synth g a (sort i)
+          → eval n (locals g) a ≡ ok d
+          → Typed g t d
+          → Synth g (ann a t) d
+
+    pub data Typed : Env → Term → V → Type 0 where
+      nil : {g : Env} {k nat j : ℕ} {a i : V}
+          → vector m k ≡ ok nat
+          → j ≡ k
+          → Converts (depth g) i (atom nat)
+          → Typed g (nullary j) (vec-value k a i)
+      cons : {g : Env} {k nat j : ℕ} {a i l : V} {t x xs : Term} (n : ℕ)
+          → vector m k ≡ ok nat
+          → j ≡ k + 1
+          → Typed g t (data-sort nat)
+          → eval n (locals g) t ≡ ok l
+          → Typed g x a
+          → Typed g xs (vec-value k a l)
+          → Converts (depth g) i (roll (nat + 1) l)
+          → Typed g (cell j t x xs) (vec-value k a i)
+      point : {g : Env} {j k : ℕ} → point-type m j 0 ≡ ok k → Typed g (nullary j) (data-sort k)
+      recursive : {g : Env} {j k : ℕ} {t : Term}
+          → point-type m j 1 ≡ ok k
+          → Typed g t (data-sort k)
+          → Typed g (unary j t) (data-sort k)
+      introduction : {g e : Env} {a v : V} {b t : Term} (n : ℕ)
+          → eval n (push (level (depth g)) e) b ≡ ok v
+          → Typed (push a g) t v
+          → Typed g (lam t) (product a b e)
+      conversion :
+          {g : Env} {a b : V} {t : Term} → Synth g t a → Converts (depth g) a b → Typed g t b
+
+  abbrev Inferred : Env → Term → Type 0
+  Inferred g t = (a : V) × Synth g t a
+
+  abbrev pub Formation : Env → Term → Type 0
+  Formation g a = (i : ℕ) × Synth g a (sort i)
+
+  abbrev as-sort : {g : Env} {t : Term} → Inferred g t → Result (Formation g t)
+  as-sort (sort i, h) = ok (i, h)
+  as-sort _ = mismatch
+
+  abbrev argument : (n : ℕ) (g : Env) (f t : Term)
+      → ((a : V) → Result (Typed g t a))
+      → Inferred g f
+      → Result (Inferred g (app f t))
+  argument n g f t check (product a b e, h) = bind (check a) λ k.
+      inspect (eval n (locals g) t)
+        λ x u. inspect (eval n (push x e) b) λ v w. ok (v, elimination n h k u w)
+  argument _ _ _ _ _ _ = mismatch
+
+  abbrev mutual
+    pub infer : ℕ → (g : Env) (t : Term) → Result (Inferred g t)
+    infer zero _ _ = exhausted
+    infer (suc n) g (family k) = elim (schema m k) [
+      | ok _ ↦ inspect (schema m k) λ r p. ok (sort 0, former p)
+      | _ ↦
+          inspect (vector m k)
+            λ nat p. ok (product (sort 0) (pi (family nat) (univ 0)) empty, vector-former p)
+    ]
+    infer (suc n) g (indexed k u) = inspect (vector m k) λ nat p.
+        bind (infer n empty (vector-rule k nat u)) λ b. bind (as-sort b) λ f.
+          inspect (eval n empty (vector-rule k nat u)) λ a q. ok (a, vector-induction n p f.1 q)
+    infer (suc n) g (delta id t) = bind (load n m id) λ l. bind (identical l.body t) λ match-body.
+        bind (infer n empty l.ty) λ u. bind (as-sort u) λ p.
+          inspect (eval n empty l.ty)
+            λ a q. bind (check n empty l.body a) λ h. ok (a, global n l match-body p.1 q h)
+    infer (suc n) g (recursor k u) = inspect (schema m k) λ r p.
+        bind (infer n empty (telescope k u r)) λ b.
+          bind (as-sort b)
+            λ f. inspect (eval n empty (telescope k u r)) λ a q. ok (a, induction n p f.1 q)
+    infer (suc n) g (var i) = inspect (lookup g i) λ a h. ok (a, variable h)
+    infer (suc n) g (univ i) = ok (sort (suc i), universe-rule i)
+    infer (suc n) g (pi a b) = bind (infer n g a) λ u. bind (as-sort u) λ p.
+        inspect (eval n (locals g) a) λ d r.
+          bind (infer n (push d g) b)
+            λ v. bind (as-sort v) λ q. ok (sort (max p.0 q.0), formation n p.1 r q.1)
+    infer (suc n) g (ann a t) = bind (infer n g a) λ u. bind (as-sort u) λ p.
+        inspect (eval n (locals g) a) λ d r. bind (check n g t d) λ h. ok (d, annotation n p.1 r h)
+    infer (suc n) g (app f t) = bind (infer n g f) (argument n g f t (check n g t))
+    infer (suc n) _ _ = mismatch
+
+    pub check : ℕ → (g : Env) (t : Term) (a : V) → Result (Typed g t a)
+    check zero _ _ _ = exhausted
+    check (suc n) g (nullary j) (spine (spine (data-sort k) a) i) =
+        inspect (vector m k) λ nat p.
+          bind (number j k) λ h. bind (convert n (depth g) i (atom nat)) λ q. ok (nil p h q)
+    check (suc n) g (cell j t x xs) (spine (spine (data-sort k) a) i) =
+        inspect (vector m k) λ nat p. bind (number j (k + 1)) λ h.
+          bind (check n g t (data-sort nat)) λ d. inspect (eval n (locals g) t) λ l e.
+            bind (check n g x a) λ f.
+              bind (check n g xs (vec-value k a l))
+                λ r. bind (convert n (depth g) i (roll (nat + 1) l)) λ q. ok (cons n p h d e f r q)
+    check (suc n) g (nullary j) (data-sort k) =
+        inspect (point-type m j 0) λ i p. bind (number i k) λ q. ok (point (p ∙ ap ok q))
+    check (suc n) g (unary j t) (data-sort k) = inspect (point-type m j 1) λ i p.
+        bind (number i k) λ q. bind (check n g t (data-sort k)) λ h. ok (recursive (p ∙ ap ok q) h)
+    check (suc n) g (lam t) (product a b e) =
+        inspect (eval n (push (level (depth g)) e) b)
+          λ v r. bind (check n (push a g) t v) λ h. ok (introduction n r h)
+    check (suc n) g t a =
+        bind (infer n g t) λ p. bind (convert n (depth g) p.0 a) λ e. ok (conversion p.1 e)
+
+  abbrev pub form : ℕ → (t : Term) → Result (Formation empty t)
+  form n t = bind (infer n empty t) as-sort
+
+  abbrev pub Accepted : Term → Term → Type 0
+  Accepted a t =
+      (p : Formation empty a) × (n : ℕ) × (v : V) × (eval n empty a ≡ ok v) × Typed empty t v
+
+  abbrev pub certify : ℕ → (a t : Term) → Result (Accepted a t)
+  certify n a t = bind (infer n empty a) λ u.
+      bind (as-sort u)
+        λ p. inspect (eval n empty a) λ v e. bind (check n empty t v) λ h. ok (p, n, v, e, h)

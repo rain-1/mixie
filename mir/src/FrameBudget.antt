@@ -1,0 +1,51 @@
+-- Peak additional callers. A call pushes one caller, a return restores
+-- the original allowance, and a reservation runs in the current frame.
+use Mixer.Replay as R
+from Prim.Native.Nat use ℕ, suc
+from RattleDenotation.Operations use Invocation, for_frame, on_world, plain, reserve
+from RattleDenotation.Program use Program, enter
+from RattleLanguage.MemoryOp use MemoryAnswer, MemoryOp
+from RattleLanguage.Value use Value
+from RattleMachine.Thread use Computation
+from RattleMachine.World use refusals
+from RattleMemory.Memory use Memory, MemoryChoice, perform_memory
+from RattleMemory.Result use done
+from RattleTrees.Node use op
+from RattleTrees.Tree use node, pure, step
+from std.List use []
+from std.Logic use inl, inr
+from std.Path use ◌≡◌
+
+pub data Budget (p : Program) : ℕ → Memory → Computation → Value → Memory → Type 1 where
+  finish : {n : ℕ} (m : Memory) (a : Value) → Budget p n m (pure a) a m
+  tick : {n : ℕ} {m w : Memory} {t : Computation} {a : Value} → Budget p n m t a w → Budget p n m (step t) a w
+  frame : {n : ℕ} {m w : Memory} (k : Unit {0} → Computation) {a : Value}
+      → Budget p n m (k tt) a w
+      → Budget p n m (node (op (inl (reserve for_frame)) k)) a w
+  access : {n : ℕ} {m u w : Memory} (o : MemoryOp) (c : MemoryChoice o) (v : MemoryAnswer o)
+      (k : MemoryAnswer o → Computation) {a : Value}
+      → perform_memory p.declarations.target o c m ≡ done (v, u)
+      → refusals o v [] ≡ []
+      → Budget p n u (k v) a w
+      → Budget p n m (node (op (inl (on_world (plain o))) k)) a w
+  call : {n : ℕ} {m u w : Memory} (i : Invocation) (v : Value) (k : Value → Computation) {a : Value}
+      → Budget p n m (enter p i) v u
+      → Budget p (suc n) u (k v) a w
+      → Budget p (suc n) m (node (op (inr i) k)) a w
+
+pub replay : {p : Program} {n : ℕ} {m w : Memory} {t : Computation} {a : Value}
+    → Budget p n m t a w → R.Replay p Value m t a w
+replay (finish m a) = R.finish m a
+replay (tick e) = R.tick (replay e)
+replay (frame k e) = R.frame for_frame k (replay e)
+replay (access o c v k eq _ e) = R.access o c v k eq (replay e)
+replay (call i v k child rest) = R.call i v k (replay child) (replay rest)
+
+-- A caller may reserve more room than a leaf needs.
+pub extra : {p : Program} {n : ℕ} {m w : Memory} {t : Computation} {a : Value}
+    → Budget p n m t a w → Budget p (suc n) m t a w
+extra (finish m a) = finish m a
+extra (tick e) = tick (extra e)
+extra (frame k e) = frame k (extra e)
+extra (access o c v k eq quiet e) = access o c v k eq quiet (extra e)
+extra (call i v k child rest) = call i v k (extra child) (extra rest)

@@ -1,0 +1,100 @@
+-- Quote a raw Rattle MIR function by exhaustive, proof-producing evaluation.
+-- Accept only an immediate Boolean return for every possible argument.
+from Mixer.Emit use ctx
+from Mixer.Pass use Shape, Val, bit, both
+from Mixer.Projections use agreement, before, compile, correct, stage
+from Mixer.Run use args, fn
+from Mixer.Tables use code, pack, unpack
+from RattleDenotation.Denotation use run_function
+from RattleDenotation.Operations use Call, Op
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value, bool
+from RattleTrees.Node use Node, ret, ◌⊕◌
+from RattleTrees.Proofs.Tree use root-node, root_injective
+from RattleTrees.Tree use Tree, pure, root
+from std.Bool use Bool, false, true
+from std.List use []
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev gather : {A B C : Type 0} → (A → B → C) → Option A → Option B → Option C
+gather f (some a) (some b) = some (f a b)
+gather _ _ _ = none
+
+abbrev halves : (P : Bool → Type 0) → P false → P true → (x : Bool) → P x
+halves P a b false = a
+halves P a b true = b
+
+abbrev all :
+    (s : Shape) (P : Val s → Type 0) → ((x : Val s) → Option (P x)) → Option ((x : Val s) → P x)
+all bit P k = gather (halves P) (k false) (k true)
+all (both a b) P k =
+    uncurry P (all a (λ x. (y : Val b) → P (x, y)) λ x. all b (λ y. P (x, y)) λ y. k (x, y))
+  where
+    uncurry : (Q : Val (both a b) → Type 0)
+        → Option ((x : Val a) (y : Val b) → Q (x, y))
+        → Option ((p : Val (both a b)) → Q p)
+    uncurry Q none = none
+    uncurry Q (some f) = some λ p. f p.0 p.1
+
+abbrev Trace : Type 0
+Trace = Tree (Op ⊕ Call) Value
+
+abbrev Answer : Trace → Type 0
+Answer t = (v : Bool) × (t ≡ pure (bool v))
+
+abbrev inspect : (t : Trace) (n : Node (Op ⊕ Call) Value Trace) → root t ≡ n → Option (Answer t)
+inspect t (ret (bool v)) e = some (v, root_injective (e ∙ sym (root-node (ret (bool v)))))
+inspect t _ _ = none
+
+abbrev pub original : (s d : Shape) → Function → Val s → Val d → Trace
+original s d p a x = run_function ctx p (args (both d s) (x, a) [])
+
+abbrev pub Checked : (s d : Shape) → Function → Type 0
+Checked s d p = (a : Val s) (x : Val d) → Answer (original s d p a x)
+
+abbrev pub check : (s d : Shape) (p : Function) → Option (Checked s d p)
+check s d p =
+    all s (λ a. (x : Val d) → Answer (original s d p a x))
+      λ a.
+        all d (λ x. Answer (original s d p a x))
+          λ x. let t = original s d p a x in inspect t (root t) refl
+
+abbrev pub encode : (s d : Shape) (p : Function) → Checked s d p → Val (code s d bit)
+encode s d p h = pack s d bit λ a x. (h a x).0
+
+abbrev pub Output : (s d : Shape) → Function → Val s → Type 0
+Output s d p a =
+    (q : Function) × ((x : Val d) → run_function ctx q (args d x []) ≡ original s d p a x)
+
+abbrev pub produce : (s d : Shape) (p : Function) (a : Val s) → Checked s d p → Output s d p a
+produce s d p a h =
+    let t = encode s d p h in
+    (fn d (compile s d bit t a λ v. v),
+      λ x.
+        correct s d bit t a x (λ v. v)
+        ∙ before s d bit t a x (λ v. v)
+        ∙ ap (λ v. pure (bool v)) (unpack s d bit (λ b y. (h b y).0) a x)
+        ∙ sym (h a x).1)
+
+abbrev pub specialize-function : (s d : Shape) (p : Function) (a : Val s) → Option (Output s d p a)
+specialize-function s d p a = finish (check s d p)
+  where
+    finish : Option (Checked s d p) → Option (Output s d p a)
+    finish none = none
+    finish (some h) = some (produce s d p a h)
+
+-- Avoid constructing higher-order tables when only the last program
+-- is needed. The shortcut preserves the exact Function, including its body.
+abbrev pub direct : (s d : Shape) (p : Function) (a : Val s) → Checked s d p → Function
+direct s d p a h = fn d (stage s d bit (encode s d p h) a λ v. v)
+
+pub identical : (s d : Shape) (p : Function) (a : Val s) (h : Checked s d p)
+    → (produce s d p a h).0 ≡ direct s d p a h
+identical s d p a h = ap (λ k. fn d (k λ v. v)) (agreement s d bit (encode s d p h) a)
+
+abbrev pub shortcut : (s d : Shape) (p : Function) (a : Val s) → Checked s d p → Output s d p a
+shortcut s d p a h = (direct s d p a h,
+    λ x.
+      ap (λ q. run_function ctx q (args d x [])) (sym (identical s d p a h))
+      ∙ (produce s d p a h).1 x)

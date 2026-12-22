@@ -1,0 +1,68 @@
+-- Static input is a fact vector. Dynamic input is an update list.
+-- Recursive answers pair rewritten syntax with a strict mux-saving bit.
+-- The unary indices are the only subtrees carrying a vector suffix.
+use Mixer.Stage as S
+use Mixer.StageAnalysis as A
+use Mixer.TransferSelf as Build
+from Mixer.Phases use Facts
+from Mixer.Stage use Tree, arg, branch, form, here, later, loopL, loopR, quote, rebuild, select, symbol
+from Mixer.SearchEqual use cell, empty, fst, snd, test
+from Mixer.TransferData use vector
+from std.Bool use true
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+abbrev key : S.Key → Tree
+key k = quote (branch k arg arg)
+
+abbrev lookup : Tree
+lookup = empty (fst loopL) arg (fst loopL)
+
+-- A literal flag is a branch key. If the new guard is such a key,
+-- use it to pick an arm and record a saving, regardless of the arms.
+-- Otherwise preserve the node and combine both children's savings.
+abbrev combine : Tree
+combine =
+    let t = fst loopL in
+    let arms = fst loopR in
+    let live = cell (later select t (cell (quote arg) arms)) (quote here) in
+    let keep = later rebuild arg (cell t arms) in
+    let saved = empty (snd loopL) (snd loopR) (quote here) in
+    -- Test the two tags first. Eager evaluation would otherwise
+    -- rebuild and allocate the same retained node in both branches.
+    let remove = test (key (symbol 2)) arg
+        (test (key (form 8)) t (quote here) (quote arg)) (quote arg) in
+    empty remove (cell keep saved) live
+
+abbrev body : Tree → Tree → Tree
+body base slot = test (key (form 1)) arg base
+    (test (key (symbol 1)) arg (snd loopL)
+      (test (key (symbol 0)) arg (cell slot (quote arg))
+        (test (key (form 9)) arg combine (cell arg (quote arg)))))
+
+abbrev pub language : Tree
+language = body here (branch (form 0) arg lookup)
+
+abbrev slots : Facts → Tree
+slots [] = arg
+slots (_ ∷ _) = lookup
+
+abbrev pub program : Facts → Tree
+program f = body (quote (vector f)) (slots f)
+
+abbrev pub generate : Facts → Tree
+generate f = S.run (S.generate language) (vector f)
+
+pub mixed : (f : Facts) → S.mix language (vector f) ≡ program f
+mixed [] = refl
+mixed (_ ∷ _) = refl
+
+pub identical : (f : Facts) → generate f ≡ program f
+identical f = S.builds language (vector f) ∙ mixed f
+
+pub self : (f : Facts) → Build.assemble language (vector f) ≡ program f
+self f = Build.generated language (vector f) ∙ identical f
+
+pub straight : (f : Facts) → A.straight (program f) ≡ true
+straight [] = refl
+straight (_ ∷ _) = refl

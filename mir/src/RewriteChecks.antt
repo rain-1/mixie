@@ -1,0 +1,58 @@
+use Mixer.Rewrite as W
+use Mixer.TransferExamples as E
+use Mixer.TransferOptimize as O
+from Mixer.Phases use start
+from Mixer.Summary use Expr, Plan, bin, flag, item, lit, mux, neg, plus, pos, read, slot, times
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌
+from std.Option use some, none
+from std.Path use refl, ◌≡◌
+
+abbrev key : Expr
+key = read (slot 0)
+
+-- The slot becomes a literal, but there is no conditional to remove.
+abbrev pub copy : Plan
+copy = record { seed = [ flag true ]; updates = [ key ] }
+
+pub no-gain : W.apply copy (start copy) ≡ ([ lit (flag true) ], false)
+no-gain = refl
+
+pub rejected : O.analyze copy 0 ≡ none
+rejected = refl
+
+-- An unknown guard survives with one rewritten arm. The right operand
+-- has a computed guard which itself simplifies to false.
+abbrev pub nested : Plan
+nested = record { seed = [ flag true, pos 0 ]; updates = [ key,
+    bin plus (mux (read item) (mux key (lit (pos 7)) (lit (pos 8))) (read (slot 1)))
+        (mux (mux key (lit (flag false)) (lit (flag true))) (lit (pos 9)) (read item)) ] }
+
+abbrev pub simplified : List Expr
+simplified = [ lit (flag true),
+    bin plus (mux (read item) (lit (pos 7)) (read (slot 1))) (read item) ]
+
+pub arithmetic : W.apply nested (start nested) ≡ (simplified, true)
+arithmetic = refl
+
+pub accepted : O.analyze nested 0 ≡ some 0
+accepted = refl
+
+-- An out-of-range slot is unknown. Equal arms alone do not justify
+-- folding a conditional under this policy.
+abbrev pub missing : Plan
+missing = record { seed = []; updates = [
+    bin times (mux (read (slot 9)) (lit (neg 2)) (lit (neg 2))) (read item) ] }
+
+pub absent : W.apply missing [] ≡ (missing.updates, false)
+absent = refl
+
+pub shorter : W.apply missing [ some false ] ≡ (missing.updates, false)
+shorter = refl
+
+abbrev pub steady : List Expr
+steady = [ bin plus (bin plus (read (slot 0)) (read (slot 3))) (read (slot 4)),
+    lit (flag false), lit (flag false), read (slot 0), read (slot 3) ]
+
+pub strides : W.apply E.strides E.fixed ≡ (steady, true)
+strides = refl

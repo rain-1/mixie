@@ -1,0 +1,107 @@
+-- Analyzing a body constructs its proof. Unsupported bodies fall back
+-- as a whole. Nothing relies on a syntactic fuel estimate for execution.
+from Mixer.AIState use State, top, below, weaken, join
+from Mixer.AITrace use Law
+from Mixer.AIPlan use Plan, Run, live, empty, write, memory, invoke, branch, finish, leave, dynamic
+from Mixer.AILoop use invariant, wrap
+from Prim.Native.Nat use ℕ, suc, zero
+from RattleDenotation.Denotation use run_body
+from RattleDenotation.Context use Context
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use Body, Statement, Ty, seq, skip, assign, block, loop, exit, return,
+    operand, binary, load, call, function, store, rem
+from std.Bool use Bool, true, false, ◌&&◌, and-eq-true_iff
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use fun_ext, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub edges : State → State → State → Bool
+edges e h back = below e h && below back h
+
+pub checked : {e h back z : State} {p q r t : Body} →
+    Law h back p q → edges e h back ≡ true → Law top z r t → Law e z (wrap p r) (wrap q t)
+checked {e} {h} {back} first eq tail =
+    let ok = (and-eq-true_iff _ _).0 eq in
+    invariant (weaken e h ok.0) first (weaken back h ok.1) tail
+
+mod _ {p r : Body} (body : Run p) (tail : Plan top r) (e : State) where
+  abbrev fallback : Plan e (wrap p r)
+  fallback = record { out = tail.out; code = wrap p tail.code;
+    law = invariant {h = top} {back = (body top).out} (λ _ _. tt)
+       (λ c ts l v. let a = (body top).law c ts l v in record { tree = a.tree; src = a.src; dst = a.src })
+       (λ _ _. tt) tail.law }
+
+  abbrev attempt : (h : State) → Plan e (wrap p r) → (b : Bool) →
+      edges e h (body h).out ≡ b → Plan e (wrap p r)
+  attempt h retry false _ = retry
+  attempt h retry true ok = record { out = tail.out; code = wrap (body h).code tail.code;
+      law = checked (body h).law ok tail.law }
+
+  abbrev pub search : ℕ → State → Plan e (wrap p r)
+  search zero _ = fallback
+  search (suc n) h = attempt h (search n (join h (body h).out)) _ refl
+
+abbrev sequence : {p q : Body} → Option (Run p) → (Run p → Run q) → Option (Run q)
+sequence none _ = none
+sequence (some k) f = some (f k)
+
+-- A solver returns code together with its proof. The recursive traversal
+-- is independent of the way a loop solver establishes its invariant.
+abbrev pub Solver : Type 0
+Solver = (p r : Body) → Run p → Plan top r → (entry : State) → ℕ → Plan entry (wrap p r)
+
+abbrev pub reference : Solver
+reference p r body tail entry fuel = search body tail entry fuel entry
+
+mod _ (solve : Solver) (fuel : ℕ) where
+  abbrev pub walk : (p : Body) → Option (Run p)
+  walk skip = some empty
+  walk (seq (return a) skip) = some (finish a)
+  walk (seq (exit (suc zero)) skip) = some leave
+  walk (seq (assign d (operand a)) p) =
+      sequence (walk p) λ k. live λ xs. write xs d (operand a) refl k
+  walk (seq (assign d (binary o ty a b)) p) =
+      sequence (walk p) λ k. live λ xs. write xs d (binary o ty a b) refl k
+  walk (seq (assign d (load a)) p) =
+      sequence (walk p) λ k. live λ xs. write xs d (load a) refl k
+  walk (seq (store a v) p) = sequence (walk p) λ k. live λ xs. memory xs a v k
+  walk (seq (call d (function i gs) args) p) =
+      sequence (walk p) λ k. live λ xs. invoke xs d (function i gs) args refl k
+  -- Preserve the internal division-by-zero guard of the Words modulo
+  -- macro. The encoding has no separate raw remainder instruction.
+  walk (seq (Statement.cond a x (seq (assign d (binary (rem mode) ty b c)) skip)) p) =
+      bind (walk x) λ u. sequence (walk p) λ k. live λ xs.
+        dynamic xs a (u _) (write xs d (binary (rem mode) ty b c) refl empty) (k _)
+  walk (seq (Statement.cond a x y) p) =
+      bind (walk x) λ u. bind (walk y) λ v. sequence (walk p) λ k. live λ xs. branch xs a u v k
+  -- Keep the structured loop test even for a known guard. Only the
+  -- body can be rewritten without changing the loop's silent steps.
+  walk (seq (block (seq (loop (seq (assign d (binary o ty a b))
+      (seq (Statement.cond v x (seq (exit (suc zero)) skip)) skip))) skip)) p) =
+      bind (walk x) λ u. sequence (walk p) λ k. live λ xs.
+        solve _ _ (live λ ys. write ys d (binary o ty a b) refl
+           (live λ zs. dynamic zs v (u _) (leave _) (empty _))) (k top) (some xs) fuel
+  walk (seq (block (seq (loop b) skip)) p) =
+      bind (walk b) λ u. sequence (walk p) λ k. live λ xs. solve _ _ u (k top) (some xs) fuel
+  walk _ = none
+
+  abbrev pub build : Body → Body
+  build p = elim (walk p) [ none ↦ p | some f ↦ (f top).code ]
+
+  pub law : (p : Body) (c : Context) (ts : List Ty) → run_body c ts p ≡ run_body c ts (build p)
+  law p c ts = cases (walk p)
+    where
+      cases : (a : Option (Run p)) → run_body c ts p ≡
+          run_body c ts (elim a [ none ↦ p | some f ↦ (f top).code ])
+      cases none = refl
+      cases (some f) = fun_ext λ l. let h = (f top).law c ts l tt in sym h.src ∙ h.dst
+
+abbrev pub analyze : ℕ → (p : Body) → Option (Run p)
+analyze = walk reference
+
+abbrev pub optimize : ℕ → Body → Body
+optimize = build reference
+
+pub exact : (fuel : ℕ) (p : Body) (c : Context) (ts : List Ty) →
+    run_body c ts p ≡ run_body c ts (optimize fuel p)
+exact = law reference

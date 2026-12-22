@@ -1,0 +1,113 @@
+-- Admission for externally supplied Words images. This checks syntax
+-- and operand discipline. It does not assert termination of the client.
+from Mixer.ReflectCodec use Stream, both, domain, encode, parse, roundtrip
+from Mixer.StageProgram use Module, accepts
+from Mixer.Words use Code, op, branch, while, end, leave
+from Prim.Native.Nat use ℕ, ◌+◌
+from RattleLanguage.Syntax use Operand, copy, constant
+from native.Bool use eqb, leb, ltb, eqb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, cond, true, false, false≢true, ◌&&◌, ◌||◌
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none, none-ne-some, some-injective
+from std.Path use refl, ◌≡◌
+
+abbrev Live : Type 0
+Live = ℕ → Bool
+
+abbrev parameter : Live
+parameter i = eqb i 1 || eqb i 2
+
+abbrev readable : Live → Operand → Bool
+readable live (copy i) = live i
+readable _ (constant _ n) = ltb n 18446744073709551616
+
+-- The two scratch locals 3 and 4 are never allocated to user values.
+abbrev updated : Live → ℕ → ℕ → Live
+updated live n d i = live i || (eqb i d && (ltb n 9 || eqb n 10))
+
+abbrev after : Code → Live → Live
+after end l = l
+after leave l = l
+after (op n d _ _ _ k) l = after k (updated l n d)
+after (branch _ _ _ x y k) l = after k (λ i. after x l i && after y l i)
+after (while _ _ _ _ k) l = after k l
+
+abbrev last : Code → Bool
+last (op n _ _ _ _ end) = eqb n 11
+last (op _ _ _ _ _ k) = last k
+last (branch _ _ _ _ _ k) = last k
+last (while _ _ _ _ k) = last k
+last _ = false
+
+abbrev terminates-block : Code → Bool
+terminates-block end = true
+terminates-block _ = false
+
+abbrev selector : ℕ → ℕ → ℕ → Bool
+selector size n f = cond (eqb n 10) (ltb f size)
+    (cond (eqb n 8 || eqb n 9) (leb f 1) (eqb f 0))
+
+abbrev test : ℕ → Bool
+test n = leb 12 n && ltb n 16
+
+mod _ (size locals : ℕ) where
+  abbrev check : Code → Live → Bool → Bool
+  check end _ _ = true
+  check leave _ inside = inside
+  -- Folded branches keep their original flag write. A standalone
+  -- test has the same dummy destination and selector as a branch.
+  check (op n d a b f k) l inside =
+      (ltb n 12 || (test n && eqb d 1)) && (parameter d || (leb 5 d && ltb d (5 + locals))) &&
+      readable l a && readable l b && selector size n f &&
+      cond (eqb n 11) (terminates-block k) (check k (updated l n d) inside)
+  check (branch n a b x y k) l inside =
+      test n && readable l a && readable l b && check x l inside && check y l inside &&
+      check k (λ i. after x l i && after y l i) inside
+  check (while n a b x k) l inside =
+      test n && readable l a && readable l b && check x l true && check k l inside
+
+abbrev functions : ℕ → Module → Bool
+functions _ [] = true
+functions size ((n, c) ∷ ps) =
+    leb n 59 && last c && check size n c parameter false && functions size ps
+
+abbrev pub valid : Module → Bool
+valid ps = domain ps && (accepts ps && (ltb 0 (length ps) && functions (length ps) ps))
+
+abbrev same : Stream → Stream → Bool
+same [] [] = true
+same (x ∷ xs) (y ∷ ys) = eqb x y && same xs ys
+same _ _ = false
+
+self : (xs : Stream) → same xs xs ≡ true
+self [] = refl
+self (x ∷ xs) = rw ((eqb-eq-true_iff x x).1 refl, self xs) refl
+
+equal : (xs ys : Stream) → same xs ys ≡ true → xs ≡ ys
+equal [] [] _ = refl
+equal [] (_ ∷ _) h = absurd (false≢true h)
+equal (_ ∷ _) [] h = absurd (false≢true h)
+equal (x ∷ xs) (y ∷ ys) h = λ i. (eqb-eq-true_iff x y).0 (both h).0 i ∷ equal xs ys (both h).1 i
+
+-- Check canonicality too, e.g. no oversized half of a split literal.
+abbrev accept : Stream → Option Module → Option Module
+accept _ none = none
+accept xs (some ps) = cond (valid ps && same xs (encode ps)) (some ps) none
+
+abbrev pub decode : Stream → Option Module
+decode xs = accept xs (parse xs)
+
+pub complete : (ps : Module) → valid ps ≡ true → decode (encode ps) ≡ some ps
+complete ps h = rw (roundtrip ps (both h).0, h, self (encode ps)) refl
+
+pub sound : (xs : Stream) (ps : Module) → decode xs ≡ some ps → (valid ps ≡ true) × (xs ≡ encode ps)
+sound xs ps = inspect (parse xs)
+  where
+    decide : (qs : Module) (b : Bool) → (valid qs && same xs (encode qs)) ≡ b
+        → cond b (some qs) none ≡ some ps → (valid ps ≡ true) × (xs ≡ encode ps)
+    decide qs false _ h = absurd (none-ne-some ps h)
+    decide qs true eq h = rw (← some-injective qs ps h) ((both eq).0, equal xs _ (both eq).1)
+    inspect : (r : Option Module) → accept xs r ≡ some ps → (valid ps ≡ true) × (xs ≡ encode ps)
+    inspect none h = absurd (none-ne-some ps h)
+    inspect (some qs) h = decide qs _ refl h

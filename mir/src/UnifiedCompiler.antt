@@ -1,0 +1,112 @@
+-- Use the self-optimized optimizer to transform the compiler generator.
+-- With a static fact the generated optimizer supplies an instruction
+-- handler for *any* interpreter, including the optimizer itself.
+use Mixer.Stage as S
+use Mixer.Unified as U
+use Mixer.StageWords as W
+use Mixer.SearchCompile as Search
+use Mixer.RewriteCode as Rewrite
+use Mixer.TransferData as Data
+from Mixer.Phases use Facts
+from Mixer.Stage use Tree, arg, atom, branch, here, later, loopL, loopR, quote, walkL, walkR
+from Mixer.Summary use Plan
+from Mixer.Words use Code
+from RattleLanguage.Syntax use Body
+from native.List use length
+from std.Bool use Bool, cond, true, false, false≢true
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub generator : Tree
+generator = S.run U.fast S.boot
+
+pub generator-law : (lang : Tree) → S.run generator lang ≡ S.compiler lang
+generator-law lang = U.optimized S.boot lang ∙ S.derives lang
+
+abbrev pub compiler : Tree
+compiler = S.run generator U.optimizer
+
+abbrev pub handler : Tree → Tree → Tree
+handler f = S.run (S.run compiler f)
+
+pub handler-law : (f p : Tree) → handler f p ≡ U.version f p
+handler-law f p = ap (λ c. S.run (S.run c f) p) (generator-law U.optimizer)
+    ∙ ap (λ e. S.run e p) (S.second U.optimizer f)
+    ∙ S.first U.optimizer f p ∙ U.computes f p
+
+-- For a static leaf, the child *programs* are identities. For other
+-- shapes they are separate recursive results and cannot be substituted.
+abbrev children : Tree → Tree → Tree → Type 0
+children s l r = U.Walks s arg l r
+
+dist : (g : Tree → Tree) (b : Bool) (x y : Tree) → g (cond b x y) ≡ cond b (g x) (g y)
+dist _ true _ _ = refl
+dist _ false _ _ = refl
+
+walk : (b : Bool) (x y : Tree) → (b ≡ false → y ≡ x) → cond b y x ≡ y
+walk true _ _ _ = refl
+walk false _ _ h = sym (h refl)
+
+preserve : (p s l r : Tree) → children s l r → S.spec (U.version s p) s l r ≡ S.spec p s l r
+preserve (branch k a b) s l r h =
+    dist (λ t. S.spec t s l r) (S.hits k s) (U.version s a) (U.version s b)
+      ∙ λ i. cond (S.hits k s) (preserve a s l r h i) (preserve b s l r h i)
+preserve (later k a b) s l r h = λ i. later k (preserve a s l r h i) (preserve b s l r h i)
+preserve walkL s l r h =
+    dist (λ t. S.spec t s l r) (U.children s) walkL arg ∙ walk (U.children s) arg l (λ z. (h z).0)
+preserve walkR s l r h =
+    dist (λ t. S.spec t s l r) (U.children s) walkR arg ∙ walk (U.children s) arg r (λ z. (h z).1)
+preserve arg _ _ _ _ = refl
+preserve here _ _ _ _ = refl
+preserve loopL _ _ _ _ = refl
+preserve loopR _ _ _ _ = refl
+preserve (atom _) _ _ _ _ = refl
+preserve (quote _) _ _ _ _ = refl
+
+mod _ (p : Tree) where
+  abbrev emit : S.Step
+  emit s l r = S.spec (handler s p) s l r
+
+  abbrev pub compile : Tree → Tree
+  compile = S.fold emit arg
+
+  step : (s l r : Tree) → children s l r → emit s l r ≡ S.spec p s l r
+  step s l r h = ap (λ e. S.spec e s l r) (handler-law s p) ∙ preserve p s l r h
+
+  pub exact : (s : Tree) → compile s ≡ S.mix p s
+  exact (branch k a b) =
+      let s = branch k a b in
+      step s (compile a) (compile b) (λ h. absurd (false≢true (sym h)))
+      ∙ λ i. S.spec p s (exact a i) (exact b i)
+  exact (later k a b) =
+      let s = later k a b in
+      step s (compile a) (compile b) (λ h. absurd (false≢true (sym h)))
+      ∙ λ i. S.spec p s (exact a i) (exact b i)
+  exact arg = step arg arg arg (λ _. (refl, refl))
+  exact here = step here arg arg (λ _. (refl, refl))
+  exact walkL = step walkL arg arg (λ _. (refl, refl))
+  exact walkR = step walkR arg arg (λ _. (refl, refl))
+  exact loopL = step loopL arg arg (λ _. (refl, refl))
+  exact loopR = step loopR arg arg (λ _. (refl, refl))
+  exact (atom n) = step (atom n) arg arg (λ _. (refl, refl))
+  exact (quote t) = step (quote t) arg arg (λ _. (refl, refl))
+
+  pub runs : (s x : Tree) → S.run (compile s) x ≡ S.interpret p s x
+  runs s x = ap (λ q. S.run q x) (exact s) ∙ S.first p s x
+
+pub self : (p : Tree) → S.run (compile U.optimizer arg) p ≡ S.run U.fast p
+self p = runs U.optimizer arg p ∙ sym (U.self p)
+
+pub rewriter : (f : Facts) → compile Rewrite.language (Data.vector f) ≡ Rewrite.program f
+rewriter f = exact Rewrite.language (Data.vector f) ∙ Rewrite.mixed f
+
+pub search : (p : Plan) (f : Facts)
+    → compile (Search.language (length p.updates) f) (Search.source p) ≡ Search.generate p f
+search p f =
+    let lang = Search.language (length p.updates) f in
+    exact lang (Search.source p) ∙ sym (S.builds lang (Search.source p))
+
+abbrev pub produce : Code → Body
+produce c = W.decode (compile W.interpreter (W.encode c))
+
+pub words : (c : Code) → produce c ≡ W.produce c
+words c = ap W.decode (exact W.interpreter (W.encode c) ∙ sym (S.builds W.interpreter (W.encode c)))

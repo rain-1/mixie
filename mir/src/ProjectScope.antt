@@ -1,0 +1,92 @@
+-- Quote four runs on fresh, private scope memory. Static bit selects the
+-- inner binder, dynamic bit selects the required base type.
+from Mixer.Effects use T
+from Mixer.Engine use link, request, run
+from Mixer.Execute use Executes, Run
+from Mixer.Pass use Val, bit
+from Mixer.Projections use before, compile, correct
+from Mixer.Replay use Replay, replay
+from Mixer.Run use fn, invoke
+from Mixer.Scope use arena, arguments, functions, slots
+from Mixer.Tables use code, pack, unpack
+from RattleDenotation.Program use enter
+from RattleLanguage.Syntax use Function, Ty
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, bool
+from RattleMemory.Memory use Memory
+from RattleTrees.Tree use pure
+from std.Bool use Bool, cond, false, true
+from std.List use [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev initial : Bool → Memory
+initial inner = arena [ 97, 97, 1 ] [ 1, 2, cond inner 0 1 ] [ 0, 1 ] [ 91, 92 ]
+
+abbrev tree : Bool → T Value
+tree expected =
+    enter (link functions)
+      (request 0 (arguments [ 97, 97, 1 ] [ 0, 1 ] (cond expected 1 0)) (scalar Ty.bool))
+
+abbrev pub Case : Bool → Bool → Type 1
+Case inner expected =
+    (b : Bool) × (w : Memory) × Executes (link functions) Value (initial inner) (tree expected)
+      (bool b) w
+    × (slots w ≡ some [ 91, 92 ])
+
+abbrev extract :
+    (inner expected : Bool) → Run (link functions) (initial inner) (tree expected) → Type 1
+extract inner expected (some (bool b, w, _)) = Case inner expected
+extract _ _ _ = Unit
+
+abbrev project : (inner expected : Bool) (h : Run (link functions) (initial inner) (tree expected))
+    → (elim h as (λ _. Type 0) [ some (bool b, w, _) ↦ slots w ≡ some [ 91, 92 ] | _ ↦ Unit ])
+    → extract inner expected h
+project i x (some (bool b, w, h)) restored = (b, w, h, restored)
+project i x _ _ = tt
+
+abbrev attempt : (inner expected : Bool) → Run (link functions) (initial inner) (tree expected)
+attempt inner expected =
+    run functions 64 0 (arguments [ 97, 97, 1 ] [ 0, 1 ] (cond expected 1 0)) (scalar Ty.bool)
+      (initial inner)
+
+abbrev pub witness : (inner expected : Bool) → Case inner expected
+witness true true = project true true (attempt true true) refl
+witness true false = project true false (attempt true false) refl
+witness false true = project false true (attempt false true) refl
+witness false false = project false false (attempt false false) refl
+
+abbrev pub verdict : Bool → Bool → Bool
+verdict i x = (witness i x).0
+
+abbrev pub table : Val (code bit bit bit)
+table = pack bit bit bit verdict
+
+abbrev pub residual : Bool → Function
+residual i = fn bit (compile bit bit bit table i λ v. v)
+
+pub sound : (i x : Bool) → invoke bit (residual i).body x ≡ pure (bool (verdict i x))
+sound i x =
+    correct bit bit bit table i x (λ v. v)
+    ∙ before bit bit bit table i x (λ v. v)
+    ∙ ap (λ b. pure (bool b)) (unpack bit bit bit verdict i x)
+
+pub first-binder : Function
+first-binder = residual false
+
+pub second-binder : Function
+second-binder = residual true
+
+pub rule : (i x : Bool) → verdict i x ≡ cond i x (cond x false true)
+rule true true = refl
+rule true false = refl
+rule false true = refl
+rule false false = refl
+
+-- The source run and residual share their Boolean result. The source
+-- returns both scratch words to the initial contents.
+pub end-to-end : (i x : Bool)
+    → (b : Bool) × (w : Memory) × Replay (link functions) Value (initial i) (tree x) (bool b) w
+      × (slots w ≡ some [ 91, 92 ])
+      × (invoke bit (residual i).body x ≡ pure (bool b))
+end-to-end i x = let h = witness i x in (h.0, h.1, replay (link functions) h.2, h.3, sound i x)

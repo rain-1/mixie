@@ -1,0 +1,130 @@
+from Mixer.Closure use
+    Result, Term, ann, app, bind, cell, delta, family, indexed, lam, mismatch, nullary, ok, pi,
+    recursor, unary, univ, var
+from Mixer.Conversion use number
+from Mixer.Decode use Rep, decode
+from Mixer.Lower use Nodes, join
+from Mixer.Packed use Image, guard
+from Prim.Native.Nat use suc, ℕ
+from native.Bool use ltb
+from native.List use get_elem?
+from std.List use [], ◌∷◌
+from std.Option use none, some
+from std.Path use subst, ◌≡◌
+
+abbrev singleton : ℕ → ℕ → ℕ → ℕ → Nodes
+singleton i k a b = record { tags = [ k ]; left = [ a ]; right = [ b ]; next = suc i }
+
+abbrev pair : ℕ → ℕ → Nodes → Nodes → Nodes
+pair i k a b = join (singleton i k (suc i) a.next) (join a b)
+
+abbrev pub emit : ℕ → Term → Nodes
+emit i (indexed k u) = singleton i 86 u k
+emit i (cell k l x xs) =
+    let a = emit (suc (suc (suc i))) l in
+    let b = emit a.next x in
+    let c = emit b.next xs in
+    join (singleton i 47 (suc i) k) (
+      join (singleton (suc i) 48 (suc (suc (suc i))) a.next)
+        (join (singleton (suc (suc i)) 49 b.next 0) (join a (join b c))))
+emit i (family k) = singleton i 83 0 k
+emit i (delta k b) = join (singleton i 81 (suc i) k) (emit (suc i) b)
+emit i (nullary k) = singleton i 45 0 k
+emit i (unary k t) = join (singleton i 45 (suc i) k) (emit (suc i) t)
+emit i (recursor k u) = singleton i 85 u k
+emit i (var j) = singleton i 1 0 j
+emit i (univ l) = singleton i 80 0 l
+emit i (lam t) = join (singleton i 97 (suc i) 0) (emit (suc i) t)
+emit i (app f x) = let a = emit (suc i) f in pair i 24 a (emit a.next x)
+emit i (ann a t) = let d = emit (suc i) a in pair i 26 d (emit d.next t)
+emit i (pi a b) = let d = emit (suc i) a in pair i 96 d (emit d.next b)
+
+abbrev pub Row : Nodes → ℕ → ℕ → ℕ → ℕ → Type 0
+Row c i k l r =
+    (get_elem? c.tags i ≡ some k) × (get_elem? c.left i ≡ some l) × (get_elem? c.right i ≡ some r)
+
+pub data Placed (c : Nodes) : ℕ → Term → Type 0 where
+  indexed-rule : {i k u : ℕ} → Row c i 86 u k → Placed c i (indexed k u)
+  triple : {i j k a b d : ℕ} {l x xs : Term}
+      → Row c i 47 j k
+      → Row c j 48 a b
+      → Row c (suc j) 49 d 0
+      → Placed c a l
+      → Placed c b x
+      → Placed c d xs
+      → Placed c i (cell k l x xs)
+  data-sort : {i k : ℕ} → Row c i 83 0 k → Placed c i (family k)
+  definition : {i j k : ℕ} {t : Term} → Row c i 81 j k → Placed c j t → Placed c i (delta k t)
+  constant : {i k : ℕ} → Row c i 45 0 k → Placed c i (nullary k)
+  recursive : {i j k : ℕ} {t : Term} → Row c i 45 j k → Placed c j t → Placed c i (unary k t)
+  elimination : {i k u : ℕ} → Row c i 85 u k → Placed c i (recursor k u)
+  bound : {i j : ℕ} → Row c i 1 0 j → Placed c i (var j)
+  universe : {i j : ℕ} → Row c i 80 0 j → Placed c i (univ j)
+  abstraction : {i l : ℕ} {t : Term} → Row c i 97 l 0 → Placed c l t → Placed c i (lam t)
+  application :
+      {i l r : ℕ} {f x : Term} → Row c i 24 l r → Placed c l f → Placed c r x → Placed c i (app f x)
+  annotation :
+      {i l r : ℕ} {a t : Term} → Row c i 26 l r → Placed c l a → Placed c r t → Placed c i (ann a t)
+  product :
+      {i l r : ℕ} {a b : Term} → Row c i 96 l r → Placed c l a → Placed c r b → Placed c i (pi a b)
+
+abbrev fetch : (v : std.Option.Option ℕ) → Result ((n : ℕ) × (v ≡ some n))
+fetch (some n) = ok (n, std.Path.refl)
+fetch none = mismatch
+
+mod _ (c : Nodes) where
+  abbrev read : (i k : ℕ) → Result ((l : ℕ) × (r : ℕ) × Row c i k l r)
+  read i k = bind (fetch (get_elem? c.tags i)) λ tag. bind (number tag.0 k) λ p.
+      bind (fetch (get_elem? c.left i)) λ l.
+        bind (fetch (get_elem? c.right i))
+          λ r. ok (l.0, r.0, (subst (λ n. get_elem? c.tags i ≡ some n) p tag.1, l.1, r.1))
+
+  abbrev leaf : (i k r : ℕ) → Result (Row c i k 0 r)
+  leaf i k r = bind (read i k) λ h. bind (number h.0 0) λ p.
+      bind (number h.1 r) λ q. ok (subst (λ (x : ℕ × ℕ). Row c i k x.0 x.1) (λ j. (p j, q j)) h.2)
+
+  abbrev pub verify : (i : ℕ) (t : Term) → Result (Placed c i t)
+  verify i (indexed k u) = bind (read i 86) λ h. bind (number h.0 u) λ p.
+      bind (number h.1 k)
+        λ q. ok (indexed-rule (subst (λ (x : ℕ × ℕ). Row c i 86 x.0 x.1) (λ j. (p j, q j)) h.2))
+  verify i (cell k l x xs) = bind (read i 47) λ h. bind (number h.1 k) λ p. bind (read h.0 48) λ f.
+      bind (read (suc h.0) 49) λ g. bind (number g.1 0) λ q. bind (verify f.0 l) λ a.
+        bind (verify f.1 x) λ b. bind (verify g.0 xs) λ d.
+          ok
+            (triple (subst (Row c i 47 h.0) p h.2) f.2 (subst (Row c (suc h.0) 49 g.0) q g.2) a b d)
+  verify i (family k) = bind (leaf i 83 k) λ p. ok (data-sort p)
+  verify i (nullary k) = bind (leaf i 45 k) λ p. ok (constant p)
+  verify i (recursor k u) = bind (read i 85) λ h. bind (number h.0 u) λ p.
+      bind (number h.1 k)
+        λ q. ok (elimination (subst (λ (x : ℕ × ℕ). Row c i 85 x.0 x.1) (λ j. (p j, q j)) h.2))
+  verify i (delta k t) = bind (read i 81) λ h.
+      bind (number h.1 k)
+        λ q. bind (verify h.0 t) λ x. ok (definition (subst (Row c i 81 h.0) q h.2) x)
+  verify i (unary k t) = bind (read i 45) λ h.
+      bind (number h.1 k)
+        λ q. bind (verify h.0 t) λ x. ok (recursive (subst (Row c i 45 h.0) q h.2) x)
+  verify i (var j) = bind (leaf i 1 j) λ p. ok (bound p)
+  verify i (univ l) = bind (leaf i 80 l) λ p. ok (universe p)
+  verify i (lam t) = bind (read i 97) λ h.
+      bind (number h.1 0)
+        λ q. bind (verify h.0 t) λ x. ok (abstraction (subst (Row c i 97 h.0) q h.2) x)
+  verify i (app f x) =
+      bind (read i 24)
+        λ h. bind (verify h.0 f) λ a. bind (verify h.1 x) λ b. ok (application h.2 a b)
+  verify i (ann u t) =
+      bind (read i 26)
+        λ h. bind (verify h.0 u) λ a. bind (verify h.1 t) λ b. ok (annotation h.2 a b)
+  verify i (pi u t) =
+      bind (read i 96) λ h. bind (verify h.0 u) λ a. bind (verify h.1 t) λ b. ok (product h.2 a b)
+
+pub record Translation (m : Image) (w : ℕ) : Type 0 where
+  pub term : Term
+  pub columns : Nodes
+  pub source : Rep m w term
+  pub target : Placed columns 0 term
+
+abbrev pub translate : ℕ → (m : Image) (w : ℕ) → Result (Translation m w)
+translate n m w = bind (decode n m w) λ p.
+    let c = emit 0 p.0 in
+    bind (guard (ltb c.next 8193)) λ _.
+      bind (verify c 0 p.0) λ h. ok (record { term = p.0; columns = c; source = p.1; target = h })

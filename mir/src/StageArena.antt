@@ -1,0 +1,188 @@
+-- Read immutable DAGs from the actual u64 cells of the Words evaluator.
+-- The snapshot may omit garbage. An absent reachable address fails.
+use Mixer.Stage as S
+use Mixer.StageProgram as P
+use Mixer.StageWords as W
+from Mixer.Words use Same, fetch, finish, invoke, make, math, modulo, move, test, write
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌/◌
+from RattleLanguage.Syntax use Function, add, bit_and, bit_xor, eq, le, lt, mul, ne, shr, sub, wrapping
+from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.Nat use le_refl, lt_trans
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, none, some, some-injective
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub data Cells : Type 0 where
+  empty : Cells
+  cell : ℕ → ℕ → Cells → Cells → Cells
+
+abbrev lookup : Cells → ℕ → Option ℕ
+lookup empty _ = none
+lookup (cell i w l r) h =
+    cond (ltb h i) (lookup l h) (cond (eqb i h) (some w) (lookup r h))
+
+pub record Heap : Type 0 where
+  pub cells : Cells
+  pub payloads : List S.Fields
+
+abbrev pub makers : List S.Maker
+makers = [
+    S.action move, S.action (math (add wrapping)), S.action (math (sub wrapping)),
+    S.action (math (mul wrapping)), S.action modulo, S.action (math bit_and),
+    S.action (math bit_xor), S.action (math (shr wrapping)), S.action fetch,
+    S.action write, S.action invoke, S.action finish, S.action (test lt),
+    S.action (test le), S.action (test eq), S.action (test ne), S.escape, S.fork,
+    S.arms, S.cycle ]
+
+abbrev binary : (S.Tree → S.Tree → S.Tree) → Option S.Tree → Option S.Tree → Option S.Tree
+binary f (some l) (some r) = some (f l r)
+binary _ _ _ = none
+
+-- Only canonical descriptors are accepted. Handle zero marks an absent
+-- child. The smaller-address check rules out cycles and forward edges.
+abbrev pub node : Heap → (ℕ → Option S.Tree) → ℕ → ℕ → ℕ → Option S.Tree
+node m go d l r =
+    let k = d / 256 in
+    let tag = d % 256 in
+    let op = λ (f : S.Tree → S.Tree → S.Tree). binary f (go l) (go r) in
+    cond (ltb d 6 && eqb l 0 && eqb r 0)
+      (get_elem? [ S.arg, S.here, S.walkL, S.walkR, S.loopL, S.loopR ] d)
+    (cond (eqb tag 6 && eqb l 0 && eqb r 0)
+      (elim (get_elem? m.payloads k) [ some x ↦ some (S.atom x) | none ↦ none ])
+    (cond (eqb d 7 && eqb r 0) (elim (go l) [ some x ↦ some (S.quote x) | none ↦ none ])
+    (cond (eqb tag 8) (op (S.branch (S.form k)))
+    (cond (eqb tag 24) (op (S.branch (S.symbol k)))
+    (cond (eqb d 9) (op (S.later S.pair))
+    (cond (eqb d 25) (op (S.later S.wrap))
+    (cond (eqb d 41) (op (S.later S.rebuild))
+    (cond (eqb d 57) (op (S.later S.select))
+    (cond (eqb tag 73) (op (S.later (S.label k)))
+    (cond (eqb tag 89)
+      (elim (get_elem? makers k) [ some f ↦ op (S.later (S.build f)) | none ↦ none ])
+      none))))))))))
+
+abbrev unpack : Heap → (ℕ → Option S.Tree) → ℕ → Option ℕ → Option S.Tree
+unpack _ _ _ none = none
+unpack m go h (some w) =
+    let l = (w / 4294967296) % 65536 in
+    let r = w / 281474976710656 in
+    cond (ltb 7 h && ltb h 65536)
+      (node m go (w % 4294967296) l r) none
+
+abbrev below : ℕ → (ℕ → Option S.Tree) → ℕ → Option S.Tree
+below h go j = cond (ltb j h) (go j) none
+
+abbrev pub read : ℕ → Heap → ℕ → Option S.Tree
+read zero _ _ = none
+read (suc n) m h = unpack m (below h (read n m)) h (lookup m.cells h)
+
+-- An accepted compiler handle can be used on any supported module.
+pub compiler : (n : ℕ) (m : Heap) (h : ℕ) (c : S.Tree)
+    → read n m h ≡ some c → read n m h ≡ some W.generated
+    → (p : P.Module) → P.accepts p ≡ true → Same (P.original p) (P.load c p)
+compiler n m h c hc hg = P.saved c (some-injective c W.generated (sym hc ∙ hg))
+
+-- Read all the returned builder trees before decoding them to MIR.
+-- A bad handle, a missing function or an extra function fails the check.
+abbrev pub results : ℕ → Heap → List ℕ → List (Option S.Tree)
+results n m = map (read n m)
+
+abbrev pub expected : S.Tree → P.Module → List (Option S.Tree)
+expected c = map (λ a. some (S.run c (W.encode a.1)))
+
+abbrev pub rebuild : P.Module → List (Option S.Tree) → Option (List Function)
+rebuild [] [] = some []
+rebuild ((n, _) ∷ ps) (some t ∷ ts) =
+    elim (rebuild ps ts) [ some fs ↦ some (make n (W.decode t) ∷ fs) | none ↦ none ]
+rebuild _ _ = none
+
+decoded : (c : S.Tree) (p : P.Module) → rebuild p (expected c p) ≡ some (P.load c p)
+decoded c [] = refl
+decoded c ((n, x) ∷ xs) = rw (decoded c xs) refl
+
+pub checked : (n : ℕ) (m : Heap) (h : ℕ) (hs : List ℕ) (c : S.Tree)
+    (p : P.Module) (fs : List Function)
+    → read n m h ≡ some c → read n m h ≡ some W.generated
+    → P.accepts p ≡ true → results n m hs ≡ expected c p
+    → rebuild p (results n m hs) ≡ some fs
+    → Same (P.original p) fs
+checked n m h hs c p fs hc hg ok he hr =
+    let genuine = some-injective c W.generated (sym hc ∙ hg) in
+    let same = sym (decoded c p) ∙ ap (rebuild p) (sym he) ∙ hr in
+    P.checked p fs ok ((λ i. P.load (sym genuine i) p) ∙ some-injective (P.load c p) fs same)
+
+-- The observed generator can be used with any tree interpreter, including
+-- ones which never appeared in the concrete bootstrap. No bounds on i,p,x.
+abbrev pub Projections : S.Tree → Type 0
+Projections g = (i p x : S.Tree)
+    → (S.run g i ≡ S.compiler i)
+    × (S.run (S.run g i) p ≡ S.mix i p)
+    × (S.run (S.run (S.run g i) p) x ≡ S.interpret i p x)
+
+pub projections : (n : ℕ) (m : Heap) (h : ℕ) (g : S.Tree)
+    → read n m h ≡ some g → read n m h ≡ some S.boot → Projections g
+projections n m h g hg hb i p x =
+    let proof = some-injective g S.boot (sym hg ∙ hb) in
+    let third = ap (λ t. S.run t i) proof ∙ S.derives i in
+    let second = ap (λ t. S.run t p) third ∙ S.second i p in
+    (third, second, ap (λ t. S.run t x) second ∙ S.first i p x)
+
+-- An append is a new top address above the live prefix. No assumptions
+-- about the payload word or validity of the old nodes are needed.
+abbrev pub push : Heap → ℕ → ℕ → Heap
+push m top w = record m { cells = cell top w m.cells empty }
+
+guarded : (b : Bool) (x y : Option S.Tree)
+    → (b ≡ true → x ≡ y) → cond b x none ≡ cond b y none
+guarded false _ _ _ = refl
+guarded true _ _ p = p refl
+
+transitive : (j h top : ℕ) → ltb j h ≡ true → ltb h top ≡ true → ltb j top ≡ true
+transitive j h top a b = (ltb-eq-true_iff j top).1
+    (lt_trans ((ltb-eq-true_iff j h).0 a) ((ltb-eq-true_iff h top).0 b))
+
+-- Unpacking only uses the payload table. The cells occur solely in
+-- lookup and the recursive calls, both confined to the old prefix.
+unchanged : (m : Heap) (top w h : ℕ) (go : ℕ → Option S.Tree) (v : Option ℕ)
+    → unpack (push m top w) go h v ≡ unpack m go h v
+unchanged m top w h go none = refl
+unchanged m top w h go (some v) = refl
+
+pub preserves : (n : ℕ) (m : Heap) (top w h : ℕ)
+    → ltb h top ≡ true → read n (push m top w) h ≡ read n m h
+preserves zero m top w h p = refl
+preserves (suc n) m top w h p =
+    let next = push m top w in
+    let a = below h (read n next) in
+    let old = lookup m.cells h in
+    let same : lookup next.cells h ≡ old = rw (p) refl in
+    ap (unpack next a h) same ∙ unchanged m top w h a old ∙
+      λ i. unpack m (λ j. guarded (ltb j h) (read n next j) (read n m j)
+        (λ q. preserves n m top w j (transitive j h top q p)) i) h old
+
+-- Decoding the new node consults only the pre-allocation heap.
+abbrev pub inspect : ℕ → Heap → ℕ → ℕ → Option S.Tree
+inspect n m top w = unpack m (below top (read n m)) top (some w)
+
+pub fresh : (n : ℕ) (m : Heap) (top w : ℕ)
+    → read (suc n) (push m top w) top ≡ inspect n m top w
+fresh n m top w =
+    let next = push m top w in
+    let a = below top (read n next) in
+    let same : lookup next.cells top ≡ some w =
+          rw ((ltb-eq-false_iff top top).1 (le_refl top), (eqb-eq-true_iff top top).1 refl) refl in
+    ap (unpack next a top) same ∙ unchanged m top w top a (some w) ∙
+      λ i. unpack m (λ j. guarded (ltb j top) (read n next j) (read n m j)
+        (preserves n m top w j) i) top (some w)
+
+abbrev base : Heap
+base = record { cells = cell 8 0 empty empty; payloads = [] }
+
+-- Both children refer to the same older node. A self-edge must fail.
+pub shared : read 2 (push base 9 2251834173423625) 9 ≡ some (S.later S.pair S.arg S.arg)
+shared = refl
+
+pub cycle : read 2 (push base 9 38654705671) 9 ≡ none
+cycle = refl

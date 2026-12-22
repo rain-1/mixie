@@ -1,0 +1,118 @@
+-- A successful final cursor implies that all earlier cursor writes
+-- were successful too. Only function 5 may change it.
+use Mixer.StageCode as C
+from Mixer.StageMachine use Code, Table, Mem, bad, call, get, put, ret, store, low, wide, pack, tag, desc
+from Prim.Native.Nat use ℕ, zero, suc, ◌<◌, ◌+◌
+from native.Bool use ltb, leb, leb-eq-false_iff, eqb
+from std.Bool use Bool, cond, true, false
+from std.Path use refl, ◌≡◌
+
+abbrev pub Live : Mem → Type 0
+Live m = 8 < m.ram 0
+
+abbrev pub Good : Mem → Type 0
+Good m = m.ram 0 < 65537
+
+abbrev pub Marked : Mem → Type 0
+Marked m = m.ram 0 ≡ 65537
+
+abbrev pub Safe : Code → Mem → Type 0
+Safe bad _ = ⊥
+Safe (ret _) _ = Unit
+Safe (get i f) m = Safe (f (m.ram i)) m
+Safe (call _ _ _ f) _ = (u : Mem) → Live u → (v : ℕ) → Safe (f v) u
+Safe (put i x e) m = (Live (store m i x) × (Marked m → Marked (store m i x))) ×
+    ((Good (store m i x) → Good m × (i ≡ 0 → x < 65537)) × Safe e (store m i x))
+
+pub record Protected (e : Code) (m : Mem) : Type 0 where
+  pub proof : Safe e m
+
+mod _ {m : Mem} where
+  done : {x : ℕ} → Protected (ret x) m
+  done = record { proof = tt }
+
+  read : {i : ℕ} {f : ℕ → Code} → ((x : ℕ) → Protected (f x) m) → Protected (get i f) m
+  read {i} h = record { proof = (h (m.ram i)).proof }
+
+  fork : {b : Bool} {e f : Code} → Protected e m → Protected f m → Protected (cond b e f) m
+  fork {b = true} a _ = a
+  fork {b = false} _ b = b
+
+  enter : {j x y : ℕ} {f : ℕ → Code}
+      → ((u : Mem) → Live u → (v : ℕ) → Protected (f v) u) → Protected (call j x y f) m
+  enter h = record { proof = λ u a v. (h u a v).proof }
+
+  invoke : {j x y : ℕ} → Protected (call j x y ret) m
+  invoke = record { proof = λ _ _ _. tt }
+
+  save : {i x : ℕ} {e : Code}
+      → 0 < i → Live m → (Live (store m i x) → Protected e (store m i x)) → Protected (put i x e) m
+  save {i} {x} p h next =
+      let a : Live (store m i x) = rw (nz i p) h in
+      record { proof = ((a, λ marker. rw (nz i p) marker), ((λ g. ((rw (nz i p) at g), λ z. omega)), (next a).proof)) }
+    where
+      nz : (i : ℕ) → 0 < i → eqb i 0 ≡ false
+      nz i p = grind_qf
+
+tail : (p x u v : ℕ) (m : Mem) → Live m → Protected (C.tail p x u v) m
+tail p x u v m h =
+    save omega h λ a. save omega a λ b. save omega b λ c.
+    read λ s. fork (save omega c λ d. save omega d λ e. save omega e λ _. invoke) invoke
+
+frame : (p s l r : ℕ) (m : Mem) → Live m → Protected (C.frame p s l r) m
+frame p s l r m h = save omega h λ a. save omega a λ b. save omega b λ _. invoke
+
+main : (p x : ℕ) (m : Mem) → Live m → Protected (C.main p x) m
+main p x m h = read λ w. fork
+    (enter λ _ _ u. enter λ o z v. tail p x u v o z) (tail p x 8 8 m h)
+
+static : (p s : ℕ) (m : Mem) → Live m → Protected (C.static p s) m
+static p s m h = read λ w. read λ x. fork
+    (enter λ _ _ l. enter λ o z r. frame p s l r o z) (frame p s x x m h)
+
+evaluate : (p x : ℕ) (m : Mem) → Protected (C.evaluate p x) m
+evaluate p x m = read λ w.
+    fork {b = C.yes (ltb (tag w) 6)} (read λ _. done)
+    (fork {b = C.yes (eqb (tag w) 6)} done
+    (fork {b = C.yes (eqb (tag w) 7)} done
+    (fork {b = C.yes (eqb (tag w) 8)} (read λ _. enter λ _ _ b. fork {b = C.yes (eqb b 1)} invoke invoke)
+      (enter λ _ _ _. enter λ _ _ _. invoke))))
+
+hits : (p x : ℕ) (m : Mem) → Protected (C.hits p x) m
+hits p x m = read λ _. fork (fork done done) (fork done done)
+
+apply : (p x : ℕ) (m : Mem) → Protected (C.apply p x) m
+apply p x m = fork {b = C.yes (eqb p 25)} invoke (fork {b = C.yes (eqb p 41)}
+    (read λ _. fork done (read λ _. fork done invoke))
+    (fork {b = C.yes (eqb p 57)} (read λ a. fork {b = C.no (eqb (tag a) 8)} done
+      (read λ b. fork {b = C.no (eqb (desc b) 9)} done
+      (read λ c. fork {b = C.no (eqb (desc c) 9)} done
+       (enter λ _ _ z. fork {b = C.yes (eqb z 1)} done done)))) invoke))
+
+alloc : (d k : ℕ) (m : Mem) → Live m → Safe (C.alloc d k) m
+alloc d k m live = step (m.ram 0) refl (leb 65536 (m.ram 0)) refl
+  where
+    step : (pos : ℕ) → m.ram 0 ≡ pos → (b : Bool) → leb 65536 pos ≡ b
+        → Safe (cond (C.yes b) (put 0 65537 (ret 8))
+            (put (low pos) (pack d k) (put 0 (wide (pos + 1)) (ret (C.back pos))))) m
+    step pos e true _ = ((omega, λ _. refl), ((λ h. absurd omega), tt))
+    step pos e false p =
+        let h = (leb-eq-false_iff 65536 pos).0 p in
+        let up : 0 < low pos = omega in
+        (save {m = m} {i = low pos} {x = pack d k}
+            {e = put 0 (wide (pos + 1)) (ret (C.back pos))} up live λ a.
+          record { proof =
+            ((omega, λ marker. absurd (omega (rw (zero-ne pos up) at marker))),
+             ((λ g. (rw (zero-ne pos up) omega, λ _. omega)), tt)) }).proof
+      where
+        zero-ne : (p : ℕ) → 0 < low p → eqb (low p) 0 ≡ false
+        zero-ne p z = grind_qf
+
+pub guard : (t : Table) → C.Exact t → (i x y : ℕ) → i < 6 → (m : Mem) → Live m → Safe (t i x y) m
+guard t c zero x y h m a = rw c.dynamic (main x y m a).proof
+guard t c (suc zero) x y h m a = rw c.fixed (static x y m a).proof
+guard t c (suc (suc zero)) x y h m a = rw c.eval (evaluate x y m).proof
+guard t c (suc (suc (suc zero))) x y h m a = rw c.test (hits x y m).proof
+guard t c (suc (suc (suc (suc zero)))) x y h m a = rw c.op (apply x y m).proof
+guard t c (suc (suc (suc (suc (suc zero))))) x y h m a = rw c.allocate (alloc x y m a)
+guard t c (suc (suc (suc (suc (suc (suc n)))))) x y h m a = absurd omega

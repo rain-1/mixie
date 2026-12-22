@@ -1,0 +1,148 @@
+-- One bootstrap, one compiler, two source programs. Each application
+-- starts with the exact bytes returned by its own compilation.
+use Mixer.Stage as S
+use Mixer.StageFixture as F
+use Mixer.StageBytes as B
+from Mixer.StageRep use Rep
+use Mixer.StageTrace as D
+use Mixer.StageSeries as Series
+from Mixer.StageCode use Exact
+from Mixer.StageLink use All
+from Mixer.StageMachine use Table
+from Mixer.StageReplay use bind, succeeds, extract
+from Mixer.StageRun use Arena, Call, Checked, check, clear, execute, initial, reset
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Function
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+abbrev pub start : Arena
+start = initial F.start F.words omega
+
+pub record Tests (t : Table) (m : Arena) (c src : ℕ) : Type 0 where
+  pub program : Call t m c src
+  pub leaf : Call t program.next program.root 8
+  pub box : Call t program.next program.root 28
+  pub pair : Call t program.next program.root 29
+
+abbrev test : (t : Table) (m : Arena) (c src : ℕ) → Option (Tests t m c src)
+test t m c src =
+    bind (execute t m c src) λ p.
+      bind (execute t p.next p.root 8) λ a.
+        bind (execute t p.next p.root 28) λ b.
+          bind (execute t p.next p.root 29) λ d.
+            some (record { program = p; leaf = a; box = b; pair = d })
+
+pub record Chain (t : Table) : Type 0 where
+  pub generator : Call t start 23 23
+  pub compiler : Call t (clear generator.next) generator.root 25
+  pub dup : Tests t compiler.next compiler.root 26
+  pub identity : Tests t compiler.next compiler.root 27
+
+abbrev pub attempt : (t : Table) → Option (Chain t)
+attempt t =
+    bind (execute t start 23 23) λ g.
+      bind (execute t (clear g.next) g.root 25) λ c.
+        bind (test t c.next c.root 26) λ a.
+          bind (test t c.next c.root 27) λ b.
+            some (record { generator = g; compiler = c; dup = a; identity = b })
+
+abbrev pub Completed : Table → Type 0
+Completed t = succeeds (attempt t) ≡ true
+
+abbrev pub result : (t : Table) → Completed t → Chain t
+result t = extract (attempt t)
+
+-- Display only. Read each returned node from its own final block.
+-- The proof below does not depend on these observations.
+abbrev observe : {t : Table} {m : Arena} {p x : ℕ} → Call t m p x → List ℕ → List ℕ
+observe r rest = r.root ∷ (elim (D.fetch r.next.bytes r.root) [
+    some w ↦ w ∷ rest | none ↦ [] ])
+
+abbrev pub report : (t : Table) → Chain t → List ℕ
+report t r = r.generator.root ∷ r.compiler.root ∷
+    observe r.dup.program (observe r.dup.leaf (observe r.dup.box (observe r.dup.pair
+    (observe r.identity.program (observe r.identity.leaf (observe r.identity.box
+    (observe r.identity.pair [])))))))
+
+-- These record fields refer to the specific result of each execution,
+-- including the corresponding final memory, even when addresses coincide.
+pub record Runs (fs : List Function) (t : Table) (m : Arena) (c src : ℕ)
+    (q : Tests t m c src) : Type 1 where
+  pub compile : Checked fs t m c src q.program
+  pub leaf : Checked fs t q.program.next q.program.root 8 q.leaf
+  pub box : Checked fs t q.program.next q.program.root 28 q.box
+  pub pair : Checked fs t q.program.next q.program.root 29 q.pair
+
+pub record Results (t : Table) (m : Arena) (c src : ℕ) (q : Tests t m c src)
+    (program : S.Tree) (f : S.Tree → S.Tree) : Type 0 where
+  pub code : D.Holds F.start q.program.next.bytes q.program.root program
+  pub leaf : D.Holds F.start q.leaf.next.bytes q.leaf.root (f S.arg)
+  pub box : D.Holds F.start q.box.next.bytes q.box.root (f F.box)
+  pub pair : D.Holds F.start q.pair.next.bytes q.pair.root (f F.nested)
+
+pub record Proof (fs : List Function) (t : Table) (r : Chain t)
+    (dup id : S.Tree → S.Tree) : Type 1 where
+  pub bootstrap : Checked fs t start 23 23 r.generator
+  pub switch : D.write r.generator.next.bytes 1 0 ≡ some (clear r.generator.next).bytes
+  pub generate : Checked fs t (clear r.generator.next) r.generator.root 25 r.compiler
+  pub compile-dup : Runs fs t r.compiler.next r.compiler.root 26 r.dup
+  pub compile-id : Runs fs t r.compiler.next r.compiler.root 27 r.identity
+  pub generator : D.Holds F.start r.generator.next.bytes r.generator.root S.generator
+  pub compiler : D.Holds F.start r.compiler.next.bytes r.compiler.root (S.compiler F.language)
+  pub duplicate : Results t r.compiler.next r.compiler.root 26 r.dup (F.twice S.arg) dup
+  pub identity : Results t r.compiler.next r.compiler.root 27 r.identity S.arg id
+
+mod _ (fs : List Function) (t : Table) (exact : Exact t) (all : All fs t) where
+  runs : (m : Arena) (c src : ℕ) → B.Word c → B.Word src
+      → (q : Tests t m c src) → Runs fs t m c src q
+  runs m c src wc ws q =
+      let p = q.program in
+      let verify = check fs t exact all in
+      record {
+        compile = verify m c src wc ws p;
+        leaf = verify p.next p.root 8 p.size omega q.leaf;
+        box = verify p.next p.root 28 p.size omega q.box;
+        pair = verify p.next p.root 29 p.size omega q.pair }
+
+  pub prove : (r : Chain t) → Proof fs t r F.twice (λ x. x)
+  prove r =
+      let g = r.generator in
+      let c = r.compiler in
+      let boot = check fs t exact all start 23 23 omega omega g in
+      let clear-mode = reset g.next in
+      let generate = check fs t exact all (clear g.next) g.root 25 g.size omega c in
+      let d = runs c.next c.root 26 c.size omega r.dup in
+      let i = runs c.next c.root 27 c.size omega r.identity in
+      let d1 = path 26 F.dup F.duplicate r.dup.program d.compile 8 S.arg F.arg r.dup.leaf d.leaf in
+      let d2 = path 26 F.dup F.duplicate r.dup.program d.compile 28 F.box F.quoted r.dup.box d.box in
+      let d3 = path 26 F.dup F.duplicate r.dup.program d.compile 29 F.nested F.branch r.dup.pair d.pair in
+      let i1 = path 27 F.identity F.control r.identity.program i.compile 8 S.arg F.arg r.identity.leaf i.leaf in
+      let i2 = path 27 F.identity F.control r.identity.program i.compile 28 F.box F.quoted r.identity.box i.box in
+      let i3 = path 27 F.identity F.control r.identity.program i.compile 29 F.nested F.branch r.identity.pair i.pair in
+      record {
+        bootstrap = boot; switch = clear-mode; generate = generate;
+        compile-dup = d; compile-id = i;
+        generator = d1.0; compiler = d1.1.0;
+        duplicate = record { code = d1.1.1.0; leaf = d1.1.1.1; box = d2.1.1.1; pair = d3.1.1.1 };
+        identity = record { code = i1.1.1.0; leaf = i1.1.1.1; box = i2.1.1.1; pair = i3.1.1.1 } }
+    where
+      path : (src : ℕ) (p : S.Tree) → Rep F.start src p
+          → (e : Call t r.compiler.next r.compiler.root src)
+          → Checked fs t r.compiler.next r.compiler.root src e
+          → (x : ℕ) (a : S.Tree) → Rep F.start x a
+          → (v : Call t e.next e.root x) → Checked fs t e.next e.root x v
+          → D.Holds F.start r.generator.next.bytes r.generator.root S.generator ×
+            (D.Holds F.start r.compiler.next.bytes r.compiler.root (S.compiler F.language) ×
+            (D.Holds F.start e.next.bytes e.root (S.mix F.language p) ×
+             D.Holds F.start v.next.bytes v.root (S.interpret F.language p a)))
+      path src p source e compile x a input v execute =
+          let g = r.generator in
+          let c = r.compiler in
+          Series.series fs t exact all F.start start.bytes g.next.bytes (clear g.next).bytes
+            c.next.bytes e.next.bytes v.next.bytes 23 25 src x g.root c.root e.root v.root
+            F.language p a F.words start.at F.arg F.mixie refl F.interpreter source input
+            (check fs t exact all start 23 23 omega omega g).replay (reset g.next)
+            (check fs t exact all (clear g.next) g.root 25 g.size omega c).replay compile.replay execute.replay

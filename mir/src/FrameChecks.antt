@@ -1,0 +1,97 @@
+-- Compose calls using the actual output arena, including its byte proof.
+use Mixer.AIState as A
+use Mixer.FrameFacts as F
+use Mixer.FrameOps as O
+use Mixer.FrameJoin as J
+use Mixer.FrameRep as R
+use Mixer.StageBytes as B
+from Mixer.FrameArena use Arena, Apart, Room, get, put, here, other, forward, reverse
+from Mixer.StageMachine use Mem
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from RattleLanguage.Syntax use Function
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, cond, true, false, and-eq-true_iff
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+self : (v : Option A.Const) → F.covers v v ≡ true
+self none = refl
+self (some (A.word x)) = (eqb-eq-true_iff x x).1 refl
+self (some (A.flag true)) = refl
+self (some (A.flag false)) = refl
+
+common : (xs ys : A.Env) → A.subset ys (A.common xs ys) ≡ true
+common [] ys = refl
+common ((i, x) ∷ xs) ys = check (common xs ys) (A.same x (A.find ys i)) refl
+  where
+    check : A.subset ys (A.common xs ys) ≡ true →
+        (b : Bool) → A.same x (A.find ys i) ≡ b →
+        A.subset ys (cond b ((i, x) ∷ A.common xs ys) (A.common xs ys)) ≡ true
+    check ih true e = (and-eq-true_iff _ _).1 (e, ih)
+    check ih false _ = ih
+
+absorbs : (m : Arena) (s : ℕ) (x y : A.State) → R.Rep m s y → J.changed (A.join x y) y ≡ 0
+absorbs m s none none r = refl
+absorbs m s (some xs) none r = refl
+absorbs m s none (some ys) r = rw (F.test ys ys r.1.0 (λ i a b. self (A.find ys i))) refl
+absorbs m s (some xs) (some ys) r = rw (common xs ys) refl
+
+mod _ (fs : List Function) (ops : O.Verified fs) where
+  pub record Twice (m : Arena) (d s : ℕ) (x y : A.State) : Type 1 where
+    pub first : O.Checked fs 1 m 5 d s (J.Joined d s m x y)
+    pub second : O.Checked fs 1 first.out 5 d s (J.Joined d s first.out (A.join x y) y)
+    pub stable : second.result ≡ 0
+
+  -- This property requires the SAME back edge. A fresh walk may change it.
+  pub twice : (m : Arena) (d s : ℕ) → Room d → Room s → Apart d s →
+      (x y : A.State) → R.Rep m d x → R.Rep m s y → Twice m d s x y
+  twice m d s hd hs sep x y l r =
+      let a = ops.merge m d s hd hs sep x y l r in
+      let b = ops.merge a.out d s hd hs sep (A.join x y) y a.spec.state a.spec.right in
+      record { first = a; second = b; stable = b.spec.result ∙ absorbs m s x y r }
+
+-- Give a known fact to the last local. It still has exactly the same
+-- payload as the copied, unknown slot. Only the validity bits differ.
+abbrev mark : Arena → Arena
+mark m = put m 16463 1 omega
+
+abbrev left : Arena → A.State
+left m = some [ (63, A.word (get m 16527)) ]
+
+marked : (m : Arena) → R.Rep m 16400 A.top → R.Rep (mark m) 16400 (left m)
+marked m h = (other m 16463 1 omega 16400 (λ e. absurd omega) ∙ h.0,
+    ((omega, (omega, (refl, tt))), slot))
+  where
+    slot : (i : ℕ) → 1 ≤ i → i < 64 →
+        R.Slot i (A.find [ (63, A.word (get m 16527)) ] i) (get (mark m) (16400 + i)) (get (mark m) (16400 + i + 64))
+    slot i lo hi = check (eqb i 63) refl
+      where
+        check : (b : Bool) → eqb i 63 ≡ b →
+            R.Slot i (cond b (some (A.word (get m 16527))) none)
+              (get (mark m) (16400 + i)) (get (mark m) (16400 + i + 64))
+        check true e = rw ((eqb-eq-true_iff i 63).0 e)
+            (here m 16463 1 omega, (other m 16463 1 omega 16527 (λ p. absurd omega), λ p. absurd omega))
+        check false e = other m 16463 1 omega (16400 + i) (λ p. absurd grind_qf) ∙ h.1.1 i lo hi
+
+abbrev poisoned : Mem
+poisoned = record { ram = λ _. 18446744073709551615; pool = [] }
+
+abbrev initial : Arena
+initial = record { mem = poisoned; bs = B.contents poisoned; ok = λ i h. omega; at = B.initial poisoned }
+
+pub record Example (fs : List Function) (ops : O.Verified fs) : Type 1 where
+  pub init : O.Checked fs 0 initial 3 16400 0 (O.Empty 16400 initial)
+  pub copy : O.Checked fs 0 init.out 4 16528 16400 (O.Copy 16528 16400 init.out A.top)
+  pub joins : Twice fs ops (mark copy.out) 16400 16528 (left copy.out) A.top
+  pub changed : joins.first.result ≡ 1
+
+pub example : (fs : List Function) (ops : O.Verified fs) → Example fs ops
+example fs ops =
+    let a = ops.clear initial 16400 0 omega omega in
+    let b = ops.clone a.out 16528 16400 omega omega (reverse _ _ omega) A.top a.spec.state in
+    let r = R.transport b.out (mark b.out) 16528 16528 A.top
+        (λ j hi. other b.out 16463 1 omega (16528 + j) (λ e. absurd omega)) b.spec.state in
+    let t = twice fs ops (mark b.out) 16400 16528 omega omega (forward _ _ omega)
+        (left b.out) A.top (marked b.out b.spec.right) r in
+    record { init = a; copy = b; joins = t; changed = t.first.spec.result }

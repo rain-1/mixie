@@ -1,0 +1,88 @@
+-- Pointwise laws for the sparse reference state. A dense frame cannot
+-- represent shadowed or out-of-range facts.
+from Mixer.AIState use Env, Const, find, same, common, subset, Agrees, Holds
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
+from RattleDenotation.Expressions use Locals
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, cond, true, false, and-eq-true_iff
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+abbrev pub Well : Env → Type 0
+Well [] = Unit
+Well ((i, x) ∷ xs) = (1 ≤ i) × ((i < 64) × ((find xs i ≡ none) × Well xs))
+
+abbrev pub meet : Option Const → Option Const → Option Const
+meet none _ = none
+meet (some x) y = cond (same x y) (some x) none
+
+abbrev pub covers : Option Const → Option Const → Bool
+covers none _ = true
+covers (some x) y = same x y
+
+pub lookup : (xs ys : Env) (i : ℕ) → Well xs →
+    find (common xs ys) i ≡ meet (find xs i) (find ys i)
+lookup [] ys i h = refl
+lookup ((j, x) ∷ xs) ys i h = check (lookup xs ys i h.1.1.1) (eqb i j) refl (same x (find ys j)) refl
+  where
+    check : find (common xs ys) i ≡ meet (find xs i) (find ys i) →
+        (b : Bool) → eqb i j ≡ b → (t : Bool) → same x (find ys j) ≡ t →
+        find (cond t ((j, x) ∷ common xs ys) (common xs ys)) i ≡
+          meet (cond b (some x) (find xs i)) (find ys i)
+    check ih false e true p = rw e ih
+    check ih false e false p = ih
+    check ih true e true p = rw (e, (eqb-eq-true_iff i j).0 e, p) refl
+    check ih true e false p = ih ∙
+        (rw ((eqb-eq-true_iff i j).0 e, h.1.1.0, p) refl)
+
+pub joined : (xs ys : Env) → Well xs → Well (common xs ys)
+joined [] ys h = tt
+joined ((i, x) ∷ xs) ys h = check (joined xs ys h.1.1.1) (same x (find ys i))
+  where
+    check : Well (common xs ys) → (b : Bool) → Well (cond b ((i, x) ∷ common xs ys) (common xs ys))
+    check falseFact false = falseFact
+    check ih true = (h.0, (h.1.0, (lookup xs ys i h.1.1.1 ∙ (rw h.1.1.0 refl), ih)))
+
+abbrev pub All : Env → Env → Type 0
+All xs ys = (i : ℕ) → 1 ≤ i → i < 64 → covers (find xs i) (find ys i) ≡ true
+
+pub all : (xs ys : Env) → subset ys xs ≡ true → All xs ys
+all [] ys p i a b = refl
+all ((j, x) ∷ xs) ys p i a b =
+    let e = (and-eq-true_iff _ _).0 p in
+    check e.0 (all xs ys e.1 i a b) (eqb i j) refl
+  where
+    check : same x (find ys j) ≡ true → covers (find xs i) (find ys i) ≡ true →
+        (t : Bool) → eqb i j ≡ t → covers (cond t (some x) (find xs i)) (find ys i) ≡ true
+    check h _ true e = rw ((eqb-eq-true_iff i j).0 e) h
+    check _ h false e = h
+
+-- Restriction to a tail uses the no-duplicates invariant.
+abbrev Each : Env → (ℕ → Option Const → Type 0) → Type 0
+Each xs P = (i : ℕ) → 1 ≤ i → i < 64 → P i (find xs i)
+
+mod _ (j : ℕ) (x : Const) (xs : Env) (h : Well ((j, x) ∷ xs)) (P : ℕ → Option Const → Type 0)
+      (empty : (i : ℕ) → P i none) (facts : Each ((j, x) ∷ xs) P) where
+  head : P j (some x)
+  head = rw ((eqb-eq-true_iff j j).1 refl) at (facts j h.0 h.1.0)
+
+  rest : Each xs P
+  rest i a b = check (eqb i j) refl
+    where
+      check : (t : Bool) → eqb i j ≡ t → P i (find xs i)
+      check true e = rw ((eqb-eq-true_iff i j).0 e, h.1.1.0) (empty j)
+      check false e = rw e at (facts i a b)
+
+pub test : (xs ys : Env) → Well xs → All xs ys → subset ys xs ≡ true
+test [] ys h p = refl
+test ((j, x) ∷ xs) ys h p =
+    let P = λ (i : ℕ) (u : Option Const). covers u (find ys i) ≡ true in
+    (and-eq-true_iff _ _).1 (head j x xs h P (λ _. refl) p,
+        test xs ys h.1.1.1 (rest j x xs h P (λ _. refl) p))
+
+pub holds : (xs : Env) (l : Locals) → Well xs → Each xs (λ i u. Agrees u (l i)) → Holds xs l
+holds [] l h p = tt
+holds ((j, x) ∷ xs) l h p =
+    let P = λ (i : ℕ) (u : Option Const). Agrees u (l i) in
+    (head j x xs h P (λ _. tt) p, holds xs l h.1.1.1 (rest j x xs h P (λ _. tt) p))

@@ -1,0 +1,168 @@
+-- De Bruijn indices in syntax, absolute binder levels in neutral values.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from native.Bool use eqb
+from std.Bool use cond
+from std.Path use refl, ◌≡◌
+
+pub data Term : Type 0 where
+  var : ℕ → Term
+  univ : ℕ → Term
+  pi : Term → Term → Term
+  lam : Term → Term
+  app : Term → Term → Term
+  ann : Term → Term → Term
+  -- Runtime forms. A linked definition retains its ID and closed body.
+  delta : ℕ → Term → Term
+  nullary : ℕ → Term
+  unary : ℕ → Term → Term
+  family : ℕ → Term
+  cell : ℕ → Term → Term → Term → Term
+  indexed : ℕ → ℕ → Term
+  recursor : ℕ → ℕ → Term
+
+mutual
+  pub data V : Type 0 where
+    level : ℕ → V
+    sort : ℕ → V
+    product : V → Term → Env → V
+    closure : Term → Env → V
+    spine : V → V → V
+    vacant : V
+    atom : ℕ → V
+    roll : ℕ → V → V
+    data-sort : ℕ → V
+    triple : ℕ → V → V → V → V
+    indexed-head : ℕ → ℕ → V
+    parameter : ℕ → ℕ → V → V
+    predicate : ℕ → ℕ → V → V → V
+    start : ℕ → ℕ → V → V → V → V
+    advance : ℕ → ℕ → V → V → V → V → V
+    at-index : ℕ → ℕ → V → V → V → V → V → V
+    motive : ℕ → ℕ → V
+    base : ℕ → ℕ → V → V
+    step : ℕ → ℕ → V → V → V
+    cases : ℕ → ℕ → V → V → V → V
+
+  pub data Env : Type 0 where
+    empty : Env
+    push : V → Env → Env
+
+pub data Result (A : Type 0) : Type 0 where
+  ok : A → Result A
+  mismatch : Result A
+  exhausted : Result A
+
+abbrev pub bind : {A B : Type 0} → Result A → (A → Result B) → Result B
+bind (ok a) k = k a
+bind mismatch _ = mismatch
+bind exhausted _ = exhausted
+
+abbrev pub inspect : {A B : Type 0} (r : Result A) → ((a : A) → r ≡ ok a → Result B) → Result B
+inspect (ok a) k = k a refl
+inspect mismatch _ = mismatch
+inspect exhausted _ = exhausted
+
+abbrev pub lookup : Env → ℕ → Result V
+lookup empty _ = mismatch
+lookup (push vacant _) zero = mismatch
+lookup (push v _) zero = ok v
+lookup (push _ vs) (suc i) = lookup vs i
+
+abbrev blocked : ℕ → ℕ → V → V → V → V → V → V → V
+blocked k u t p a b i x =
+    spine (spine (spine (spine (spine (spine (indexed-head k u) t) p) a) b) i) x
+
+abbrev mutual
+  pub eval : ℕ → Env → Term → Result V
+  eval zero _ _ = exhausted
+  eval (suc n) e (var k) = lookup e k
+  eval (suc n) e (univ l) = ok (sort l)
+  eval (suc n) e (pi a b) = bind (eval n e a) λ d. ok (product d b e)
+  eval (suc n) e (lam b) = ok (closure b e)
+  eval (suc n) e (app f x) = bind (eval n e f) λ g. bind (eval n e x) λ v. apply n g v
+  eval (suc n) e (ann a t) = eval n e t
+  eval (suc n) e (delta _ t) = eval n empty t
+  eval (suc n) e (nullary k) = ok (atom k)
+  eval (suc n) e (unary k t) = bind (eval n e t) λ x. ok (roll k x)
+  eval (suc n) e (family k) = ok (data-sort k)
+  eval (suc n) e (cell k i x xs) =
+      bind (eval n e i) λ j. bind (eval n e x) λ y. bind (eval n e xs) λ ys. ok (triple k j y ys)
+  eval (suc n) e (indexed k u) = ok (indexed-head k u)
+  eval (suc n) e (recursor k u) = ok (motive k u)
+
+  pub apply : ℕ → V → V → Result V
+  apply zero _ _ = exhausted
+  apply (suc n) (closure b e) x = eval n (push x e) b
+  apply (suc n) (level i) x = ok (spine (level i) x)
+  apply (suc n) (spine f a) x = ok (spine (spine f a) x)
+  apply (suc n) (data-sort k) x = ok (spine (data-sort k) x)
+  apply (suc n) (indexed-head k u) t = ok (parameter k u t)
+  apply (suc n) (parameter k u t) p = ok (predicate k u t p)
+  apply (suc n) (predicate k u t p) a = ok (start k u t p a)
+  apply (suc n) (start k u t p a) b = ok (advance k u t p a b)
+  apply (suc n) (advance k u t p a b) i = ok (at-index k u t p a b i)
+  apply (suc n) (at-index k u t p a b i) (atom j) = cond (eqb j k) (ok a) mismatch
+  apply (suc n) (at-index k u t p a b i) (triple j l x xs) =
+      cond (eqb j (k + 1))
+        (bind (apply n (at-index k u t p a b l) xs) λ ih.
+          bind (apply n b l) λ f. bind (apply n f x) λ g. bind (apply n g xs) λ h. apply n h ih)
+        mismatch
+  apply (suc n) (at-index k u t p a b i) (level j) = ok (blocked k u t p a b i (level j))
+  apply (suc n) (at-index k u t p a b i) (spine f x) = ok (blocked k u t p a b i (spine f x))
+  apply (suc n) (motive k u) p = ok (base k u p)
+  apply (suc n) (base k u p) a = ok (step k u p a)
+  apply (suc n) (step k u p a) b = ok (cases k u p a b)
+  apply (suc n) (cases k u p a b) (atom j) =
+      cond (eqb j k) (ok a) (cond (eqb j (k + 1)) (ok b) mismatch)
+  apply (suc n) (cases k u p a b) (roll j x) =
+      cond (eqb j (k + 1))
+        (bind (apply n (cases k u p a b) x) λ ih. bind (apply n b x) λ f. apply n f ih) mismatch
+  -- A neutral scrutinee blocks iota. Preserve every argument for conversion.
+  apply (suc n) (cases k u p a b) (level i) =
+      ok (spine (spine (spine (spine (motive k u) p) a) b) (level i))
+  apply (suc n) (cases k u p a b) (spine f x) =
+      ok (spine (spine (spine (spine (motive k u) p) a) b) (spine f x))
+  apply (suc n) _ _ = mismatch
+
+abbrev pub depth : Env → ℕ
+depth empty = 0
+depth (push _ g) = suc (depth g)
+
+abbrev pub locals : Env → Env
+locals empty = empty
+locals (push _ g) = push (level (depth g)) (locals g)
+
+-- Read back to a normal form using levels. Open closures under a fresh
+-- neutral, including closures in arguments to neutral applications.
+pub data Normal : Type 0 where
+  free : ℕ → Normal
+  universe : ℕ → Normal
+  arrow : Normal → Normal → Normal
+  lambda : Normal → Normal
+  call : Normal → Normal → Normal
+  type-name : ℕ → Normal
+  point : ℕ → Normal
+  successor : ℕ → Normal → Normal
+  triple-nf : ℕ → Normal → Normal → Normal → Normal
+  index-head : ℕ → ℕ → Normal
+  elim-head : ℕ → ℕ → Normal
+
+abbrev pub quote : ℕ → ℕ → V → Result Normal
+quote zero _ _ = exhausted
+quote (suc n) d (level i) = ok (free i)
+quote (suc n) d (sort l) = ok (universe l)
+quote (suc n) d (product a b e) =
+    bind (quote n d a)
+      λ u. bind (eval n (push (level d) e) b) λ v. bind (quote n (suc d) v) λ w. ok (arrow u w)
+quote (suc n) d (closure t e) =
+    bind (eval n (push (level d) e) t) λ v. bind (quote n (suc d) v) λ w. ok (lambda w)
+quote (suc n) d (spine f a) = bind (quote n d f) λ u. bind (quote n d a) λ v. ok (call u v)
+quote (suc n) d (data-sort k) = ok (type-name k)
+quote (suc n) d (atom k) = ok (point k)
+quote (suc n) d (roll k a) = bind (quote n d a) λ x. ok (successor k x)
+quote (suc n) d (triple k i x xs) =
+    bind (quote n d i)
+      λ j. bind (quote n d x) λ y. bind (quote n d xs) λ ys. ok (triple-nf k j y ys)
+quote (suc n) d (indexed-head k u) = ok (index-head k u)
+quote (suc n) d (motive k u) = ok (elim-head k u)
+quote (suc n) _ _ = mismatch

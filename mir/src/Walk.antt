@@ -1,0 +1,76 @@
+-- Deterministic test driver for one thread, one live stack allocation.
+-- The simulation theorem is independent of this driver and its bound.
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleDenotation.Operations use Invocation, on_world, plain, reserve
+from RattleDenotation.Program use Program, enter
+from RattleLanguage.MemoryOp use
+    MemoryAnswer, MemoryOp, allocate_stack, free_stack, load, map_pages, store
+from RattleLanguage.Value use Byte, bool, byte
+from RattleMachine.History use empty_history
+from RattleMachine.Thread use Caller, Computation, Thread, at_node, new_thread
+from RattleMachine.World use World, perform
+from RattleMemory.Memory use MemoryChoice
+from RattleMemory.Result use Result, done, impossible, undefined
+from RattleTrees.Node use choose, fault, fin, op, ret
+from RattleTrees.Tree use root
+from native.Nat use zero-lt-suc
+from std.Bool use Bool
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none
+
+pub data Mark : Type 0 where
+  enter-id : ℕ → Mark
+  allocated freed invalid unexpected exhausted returning : Mark
+  loaded wrote : ℕ → Mark
+  answer : Bool → Mark
+
+abbrev choice : (o : MemoryOp) → MemoryChoice o
+choice (allocate_stack _ _) = 4096
+choice (map_pages _) = none
+choice _ = tt
+
+abbrev number : (ℕ → Mark) → Byte → Mark
+number f (byte n _) = f n
+number _ _ = unexpected
+
+abbrev mark : (o : MemoryOp) → MemoryAnswer o → Mark
+mark (load _ _ _) a = number loaded (a 0)
+mark (store _ _ _ a) _ = number wrote (a 0)
+mark (allocate_stack _ _) _ = allocated
+mark (free_stack _ _) _ = freed
+mark _ _ = unexpected
+
+abbrev Next : Type 0
+Next = Thread → World → List Mark
+
+abbrev resume :
+    Next
+    → (o : MemoryOp) → (MemoryAnswer o → Computation)
+    → List Caller
+    → Result (MemoryAnswer o × World)
+    → List Mark
+resume go o k st (done (a, w)) = mark o a ∷ go (at_node (root (k a)) st) w
+resume _ _ _ _ undefined = [ invalid ]
+resume _ _ _ _ impossible = [ unexpected ]
+
+abbrev tick : Program → Next → Next
+tick p go (at_node (choose (fin zero) k) st) w = go (at_node (root (k (0, zero-lt-suc 0))) st) w
+tick p go (at_node (op (inr (Invocation.call name args ty)) k) st) w =
+    enter-id name.id ∷ go (at_node (root (enter p (Invocation.call name args ty))) (k ∷ st)) w
+tick p go (at_node (op (inl (reserve _)) k) st) w = go (at_node (root (k tt)) st) w
+tick p go (at_node (op (inl (on_world (plain o))) k) st) w =
+    resume go o k st (perform p.declarations.target 0 (plain o) (choice o) w)
+tick p go (at_node (ret v) (k ∷ st)) w = returning ∷ go (at_node (root (k v)) st) w
+tick p go (at_node (ret (bool b)) []) w = [ answer b ]
+tick p go (at_node fault _) w = [ invalid ]
+tick _ _ _ _ = [ unexpected ]
+
+abbrev pub walk : ℕ → Program → Next
+walk zero p _ _ = [ exhausted ]
+walk (suc n) p t w = tick p (walk n p) t w
+
+abbrev pub observe : Program → Invocation → List Mark
+observe p i =
+    walk 100 p (new_thread i)
+      (record { memory = []; history = empty_history; sleepers = []; trace = [] })

@@ -1,0 +1,18 @@
+pub from Build.Runs use runs, safe_launch, locals
+from Build.Execution use p
+from Build.SourceProof use preserves
+from Build.Whole use input
+from RattleDenotation.Denotation use denotation
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Value
+from std.List use List
+from std.Option use some
+from std.Path use refl, ◌≡◌
+use Mixer.Words as Words
+
+-- The function in this very program implements the opcode-dispatching source MIR.
+pub kernel : (gs : List Concrete) (args : List Value) (result : Concrete)
+    → (f : RattleLanguage.Syntax.Function) × (p.functions 1 ≡ some f)
+      × (denotation p.declarations (Words.source 1 input) gs args result
+        ≡ denotation p.declarations f gs args result)
+kernel gs args result = (Build.Whole.kernel, refl, preserves gs args result)

@@ -1,0 +1,38 @@
+from Mixer.Eliminator use Inferred, infer
+from Mixer.Globals use Declared, sound
+from Mixer.Postfix use encode
+from Mixer.ProjectDependent use extract
+from Mixer.RuntimeImage use heap
+from Prim.Native.Nat use ℕ
+from std.List use List, []
+from std.Path use refl
+
+pub invert : Declared heap 7
+invert = sound 192 heap 7 refl
+
+pub odd : Declared heap 8
+odd = sound 192 heap 8 refl
+
+pub even : Declared heap 9
+even = sound 192 heap 9 refl
+
+pub choose : Declared heap 10
+choose = sound 192 heap 10 refl
+
+pub double : Declared heap 11
+double = sound 192 heap 11 refl
+
+pub witness : Declared heap 12
+witness = sound 192 heap 12 refl
+
+pub nat-rule : Inferred 1800 96 heap 12884901888 0
+nat-rule = extract (infer 1800 96 heap 12884901888 0)
+
+pub bit-rule : Inferred 1800 96 heap 25769803776 1
+bit-rule = extract (infer 1800 96 heap 25769803776 1)
+
+pub nat-type : List ℕ
+nat-type = encode nat-rule.reduced.result.normal []
+
+pub bit-type : List ℕ
+bit-type = encode bit-rule.reduced.result.normal []

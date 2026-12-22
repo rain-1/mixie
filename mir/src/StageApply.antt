@@ -1,0 +1,177 @@
+use Mixer.Stage as S
+use Mixer.StageCode as C
+from Mixer.StageMachine use Calls, Code, Mem, Post, bit, call, desc, get, left, link, low, ret, right, wp
+from Mixer.StageRep use
+    Op, Rep, Row, atom, branch, build, bounded, children, classify, form, head, index,
+    label, later, lhs, pair, quote, rebuild, rhs, select, slot, symbol, wrap, x, s, l, r, u, v
+from Mixer.StageNumbers use byte, fits, small, first, last, mask, single
+from Mixer.StageStore use Allocation, Base, Next, still
+from Mixer.StageMatch use Match
+from Prim.Native.Nat use ℕ, ◌/◌
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.Path use ◌≡◌
+
+mod _ (c : Calls) (m : Mem) (root : Base m) (k : Post) where
+  -- Success exposes both handles. A failed shape test returns handle 8.
+  peel : (f : S.Tree → S.Tree → S.Tree) (go : ℕ → Code) (h : ℕ) (t : S.Tree)
+      → Rep m h t → Next m (S.unpair f t) k
+      → ((a b : ℕ) (p q : S.Tree) → Row m h 9 a b → Rep m a p → Rep m b q
+          → Next m (f p q) k → wp c (go (m.ram h)) m k)
+      → wp c (cond (C.no (eqb (desc (m.ram h)) 9)) (ret 8) (go (m.ram h))) m k
+  peel f go h _ (slot z x) next _ = rw (head z) (next m 8 (still m) root)
+  peel f go h _ (slot z s) next _ = rw (head z) (next m 8 (still m) root)
+  peel f go h _ (slot z l) next _ = rw (head z) (next m 8 (still m) root)
+  peel f go h _ (slot z r) next _ = rw (head z) (next m 8 (still m) root)
+  peel f go h _ (slot z u) next _ = rw (head z) (next m 8 (still m) root)
+  peel f go h _ (slot z v) next _ = rw (head z) (next m 8 (still m) root)
+  peel f go h _ (atom {i = j} z _) next _ = rw (head z, mismatch j) (next m 8 (still m) root)
+    where
+      mismatch : (j : ℕ) → eqb (byte j 6) 9 ≡ false
+      mismatch j = grind_qf
+  peel f go h _ (quote z _) next _ = rw (head z) (next m 8 (still m) root)
+  peel f go h _ (branch z (form j) _ _) next _ = rw (head z, mismatch j) (next m 8 (still m) root)
+    where
+      mismatch : (j : ℕ) → eqb (byte j 8) 9 ≡ false
+      mismatch j = grind_qf
+  peel f go h _ (branch z (symbol j) _ _) next _ = rw (head z, mismatch j) (next m 8 (still m) root)
+    where
+      mismatch : (j : ℕ) → eqb (byte j 24) 9 ≡ false
+      mismatch j = grind_qf
+  peel f go h _ (later z wrap _ _) next _ = rw (head z) (next m 8 (still m) root)
+  peel f go h _ (later z rebuild _ _) next _ = rw (head z) (next m 8 (still m) root)
+  peel f go h _ (later z select _ _) next _ = rw (head z) (next m 8 (still m) root)
+  peel f go h _ (later z (label j) _ _) next _ = rw (head z, mismatch j) (next m 8 (still m) root)
+    where
+      mismatch : (j : ℕ) → eqb (byte j 73) 9 ≡ false
+      mismatch j = grind_qf
+  peel f go h _ (later z (build j _ _) _ _) next _ = rw (head z, mismatch j) (next m 8 (still m) root)
+    where
+      mismatch : (j : ℕ) → eqb (byte j 89) 9 ≡ false
+      mismatch j = grind_qf
+  peel f go h _ (later {a = a} {b = b} {p = p} {q = q} z pair e g) next ok =
+      rw (head z) (ok a b p q z e g next)
+
+  choose : (a b : ℕ) (p q : S.Tree) (flag : Bool)
+      → Rep m a p → Rep m b q → Next m (cond flag p q) k
+      → wp c (cond (C.yes (eqb (bit flag) 1)) (ret a) (ret b)) m k
+  choose a b p q true e g next = next m a (still m) e
+  choose a b p q false e g next = next m b (still m) g
+
+  mod _ (alloc : Allocation c) (test : Match c) where
+    make : (d a b : ℕ) (op : S.Prim) (p q : S.Tree)
+        → fits d → Op d op → Rep m a p → Rep m b q → Next m (S.later op p q) k
+        → c 5 d (link a b) m k
+    make d a b op p q size code e g next =
+        alloc m d a b k root size (bounded e) (bounded g)
+          λ n h ext z. next n h ext (later z code (ext.old a p e) (ext.old b q g))
+
+    copy : (a b : ℕ) (p q : S.Tree) → Rep m a p → Rep m b q
+        → Next m (S.apply S.rebuild p q) k
+        → wp c (C.rebuild (link a b)) m k
+    copy a b _ q (slot z x) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (slot z x)) (next m 8 (still m) root)
+    copy a b _ q (slot z s) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (slot z s)) (next m 8 (still m) root)
+    copy a b _ q (slot z l) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (slot z l)) (next m 8 (still m) root)
+    copy a b _ q (slot z r) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (slot z r)) (next m 8 (still m) root)
+    copy a b _ q (slot z u) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (slot z u)) (next m 8 (still m) root)
+    copy a b _ q (slot z v) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (slot z v)) (next m 8 (still m) root)
+    copy a b _ q (atom z ep) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (atom z ep)) (next m 8 (still m) root)
+    copy a b _ q (quote z ep) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (quote z ep)) (next m 8 (still m) root)
+    copy a b _ q (branch z op ep eg) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (branch z op ep eg)) (next m 8 (still m) root)
+    copy a b _ q (later {d = d} {k = op} z code ep eg) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (later z code ep eg),
+            last a b z.live.1.0 (bounded g), mask b (bounded g), head z)
+          (peel (S.later op) (λ w. call 5 d (w / 4294967296) ret) b q g next
+            λ i j t y row e f cont.
+              rw (children row) (make d i j op t y z.size code e f cont))
+
+    pick : (a b : ℕ) (p q : S.Tree) → Rep m a p → Rep m b q
+        → Next m (S.apply S.select p q) k
+        → wp c (C.select (link a b)) m k
+    pick a b _ q (slot z x) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (slot z x)) (next m 8 (still m) root)
+    pick a b _ q (slot z s) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (slot z s)) (next m 8 (still m) root)
+    pick a b _ q (slot z l) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (slot z l)) (next m 8 (still m) root)
+    pick a b _ q (slot z r) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (slot z r)) (next m 8 (still m) root)
+    pick a b _ q (slot z u) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (slot z u)) (next m 8 (still m) root)
+    pick a b _ q (slot z v) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (slot z v)) (next m 8 (still m) root)
+    pick a b _ q (atom z ep) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (atom z ep)) (next m 8 (still m) root)
+    pick a b _ q (quote z ep) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (quote z ep)) (next m 8 (still m) root)
+    pick a b _ q (later z op ep eg) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (later z op ep eg)) (next m 8 (still m) root)
+    pick a b _ q (branch {d = d} {k = key} z code ep eg) g next =
+        rw (first a b z.live.1.0 (bounded g), index z, classify (branch z code ep eg),
+            last a b z.live.1.0 (bounded g), mask b (bounded g), head z)
+          (peel (λ t. S.unpair (λ y w. cond (S.hits key t) y w)) (more d) b q g next
+            λ i j t y row e f cont.
+              rw (lhs row, rhs row, index-child j f)
+                (peel (λ y w. cond (S.hits key t) y w) (decision d i) j y f cont
+                  λ aa bb pp qq rz ee ff finish.
+                    rw (lhs rz, rhs rz)
+                      (test m d i key t (λ n val. wp c (cond (C.yes (eqb val 1)) (ret aa) (ret bb)) n k)
+                        z.size code e (choose aa bb pp qq (S.hits key t) ee ff finish))))
+      where
+        index-child : {t : S.Tree} (h : ℕ) → Rep m h t → low h ≡ h
+        index-child h e = mask h (bounded e)
+        decision : ℕ → ℕ → ℕ → Code
+        decision d i w = call 3 d i λ val. cond (C.yes (eqb val 1)) (ret (left w)) (ret (right w))
+        more : ℕ → ℕ → Code
+        more d w = get (low (right w)) λ y.
+            cond (C.no (eqb (desc y) 9)) (ret 8) (decision d (left w) y)
+
+    pub sound : (d a b : ℕ) (op : S.Prim) (p q : S.Tree)
+        → fits d → Op d op → Rep m a p → Rep m b q → Next m (S.apply op p q) k
+        → wp c (C.apply d (link a b)) m k
+    sound _ a b _ p q size pair e g next = make 9 a b S.pair p q size pair e g next
+    sound _ a b _ p q size wrap e g next =
+        rw (first a b (bounded e) (bounded g), ← single a (bounded e))
+          (alloc m 7 a 0 k root seven (bounded e) zero
+            λ n h ext z. next n h ext (quote z (ext.old a p e)))
+      where
+        seven : fits 7
+        seven = omega
+        zero : small 0
+        zero = omega
+    sound _ a b _ p q size rebuild e g next = copy a b p q e g next
+    sound _ a b _ p q size select e g next = pick a b p q e g next
+    sound _ a b _ p q size (label i) e g next =
+        rw (a25 i, a41 i, a57 i)
+          (make (byte i 73) a b (S.label i) p q size (label i) e g next)
+      where
+        a25 : (i : ℕ) → eqb (byte i 73) 25 ≡ false
+        a25 i = grind_qf
+        a41 : (i : ℕ) → eqb (byte i 73) 41 ≡ false
+        a41 i = grind_qf
+        a57 : (i : ℕ) → eqb (byte i 73) 57 ≡ false
+        a57 i = grind_qf
+    sound _ a b _ p q size (build i y z) e g next =
+        rw (a25 i, a41 i, a57 i)
+          (make (byte i 89) a b (S.build y) p q size (build i y z) e g next)
+      where
+        a25 : (i : ℕ) → eqb (byte i 89) 25 ≡ false
+        a25 i = grind_qf
+        a41 : (i : ℕ) → eqb (byte i 89) 41 ≡ false
+        a41 i = grind_qf
+        a57 : (i : ℕ) → eqb (byte i 89) 57 ≡ false
+        a57 i = grind_qf
+
+abbrev pub Apply : Calls → Type 1
+Apply c = (m : Mem) (d a b : ℕ) (op : S.Prim) (p q : S.Tree) (k : Post)
+    → Base m → fits d → Op d op → Rep m a p → Rep m b q → Next m (S.apply op p q) k
+    → c 4 d (link a b) m k

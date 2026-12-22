@@ -1,0 +1,98 @@
+from Mixer.Closure use Term, app, free, lam, lambda, ok, pi, univ, var
+from Mixer.Packed use Image, image, view
+from Mixer.Place use emit, translate, verify
+from Mixer.Postfix use decode, syntax
+from Mixer.Readback use observe, validate
+from Mixer.Snapshot use goalA, goalB, heap
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+from std.Bool use Bool, false, true
+from std.List use [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+abbrev tree : Image → ℕ → Option Term
+tree m w = elim (translate 32 m w) [ ok c ↦ some c.term | _ ↦ none ]
+
+abbrev raw : ℕ → ℕ → ℕ
+raw p flags = p * 65536 + flags
+
+-- SHORT at 100. There is deliberately no field at 108.
+abbrev closure : ℕ
+closure = raw 100 (32768 + 97)
+
+pub short : tree (image [ (116, 4294967297), (124, 2049) ]) closure ≡ some (lam (var 0))
+short = refl
+
+-- FULL with both flags must read the aux field, including its high bits.
+pub cells :
+    view (image [ (108, 18446744073709551615), (116, 18446744069414584322) ]) (raw 100 (57344 + 24))
+    ≡ ok (24, 18446744073709551615, 2)
+cells = refl
+
+pub missing-aux : tree (image [ (116, 1), (124, 2049) ]) (raw 100 (57344 + 97)) ≡ none
+missing-aux = refl
+
+pub missing-child : tree (image [ (116, 1) ]) closure ≡ none
+missing-child = refl
+
+pub misaligned : tree (image [ (117, 1), (125, 2049) ]) (raw 101 (32768 + 97)) ≡ none
+misaligned = refl
+
+pub invalid-word : tree (image []) 18446744073709553665 ≡ none
+invalid-word = refl
+
+pub no-open : tree (image []) 1 ≡ none
+no-open = refl
+
+pub overflow : tree (image []) (raw 4294967295 2049) ≡ none
+overflow = refl
+
+pub boundary : tree (image []) (raw 4294967294 2049) ≡ some (var 4294967294)
+boundary = refl
+
+pub unknown : tree (image []) 14 ≡ none
+unknown = refl
+
+pub cycle : tree (image [ (116, 1), (124, closure) ]) closure ≡ none
+cycle = refl
+
+abbrev spine : ℕ
+spine = raw 100 (32768 + 24)
+
+pub bad-arity : tree (image [ (116, 1), (124, 2049) ]) spine ≡ none
+bad-arity = refl
+
+pub oversized : tree (image [ (116, 4294967295) ]) spine ≡ none
+oversized = refl
+
+pub order :
+    tree (image [ (116, 3), (124, 2049), (132, 67585), (140, 133121) ]) spine
+    ≡ some (app (app (var 0) (var 1)) (var 2))
+order = refl
+
+abbrev placed : Term → Term → Bool
+placed a b = elim (verify (emit 0 a) 0 b) [ ok _ ↦ true | _ ↦ false ]
+
+pub swapped : placed (app (var 0) (var 1)) (app (var 1) (var 0)) ≡ false
+swapped = refl
+
+pub no-operands : decode [ 24 ] ≡ none
+no-operands = refl
+
+pub trailing : decode [ 80, 1, 80, 0 ] ≡ none
+trailing = refl
+
+pub escaping : syntax 0 (lambda (free 1)) ≡ none
+escaping = refl
+
+pub exhausted-output : validate 640 4 heap goalA ≡ none
+exhausted-output = refl
+
+pub shortened : validate 2 32 heap goalB ≡ none
+shortened = refl
+
+abbrev pub reduced : Option Term
+reduced = elim (observe 640 32 heap goalB) [ some n ↦ syntax 0 n | _ ↦ none ]
+
+pub normalized : reduced ≡ some (pi (univ 0) (pi (univ 0) (pi (var 1) (pi (var 1) (var 2)))))
+normalized = refl

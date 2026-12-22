@@ -1,0 +1,83 @@
+-- Object-language comparisons. The new vector has statically known
+-- width. The old one may be shorter or longer, even by an unknown slot.
+use Mixer.Stage as S
+use Mixer.Phases as P
+from Mixer.Stage use Tree, arg, form, here, later, pair, quote, select
+from Mixer.TransferData use fact, vector
+from Mixer.Phases use Facts
+from Prim.Native.Nat use ℕ, zero, suc
+from native.List use length
+from std.Bool use Bool, cond, true, false, ◌&&◌
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+abbrev pub cell : Tree → Tree → Tree
+cell = later pair
+
+abbrev pub test : Tree → Tree → Tree → Tree → Tree
+test k x y n = later select k (cell x (cell y n))
+
+abbrev pub empty : Tree → Tree → Tree → Tree
+empty = test (quote (fact (some true)))
+
+abbrev pub fst : Tree → Tree
+fst x = later select (quote (fact (some true))) (cell (quote arg) x)
+
+abbrev pub snd : Tree → Tree
+snd x = later select (quote (fact (some false))) (cell (quote arg) x)
+
+-- Branch keys for true and false match arg and here respectively.
+-- As results here denotes success, arg denotes failure.
+abbrev pub bit : Bool → Tree
+bit true = here
+bit false = arg
+
+abbrev same : Tree → Tree → Tree
+same x y =
+    let yes = quote here in
+    let no = quote arg in
+    empty x (empty y yes no)
+      (test x no (test y no yes no) (test y yes yes no))
+
+abbrev pub compare : ℕ → Tree → Tree → Tree
+compare zero _ y = empty y (quote here) (quote arg)
+compare (suc n) x y =
+    empty y (quote arg)
+      (empty (same (fst x) (fst y)) (quote arg) (compare n (snd x) (snd y)))
+
+mod _ (a u v : Tree) where
+  abbrev ev : Tree → Tree
+  ev t = S.execute t a u v
+
+  flags : (x y : Tree) (b c : Option Bool)
+      → ev x ≡ fact b → ev y ≡ fact c → ev (same x y) ≡ bit (P.same b c)
+  flags x y none none h k = rw (h, k) refl
+  flags x y none (some true) h k = rw (h, k) refl
+  flags x y none (some false) h k = rw (h, k) refl
+  flags x y (some true) none h k = rw (h, k) refl
+  flags x y (some true) (some true) h k = rw (h, k) refl
+  flags x y (some true) (some false) h k = rw (h, k) refl
+  flags x y (some false) none h k = rw (h, k) refl
+  flags x y (some false) (some true) h k = rw (h, k) refl
+  flags x y (some false) (some false) h k = rw (h, k) refl
+
+  pub correct : (f g : Facts) (x y : Tree) → ev x ≡ vector f → ev y ≡ vector g
+      → ev (compare (length f) x y) ≡ bit (P.equal f g)
+  correct [] [] x y h k = rw k refl
+  correct [] (_ ∷ _) x y h k = rw k refl
+  correct (_ ∷ _) [] x y h k = rw k refl
+  correct (b ∷ f) (c ∷ g) x y h k =
+      let head = flags (fst x) (fst y) b c (rw h refl) (rw k refl) in
+      let tail = correct f g (snd x) (snd y) (rw h refl) (rw k refl) in
+      rw (head, tail, k) (both (P.same b c) (P.equal f g))
+    where
+      both : (b c : Bool) → cond (S.hits (form 0) (bit b)) arg (bit c) ≡ bit (b && c)
+      both true _ = refl
+      both false _ = refl
+
+-- Residualize the comparison circuit without inspecting either vector.
+pub spec : (n : ℕ) (x y s l r : Tree) → S.spec (compare n x y) s l r
+    ≡ compare n (S.spec x s l r) (S.spec y s l r)
+spec zero _ _ _ _ _ = refl
+spec (suc n) x y s l r = rw (spec n (snd x) (snd y) s l r) refl

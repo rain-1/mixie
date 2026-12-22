@@ -1,0 +1,80 @@
+-- Extract an open application from a lambda telescope. Prepare the type
+-- and scopes statically, leaving instantiation and comparison to MIR.
+from Mixer.Closure use
+    Env, Result, Term, V, app, bind, depth, empty, eval, exhausted, lam, level, locals, lookup,
+    mismatch, ok, pi, product, push, sort, spine, var
+from Mixer.Dependent use infer
+from Mixer.Open use arena, check
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
+from RattleMemory.Memory use Memory
+from native.Bool use ltb
+from std.Bool use Bool, cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none
+
+pub record Nodes : Type 0 where
+  pub tags : List ℕ
+  pub left : List ℕ
+  pub right : List ℕ
+  pub next : ℕ
+
+abbrev pub join : Nodes → Nodes → Nodes
+join a b = record {
+  tags = a.tags ++ b.tags;
+  left = a.left ++ b.left;
+  right = a.right ++ b.right;
+  next = b.next;
+}
+
+-- Serialize a BVAR/APP tree in preorder. Offsets are absolute handles.
+abbrev flatten : ℕ → Term → Result Nodes
+flatten i (var k) = ok (record { tags = [ 1 ]; left = [ 0 ]; right = [ k ]; next = suc i })
+flatten i (app f x) = bind (flatten (suc i) f) λ h. bind (flatten h.next x) λ a.
+    ok (
+      join (record { tags = [ 24 ]; left = [ suc i ]; right = [ h.next ]; next = suc i })
+        (join h a))
+flatten _ _ = mismatch
+
+-- Re-index an evaluated neutral goal in the current scope.
+abbrev neutral : ℕ → V → Result Term
+neutral d (level k) = cond (ltb k d) (ok (var (d - suc k))) mismatch
+neutral d (spine f a) = bind (neutral d f) λ u. bind (neutral d a) λ v. ok (app u v)
+neutral _ _ = mismatch
+
+abbrev levels : Env → Result (List ℕ)
+levels empty = ok []
+levels (push (level i) e) = bind (levels e) λ xs. ok (i ∷ xs)
+levels _ = mismatch
+
+-- Only a variable with a bare type level can match this domain.
+-- A tag outside the local range marks every other entry.
+abbrev domains : ℕ → Env → List ℕ
+domains sentinel empty = []
+domains sentinel (push (level i) g) = i ∷ domains sentinel g
+domains sentinel (push _ g) = sentinel ∷ domains sentinel g
+
+abbrev emit : Env → ℕ → V → V → Result Memory
+emit g i (product (level d) b e) goal = bind (lookup g i) λ _. bind (levels e) λ saved.
+    bind (levels (locals g)) λ scope. bind (neutral (depth g) goal) λ t. bind (flatten 0 b) λ h.
+      bind (flatten h.next t) λ a.
+        let ns = join h a in
+        cond (ltb ns.next 8193)
+          (ok
+            (arena ns.tags ns.left ns.right saved scope (domains (depth g) g) [ d, i, 0, h.next ]))
+          exhausted
+emit _ _ _ _ = mismatch
+
+abbrev descend : ℕ → Env → Term → Term → Result Memory
+descend zero _ _ _ = exhausted
+descend (suc n) g (pi a b) (lam t) = bind (eval n (locals g) a) λ d. descend n (push d g) b t
+descend (suc n) g a (app (var f) (var i)) =
+    bind (lookup g f) λ ty. bind (eval n (locals g) a) λ goal. emit g i ty goal
+descend _ _ _ _ = mismatch
+
+abbrev pub lower : ℕ → Term → Term → Result Memory
+lower n a t = bind (infer n empty a) λ p. elim p.0 [ sort _ ↦ descend n empty a t | _ ↦ mismatch ]
+
+-- Unsupported syntax, invalid type formation and missing certificates
+-- all leave the caller without a specialized result.
+abbrev pub execute : ℕ → Term → Term → Option Bool
+execute n a t = elim (lower n a t) [ ok m ↦ check n m | _ ↦ none ]

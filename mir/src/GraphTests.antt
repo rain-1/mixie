@@ -1,0 +1,104 @@
+-- Executable checks of the control and memory semantics. The handlers
+-- are test choices for unchanged effects, not Rust implementations.
+from Mixer.Arena use at, column
+from Mixer.Control use
+    Control, Model, Request, Status, execute, finished, go, leave, restore, start, stopped, terminal
+from Mixer.Graph use
+    Image, Table, block, branch, call, compile, fixed, inherit, invalid, original, other, resume,
+    ret, switch
+from Mixer.GraphMemory use Effects, ask, finish, machine
+from Mixer.KernelGraph use emitted
+from Mixer.Lockstep use Preserves, run, sound
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌
+from RattleLanguage.MemoryOp use load, store
+from RattleLanguage.Value use Byte, Pointer, byte, no_provenance, to_block
+from RattleMemory.Memory use Memory, load_bytes
+from RattleMemory.Result use done
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use [], ◌∷◌
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+abbrev cell : Pointer
+cell = record { address = at 0; provenance = to_block 0 }
+
+abbrev initial : Memory
+initial = [ record (column 0 [ 0 ]) { writable = true } ]
+
+abbrev write : ℕ → Effects ℕ → Effects ℕ
+write n k = ask (store cell 1 1 λ _. byte n no_provenance) tt λ _. k
+
+abbrev number : Byte → ℕ
+number (byte n _) = n
+number _ = 255
+
+abbrev contents : Memory → ℕ
+contents h = elim (load_bytes h cell 1 1) [ done a ↦ number (a 0) | _ ↦ 255 ]
+
+-- Re-enter the specialized function with a smaller argument. A write
+-- from the innermost child must survive all the way back to its caller.
+abbrev recursive : Table
+recursive = [
+  [ block 0 (call 1 (fixed true) none 1 (some 2)), block 1 ret, block 2 resume ],
+  [ block 3 (branch 4 1), block 4 (switch [ (0, 3) ] 2), block 5 (call 1 inherit none 5 none),
+      block 6 other, block 7 invalid, block 8 ret ],
+]
+
+pub every-depth : Preserves recursive (compile recursive)
+every-depth = sound recursive (compile recursive) refl
+
+abbrev handle : Bool → Request → ℕ → ℕ → Effects ℕ
+handle fail (execute _ _ _ k) n _ = cond (eqb k 5) (write n (finish n (n - 1) false (go 0) 0)) (
+    cond (eqb k 6) (write 42 (finish 42 0 false (leave fail) 0)) (
+      cond (eqb k 8) (ask (load cell 1 1) tt λ a. finish (number (a 0) + n) 0 false (go 0) 0)
+        (cond (eqb k 2) (write 77 (finish 77 0 false (go 0) 0)) (finish n n false (go 0) n))))
+handle _ (restore _ _ _ _) _ child = finish child 0 false (go 0) 0
+
+abbrev observe : (m : Model) → Control m → Status
+observe m (terminal z _) = z
+observe m _ = stopped 99
+
+abbrev summary :
+    (code : Bool → Request → ℕ → ℕ → Effects ℕ) → Image → Memory → ℕ → ℕ → Bool → ℕ → Status × ℕ × ℕ
+summary code p h id n fail steps =
+    let m = machine ℕ Bool code in
+    let x = (run m p (λ _. fail) (start m id false h n) steps).1 in
+    (observe m x.1, contents x.0, elim x.1 [ terminal _ l ↦ l | _ ↦ 255 ])
+
+-- The leaf returns 42. Each of three waiting callers loads the same
+-- byte and adds it to the value returned by the child.
+pub normal : summary handle (compile recursive) initial 0 3 false 30 ≡ (finished false, 42, 168)
+normal = refl
+
+pub unwinds : summary handle (original recursive) initial 0 3 true 30 ≡ (finished true, 77, 77)
+unwinds = refl
+
+pub cleanup : summary handle (compile recursive) initial 0 3 true 30 ≡ (finished true, 77, 77)
+cleanup = refl
+
+pub bad-store :
+    summary handle (compile recursive) [ column 0 [ 0 ] ] 0 3 true 30 ≡ (stopped 1, 0, 3)
+bad-store = refl
+
+-- Actual checker graph. Force a cache miss, then raise during chase.
+-- force must visit its cleanup block before propagating the unwind.
+abbrev scripted : Bool → Request → ℕ → ℕ → Effects ℕ
+scripted _ (execute f _ pc _) n _ =
+    let at-block = λ (i j : ℕ). eqb f i && eqb pc j in
+    let pass = finish n n false (go 0) 0 in
+    cond (at-block 15 1) (write 1 pass) (
+      cond (at-block 15 2) (write 2 pass) (
+        cond (at-block 24 2) (finish n n false (go 0) 1) (
+          cond (at-block 16 1) (finish n n false (leave true) 0) (
+            cond (at-block 18 11) (finish n n false (go 0) 1) (
+              cond (at-block 18 10)
+                (ask (load cell 1 1) tt λ a. write (10 + number (a 0)) (finish n n false (go 9) 0))
+                (finish n n false (go (suc pc)) 0))))))
+scripted _ (restore _ _ _ _) n _ = finish n n false (go 0) 0
+
+pub open-mode : summary scripted emitted initial 40 0 false 42 ≡ (finished true, 12, 0)
+open-mode = refl
+
+pub head-mode : summary scripted emitted initial 43 0 false 42 ≡ (finished true, 11, 0)
+head-mode = refl

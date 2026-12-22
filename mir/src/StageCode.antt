@@ -1,0 +1,97 @@
+-- Exact open effect trees for the six MIR bodies.
+from Mixer.StageMachine use
+    Code, Table, bit, call, desc, get, left, link, low, pack, put, ret, right, tag, wide
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond
+from std.Path use ◌≡◌
+
+abbrev pub yes : Bool → Bool
+yes b = eqb (bit b) 1
+
+abbrev pub no : Bool → Bool
+no b = eqb (cond b 0 1) 1
+
+abbrev pub tail : ℕ → ℕ → ℕ → ℕ → Code
+tail p x u v =
+    put 2 x (put 6 u (put 7 v (get 1 λ s.
+      cond (yes (eqb s 0))
+        (put 3 8 (put 4 x (put 5 x (call 2 p 0 ret))))
+        (call 1 p s ret))))
+
+abbrev pub main : ℕ → ℕ → Code
+main p x = get (low x) λ w.
+    cond (yes (leb 8 (tag w)))
+      (call 0 p (left w) λ u. call 0 p (right w) (tail p x u))
+      (tail p x 8 8)
+
+abbrev pub frame : ℕ → ℕ → ℕ → ℕ → Code
+frame p s l r = put 3 s (put 4 l (put 5 r (call 2 p 0 ret)))
+
+abbrev pub static : ℕ → ℕ → Code
+static p s = get (low s) λ w. get 2 λ x.
+    cond (yes (leb 8 (tag w)))
+      (call 1 p (left w) λ l. call 1 p (right w) (frame p s l))
+      (frame p s x x)
+
+abbrev pub evaluate : ℕ → ℕ → Code
+evaluate p _ = get (low p) λ w.
+    cond (yes (ltb (tag w) 6)) (get (low (wide (tag w + 2))) ret)
+    (cond (yes (eqb (tag w) 6)) (ret p)
+    (cond (yes (eqb (tag w) 7)) (ret (left w))
+    (cond (yes (eqb (tag w) 8))
+      (get 3 λ s. call 3 (desc w) s λ b.
+        cond (yes (eqb b 1)) (call 2 (left w) 0 ret) (call 2 (right w) 0 ret))
+      (call 2 (left w) 0 λ a. call 2 (right w) 0 λ b.
+        call 4 (desc w) (link a b) ret))))
+
+abbrev pub answer : Bool → Code
+answer b = cond (yes b) (ret 1) (ret 0)
+
+abbrev pub compare : ℕ → ℕ → Code
+compare key w =
+    cond (yes (eqb (key % 256) 8))
+      (answer (eqb (tag w) (key / 256)))
+      (answer (eqb (desc w) (wide (wide ((key / 256) * 256) + 73))))
+
+abbrev pub hits : ℕ → ℕ → Code
+hits key x = get (low x) (compare key)
+
+abbrev pub rebuild : ℕ → Code
+rebuild k = get (low (low k)) λ a.
+    cond (no (eqb (tag a) 9)) (ret 8)
+    (get (low (k / 65536)) λ b.
+      cond (no (eqb (desc b) 9)) (ret 8)
+        (call 5 (desc a) (b / 4294967296) ret))
+
+abbrev pub select : ℕ → Code
+select k = get (low (low k)) λ a.
+    cond (no (eqb (tag a) 8)) (ret 8)
+    (get (low (k / 65536)) λ b.
+      cond (no (eqb (desc b) 9)) (ret 8)
+      (get (low (right b)) λ arms.
+        cond (no (eqb (desc arms) 9)) (ret 8)
+          (call 3 (desc a) (left b) λ z.
+            cond (yes (eqb z 1)) (ret (left arms)) (ret (right arms)))))
+
+abbrev pub apply : ℕ → ℕ → Code
+apply d k =
+    cond (yes (eqb d 25)) (call 5 7 (low k) ret)
+    (cond (yes (eqb d 41)) (rebuild k)
+    (cond (yes (eqb d 57)) (select k) (call 5 d k ret)))
+
+abbrev pub back : ℕ → ℕ
+back i = wide ((wide (i + 1) + 18446744073709551616) - 1)
+
+abbrev pub alloc : ℕ → ℕ → Code
+alloc d k = get 0 λ pos.
+    cond (yes (leb 65536 pos)) (put 0 65537 (ret 8))
+      (put (low pos) (pack d k) (put 0 (wide (pos + 1)) (ret (back pos))))
+
+pub record Exact (t : Table) : Type 0 where
+  pub dynamic : t 0 ≡ main
+  pub fixed : t 1 ≡ static
+  pub eval : t 2 ≡ evaluate
+  pub test : t 3 ≡ hits
+  pub op : t 4 ≡ apply
+  pub allocate : t 5 ≡ alloc

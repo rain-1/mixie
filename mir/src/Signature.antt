@@ -1,0 +1,106 @@
+-- Read type information from the same immutable rows used for unfolding.
+from Mixer.Closure use
+    Result, Term, ann, app, bind, cell, delta, family, indexed, inspect, lam, mismatch, nullary, ok,
+    pi, recursor, unary, univ, var
+from Mixer.Conversion use number
+from Mixer.Decode use Rep, decode
+from Mixer.Packed use Image, guard
+from Mixer.Registry use entry, loose
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌
+from native.Bool use eqb, ltb
+from std.Bool use cond, true, ◌&&◌
+from std.Path use ap, ◌≡◌
+
+abbrev pub schema : Image → ℕ → Result ℕ
+schema = Mixer.Registry.schema
+
+abbrev pub point-type : Image → ℕ → ℕ → Result ℕ
+point-type m j n =
+    let index = j % 4294967296 in
+    let k = j - index in
+    bind (schema m k)
+      λ arity. bind (guard (ltb index 2 && eqb n (cond (eqb index 0) 0 arity))) λ _. ok k
+
+-- At the second method the context ends in P, base. Under x, ih
+-- the motive is #3 and the predecessor is #1.
+abbrev pub method-type : ℕ → ℕ → Term
+method-type k arity =
+    cond (eqb arity 0) (app (var 1) (nullary (k + 1)))
+      (pi (family k) (pi (app (var 2) (var 0)) (app (var 3) (unary (k + 1) (var 1)))))
+
+abbrev pub telescope : ℕ → ℕ → ℕ → Term
+telescope k u arity =
+    pi (pi (family k) (univ u)) (
+      pi (app (var 0) (nullary k)) (pi (method-type k arity) (pi (family k) (app (var 3) (var 0)))))
+
+pub record Linked (m : Image) (id : ℕ) : Type 0 where
+  pub ty-word : ℕ
+  pub body-word : ℕ
+  pub found : entry m id ≡ ok (ty-word, body-word)
+  pub ty : Term
+  pub body : Term
+  pub signature : Rep m ty-word ty
+  pub definition : Rep m body-word body
+  pub closed-type : eqb (loose ty) 0 ≡ true
+  pub closed-body : eqb (loose body) 0 ≡ true
+
+abbrev pub load : ℕ → (m : Image) (id : ℕ) → Result (Linked m id)
+load n m id = inspect (entry m id) λ pair h. bind (decode n m pair.0) λ a.
+    bind (decode n m pair.1) λ t. bind (guard (eqb (loose a.0) 0)) λ p.
+      bind (guard (eqb (loose t.0) 0)) λ q. ok (record {
+        ty-word = pair.0;
+        body-word = pair.1;
+        found = h;
+        ty = a.0;
+        body = t.0;
+        signature = a.1;
+        definition = t.1;
+        closed-type = p;
+        closed-body = q;
+      })
+
+-- A delta node carries a body. A matching ID alone cannot authorize
+-- evaluation of a different term, even a definitionally equal one.
+abbrev pub identical : (s t : Term) → Result (s ≡ t)
+identical (cell k i a b) (cell j l x y) = bind (number k j) λ p.
+    bind (identical i l)
+      λ q. bind (identical a x) λ r. bind (identical b y) λ s. ok λ z. cell (p z) (q z) (r z) (s z)
+identical (indexed k u) (indexed j v) =
+    bind (number k j) λ p. bind (number u v) λ q. ok λ i. indexed (p i) (q i)
+identical (var i) (var j) = bind (number i j) λ p. ok (ap var p)
+identical (univ i) (univ j) = bind (number i j) λ p. ok (ap univ p)
+identical (lam a) (lam b) = bind (identical a b) λ p. ok (ap lam p)
+identical (pi a b) (pi x y) =
+    bind (identical a x) λ p. bind (identical b y) λ q. ok λ i. pi (p i) (q i)
+identical (app a b) (app x y) =
+    bind (identical a x) λ p. bind (identical b y) λ q. ok λ i. app (p i) (q i)
+identical (ann a b) (ann x y) =
+    bind (identical a x) λ p. bind (identical b y) λ q. ok λ i. ann (p i) (q i)
+identical (delta k a) (delta j b) =
+    bind (number k j) λ p. bind (identical a b) λ q. ok λ i. delta (p i) (q i)
+identical (family i) (family j) = bind (number i j) λ p. ok (ap family p)
+identical (nullary i) (nullary j) = bind (number i j) λ p. ok (ap nullary p)
+identical (unary k a) (unary j b) =
+    bind (number k j) λ p. bind (identical a b) λ q. ok λ i. unary (p i) (q i)
+identical (recursor k u) (recursor j v) =
+    bind (number k j) λ p. bind (number u v) λ q. ok λ i. recursor (p i) (q i)
+identical _ _ = mismatch
+
+abbrev pub vec : ℕ → Term → Term → Term
+vec k a i = app (app (family k) a) i
+
+-- Context of the method starts with A, P, nil. Under n,x,xs
+-- the recursive hypothesis has type P n xs.
+abbrev pub vector-step : ℕ → ℕ → Term
+vector-step k nat = pi (family nat) (
+    pi (var 3) (
+      pi (vec k (var 4) (var 1)) (
+        pi (app (app (var 4) (var 2)) (var 0))
+          (app (app (var 5) (unary (nat + 1) (var 3))) (cell (k + 1) (var 3) (var 2) (var 1))))))
+
+abbrev pub vector-rule : ℕ → ℕ → ℕ → Term
+vector-rule k nat u = pi (univ 0) (
+    pi (pi (family nat) (pi (vec k (var 1) (var 0)) (univ u))) (
+      pi (app (app (var 0) (nullary nat)) (nullary k)) (
+        pi (vector-step k nat)
+          (pi (family nat) (pi (vec k (var 4) (var 0)) (app (app (var 4) (var 1)) (var 0)))))))

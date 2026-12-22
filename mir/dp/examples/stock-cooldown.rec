@@ -1,0 +1,10 @@
+def free(i):
+    if end(i):
+        return 0
+    return max(free(i + 1), holding(i + 1) - xs[i])
+
+def holding(i):
+    if end(i):
+        return 0
+    after = 0 if end(i + 1) else free(i + 2)
+    return max(holding(i + 1), xs[i] + after)

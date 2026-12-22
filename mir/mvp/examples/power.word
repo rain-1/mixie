@@ -1,0 +1,9 @@
+def main(base, exponent):
+    product = 1
+    while exponent != 0:
+        odd = exponent & 1
+        if odd != 0:
+            product = product * base
+        exponent = exponent >> 1
+        base = base * base
+    return product

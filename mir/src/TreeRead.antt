@@ -1,0 +1,100 @@
+-- Load a complete returned tree from Rattle bytes. Reuse StageArena's
+-- descriptor decoder with the original immutable operand table. A finite
+-- traversal bound works even if the input bytes contain cyclic links.
+use Mixer.Stage as S
+use Mixer.StageArena as A
+use Mixer.StageBytes as B
+use Mixer.StageRep as R
+use Mixer.StageTrace as D
+from Mixer.StageMachine use Mem, desc, left, right
+from Mixer.StageNumbers use byte
+from Mixer.StageReplay use bind
+from Prim.Native.Nat use ℕ, zero, suc, ◌≤◌, ◌<◌, ◌+◌, ◌/◌, ◌%◌
+from RattleLanguage.Bytes use Bytes
+from native.Bool use eqb, ltb
+from std.Bool use false
+from std.List use List
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+abbrev pub size : S.Tree → ℕ
+size (S.later _ x y) = suc (size x + size y)
+size (S.branch _ x y) = suc (size x + size y)
+size (S.quote x) = suc (size x)
+size _ = 1
+
+abbrev heap : List S.Fields → A.Heap
+heap pool = record { cells = A.empty; payloads = pool }
+
+abbrev pub read : ℕ → List S.Fields → Bytes → ℕ → Option S.Tree
+read zero _ _ _ = none
+read (suc n) pool bs h = bind (D.fetch bs h) λ w.
+    A.node (heap pool) (read n pool bs) (desc w) (left w) (right w)
+
+low : (i t : ℕ) → t < 256 → byte i t % 256 ≡ t
+low i t h = omega
+
+high : (i t : ℕ) → t < 256 → byte i t / 256 ≡ i
+high i t h = omega
+
+large : (i t : ℕ) → 6 ≤ t → ltb (byte i t) 6 ≡ false
+large i t h = grind_qf
+
+skip : (i t d : ℕ) → d < t → eqb (byte i t) d ≡ false
+skip i t d h = grind_qf
+
+mod _ (p : List S.Fields) (go : ℕ → Option S.Tree) where
+  abbrev node : ℕ → ℕ → ℕ → Option S.Tree
+  node = A.node (heap p) go
+
+  leaf : {d : ℕ} {t : S.Tree} → R.Slot d t → node d 0 0 ≡ some t
+  leaf R.x = refl
+  leaf R.s = refl
+  leaf R.l = refl
+  leaf R.r = refl
+  leaf R.u = refl
+  leaf R.v = refl
+
+  mod _ {a b : ℕ} {x y : S.Tree} (u : go a ≡ some x) (v : go b ≡ some y) where
+    test : {d : ℕ} {k : S.Key} → R.Test d k → node d a b ≡ some (S.branch k x y)
+    test (R.form i) = rw (large i 8 omega, low i 8 omega, high i 8 omega, skip i 8 7 omega, u, v) refl
+    test (R.symbol i) = rw (large i 24 omega, low i 24 omega, high i 24 omega, skip i 24 7 omega, u, v) refl
+
+    op : {d : ℕ} {k : S.Prim} → R.Op d k → node d a b ≡ some (S.later k x y)
+    op R.pair = rw (u, v) refl
+    op R.wrap = rw (u, v) refl
+    op R.rebuild = rw (u, v) refl
+    op R.select = rw (u, v) refl
+    op (R.label i) = rw (large i 73 omega, low i 73 omega, high i 73 omega,
+        skip i 73 7 omega, skip i 73 9 omega, skip i 73 25 omega, skip i 73 41 omega, skip i 73 57 omega,
+        u, v) refl
+    op (R.build i k h) = rw (large i 89 omega, low i 89 omega, high i 89 omega,
+        skip i 89 7 omega, skip i 89 9 omega, skip i 89 25 omega, skip i 89 41 omega, skip i 89 57 omega,
+        h, u, v) refl
+
+mod _ (m : Mem) (bs : Bytes) (ok : B.Words m) (at : B.At m bs) where
+  pub load : (n : ℕ) {h : ℕ} {t : S.Tree} → R.Rep m h t → size t ≤ n
+      → read n m.pool bs h ≡ some t
+  load zero (R.slot _ R.x) bad = absurd omega
+  load zero (R.slot _ R.s) bad = absurd omega
+  load zero (R.slot _ R.l) bad = absurd omega
+  load zero (R.slot _ R.r) bad = absurd omega
+  load zero (R.slot _ R.u) bad = absurd omega
+  load zero (R.slot _ R.v) bad = absurd omega
+  load zero (R.atom _ _) bad = absurd omega
+  load zero (R.quote _ _) bad = absurd omega
+  load zero (R.branch _ _ _ _) bad = absurd omega
+  load zero (R.later _ _ _ _) bad = absurd omega
+  load (suc n) {h} (R.slot z k) _ =
+      rw (D.reads m bs h ok at z.live.1.0, R.head z, R.lhs z, R.rhs z) (leaf m.pool (read n m.pool bs) k)
+  load (suc n) {h} (R.atom {i = i} z k) _ =
+      rw (D.reads m bs h ok at z.live.1.0, R.head z, R.lhs z, R.rhs z, large i 6 omega,
+          low i 6 omega, high i 6 omega, k) refl
+  load (suc n) {h} (R.quote z e) le =
+      rw (D.reads m bs h ok at z.live.1.0, R.head z, R.lhs z, R.rhs z, load n e omega) refl
+  load (suc n) {h} (R.branch z k e g) le =
+      rw (D.reads m bs h ok at z.live.1.0, R.head z, R.lhs z, R.rhs z)
+        (test m.pool (read n m.pool bs) (load n e omega) (load n g omega) k)
+  load (suc n) {h} (R.later z k e g) le =
+      rw (D.reads m bs h ok at z.live.1.0, R.head z, R.lhs z, R.rhs z)
+        (op m.pool (read n m.pool bs) (load n e omega) (load n g omega) k)

@@ -1,0 +1,50 @@
+-- Finite read-only paths through upstream denotation trees.
+from Mixer.Effects use T
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Operations use on_world, plain
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.MemoryOp use load
+from RattleLanguage.Value use Pointer
+from RattleMemory.Memory use Memory, load_bytes
+from RattleMemory.Result use done
+from RattleTrees.Node use op
+from RattleTrees.Proofs.Tree use node-bind, pure-bind, step-bind
+from RattleTrees.Tree use node, pure, step, ◌>>=◌
+from std.Logic use inl
+from std.Option use Option, none, some
+from std.Path use subst, sym, ◌≡◌
+
+pub data Reads (m : Memory) (A : Type 0) : T A → A → Type 0 where
+  result : (x : A) → Reads m A (pure x) x
+  silent : {t : T A} {x : A} → Reads m A t x → Reads m A (step t) x
+  fetched : (p : Pointer) (size align : ℕ) (k : Bytes → T A) (b : Bytes) {x : A}
+      → load_bytes m p size align ≡ done b
+      → Reads m A (k b) x
+      → Reads m A (node (op (inl (on_world (plain (load p size align)))) k)) x
+
+abbrev pub Check : {A : Type 0} → Memory → T A → Type 0
+Check {A} m t = Option ((x : A) × Reads m A t x)
+
+mod _ {A B : Type 0} (m : Memory) where
+  pub chain : {t : T A} {a : A} {b : B} (k : A → T B)
+      → Reads m A t a
+      → Reads m B (k a) b
+      → Reads m B (t >>= k) b
+  chain {b = b} k (result a) h = subst (λ u. Reads m B u b) (sym (pure-bind a k)) h
+  chain {b = b} k (silent {t} r) h =
+      subst (λ u. Reads m B u b) (sym (step-bind t k)) (silent (chain k r h))
+  chain {b = b} k (fetched p n a f bs e r) h =
+      subst (λ u. Reads m B u b) (sym (node-bind (op (inl (on_world (plain (load p n a)))) f) k))
+        (fetched p n a (λ v. f v >>= k) bs e (chain k r h))
+
+  abbrev pub then-check :
+      {t : T A} {k : A → T B} → Check m t → ((x : A) → Check m (k x)) → Check m (t >>= k)
+  then-check none _ = none
+  then-check {k = k} (some (x, h)) f = elim (f x) [
+    | some (y, e) ↦ some (y, chain k h e)
+    | none ↦ none
+  ]
+
+abbrev pub cast : {A : Type 0} (m : Memory) {t u : T A} → t ≡ u → Check m u → Check m t
+cast m e none = none
+cast m e (some (x, h)) = some (x, subst (λ t. Reads m _ t x) (sym e) h)

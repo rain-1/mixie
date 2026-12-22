@@ -1,0 +1,349 @@
+# Input is a validated postfix Words image in mem[1..size].
+# Output grows down from 65536. Return its start, or 0 on failure.
+# 16384 cursor, 16385 budget, 16386 operand validity, 16387 error,
+# 16388 rounds attempted, 16389 regions left unchanged.
+def main(size, budget):
+    if 16000 < size:
+        return 0
+    if 16 < budget:
+        return 0
+    mem[16384] = 65536
+    mem[16385] = budget
+    mem[16387] = 0
+    mem[16388] = 0
+    mem[16389] = 0
+    mem[16390] = 65536
+    while 0 < size:
+        body = size - 2
+        tmp = emit(size, body)
+        tmp = clear(16400, 0)
+        size = walk(body, 16400)
+        failed = mem[16387]
+        if failed != 0:
+            return 0
+    result = mem[16384]
+    return result
+
+def emit(i, end):
+    p = mem[16384]
+    while end < i:
+        p = p - 1
+        v = mem[i]
+        mem[p] = v
+        i = i - 1
+    mem[16384] = p
+    return p
+
+# Skip a whole tree by balancing subtrees. Raw fields are always >= 8.
+def skip_tree(i, pending):
+    while 0 < pending:
+        t = mem[i]
+        if t == 1:
+            pending = pending + 2
+        if t == 4:
+            pending = pending + 1
+        if t == 0:
+            pending = pending - 1
+        if t == 2:
+            pending = pending - 1
+        i = i - 1
+    return i
+
+# Each state has a reachability bit, 63 validity bits and 64 u64 slots.
+def clear(s, unused):
+    i = 1
+    while i < 64:
+        addr = s + i
+        mem[addr] = 0
+        i = i + 1
+    mem[s] = 1
+    return s
+
+def clone(dst, src):
+    i = 0
+    while i < 128:
+        a = src + i
+        b = dst + i
+        x = mem[a]
+        mem[b] = x
+        i = i + 1
+    return dst
+
+# Replace lhs with the join. Return 1 precisely if lhs lost information
+# (or became reachable). RHS may be a dead return or break edge.
+def merge(lhs, rhs):
+    right = mem[rhs]
+    if right == 0:
+        return 0
+    left = mem[lhs]
+    if left == 0:
+        tmp = clone(lhs, rhs)
+        return 1
+    i = 1
+    changed = 0
+    while i < 64:
+        a = lhs + i
+        live = mem[a]
+        if live == 1:
+            b = rhs + i
+            ok = mem[b]
+            x = a + 64
+            y = b + 64
+            u = mem[x]
+            v = mem[y]
+            if u != v:
+                ok = 0
+            if ok == 0:
+                mem[a] = 0
+                changed = 1
+        i = i + 1
+    return changed
+
+def prior(i, unused):
+    tag = mem[i]
+    if tag == 6:
+        j = i - 2
+    else:
+        j = i - 3
+    return j
+
+def read_arg(i, s):
+    tag = mem[i]
+    j = i - 1
+    lo = mem[j]
+    lo = lo - 8
+    if tag == 6:
+        a = s + lo
+        ok = mem[a]
+        if ok == 0:
+            mem[16386] = 0
+            return 0
+        a = a + 64
+        v = mem[a]
+        return v
+    j = j - 1
+    hi = mem[j]
+    hi = hi - 8
+    hi = hi * 4294967296
+    v = hi + lo
+    return v
+
+def transfer(i, s):
+    b = i - 2
+    a = prior(b, 0)
+    d = prior(a, 0)
+    j = d - 1
+    op = mem[j]
+    op = op - 8
+    dest = mem[d]
+    dest = dest - 8
+    addr = s + dest
+    if op == 11:
+        mem[s] = 0
+        return j
+    if op == 9:
+        return j
+    if 12 <= op:
+        tmp = compare(b, s)
+        return j
+    if op == 4:
+        # Modulo writes the scratch flag even though we forget the result.
+        mem[16386] = 1
+        divisor = read_arg(b, s)
+        known = mem[16386]
+        flag = s + 3
+        mem[flag] = known
+        bits = flag + 64
+        if divisor == 0:
+            mem[bits] = 1
+        else:
+            mem[bits] = 2
+        mem[addr] = 0
+        return j
+    mem[16386] = 1
+    x = read_arg(a, s)
+    if op == 0:
+        val = x
+    else:
+        y = read_arg(b, s)
+        if op == 1:
+            val = x + y
+        else:
+            if op == 3:
+                val = x * y
+            else:
+                mem[16386] = 0
+                val = 0
+    ok = mem[16386]
+    mem[addr] = ok
+    slot = addr + 64
+    mem[slot] = val
+    return j
+
+# Return 0 for dynamic, 1 for true, 2 for false.
+def compare(b, s):
+    a = prior(b, 0)
+    j = prior(a, 0)
+    op = mem[j]
+    # Standalone comparisons carry the fixed dummy destination 1.
+    if op == 9:
+        j = j - 1
+        op = mem[j]
+    mem[16386] = 1
+    x = read_arg(a, s)
+    y = read_arg(b, s)
+    ok = mem[16386]
+    flag = s + 3
+    mem[flag] = ok
+    if ok == 0:
+        return 0
+    choice = 2
+    if op == 20:
+        if x < y:
+            choice = 1
+    if op == 21:
+        if x <= y:
+            choice = 1
+    if op == 22:
+        if x == y:
+            choice = 1
+    if op == 23:
+        if x != y:
+            choice = 1
+    slot = flag + 64
+    mem[slot] = choice
+    return choice
+
+def split(i, s):
+    b = i - 1
+    a = prior(b, 0)
+    n = prior(a, 0)
+    first = n - 1
+    choice = compare(b, s)
+    if choice == 0:
+        tmp = emit(i, first)
+        other = s + 128
+        tmp = clone(other, s)
+        second = walk(first, other)
+        if second == 0:
+            return 0
+        end = walk(second, s)
+        tmp = merge(s, other)
+        return end
+    # Retain the comparison as a standalone operation writing local 3.
+    p = mem[16384]
+    p = p - 1
+    mem[p] = 3
+    p = p - 1
+    mem[p] = 8
+    mem[16384] = p
+    p = emit(b, n)
+    p = p - 1
+    mem[p] = 9
+    p = p - 1
+    op = mem[n]
+    mem[p] = op
+    mem[16384] = p
+    if choice == 1:
+        second = walk(first, s)
+        if second == 0:
+            return 0
+        end = skip_tree(second, 1)
+    else:
+        second = skip_tree(first, 1)
+        end = walk(second, s)
+    # No normal edge means that the entire remaining suffix is dead.
+    live = mem[s]
+    if live == 0:
+        closed = end + 32768
+        return closed
+    # Fuse the selected arm's end with the continuation.
+    p = mem[16384]
+    last = mem[p]
+    if last != 0:
+        mem[16387] = 1
+        return 0
+    p = p + 1
+    mem[16384] = p
+    return end
+
+def repeat_loop(i, s):
+    b = i - 1
+    a = prior(b, 0)
+    n = prior(a, 0)
+    first = n - 1
+    mark = emit(i, first)
+    limit = mem[16385]
+    back = s + 128
+    # Fixed profiling configuration. The decision is inside the loop.
+    metrics = 1
+    while 0 < limit:
+        if metrics == 1:
+            rounds = mem[16388]
+            rounds = rounds + 1
+            mem[16388] = rounds
+        tmp = clone(back, s)
+        tmp = compare(b, back)
+        end = walk(first, back)
+        failed = mem[16387]
+        if failed != 0:
+            return 0
+        changed = merge(s, back)
+        if changed == 0:
+            tmp = clear(s, 0)
+            return end
+        mem[16384] = mark
+        limit = limit - 1
+    # A speculative body can never escape on exhaustion.
+    misses = mem[16389]
+    misses = misses + 1
+    mem[16389] = misses
+    end = skip_tree(first, 1)
+    tmp = emit(first, end)
+    tmp = clear(s, 0)
+    return end
+
+def walk(i, s):
+    # Shared bound on nested speculative visits, independent of depth.
+    quota = mem[16390]
+    if quota == 0:
+        mem[16387] = 1
+        return 0
+    quota = quota - 1
+    mem[16390] = quota
+    if 32512 < s:
+        mem[16387] = 1
+        return 0
+    while 0 < i:
+        live = mem[s]
+        if live == 0:
+            end = skip_tree(i, 1)
+            tmp = emit(i, end)
+            return end
+        tag = mem[i]
+        if tag == 3:
+            j = transfer(i, s)
+            j = j - 1
+            tmp = emit(i, j)
+            i = j
+        else:
+            if tag == 1:
+                i = split(i, s)
+                if 32768 <= i:
+                    rest = i - 32768
+                    end = skip_tree(rest, 1)
+                    return end
+            else:
+                if tag == 4:
+                    i = repeat_loop(i, s)
+                else:
+                    if tag == 2:
+                        mem[s] = 0
+                    end = i - 1
+                    tmp = emit(i, end)
+                    return end
+        failed = mem[16387]
+        if failed != 0:
+            return 0
+    mem[16387] = 1
+    return 0

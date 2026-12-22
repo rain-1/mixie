@@ -1,0 +1,128 @@
+-- Disjoint half arenas. The induction is over the input stream,
+-- never a guessed output block or a machine fuel bound.
+from Mixer.ReflectCodec use Stream, both
+use Mixer.StageBytes as B
+from Mixer.StageMachine use Mem, store, wide
+from Mixer.StageTrace use fetch, reads
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌<◌, ◌≤◌
+from RattleLanguage.Bytes use Bytes
+from native.Bool use eqb, ltb, ltb-eq-true_iff
+from native.List use length, get_or
+from std.Bool use Bool, true, false, ◌&&◌
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none, some-injective, none-ne-some
+from std.Path use refl, ap, ◌∙◌, ◌≡◌
+
+abbrev pub dst : ℕ → ℕ
+dst i = i + 32768
+
+abbrev pub Span : Mem → ℕ → Stream → Type 0
+Span m i [] = Unit
+Span m i (x ∷ xs) = (m.ram i ≡ x) × Span m (i + 1) xs
+
+abbrev pub place : Stream → ℕ → Mem → Mem
+place [] i m = m
+place (x ∷ xs) i m = place xs (i + 1) (store m (dst i) x)
+
+abbrev pub bytes : Stream → ℕ → Bytes → Bytes
+bytes [] i bs = bs
+bytes (x ∷ xs) i bs = bytes xs (i + 1) (B.update bs (dst i) x)
+
+pub untouched : (xs : Stream) (i : ℕ) (m : Mem) (j : ℕ) →
+    dst i + length xs ≤ j → (place xs i m).ram j ≡ m.ram j
+untouched [] i m j _ = refl
+untouched (x ∷ xs) i m j b =
+    let neq : eqb (dst i) j ≡ false = grind_qf in
+    untouched xs (i + 1) (store m (dst i) x) j omega ∙ rw neq refl
+
+pub before : (xs : Stream) (i : ℕ) (m : Mem) (j : ℕ) →
+    j < dst i → (place xs i m).ram j ≡ m.ram j
+before [] i m j _ = refl
+before (x ∷ xs) i m j h =
+    let neq : eqb (dst i) j ≡ false = grind_qf in
+    before xs (i + 1) (store m (dst i) x) j omega ∙ rw neq refl
+
+pub copied : (xs : Stream) (i : ℕ) (m : Mem) → Span (place xs i m) (dst i) xs
+copied [] i m = tt
+copied (x ∷ xs) i m =
+    let eq : eqb (dst i) (dst i) ≡ true = grind_qf in
+    let step : dst i + 1 ≡ dst (i + 1) = omega in
+    (before xs (i + 1) (store m (dst i) x) (dst i) omega ∙ rw eq refl,
+      rw step (copied xs (i + 1) (store m (dst i) x)))
+
+pub preserve : (xs : Stream) (i : ℕ) (m w : Mem) → i + length xs ≤ 32768 →
+    ((j : ℕ) → j < 32768 → w.ram j ≡ m.ram j) → Span m i xs → Span w i xs
+preserve [] _ _ _ _ _ _ = tt
+preserve (x ∷ xs) i m w sz e h = (e i omega ∙ h.0, preserve xs (i + 1) m w omega e h.1)
+
+pub pending : (xs : Stream) (i x : ℕ) (m : Mem) → i + length xs < 32768 →
+    Span m (i + 1) xs → Span (store m (dst i) x) (i + 1) xs
+pending xs i x m h = preserve xs (i + 1) m (store m (dst i) x) omega keep
+  where
+    keep : (j : ℕ) → j < 32768 → (store m (dst i) x).ram j ≡ m.ram j
+    keep j a = let neq : eqb (dst i) j ≡ false = grind_qf in rw neq refl
+
+pub final : (xs : Stream) (i : ℕ) (m : Mem) (bs : Bytes) → i + length xs ≤ 32768 →
+    B.Words m → B.At m bs → Span m i xs →
+    B.Words (place xs i m) × B.At (place xs i m) (bytes xs i bs)
+final [] i m bs sz ok at _ = (ok, at)
+final (x ∷ xs) i m bs sz ok at h =
+    let size : B.Word x = rw (← h.0) (ok i omega) in
+    final xs (i + 1) (store m (dst i) x) (B.update bs (dst i) x) omega
+      (B.updated m (dst i) x ok size) (B.change m bs (dst i) x at) (pending xs i x m omega h.1)
+
+abbrev put : Option ℕ → Option Stream → Option Stream
+put (some x) (some xs) = some (x ∷ xs)
+put _ _ = none
+
+abbrev pub read : ℕ → Bytes → ℕ → Option Stream
+read zero _ _ = some []
+read (suc n) bs i = put (fetch bs i) (read n bs (i + 1))
+
+pub readback : (xs : Stream) (i : ℕ) (m : Mem) (bs : Bytes) → i + length xs ≤ 65536 →
+    B.Words m → B.At m bs → Span m i xs → read (length xs) bs i ≡ some xs
+readback [] i m bs sz ok at h = refl
+readback (x ∷ xs) i m bs sz ok at h =
+    rw (reads m bs i ok at omega, h.0, readback xs (i + 1) m bs omega ok at h.1) refl
+
+abbrev pub fits : Stream → Bool
+fits [] = true
+fits (x ∷ xs) = ltb x 18446744073709551616 && fits xs
+
+abbrev pub initial : Stream → Mem
+initial xs = record { ram = λ i. wide (get_or xs i 0); pool = [] }
+
+pub words : (xs : Stream) → B.Words (initial xs)
+words xs i _ = size (get_or xs i 0)
+  where
+    size : (w : ℕ) → B.Word (wide w)
+    size w = omega
+
+init : (xs : Stream) (i : ℕ) (m : Mem) → fits xs ≡ true →
+    ((j : ℕ) → m.ram (i + j) ≡ wide (get_or xs j 0)) → Span m i xs
+init [] _ _ _ _ = tt
+init (x ∷ xs) i m h e =
+    let size : B.Word x = (ltb-eq-true_iff x 18446744073709551616).0 (both h).0 in
+    let eq : wide x ≡ x = omega in
+    let z : i ≡ i + 0 = omega in
+    (ap m.ram z ∙ e 0 ∙ eq, init xs (i + 1) m (both h).1 λ j.
+        let a : i + 1 + j ≡ i + suc j = omega in ap m.ram a ∙ e (suc j))
+
+pub loaded : (xs : Stream) → fits xs ≡ true → Span (initial xs) 0 xs
+loaded xs h = init xs 0 (initial xs) h λ j.
+    let z : 0 + j ≡ j = omega in ap (initial xs).ram z
+
+-- Invert a successful physical read. The caller does not need to
+-- provide an extra witness relating individual input cells to syntax.
+uncons : (x : ℕ) (tail : Option Stream) (xs : Stream) → put (some x) tail ≡ some xs →
+    (ys : Stream) × ((x ∷ ys ≡ xs) × (tail ≡ some ys))
+uncons x none xs h = absurd (none-ne-some xs h)
+uncons x (some ys) xs h = (ys, (some-injective _ _ h, refl))
+
+pub stored : (n i : ℕ) (m : Mem) (bs : Bytes) (xs : Stream) → i + n ≤ 65536 →
+    B.Words m → B.At m bs → read n bs i ≡ some xs → (length xs ≡ n) × Span m i xs
+stored zero i m bs xs room ok at h = rw (← some-injective [] xs h) (refl, tt)
+stored (suc n) i m bs xs room ok at h =
+    let cut = uncons (m.ram i) (read n bs (i + 1)) xs (rw (reads m bs i ok at omega) at h) in
+    let tail = stored n (i + 1) m bs cut.0 omega ok at cut.1.1 in
+    rw (← cut.1.0) (ap suc tail.0, (refl, tail.1))

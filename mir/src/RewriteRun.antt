@@ -1,0 +1,89 @@
+-- Six invocations on one block. The search result supplies the static
+-- facts to the generated compiler. No intermediate trees are repacked.
+use Mixer.Stage as S
+use Mixer.StageRep as R
+use Mixer.StageWitness as W
+use Mixer.TransferPack as K
+use Mixer.RewriteData as D
+use Mixer.RewriteCode as C
+use Mixer.SearchCompile as Q
+from Mixer.Phases use start
+from Mixer.SearchCode use finish
+from Mixer.SearchEqual use fst
+from Mixer.StageMachine use Table
+from Mixer.StageReplay use bind, succeeds, extract
+from Mixer.StageRun use Arena, Result, clear, run, initial
+from Mixer.Summary use Plan
+from Prim.Native.Nat use ℕ
+from std.Bool use true
+from std.Option use Option, some
+from std.Path use sym, ◌≡◌
+
+pub record Input (p : Plan) (k : ℕ) : Type 0 where
+  pub image : K.Image
+  pub mode : image.mem.ram 1 ≡ 23
+  pub mixie : R.Rep image.mem 23 S.M
+  pub lang : ℕ
+  pub code : ℕ
+  pub clock : ℕ
+  pub project : ℕ
+  pub data-root : ℕ
+  pub language : R.Rep image.mem lang C.language
+  pub search : R.Rep image.mem code (Q.generate p (start p))
+  pub budget : R.Rep image.mem clock (finish k)
+  pub first : R.Rep image.mem project (fst S.arg)
+  pub syntax : R.Rep image.mem data-root (D.rows p.updates)
+
+abbrev pub pack : (p : Plan) (k : ℕ) → Option (Input p k)
+pack p k =
+    bind (K.encode K.start C.language) λ l.
+    bind (K.encode l.next (Q.generate p (start p))) λ c.
+    bind (K.encode c.next (finish k)) λ f.
+    bind (K.encode f.next (fst S.arg)) λ a.
+    bind (K.encode a.next (D.rows p.updates)) λ d.
+      let ad = K.extend a d in
+      let fd = K.extend f ad in
+      let cd = K.extend c fd in
+      let all = K.extend l cd in
+      some (record {
+        image = d.next; mode = sym (all.keep.slots 1 omega omega);
+        mixie = all.keep.old _ _ W.loaded;
+        lang = l.root; code = c.root; clock = f.root; project = a.root; data-root = d.root;
+        language = cd.keep.old _ _ l.tree; search = fd.keep.old _ _ c.tree;
+        budget = ad.keep.old _ _ f.tree; first = d.keep.old _ _ a.tree; syntax = d.tree })
+
+abbrev pub arena : {p : Plan} {k : ℕ} → Input p k → Arena
+arena x = initial x.image.mem x.image.words x.image.room
+
+abbrev pub Call : Table → Arena → ℕ → ℕ → Type 0
+Call t m a b = Result t 96 m (t 0 a b)
+
+abbrev invoke : (t : Table) (m : Arena) (a b : ℕ) → Option (Call t m a b)
+invoke t m a b = run 1024 t 96 m (t 0 a b)
+
+pub record Chain (t : Table) (p : Plan) (k : ℕ) : Type 0 where
+  pub input : Input p k
+  pub boot : Call t (arena input) 23 23
+  pub compiler : Call t (clear boot.next) boot.root input.lang
+  pub search : Call t compiler.next input.code input.clock
+  pub facts : Call t search.next input.project search.root
+  pub program : Call t facts.next compiler.root facts.root
+  pub rewrite : Call t program.next program.root input.data-root
+
+abbrev attempt : (t : Table) (p : Plan) (k : ℕ) → Option (Chain t p k)
+attempt t p k =
+    bind (pack p k) λ x.
+    bind (invoke t (arena x) 23 23) λ g.
+    bind (invoke t (clear g.next) g.root x.lang) λ c.
+    bind (invoke t c.next x.code x.clock) λ s.
+    bind (invoke t s.next x.project s.root) λ f.
+    bind (invoke t f.next c.root f.root) λ e.
+    bind (invoke t e.next e.root x.data-root) λ w.
+      some (record { input = x; boot = g; compiler = c; search = s;
+          facts = f; program = e; rewrite = w })
+
+abbrev pub Completed : Table → Plan → ℕ → Type 0
+Completed t p k = succeeds (attempt t p k) ≡ true
+
+abbrev pub trial : (t : Table) (p : Plan) (k : ℕ) → Completed t p k → Chain t p k
+trial t p k = extract (attempt t p k)

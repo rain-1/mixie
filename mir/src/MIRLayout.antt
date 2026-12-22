@@ -1,0 +1,123 @@
+-- Move the Boolean and address temporaries to slots 3 and 4 for
+-- analysis only. Restore names before installing code. In particular
+-- we never assume that differently numbered local maps are equal.
+use Mixer.AIProgram as A
+use Mixer.Simulation as S
+from Mixer.Words use Same, link
+from Prim.Native.Nat use ℕ, suc, ◌-◌
+from RattleLanguage.Syntax use Function, Body, Operand, Place, Ty, Statement, Rvalue,
+    copy, constant, deref, further, seq, skip, assign, binary, operand, load, store,
+    call, return, block, loop
+from RattleMachine.Machine use State, Steps
+from native.Bool use eqb
+from native.List use get_elem?
+from std.Bool use cond
+from std.List use List, [], ◌∷◌, map
+from std.Option use Option, some, none
+from std.Path use sym, ◌≡◌
+
+abbrev swap : ℕ → ℕ → ℕ → ℕ
+swap a b x = cond (eqb x a) b (cond (eqb x b) a x)
+
+pub involution : (a b x : ℕ) → swap a b (swap a b x) ≡ x
+involution a b x = grind_qf
+
+abbrev flag : List Ty → ℕ → ℕ
+flag [] _ = 3
+flag (Ty.bool ∷ _) i = i
+flag (_ ∷ ts) i = flag ts (suc i)
+
+abbrev prefer : Option ℕ → Option ℕ → Option ℕ
+prefer (some i) _ = some i
+prefer none k = k
+
+-- Inspect places, not every bitwise-and (which may be user arithmetic).
+abbrev address : Body → Option ℕ
+address skip = none
+address (seq (assign _ (load (further _ (copy j)))) _) = some j
+address (seq (store (further _ (copy j)) _) _) = some j
+address (seq (Statement.cond _ p q) r) = prefer (address p) (prefer (address q) (address r))
+address (seq (block p) r) = prefer (address p) (address r)
+address (seq (loop p) r) = prefer (address p) (address r)
+address (seq _ r) = address r
+
+mod _ (f : Function) where
+  abbrev first : ℕ → ℕ
+  first = swap (flag f.variables 3) 3
+
+  abbrev second : ℕ → ℕ
+  second = swap (elim (address f.body) [ none ↦ 4 | some i ↦ first i ]) 4
+
+  abbrev pub into : ℕ → ℕ
+  into i = second (first i)
+
+  abbrev pub back : ℕ → ℕ
+  back i = first (second i)
+
+  pub inverse : (i : ℕ) → back (into i) ≡ i
+  inverse i = let x : ℕ = elim (address f.body) [ none ↦ 4 | some j ↦ first j ] in
+      rw (involution x 4 (first i)) (involution (flag f.variables 3) 3 i)
+
+mod _ (r : ℕ → ℕ) where
+  abbrev arg : Operand → Operand
+  arg (copy i) = copy (r i)
+  arg (constant t n) = constant t n
+
+  abbrev place : Place → Place
+  place (further (deref a t) i) = further (deref (arg a) t) (arg i)
+  place p = p
+
+  abbrev val : Rvalue → Rvalue
+  val (operand a) = operand (arg a)
+  val (binary o t a b) = binary o t (arg a) (arg b)
+  val (load p) = load (place p)
+  val x = x
+
+  abbrev rename : Body → Body
+  rename skip = skip
+  rename (seq (assign d v) k) = seq (assign (r d) (val v)) (rename k)
+  rename (seq (store p a) k) = seq (store (place p) (arg a)) (rename k)
+  rename (seq (call d g xs) k) = seq (call (r d) g (map arg xs)) (rename k)
+  rename (seq (Statement.cond a x y) k) = seq (Statement.cond (arg a) (rename x) (rename y)) (rename k)
+  rename (seq (block p) k) = seq (block (rename p)) (rename k)
+  rename (seq (loop p) k) = seq (loop (rename p)) (rename k)
+  rename (seq (return a) k) = seq (return (arg a)) (rename k)
+  rename (seq s k) = seq s (rename k)
+
+-- Permute the actual declaration types along with references.
+abbrev types : List Ty → (ℕ → ℕ) → List Ty → ℕ → List Ty
+types _ _ [] _ = []
+types ts r (t ∷ rest) i = (elim (get_elem? ts (r i - 3)) [ none ↦ t | some u ↦ u ]) ∷
+    types ts r rest (suc i)
+
+abbrev normalize : Function → Function
+normalize f = record f { variables = types f.variables (back f) f.variables 3; body = rename (into f) f.body }
+
+abbrev pub lower : List Function → List Function
+lower = map normalize
+
+-- Take the layout from the input even if a dead arm containing the
+-- first memory access disappeared.
+abbrev pub restore : List Function → List Function → List Function
+restore (f ∷ fs) (g ∷ gs) = record g { variables = types g.variables (into f) g.variables 3;
+    body = rename (back f) g.body } ∷ restore fs gs
+restore _ _ = []
+
+pub record Check (n : ℕ) (fs out : List Function) : Type 0 where
+  pub roundtrip : restore fs (lower fs) ≡ fs
+  pub candidate : map (A.pass n) (lower fs) ≡ out
+  pub commute : map (A.pass n) fs ≡ restore fs out
+
+mod _ (n : ℕ) (fs out : List Function) (h : Check n fs out) where
+  pub correct : Same fs (restore fs out)
+  correct = rw (← h.commute) (A.correct n fs)
+
+  pub runs : (a b : State) →
+      (Steps (link fs) a b → Steps (link (restore fs out)) a b) ×
+      (Steps (link (restore fs out)) a b → Steps (link fs) a b)
+  runs a b = rw (← h.commute) proof
+    where
+      proof : (Steps (link fs) a b → Steps (link (map (A.pass n) fs)) a b) ×
+          (Steps (link (map (A.pass n) fs)) a b → Steps (link fs) a b)
+      proof = let p = link fs in let t = (link (map (A.pass n) fs)).functions in
+          (S.steps p p.functions t (A.linked n fs), S.steps p t p.functions (λ i. sym (A.linked n fs i)))

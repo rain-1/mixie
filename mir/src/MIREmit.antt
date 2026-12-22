@@ -1,0 +1,113 @@
+-- Execution of analyze.word function 1, including the final cursor store.
+-- The input interval is (end,i], the new output interval is [cursor-n,cursor).
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.StageBytes as B
+from Mixer.Arena use num, index
+from Mixer.FrameArena use Arena, get, put, here, other
+from Mixer.FrameCopy use mask-at, load-at
+from Mixer.FrameRules use Goal, Entry, cycle
+from Mixer.StageMachine use wide
+from Mixer.StageAddress use pointer
+from Mixer.StageRules use Reads, end
+from Mixer.Words use word, make, imm
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Syntax use Function, Body, Ty, Statement, local_types, seq, assign, block, loop,
+    copy, binary, sub, wrapping, bit_and, store, return, skip, lt, exit
+from RattleLanguage.Value use bool
+from native.Bool use ltb
+from native.List use get_elem?
+from std.Bool use true, false
+from std.List use List
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub cursor : Statement
+cursor = assign 4 (binary bit_and word (imm 16384) (imm 65535))
+
+abbrev pub dec : ℕ → Statement
+dec i = assign i (binary (sub wrapping) word (copy i) (imm 1))
+
+pub minus : (x : ℕ) → 1 ≤ x → B.Word x →
+    U.Calc (sub wrapping) x 1 (num (x - 1))
+minus x lo hi =
+    let e : wide ((x + 18446744073709551616) - 1) ≡ x - 1 = omega in
+    U.minus x ∙ ap (λ z. some (num z)) e
+
+abbrev body : Body
+body = seq (assign 3 (binary lt word (copy 2) (copy 1)))
+    (seq (Statement.cond (copy 3)
+       (seq (dec 5) (seq (mask-at 1) (seq (load-at 6) (seq (mask-at 5)
+          (seq (store (index 0 (copy 4)) (copy 6)) (seq (dec 1) skip))))))
+       (seq (exit 1) skip)) skip)
+
+abbrev tail : Body
+tail = seq cursor (seq (store (index 0 (copy 4)) (copy 5)) (seq (return (copy 5)) skip))
+
+abbrev pub code : Function
+code = make 2 (seq cursor (seq (load-at 5) (seq (block (seq (loop body) skip)) tail)))
+
+abbrev ts : List Ty
+ts = local_types code
+
+pub record Written (m : Arena) (i p n : ℕ) (z : Arena) (v : ℕ) : Type 0 where
+  pub result : v ≡ p - n
+  pub position : get z 16384 ≡ v
+  pub copied : (j : ℕ) → j < n → get z (p - 1 - j) ≡ get m (i - j)
+  pub outside : (j : ℕ) → ¬ (j ≡ 16384) → (p - n ≤ j → j < p → ⊥) → get z j ≡ get m j
+
+mod _ (n i p : ℕ) (m : Arena) (lo : suc n ≤ i) (hi : i ≤ 16000)
+      (room : 32768 + suc n ≤ p) (cap : p ≤ 65536) (w : B.Word (get m i)) where
+  extend : (z : Arena) (v : ℕ) →
+      Written (put m (p - 1) (get m i) w) (i - 1) (p - 1) n z v → Written m i p (suc n) z v
+  extend z v h = record { result = h.result ∙ (let e : p - 1 - n ≡ p - suc n = omega in e);
+      position = h.position; copied = copied; outside = outside }
+    where
+      copied : (j : ℕ) → j < suc n → get z (p - 1 - j) ≡ get m (i - j)
+      copied zero hj =
+          ap (get z) (let e : p - 1 - 0 ≡ p - 1 = omega in e) ∙
+          h.outside (p - 1) (λ e. absurd omega) (λ a b. absurd omega) ∙
+          here m (p - 1) (get m i) w ∙ ap (get m) omega
+      copied (suc j) hj =
+          ap (get z) (let e : p - 1 - suc j ≡ p - 1 - 1 - j = omega in e) ∙
+          h.copied j omega ∙ other m (p - 1) (get m i) w (i - 1 - j) (λ e. absurd omega) ∙
+          ap (get m) omega
+      outside : (j : ℕ) → ¬ (j ≡ 16384) → (p - suc n ≤ j → j < p → ⊥) → get z j ≡ get m j
+      outside j ne away = h.outside j ne (λ a b. away omega omega) ∙
+          other m (p - 1) (get m i) w j (λ e. away omega omega)
+
+mod _ (fs : List Function) (last : ℕ) where
+  run : (n i p : ℕ) → last + n ≡ i → i ≤ 16000 → 32768 + n ≤ p → p ≤ 65536 →
+      (m : Arena) (l : Locals) → l 0 ≡ some (pointer 65536) → Reads l (copy 1) i →
+      Reads l (copy 2) last → Reads l (copy 5) p →
+      Goal fs 0 m ts body l (cycle ts body tail end) (Written m i p n)
+  run zero i p len hi room cap m l base a b c =
+      let done : ltb last i ≡ false = grind_qf in
+      R.calc last i (bool false) Ty.bool omega refl refl b a
+        (U.less last i ∙ ap (λ f. some (bool f)) done) refl
+      (R.no refl (R.stop {b = body} {r = tail} {k = end}
+      (R.mask 16384 omega refl refl (R.write 16384 p omega omega base refl c
+      (R.finish p omega c record { result = omega; position = here m 16384 p omega;
+        copied = λ j h. absurd omega;
+        outside = λ j ne _. other m 16384 p omega j (λ e. ne (sym e)) })))))
+  run (suc n) i p len hi room cap m l base a b c =
+      let yes : ltb last i ≡ true = grind_qf in
+      let w = m.ok i omega in
+      R.calc last i (bool true) Ty.bool omega refl refl b a
+        (U.less last i ∙ ap (λ f. some (bool f)) yes) refl
+      (R.yes refl (R.calc p 1 (num (p - 1)) word omega refl (U.typed (p - 1) omega) c refl
+        (minus p omega omega) refl (R.mask i omega refl a (R.fetch i omega refl base refl
+      (R.mask (p - 1) omega refl refl (R.write (p - 1) (get m i) w omega base refl refl
+      (R.calc i 1 (num (i - 1)) word omega refl (U.typed (i - 1) omega) a refl (minus i omega omega) refl
+      (R.pop {k = cycle ts body tail end} {r = skip} (R.next {b = body} {r = tail} {k = end}
+      (R.promote {Q = Written (put m (p - 1) (get m i) w) (i - 1) (p - 1) n}
+        (run n (i - 1) (p - 1) omega omega omega omega _ _ base refl b refl)
+        (extend n i p m omega hi room cap w)))))))))))
+
+  pub emit : get_elem? fs 1 ≡ some code → (m : Arena) (i : ℕ) →
+      last ≤ i → i ≤ 16000 → 32768 + (i - last) ≤ get m 16384 → get m 16384 ≤ 65536 →
+      Entry fs 0 m 1 i last (Written m i (get m 16384) (i - last))
+  emit lookup m i ok hi room cap = R.begin code i last lookup refl refl refl refl refl omega omega
+      (R.mask 16384 omega refl refl (R.fetch 16384 omega refl refl refl
+      (R.start-loop (run (i - last) i (get m 16384) omega hi room cap m _ refl refl refl refl))))

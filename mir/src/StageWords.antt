@@ -1,0 +1,157 @@
+-- The object program selects a constructor for each source opcode.
+-- Fields travel separately. In particular no handler bodies or residual
+-- instructions have been computed when the program is serialized.
+from Mixer.Drive use append, drive
+from Mixer.Effects use Facts, blank, put
+use Mixer.Stage as S
+from Mixer.Stage use Tree, arg, atom, build, fields, here, label, later, quote, symbol, walkL, walkR
+from Mixer.Words use
+    Code, Recipe, branch, dispatch, emit, end, fetch, finish, interpret, invoke, leave, math,
+    modulo, move, op, test, while, write
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleLanguage.Syntax use Body, Operand, Statement, block, copy, exit, loop, seq, skip, unreachable
+from RattleLanguage.Syntax use
+    add, bit_and, bit_xor, eq, le, lt, mul, ne, shr, sub, wrapping
+from std.Bool use Bool, false, false≢true, true
+from std.Option use some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev rule : ℕ → S.Maker → Tree → Tree
+rule key target = S.branch (symbol key) (later (build target) walkL walkR)
+
+abbrev pub dictionary : (Recipe → Recipe) → Tree
+dictionary f =
+    rule 0 (S.action (f move)) (
+    rule 1 (S.action (f (math (add wrapping)))) (
+    rule 2 (S.action (f (math (sub wrapping)))) (
+    rule 3 (S.action (f (math (mul wrapping)))) (
+    rule 4 (S.action (f modulo)) (
+    rule 5 (S.action (f (math bit_and))) (
+    rule 6 (S.action (f (math bit_xor))) (
+    rule 7 (S.action (f (math (shr wrapping)))) (
+    rule 8 (S.action (f fetch)) (
+    rule 9 (S.action (f write)) (
+    rule 10 (S.action (f invoke)) (
+    rule 11 (S.action (f finish)) (
+    rule 12 (S.action (f (test lt))) (
+    rule 13 (S.action (f (test le))) (
+    rule 14 (S.action (f (test eq))) (
+    rule 15 (S.action (f (test ne))) (
+    rule 16 S.escape (
+    rule 17 S.fork (
+    rule 18 S.arms (
+    rule 19 S.cycle (
+    here))))))))))))))))))))
+
+abbrev pub interpreter : Tree
+interpreter = dictionary (λ k. k)
+
+abbrev node : ℕ → Tree → Tree → Tree
+node t = later (label t)
+
+abbrev ins : ℕ → ℕ → Operand → Operand → ℕ → Tree → Tree
+ins n d a b f = node n (atom (fields d a b f))
+
+abbrev fork : Tree → Tree → Tree → Tree
+fork x y = node 17 (node 18 x y)
+
+abbrev pub encode : Code → Tree
+encode end = arg
+encode leave = node 16 arg arg
+encode (op n d a b f k) = ins n d a b f (encode k)
+encode (branch n a b x y k) = ins n 1 a b 0 (fork (encode x) (encode y) (encode k))
+encode (while n a b x k) = node 19
+    (ins n 1 a b 0 (fork (encode x) (node 16 arg arg) arg)) (encode k)
+
+abbrev dynamic : Body → Body → Body → Body
+dynamic x y = seq (Statement.cond (copy 3) x y)
+
+abbrev repeat : Body → Body → Body
+repeat x = seq (block (seq (loop x) skip))
+
+-- Decode only the output of the residual builders. An invalid shape traps.
+-- end and the two empty children of leave are compiled as quoted arg.
+abbrev pub decode : Tree → Body
+decode (quote arg) = skip
+decode (later (build (S.action n)) (quote (atom (fields d a b f))) k) = append (emit n d a b f) (decode k)
+decode (later (build S.escape) (quote arg) (quote arg)) = seq (exit 1) skip
+decode (later (build S.fork) (later (build S.arms) x y) k) = dynamic (decode x) (decode y) (decode k)
+decode (later (build S.cycle) x k) = repeat (decode x) (decode k)
+decode _ = seq unreachable skip
+
+abbrev below : ℕ → ℕ → Bool
+below _ zero = false
+below zero (suc _) = true
+below (suc n) (suc k) = below n k
+
+abbrev pub ok : ℕ → Bool
+ok n = below n 16
+
+abbrev Good : ℕ → Type 0
+Good n = ok n ≡ true
+
+abbrev pub Supported : Code → Type 0
+Supported end = Unit
+Supported leave = Unit
+Supported (op n _ _ _ _ k) = Good n × Supported k
+Supported (branch n _ _ x y k) = Good n × (Supported x × (Supported y × Supported k))
+Supported (while n _ _ x k) = Good n × (Supported x × Supported k)
+
+abbrev staged : Tree → Body
+staged p = decode (S.mix interpreter p)
+
+-- Each of the 16 cases checks an entire handler, universally quantified
+-- over both operands, destination, callee, continuation and incoming facts.
+abbrev Instruction : ℕ → Type 0
+Instruction n = (e : Facts) (d : ℕ) (a b : Operand) (f : ℕ) (k : Tree) (r : Body)
+    → staged k ≡ (drive blank r).0
+    → staged (ins n d a b f k) ≡ (drive e (seq (dispatch n d a b f) r)).0
+
+abbrev instruction : (n : ℕ) → Good n → Instruction n
+instruction zero _ = λ e d a b f k r h. ap (append (emit move d a b f)) h
+instruction (suc zero) _ = λ e d a b f k r h. ap (append (emit (math (add wrapping)) d a b f)) h
+instruction (suc (suc zero)) _ = λ e d a b f k r h. ap (append (emit (math (sub wrapping)) d a b f)) h
+instruction (suc (suc (suc zero))) _ = λ e d a b f k r h. ap (append (emit (math (mul wrapping)) d a b f)) h
+instruction (suc (suc (suc (suc zero)))) _ = λ e d a b f k r h. ap (append (emit modulo d a b f)) h
+instruction (suc (suc (suc (suc (suc zero))))) _ = λ e d a b f k r h. ap (append (emit (math bit_and) d a b f)) h
+instruction (suc (suc (suc (suc (suc (suc zero)))))) _ = λ e d a b f k r h. ap (append (emit (math bit_xor) d a b f)) h
+instruction (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = λ e d a b f k r h. ap (append (emit (math (shr wrapping)) d a b f)) h
+instruction (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ = λ e d a b f k r h. ap (append (emit fetch d a b f)) h
+instruction (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) _ = λ e d a b f k r h. ap (append (emit write d a b f)) h
+instruction (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) _ = λ e d a b f k r h. ap (append (emit invoke d a b f)) h
+instruction (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) _ = λ e d a b f k r h. ap (append (emit finish d a b f)) h
+instruction (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) _ = λ e d a b f k r h. ap (append (emit (test lt) d a b f)) h
+instruction (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) _ = λ e d a b f k r h. ap (append (emit (test le) d a b f)) h
+instruction (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) _ = λ e d a b f k r h. ap (append (emit (test eq) d a b f)) h
+instruction (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) _ = λ e d a b f k r h. ap (append (emit (test ne) d a b f)) h
+instruction (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc n)))))))))))))))) h = absurd (false≢true h)
+
+-- A switch resets facts for the tail. The comparison branches then add
+-- facts about local 3, while a loop starts afresh on each iteration.
+pub agreement : (p : Code) (e : Facts) → Supported p
+    → staged (encode p) ≡ (drive e (interpret p)).0
+agreement end _ _ = refl
+agreement leave _ _ = refl
+agreement (op n d a b f k) e h =
+    instruction n h.0 e d a b f (encode k) (interpret k) (agreement k blank h.1)
+agreement (branch n a b x y k) e h =
+    instruction n h.0 e 1 a b 0 (fork (encode x) (encode y) (encode k))
+      (dynamic (interpret x) (interpret y) (interpret k))
+      (λ i. dynamic (agreement x (put blank 3 (some true)) h.1.0 i)
+        (agreement y (put blank 3 (some false)) h.1.1.0 i) (agreement k blank h.1.1.1 i))
+agreement (while n a b x k) _ h =
+    let step = instruction n h.0 blank 1 a b 0 (fork (encode x) (encode leave) arg)
+          (dynamic (interpret x) (interpret leave) skip)
+          (λ i. dynamic (agreement x (put blank 3 (some true)) h.1.0 i) (interpret leave) skip) in
+    λ i. repeat (step i) (agreement k blank h.1.1 i)
+
+-- Both applications below are executions of code. The semantic bridge
+-- is universal, even when the program has unbounded dynamic recursion.
+abbrev pub generated : Tree
+generated = S.generate interpreter
+
+abbrev pub produce : Code → Body
+produce p = decode (S.run generated (encode p))
+
+pub exact : (p : Code) → Supported p → produce p ≡ (drive blank (interpret p)).0
+exact p h = ap decode (S.builds interpreter (encode p)) ∙ agreement p blank h

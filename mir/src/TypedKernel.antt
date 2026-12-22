@@ -1,0 +1,36 @@
+-- Compose the two translation proofs with the actual graph lockstep.
+from Mixer.Control use Model, start
+from Mixer.Graph use Image
+from Mixer.KernelGraph use baseline, checker
+from Mixer.KernelTyped use
+    cold, directory, generic, hot, original, output-valid, residual, source, source-valid,
+    specialized, stock
+from Mixer.Lockstep use observe, run
+from Mixer.Lowering use correct, execute-typed
+from Mixer.TypedCheck use verify, verifySource
+from Mixer.TypedEffects use Stable, stable
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, true
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub validated : (verifySource directory source ≡ true) × (verify directory residual ≡ true)
+validated = (source-valid, output-valid)
+
+pub preserved :
+    (m : Model) (schedule : ℕ → m.Choice) (id : ℕ) (b : Bool) (h : m.Heap) (l : m.Local) (n : ℕ)
+    → let x = start m id b h l in
+      observe m (execute-typed m directory original schedule x n)
+      ≡ observe m (execute-typed m directory residual schedule x n)
+preserved m schedule id b h l n =
+    let x = start m id b h l in
+    let at = λ (p : Image). observe m (run m p schedule x n) in
+    ap (observe m) (correct m directory original schedule x n)
+    ∙ ap at (stock ∙ sym baseline)
+    ∙ checker m schedule id b h l n
+    ∙ ap at (sym specialized)
+    ∙ ap (observe m) (sym (correct m directory residual schedule x n))
+
+-- In every checker body any update confined to the exported local
+-- access set preserves the value of its designated input.
+pub immutable : (i : ℕ) → Stable source i × Stable generic i × Stable cold i × Stable hot i
+immutable i = (stable source refl i, stable generic refl i, stable cold refl i, stable hot refl i)

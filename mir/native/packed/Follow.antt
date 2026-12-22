@@ -1,0 +1,65 @@
+-- Carry the real history through calls. A continuation gets the final
+-- bytes, not a reconstruction that could discard writes to the arena.
+use Build.Evaluator as E
+use Build.Memory as B
+use Build.Trace as T
+from Build.Execution use p
+from Build.Safety use Ready
+from Mixer.Arena use num
+from Mixer.StageBytes use Word, Words, updated, encode
+from Mixer.StageMachine use Code, Mem
+from Mixer.Solo use Seen, world
+from Prim.Native.Nat use ℕ, suc, ◌<◌
+from RattleDenotation.Program use enter
+from RattleLanguage.Bytes use Bytes
+use RattleLanguage.MemoryOp as Op
+from RattleMachine.History use History
+from RattleMachine.Thread use Caller, at_node
+from RattleMemory.Memory use Memory
+from RattleTrees.Node use ret
+from RattleTrees.Proofs.Tree use root-node
+from RattleTrees.Tree use root
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+pub from Build.Safety use access
+
+mod _ (b : B.Base) (tail : Memory) where
+  use Mixer.StageLinkAt (B.location b) as L
+  use Build.Certificate (B.location b) as C
+
+  pub frame : (i x y : ℕ) → i < 6 → Word x → Word y →
+      (t : L.Tree) × ((enter p (L.invoke i x y) ≡ L.frame t) × L.Link (E.table i x y) t)
+  frame i x y hi hx hy = C.linked i hi x y hx hy
+
+  abbrev pub After : Mem → ℕ → List Caller → Type 0
+  After w v ks = (bs : Bytes) (h : History) → Seen h → Words w → B.At b w bs → Word v
+      → Ready (world (B.block b tail bs) h) (at_node (ret (num v)) ks)
+
+  pub follow : {n v : ℕ} {m w : Mem} {e : Code}
+      → T.Steps E.table n m e w v → (bs : Bytes) (h : History) → Seen h → Words m → B.At b m bs
+      → (t : L.Tree) → L.Link e t → (ks : List Caller) → After w v ks
+      → Ready (world (B.block b tail bs) h) (at_node (root t) ks)
+  follow T.finish bs h seen ok at t (size, eq) ks end =
+      rw eq (simp root-node (end bs h seen ok at size))
+  follow (T.load {i = i} {m = m} bound rest) bs h seen ok at t (_, (k, (eq, next))) ks end =
+      let v = B.slice b bs i in
+      let g = next v (m.ram i) (ok i omega) (B.decoded b m bs i ok at bound) in
+      rw eq (simp root-node
+        (access {m = B.block b tail bs} {u = B.block b tail bs} {h = h} seen (Op.load (B.ptr b i) 8 8)
+          tt (λ _. refl) v k ks (rw (B.load b tail bs i bound) refl) refl refl
+          λ j s. follow rest bs j s ok at (k v) g ks end))
+  follow (T.write {i = i} {x} {m} bound size _ rest) bs h seen ok at t (_, (_, (u, (eq, next)))) ks end =
+      let new = B.update b bs i x in
+      rw eq (simp root-node
+        (access {m = B.block b tail bs} {u = B.block b tail new} {h = h} seen
+          (Op.store (B.ptr b i) 8 8 (encode x)) tt (λ _. refl) tt (λ _. u) ks
+          (rw (B.write b tail bs i x bound) refl) refl refl
+          λ j s. follow rest new j s (updated m i x ok size) (B.change b m bs i x at) u next ks end))
+  follow (T.enter {i = i} {x} {y} {a} child rest) bs h seen ok at t
+      (hi, (hx, (hy, (k, (eq, next))))) ks end =
+      let g = frame i x y hi hx hy in
+      let first = follow child bs h seen ok at g.0 g.1.1 (k ∷ ks) λ new j s valid fresh sz.
+          let last = follow rest new j s valid fresh (k (num a)) (next a sz) ks end in
+          (suc last.0, last.1) in
+      (suc (suc first.0), rw eq (simp root-node (rw g.1.0 (simp root-node first.1))))

@@ -1,0 +1,325 @@
+-- Abstract interpretation of a simultaneous DP update. A known Boolean
+-- is independent of every item of the input. Arithmetic is deliberately
+-- opaque so the same proof works with arbitrary Ops.
+use Mixer.StageAnalysis as Analysis
+from Mixer.Stage use Tree, walkL, walkR
+from Mixer.Summary use
+    Expr, Literal, Ops, Plan, Ref, Val, ask, bin, bit, empty, eval, flag, get, head, item, lit,
+    mux, neg, number, pos, present, read, run, scan, select, slot, step, step-env, value
+from Prim.Native.Nat use zero, suc, ℕ, ◌+◌
+from native.Bool use ltb
+from std.Bool use Bool, and-eq-true_iff, cond, true, false, false≢true, ◌&&◌
+from std.List use List, [], map, reverse, ◌∷◌
+from std.Option use Option, some, none
+from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
+
+abbrev pub Facts : Type 0
+Facts = List (Option Bool)
+
+abbrev pub lookup : ℕ → Option Bool → Expr
+lookup _ (some b) = lit (flag b)
+lookup i none = read (slot i)
+
+abbrev pub known : Expr → Option Bool
+known (lit (flag b)) = some b
+known _ = none
+
+-- Only literal flags carry a known truth value. Drive the choice using
+-- the self-specialized analyzer, with an independent reference policy.
+abbrev pub decode : Tree → Expr → Expr → Expr → Expr
+decode walkL _ y _ = y
+decode walkR _ _ n = n
+decode _ t y n = mux t y n
+
+abbrev pub Policy : Type 0
+Policy = Option Bool → Tree
+
+abbrev pub choose-with : Policy → Expr → Expr → Expr → Expr
+choose-with policy t y n = decode (policy (known t)) t y n
+
+abbrev pub choose : Expr → Expr → Expr → Expr
+choose = choose-with Analysis.action
+
+abbrev pub reference : Expr → Expr → Expr → Expr
+reference (lit (flag true)) y _ = y
+reference (lit (flag false)) _ n = n
+reference t y n = mux t y n
+
+pub choice : (t y n : Expr) → choose t y n ≡ reference t y n
+choice (lit (flag true)) y n = ap (λ a. decode a (lit (flag true)) y n) Analysis.yes
+choice (lit (flag false)) y n = ap (λ a. decode a (lit (flag false)) y n) Analysis.no
+choice (lit (pos _)) _ _ = refl
+choice (lit (neg _)) _ _ = refl
+choice (bin _ _ _) _ _ = refl
+choice (read _) _ _ = refl
+choice (mux _ _ _) _ _ = refl
+
+abbrev pub start : Plan → Facts
+start p = map (λ v. known (lit v)) p.seed
+
+-- A startup phase consumes at most one item. The repeating phase must
+-- be justified by an inductive fact vector, not just a sampled suffix.
+pub data Schedule : Type 0 where
+  steady : Plan → Schedule
+  once : Plan → Schedule → Schedule
+
+mod _ (policy : Policy) where
+  abbrev simplify-with : Facts → Expr → Expr
+  simplify-with f (read (slot i)) = lookup i (get none f i)
+  simplify-with f (bin k a b) = bin k (simplify-with f a) (simplify-with f b)
+  simplify-with f (mux t y n) =
+      choose-with policy (simplify-with f t) (simplify-with f y) (simplify-with f n)
+  simplify-with _ e = e
+
+  abbrev rewrite-with : Plan → Facts → Plan
+  rewrite-with p f = record { seed = p.seed; updates = map (simplify-with f) p.updates }
+
+  abbrev next-with : Plan → Facts → Facts
+  next-with p f = map known (rewrite-with p f).updates
+
+  -- Share a single transfer between search and schedule construction.
+  abbrev specialize-by : Plan → (Facts → Facts) → ℕ → Facts → Schedule
+  specialize-by p advance zero f = steady (rewrite-with p f)
+  specialize-by p advance (suc k) f = once (rewrite-with p f) (specialize-by p advance k (advance f))
+
+  abbrev specialize-with : Plan → ℕ → Facts → Schedule
+  specialize-with p = specialize-by p (next-with p)
+
+abbrev pub simplify : Facts → Expr → Expr
+simplify = simplify-with Analysis.action
+
+abbrev pub rewrite : Plan → Facts → Plan
+rewrite = rewrite-with Analysis.action
+
+abbrev pub next : Plan → Facts → Facts
+next = next-with Analysis.action
+
+abbrev pub specialize : Plan → ℕ → Facts → Schedule
+specialize = specialize-with Analysis.action
+
+abbrev pub Stable : Plan → ℕ → Facts → Type 0
+Stable p zero f = next p f ≡ f
+Stable p (suc k) f = Stable p k (next p f)
+
+mod _ {A : Type 0} (m : Ops A) where
+  abbrev agrees : Option Bool → Val A → Type 0
+  agrees none _ = Unit
+  agrees (some b) a = bit b ≡ a
+
+  abbrev pub Valid : Facts → List (Val A) → Type 0
+  Valid f s = (i : ℕ) → agrees (get none f i) (get (number (m.positive 0)) s i)
+
+  pub initial : (vs : List Literal) → Valid (map (λ v. known (lit v)) vs) (map (value m) vs)
+  initial [] _ = tt
+  initial (flag _ ∷ _) zero = refl
+  initial (pos _ ∷ _) zero = tt
+  initial (neg _ ∷ _) zero = tt
+  initial (_ ∷ vs) (suc i) = initial vs i
+
+  constant : (v : Option Bool) (i : ℕ) (x : A) (s : List (Val A))
+      → agrees v (get (number (m.positive 0)) s i)
+      → eval m (step-env m x s) (lookup i v) ≡ step-env m x s (slot i)
+  constant none _ _ _ _ = refl
+  constant (some _) _ _ _ h = h
+
+  branch : (env : Ref → Val A) (t y n : Expr)
+      → eval m env (choose t y n) ≡ eval m env (mux t y n)
+  branch _ (lit (flag true)) _ _ = refl
+  branch _ (lit (flag false)) _ _ = refl
+  branch _ (lit (pos _)) _ _ = refl
+  branch _ (lit (neg _)) _ _ = refl
+  branch _ (read _) _ _ = refl
+  branch _ (bin _ _ _) _ _ = refl
+  branch _ (mux _ _ _) _ _ = refl
+
+  pub sound : (f : Facts) (s : List (Val A)) (x : A) → Valid f s → (e : Expr)
+      → eval m (step-env m x s) (simplify f e) ≡ eval m (step-env m x s) e
+  sound f s x h (read (slot i)) = constant (get none f i) i x s (h i)
+  sound f s x h (bin k a b) = rw (sound f s x h a, sound f s x h b) refl
+  sound f s x h (mux t y n) = branch (step-env m x s) (simplify f t) (simplify f y) (simplify f n)
+      ∙ λ i. select (sound f s x h t i) (sound f s x h y i) (sound f s x h n i)
+  sound _ _ _ _ (lit _) = refl
+  sound _ _ _ _ (read item) = refl
+  sound _ _ _ _ (read (ask _ _)) = refl
+  sound _ _ _ _ (read (head _)) = refl
+  sound _ _ _ _ (read (empty _)) = refl
+  sound _ _ _ _ (read (present _)) = refl
+
+  pub rows : (f : Facts) (s : List (Val A)) (x : A) → Valid f s → (es : List Expr)
+      → map (eval m (step-env m x s)) (map (simplify f) es) ≡ map (eval m (step-env m x s)) es
+  rows _ _ _ _ [] = refl
+  rows f s x h (e ∷ es) = λ i. sound f s x h e i ∷ rows f s x h es i
+
+  pub facts : (x : A) (s : List (Val A)) (es : List Expr)
+      → Valid (map known es) (map (eval m (step-env m x s)) es)
+  facts _ _ [] _ = tt
+  facts _ _ (lit (flag _) ∷ _) zero = refl
+  facts _ _ (lit (pos _) ∷ _) zero = tt
+  facts _ _ (lit (neg _) ∷ _) zero = tt
+  facts _ _ (read _ ∷ _) zero = tt
+  facts _ _ (bin _ _ _ ∷ _) zero = tt
+  facts _ _ (mux _ _ _ ∷ _) zero = tt
+  facts x s (_ ∷ es) (suc i) = facts x s es i
+
+  abbrev pub execute : Schedule → List A → List (Val A) → List (Val A)
+  execute (steady p) xs s = scan m p xs s
+  execute (once _ _) [] s = s
+  execute (once p q) (x ∷ xs) s = execute q xs (step m p x s)
+
+  loop : (p : Plan) (f : Facts) → next p f ≡ f
+      → (xs : List A) (s : List (Val A)) → Valid f s
+      → scan m (rewrite p f) xs s ≡ scan m p xs s
+  loop _ _ _ [] _ _ = refl
+  loop p f fix (x ∷ xs) s h =
+      let t = step m (rewrite p f) x s in
+      let v = subst (λ g. Valid g t) fix (facts x s (rewrite p f).updates) in
+      loop p f fix xs t v ∙ ap (scan m p xs) (rows f s x h p.updates)
+
+  pub preserve : (p : Plan) (k : ℕ) (f : Facts) → Stable p k f
+      → (xs : List A) (s : List (Val A)) → Valid f s
+      → execute (specialize p k f) xs s ≡ scan m p xs s
+  preserve p zero f fix xs s h = loop p f fix xs s h
+  preserve _ (suc _) _ _ [] _ _ = refl
+  preserve p (suc k) f fix (x ∷ xs) s h =
+      preserve p k (next p f) fix xs (step m (rewrite p f) x s) (facts x s (rewrite p f).updates)
+        ∙ ap (scan m p xs) (rows f s x h p.updates)
+
+  abbrev pub answer : Plan → Schedule → List A → Val A
+  answer p q xs = get (number (m.positive 0)) (execute q (reverse xs) (map (value m) p.seed)) 0
+
+  pub correct : (p : Plan) (k : ℕ) → Stable p k (start p)
+      → (xs : List A) → answer p (specialize p k (start p)) xs ≡ run m p xs
+  correct p k h xs = ap (λ s. get (number (m.positive 0)) s 0)
+      (preserve p k (start p) h (reverse xs) (map (value m) p.seed) (initial p.seed))
+
+-- Budget bounds code expansion only. No fixed point, or no reduction in
+-- repeated mux sites, means retaining the original loop. A selected depth
+-- still needs the independent Stable proof before it can be used.
+
+abbrev pub same : Option Bool → Option Bool → Bool
+same none none = true
+same (some true) (some true) = true
+same (some false) (some false) = true
+same _ _ = false
+
+same-ok : (a b : Option Bool) → same a b ≡ true → a ≡ b
+same-ok none none _ = refl
+same-ok (some true) (some true) _ = refl
+same-ok (some false) (some false) _ = refl
+same-ok none (some _) h = absurd (false≢true h)
+same-ok (some true) none h = absurd (false≢true h)
+same-ok (some false) none h = absurd (false≢true h)
+same-ok (some true) (some false) h = absurd (false≢true h)
+same-ok (some false) (some true) h = absurd (false≢true h)
+
+abbrev pub equal : Facts → Facts → Bool
+equal [] [] = true
+equal (a ∷ xs) (b ∷ bs) = same a b && equal xs bs
+equal _ _ = false
+
+abbrev pub tests : Expr → ℕ
+tests (bin _ a b) = tests a + tests b
+tests (mux t y n) = suc (tests t + tests y + tests n)
+tests _ = 0
+
+abbrev pub count : List Expr → ℕ
+count [] = 0
+count (e ∷ es) = tests e + count es
+
+pub equal-ok : (f g : Facts) → equal f g ≡ true → f ≡ g
+equal-ok [] [] _ = refl
+equal-ok [] (_ ∷ _) h = absurd (false≢true h)
+equal-ok (_ ∷ _) [] h = absurd (false≢true h)
+equal-ok (a ∷ xs) (b ∷ ys) h =
+    let pair = (and-eq-true_iff (same a b) (equal xs ys)).0 h in
+    λ i. same-ok a b pair.0 i ∷ equal-ok xs ys pair.1 i
+
+abbrev pub bump : Option ℕ → Option ℕ
+bump none = none
+bump (some k) = some (suc k)
+
+mod _ (policy : Policy) where
+  abbrev improves-with : Plan → Facts → Bool
+  improves-with p f = ltb (count (rewrite-with policy p f).updates) (count p.updates)
+
+  abbrev search-by : Plan → (Facts → Facts) → ℕ → Facts → Option ℕ
+  search-by _ _ zero _ = none
+  search-by p advance (suc fuel) f =
+      let g = advance f in
+      cond (equal g f) (cond (improves-with p f) (some 0) none)
+        (bump (search-by p advance fuel g))
+
+  abbrev search-with : Plan → ℕ → Facts → Option ℕ
+  search-with p = search-by p (next-with policy p)
+
+  abbrev pub schedule-by : Plan → (Facts → Facts) → Option ℕ → Schedule
+  schedule-by p _ none = steady p
+  schedule-by p advance (some k) = specialize-by policy p advance k (start p)
+
+  abbrev schedule-with : Plan → Option ℕ → Schedule
+  schedule-with p = schedule-by p (next-with policy p)
+
+  abbrev pub analyze-by : Plan → (Facts → Facts) → ℕ → Option ℕ
+  analyze-by p advance budget = search-by p advance (suc budget) (start p)
+
+  abbrev pub optimize-by : Plan → (Facts → Facts) → ℕ → Schedule
+  optimize-by p advance budget = schedule-by p advance (analyze-by p advance budget)
+
+  abbrev pub optimize-with : Plan → ℕ → Schedule
+  optimize-with p = optimize-by p (next-with policy p)
+
+abbrev pub improves : Plan → Facts → Bool
+improves = improves-with Analysis.action
+
+abbrev pub search : Plan → ℕ → Facts → Option ℕ
+search = search-with Analysis.action
+
+abbrev pub analyze : Plan → ℕ → Option ℕ
+analyze p budget = search p (suc budget) (start p)
+
+abbrev pub schedule : Plan → Option ℕ → Schedule
+schedule = schedule-with Analysis.action
+
+abbrev Ready : Plan → Facts → Option ℕ → Type 0
+Ready _ _ none = Unit
+Ready p f (some k) = Stable p k f
+
+advance : (p : Plan) (f : Facts) (k : Option ℕ) → Ready p (next p f) k → Ready p f (bump k)
+advance _ _ none h = h
+advance _ _ (some _) h = h
+
+stop : (p : Plan) (f : Facts) (b : Bool) → next p f ≡ f → Ready p f (cond b (some 0) none)
+stop _ _ true h = h
+stop _ _ false _ = tt
+
+search-ok : (p : Plan) (fuel : ℕ) (f : Facts) → Ready p f (search p fuel f)
+search-ok _ zero _ = tt
+search-ok p (suc fuel) f = split (equal (next p f) f) refl (search-ok p fuel (next p f))
+  where
+    split : (b : Bool) → equal (next p f) f ≡ b → Ready p (next p f) (search p fuel (next p f)) →
+        Ready p f (cond b (cond (improves p f) (some 0) none) (bump (search p fuel (next p f))))
+    split true h _ = stop p f (improves p f) (equal-ok (next p f) f h)
+    split false _ ih = advance p f (search p fuel (next p f)) ih
+
+abbrev pub Safe : Plan → Option ℕ → Type 0
+Safe p = Ready p (start p)
+
+pub analyzed : (p : Plan) (budget : ℕ) → Safe p (analyze p budget)
+analyzed p budget = search-ok p (suc budget) (start p)
+
+pub checked : {A : Type 0} (m : Ops A) (p : Plan) (choice : Option ℕ)
+    → Safe p choice → (xs : List A) → answer m p (schedule p choice) xs ≡ run m p xs
+checked _ _ none _ _ = refl
+checked m p (some k) h xs = correct m p k h xs
+
+abbrev pub optimize : Plan → ℕ → Schedule
+optimize = optimize-with Analysis.action
+
+pub optimized : {A : Type 0} (m : Ops A) (p : Plan) (budget : ℕ) (xs : List A)
+    → answer m p (optimize p budget) xs ≡ run m p xs
+optimized m p budget = checked m p (analyze p budget) (analyzed p budget)
+
+-- One entry per startup phase, followed by the repeating body.
+abbrev pub sites : Schedule → List ℕ
+sites (steady q) = [ count q.updates ]
+sites (once q qs) = count q.updates ∷ sites qs

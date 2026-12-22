@@ -1,0 +1,84 @@
+-- Separate convergence from profitability. Budget k permits depths
+-- 0 through k inclusive, hence at most k+1 adjacent comparisons.
+use Mixer.Phases as P
+from Mixer.Phases use Facts, next
+from Mixer.Summary use Plan
+from Prim.Native.Nat use ℕ, zero, suc, ◌≤◌
+from std.Bool use Bool, cond, true, false
+from std.Option use Option, some, none
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev pub Result : Type 0
+Result = Option (ℕ × Facts)
+
+abbrev pub bump : Result → Result
+bump none = none
+bump (some (i, f)) = some (suc i, f)
+
+abbrev pub seek : Plan → ℕ → Facts → Result
+seek p zero f = cond (P.equal (next p f) f) (some (0, f)) none
+seek p (suc k) f = cond (P.equal (next p f) f) (some (0, f)) (bump (seek p k (next p f)))
+
+-- First certifies the exact vector and a failed adjacent comparison at
+-- each earlier depth. Miss certifies failure even at the last depth.
+abbrev pub First : Plan → Facts → ℕ → Facts → Type 0
+First p f zero g = (next p f ≡ f) × (f ≡ g)
+First p f (suc n) g = (P.equal (next p f) f ≡ false) × First p (next p f) n g
+
+abbrev pub Miss : Plan → ℕ → Facts → Type 0
+Miss p zero f = P.equal (next p f) f ≡ false
+Miss p (suc k) f = (P.equal (next p f) f ≡ false) × Miss p k (next p f)
+
+abbrev pub Certificate : Plan → ℕ → Facts → Result → Type 0
+Certificate p k f none = Miss p k f
+Certificate p k f (some (i, g)) = (i ≤ k) × First p f i g
+
+pub stable : (p : Plan) (f : Facts) (i : ℕ) (g : Facts) → First p f i g → P.Stable p i f
+stable p f zero g h = h.0
+stable p f (suc i) g h = stable p (next p f) i g h.1
+
+advance : (p : Plan) (f : Facts) (k : ℕ) (r : Result) → P.equal (next p f) f ≡ false
+    → Certificate p k (next p f) r → Certificate p (suc k) f (bump r)
+advance p f k none h a = (h, a)
+advance p f k (some (i, g)) h (size, path) = (omega, (h, path))
+
+pub certified : (p : Plan) (k : ℕ) (f : Facts) → Certificate p k f (seek p k f)
+certified p zero f = split (P.equal (next p f) f) refl
+  where
+    split : (b : Bool) → P.equal (next p f) f ≡ b
+        → Certificate p 0 f (cond b (some (0, f)) none)
+    split true h = (omega, (P.equal-ok _ _ h, refl))
+    split false h = h
+certified p (suc k) f = split (P.equal (next p f) f) refl (certified p k (next p f))
+  where
+    split : (b : Bool) → P.equal (next p f) f ≡ b → Certificate p k (next p f) (seek p k (next p f))
+        → Certificate p (suc k) f (cond b (some (0, f)) (bump (seek p k (next p f))))
+    split true h _ = (omega, (P.equal-ok _ _ h, refl))
+    split false h ih = advance p f k (seek p k (next p f)) h ih
+
+abbrev pub accept : Plan → Result → Option ℕ
+accept p none = none
+accept p (some (i, g)) = cond (P.improves p g) (some i) none
+
+lift : (p : Plan) (r : Result) → accept p (bump r) ≡ P.bump (accept p r)
+lift p none = refl
+lift p (some (i, g)) = choose (P.improves p g)
+  where
+    choose : (b : Bool) → cond b (some (suc i)) none ≡ P.bump (cond b (some i) none)
+    choose true = refl
+    choose false = refl
+
+pub agrees : (p : Plan) (k : ℕ) (f : Facts) → accept p (seek p k f) ≡ P.search p (suc k) f
+agrees p zero f = split (P.equal (next p f) f)
+  where
+    split : (b : Bool) → accept p (cond b (some (0, f)) none)
+        ≡ cond b (cond (P.improves p f) (some 0) none) none
+    split true = refl
+    split false = refl
+agrees p (suc k) f = split (P.equal (next p f) f) (agrees p k (next p f))
+  where
+    split : (b : Bool) → accept p (seek p k (next p f)) ≡ P.search p (suc k) (next p f)
+        → accept p (cond b (some (0, f)) (bump (seek p k (next p f))))
+        ≡ cond b (cond (P.improves p f) (some 0) none) (P.bump (P.search p (suc k) (next p f)))
+    split true _ = refl
+    split false ih = lift p (seek p k (next p f)) ∙ ap P.bump ih

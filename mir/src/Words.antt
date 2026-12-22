@@ -1,0 +1,164 @@
+-- The program's nesting, local numbers and function references are static.
+-- Each instruction still runs an opcode switch in the source MIR.
+from Mixer.Effects use blank
+from Mixer.Emit use ctx
+from Mixer.Program use Equivalent, version
+from Mixer.Simulation use forward, outcome
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleDenotation.Operations use Invocation, call
+from RattleDenotation.Platform use Event
+from RattleDenotation.Program use Program, no_foreign_code
+from RattleLanguage.Syntax use
+    Arms, BinaryOp, Body, Function, Operand, Statement, Ty, add, arm, assign, binary, bit_and,
+    bit_xor, block, constant, copy, deref, eq, exit, function, further, le, load, loop, lt, mul, ne,
+    operand, otherwise, raw_pointer, rem, return, seq, shr, skip, store, strict, sub, switch, u64,
+    u8, unreachable, wrapping
+from RattleMachine.Machine use MayEnd, Outcome
+from native.List use get_elem?
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], map, ◌∷◌
+from std.Option use none, some
+from std.Path use refl, sym, ◌≡◌
+
+abbrev pub word : Ty
+word = Ty.int u64
+
+abbrev pub imm : ℕ → Operand
+imm = constant word
+
+abbrev one : Statement → Body
+one s = seq s skip
+
+-- 0 is the shared pointer, 1 and 2 are the inputs. Reserve local 3 for
+-- comparisons and 4 for the masked index. Memory operations use the otherwise unused
+-- callee field as an arena selector. The Words frontend always emits 0.
+abbrev mask : ℕ → Operand
+mask (suc zero) = imm 65535
+mask _ = imm 255
+
+pub data Recipe : Type 0 where
+  move modulo fetch write invoke finish : Recipe
+  math test : BinaryOp → Recipe
+
+abbrev pub emit : Recipe → ℕ → Operand → Operand → ℕ → Body
+emit move d a _ _ = one (assign d (operand a))
+emit (math op) d a b _ = one (assign d (binary op word a b))
+emit (test op) _ a b _ = one (assign 3 (binary op word a b))
+emit modulo d a b _ = seq (assign 3 (binary eq word b (imm 0)))
+    (one (Statement.cond (copy 3) (one (assign d (operand (imm 0))))
+      (one (assign d (binary (rem strict) word a b)))))
+emit fetch d a _ f = seq (assign 4 (binary bit_and word a (mask f)))
+    (one (assign d (load (further (deref (copy 0) word) (copy 4)))))
+emit write _ a b f = seq (assign 4 (binary bit_and word a (mask f)))
+    (one (store (further (deref (copy 0) word) (copy 4)) b))
+emit invoke d a b f = one (Statement.call d (function f []) [ copy 0, a, b ])
+emit finish _ a _ _ = one (return a)
+
+abbrev pub handlers : ℕ → Operand → Operand → ℕ → List Body
+handlers d a b f =
+    let h = λ (r : Recipe). emit r d a b f in
+    [ h move, h (math (add wrapping)), h (math (sub wrapping)), h (math (mul wrapping)),
+      h modulo, h (math bit_and), h (math bit_xor), h (math (shr wrapping)), h fetch, h write,
+      h invoke, h finish, h (test lt), h (test le), h (test eq), h (test ne) ]
+
+abbrev cases : ℕ → List Body → Arms
+cases _ [] = otherwise (one unreachable)
+cases n (x ∷ xs) = arm [ n ] x (cases (suc n) xs)
+
+pub data Code : Type 0 where
+  end : Code
+  leave : Code
+  op : ℕ → ℕ → Operand → Operand → ℕ → Code → Code
+  branch : ℕ → Operand → Operand → Code → Code → Code → Code
+  while : ℕ → Operand → Operand → Code → Code → Code
+
+abbrev pub dispatch : ℕ → ℕ → Operand → Operand → ℕ → Statement
+dispatch tag d a b f = switch (constant (Ty.int u8) tag) (cases 0 (handlers d a b f))
+
+abbrev pub interpret : Code → Body
+interpret end = skip
+interpret leave = one (exit 1)
+interpret (op tag d a b f k) = seq (dispatch tag d a b f) (interpret k)
+interpret (branch tag a b x y k) =
+    seq (dispatch tag 1 a b 0)
+      (seq (Statement.cond (copy 3) (interpret x) (interpret y)) (interpret k))
+interpret (while tag a b x k) =
+    let body =
+      seq (dispatch tag 1 a b 0) (one (Statement.cond (copy 3) (interpret x) (one (exit 1)))) in
+    seq (block (one (loop body))) (interpret k)
+
+abbrev words : ℕ → List Ty
+words zero = []
+words (suc n) = word ∷ words n
+
+abbrev pub make : ℕ → Body → Function
+make n b = record {
+  generics = record { parameter_count = 0; terms = [] };
+  parameters = [ raw_pointer, word, word ];
+  variables = Ty.bool ∷ word ∷ words n;
+  result = word;
+  body = b;
+}
+
+abbrev pub source : ℕ → Code → Function
+source n p = make n (interpret p)
+
+abbrev pub residual : Function → Body
+residual f = (version blank f).body
+
+abbrev pub link : List Function → Program
+link fs = record {
+  declarations = ctx.declarations;
+  functions = get_elem? fs;
+  statics = [];
+  system_calls = λ _. none;
+  foreign = no_foreign_code;
+}
+
+-- Relate a concrete, separately supplied function list to the general
+-- transformation. This equality feeds the machine simulation both ways.
+abbrev lookup : (fs : List Function) (id : ℕ)
+    → get_elem? (map (version blank) fs) id
+      ≡ elim (get_elem? fs id) [ none ↦ none | some f ↦ some (version blank f) ]
+lookup [] _ = refl
+lookup (_ ∷ _) zero = refl
+lookup (_ ∷ fs) (suc i) = lookup fs i
+
+pub certify : (fs gs : List Function)
+    → map (version blank) fs ≡ gs
+    → Equivalent (link fs) (link fs).functions (link gs).functions
+certify fs gs h (call name args ty) =
+    rw (← h, lookup fs name.id) (forward (link fs) (call name args ty))
+
+abbrev pub sample : List Body
+sample = handlers 5 (copy 1) (copy 2) 0
+
+-- A syntactic postcondition. Reject all constructs outside the backend
+-- fragment, including any remaining opcode switch at any depth.
+abbrev direct : Body → Bool
+direct skip = true
+direct (seq (Statement.cond _ p q) r) = direct p && direct q && direct r
+direct (seq (block p) r) = direct p && direct r
+direct (seq (loop p) r) = direct p && direct r
+direct (seq (Statement.call _ (function _ _) _) r) = direct r
+direct (seq (assign _ _) r) = direct r
+direct (seq (store _ _) r) = direct r
+direct (seq (return _) r) = direct r
+direct (seq (exit _) r) = direct r
+direct _ = false
+
+abbrev pub dispatch-free : List Function → Bool
+dispatch-free [] = true
+dispatch-free (f ∷ fs) = direct f.body && dispatch-free fs
+
+abbrev pub Same : List Function → List Function → Type 0
+Same fs gs =
+    (i : Invocation) (o : Outcome) (ev : List Event)
+    → (MayEnd (link fs) i o ev → MayEnd (link gs) i o ev)
+      × (MayEnd (link gs) i o ev → MayEnd (link fs) i o ev)
+
+pub outcomes : (fs gs : List Function)
+    → Equivalent (link fs) (link fs).functions (link gs).functions
+    → Same fs gs
+outcomes fs gs h i o ev = (outcome (link fs) (link fs).functions (link gs).functions h i o ev,
+    outcome (link fs) (link gs).functions (link fs).functions (λ j. sym (h j)) i o ev)

@@ -1,0 +1,71 @@
+-- Packed projection of env::captured for environments of free variables.
+from Mixer.Closure use Result, bind, inspect, mismatch, ok
+from Mixer.Decode use header
+from Mixer.Packed use Image, Layout, child, guard, layout, tag
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌
+from native.Bool use eqb, ltb
+from std.Bool use cond, true
+from std.Path use ◌≡◌
+
+-- Count set bits strictly below i, and inspect bit i, little end first.
+abbrev pub rank : ℕ → ℕ → ℕ
+rank zero mask = 0
+rank (suc n) mask = mask % 2 + rank n (mask / 2)
+
+abbrev bit : ℕ → ℕ → ℕ
+bit zero mask = mask % 2
+bit (suc n) mask = bit n (mask / 2)
+
+-- A sparse WCLO stores a LIST of NAT indices in capture order.
+abbrev find : Image → ℕ → ℕ → ℕ → ℕ → Result ℕ
+find m ls i k zero = mismatch
+find m ls i k (suc n) = bind (child m ls k) λ a.
+    bind (layout m a)
+      λ h. bind (header m a 4 h.0.1 0) λ _. cond (eqb h.0.1 i) (ok k) (find m ls i (suc k) n)
+
+pub data Slot (m : Image) (w i : ℕ) : ℕ → Type 0 where
+  mask : {bits n : ℕ}
+      → Layout m w (5, bits, n)
+      → ltb i 64 ≡ true
+      → eqb (bit i bits) 1 ≡ true
+      → ltb (2 + rank i bits) n ≡ true
+      → Slot m w i (2 + rank i bits)
+  dense : {n : ℕ} → Layout m w (6, 0, n) → ltb (2 + i) n ≡ true → Slot m w i (2 + i)
+  sparse : {ls n k : ℕ}
+      → Layout m w (6, 1, 3 + n)
+      → child m w 2 ≡ ok ls
+      → Layout m ls (7, 0, n)
+      → find m ls i 0 n ≡ ok k
+      → ltb k n ≡ true
+      → Slot m w i (3 + k)
+
+abbrev pub slot : (m : Image) (w i : ℕ) → Result ((j : ℕ) × Slot m w i j)
+slot m w i = bind (layout m w) λ h.
+    let a = h.0.1 in
+    let n = h.0.2 in
+    cond (eqb (tag w) 5)
+      (bind (header m w 5 a n) λ e. bind (guard (ltb i 64)) λ p.
+        bind (guard (eqb (bit i a) 1))
+          λ q. bind (guard (ltb (2 + rank i a) n)) λ r. ok (2 + rank i a, mask e p q r))
+      (cond (eqb a 0)
+        (bind (header m w 6 0 n) λ e. bind (guard (ltb (2 + i) n)) λ p. ok (2 + i, dense e p))
+        (bind (header m w 6 1 n) λ _. bind (guard (ltb 2 n)) λ _. inspect (child m w 2) λ ls p.
+          bind (layout m ls) λ l.
+            let count = l.0.2 in
+            bind (guard (ltb count 65)) λ _. bind (header m ls 7 0 count) λ q.
+              bind (header m w 6 1 (3 + count)) λ e.
+                inspect (find m ls i 0 count)
+                  λ k r. bind (guard (ltb k count)) λ b. ok (3 + k, sparse e p q r b)))
+
+pub record Capture (m : Image) (w i : ℕ) : Type 0 where
+  pub position : ℕ
+  pub selected : Slot m w i position
+  pub handle : ℕ
+  pub edge : child m w position ≡ ok handle
+  pub level : ℕ
+  pub local : Layout m handle (2, level, 1)
+
+abbrev pub capture : (m : Image) (w i : ℕ) → Result (Capture m w i)
+capture m w i = bind (slot m w i) λ p. inspect (child m w p.0) λ v q. bind (layout m v) λ h.
+    bind (header m v 2 h.0.1 1) λ e.
+      ok (record { position = p.0; selected = p.1; handle = v; edge = q; level = h.0.1; local = e })

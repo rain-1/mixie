@@ -1,0 +1,30 @@
+-- A certified Boolean-valued table through the compiler generator.
+from Mixer.Pass use Shape, Val, bit
+from Mixer.Projections use before, compile, correct
+from Mixer.Run use fn, invoke, run, sound
+from Mixer.Tables use code, pack, unpack
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use bool
+from RattleTrees.Tree use pure
+from std.Bool use Bool
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+mod _ (s d : Shape) (answer : Val s → Val d → Bool) where
+  abbrev table : Val (code s d bit)
+  table = pack s d bit answer
+
+  abbrev pub residual : Val s → Function
+  residual i = fn d (compile s d bit table i λ v. v)
+
+  pub computes : (i : Val s) (x : Val d) (f : Bool → Bool)
+      → invoke d (compile s d bit table i f) x ≡ pure (bool (f (answer i x)))
+  computes i x f =
+      correct s d bit table i x f
+      ∙ before s d bit table i x f
+      ∙ ap (λ b. pure (bool (f b))) (unpack s d bit answer i x)
+
+  abbrev pub result : Val s → Val d → Bool
+  result i x = run d bit (compile s d bit table i) x
+
+  pub agreement : (i : Val s) (x : Val d) → result i x ≡ answer i x
+  agreement i x = sound d bit (compile s d bit table i) x (answer i x) (computes i x)

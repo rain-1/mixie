@@ -1,0 +1,167 @@
+-- Both runs make the same number of transitions. Each transition
+-- produces exactly the same events, heap and logical activation stack.
+from Mixer.Control use
+    Action, Control, Model, Result, Stack, State, Status, action, active, actual, back, bottom,
+    commit, dispatch, enter, execute, finished, go, halt, leave, missing, popping, restore,
+    run-block, save, select, start, step, stopped, terminal, tick
+from Mixer.Graph use
+    Arg, Block, Exit, Image, Table, Tag, block, branch, call, compile, dynamic, edit, fetch,
+    fetched, fixed, inherit, invalid, jump, original, other, resolved, resume, ret, rewrite,
+    selected, switch
+from Prim.Native.Nat use suc, zero, ℕ
+from std.Bool use Bool, cond, false, true
+from std.List use List, []
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub data Fits (b : Bool) : Tag → Type 0 where
+  generic : Fits b none
+  specialized : Fits b (some b)
+
+pub route :
+    {b : Bool} {v : Tag} → Fits b v → (d : Bool) (a : Arg) → Fits (actual b d a) (resolved v a)
+route _ _ (fixed _) = specialized
+route fit _ inherit = fit
+route _ _ dynamic = generic
+
+mod _ (m : Model) where
+  pub data Saved : Stack m → Stack m → Type 0 where
+    empty : Saved bottom bottom
+    frame : {s t : Stack m} {b : Bool} {v : Tag}
+        → Fits b v
+        → Saved s t
+        → (id pc r : ℕ) (u : Option ℕ) (l : m.Local)
+        → Saved (save id b none pc r u l s) (save id b v pc r u l t)
+
+  pub data Related : Control m → Control m → Type 0 where
+    running : {s t : Stack m} {b : Bool} {v : Tag}
+        → Fits b v
+        → Saved s t
+        → (id pc : ℕ) (l : m.Local) → Related (active id b none pc l s) (active id b v pc l t)
+    leaving : {s t : Stack m}
+        → Saved s t
+        → (e : Bool) (l : m.Local) → Related (popping e l s) (popping e l t)
+    ended : (z : Status) (l : m.Local) → Related (terminal z l) (terminal z l)
+
+  pub data Paired : Result m → Result m → Type 0 where
+    equal : {x y : Control m} (ev : List m.Event) (h : m.Heap)
+        → Related x y
+        → Paired (ev, (h, x)) (ev, (h, y))
+
+  abbrev committed : {x y : Control m} (e : Option ℕ) (l : m.Local)
+      → Related x y
+      → Related (commit m e l x) (commit m e l y)
+  committed none _ h = h
+  committed (some k) l _ = ended (stopped k) l
+
+  mod _ {b : Bool} {v : Tag} {s t : Stack m} (fit : Fits b v) (st : Saved s t) (id pc : ℕ)
+      (l a : m.Local) where
+    abbrev common :
+        (z : Action) → Related (action m id b none pc l a s z) (action m id b v pc l a t z)
+    common (go j) = running fit st id j l
+    common (enter f d r u) = running generic (frame fit st id pc r u l) f 0 a
+    common (leave e) = leaving st e l
+    common (halt n) = ended (stopped n) l
+
+    abbrev dispatches : (n : ℕ) (d : Bool) (z : Action) (x : Exit)
+        → Related
+            (dispatch m id b none pc l a s n d z (edit none x))
+            (dispatch m id b v pc l a t n d z (edit (some v) x))
+    dispatches n _ _ (switch xs f) = running fit st id (select n xs f) l
+    dispatches _ _ _ (jump j) = running fit st id j l
+    dispatches n d z (branch f g) = test fit
+      where
+        test : {w : Tag}
+            → Fits b w
+            → Related
+                (active id b none (cond b g f) l s)
+                (dispatch m id b w pc l a t n d z (edit (some w) (branch f g)))
+        test generic = running generic st id (cond b g f) l
+        test specialized = running specialized st id (cond b g f) l
+    dispatches n d _ (call f x _ r u) = running (route fit d x) (frame fit st id pc r u l) f 0 a
+    dispatches _ _ _ ret = leaving st false l
+    dispatches _ _ _ resume = leaving st true l
+    dispatches _ _ _ invalid = ended missing l
+    dispatches _ _ z other = common z
+
+  mod _ {b : Bool} {v : Tag} {s t : Stack m} (fit : Fits b v) (st : Saved s t) where
+    abbrev returned : (id : ℕ) (l : m.Local) (e : Bool) (r : ℕ) (u : Option ℕ)
+        → Related (back m id b none l s e r u) (back m id b v l t e r u)
+    returned id l false r _ = running fit st id r l
+    returned id l true _ (some u) = running fit st id u l
+    returned _ l true _ none = leaving st true l
+
+    abbrev blocks : (c : m.Choice) (h : m.Heap) (id pc : ℕ) (l : m.Local) (x : Block)
+        → Paired
+            (run-block m c h id b none pc l s (rewrite none x))
+            (run-block m c h id b v pc l t (rewrite (some v) x))
+    blocks c h id pc l (block k x) =
+        let q = m.perform c (execute id b pc k) h l l in
+        equal q.4 q.0 (committed q.5 q.1 (dispatches fit st id pc q.1 q.2 q.7 q.3 q.6 x))
+
+  pub lockstep : (p : Table) (c : m.Choice) (h : m.Heap) {x y : Control m}
+      → Related x y
+      → Paired (tick m c h (original p) x) (tick m c h (compile p) y)
+  lockstep p c h (running {v = v} fit st id pc l) =
+      rw (selected v p, fetched none p id pc, fetched (some v) p id pc)
+        (blocks fit st c h id pc l (fetch p id pc))
+  lockstep p c h (leaving empty e a) = equal [] h (ended (finished e) a)
+  lockstep p c h (leaving (frame {b = b} fit st id pc r u l) e a) =
+      let q = m.perform c (restore id b pc e) h l a in
+      equal q.4 q.0 (committed q.5 q.1 (returned fit st id q.1 e r u))
+  lockstep p c h (ended z l) = equal [] h (ended z l)
+
+  -- The only unobservable component is the physical version tag.
+  abbrev strip : Stack m → Stack m
+  strip bottom = bottom
+  strip (save id b _ pc r u l s) = save id b none pc r u l (strip s)
+
+  abbrev logical : Control m → Control m
+  logical (active id b _ pc l s) = active id b none pc l (strip s)
+  logical (popping e a s) = popping e a (strip s)
+  logical (terminal z l) = terminal z l
+
+  abbrev pub observe : Result m → Result m
+  observe r = (r.0, (r.1.0, logical r.1.1))
+
+  abbrev saved : {s t : Stack m} → Saved s t → strip s ≡ strip t
+  saved empty = refl
+  saved (frame {b = b} _ st id pc r u l) = ap (save id b none pc r u l) (saved st)
+
+  abbrev erases : {x y : Control m} → Related x y → logical x ≡ logical y
+  erases (running {b = b} _ st id pc l) = ap (active id b none pc l) (saved st)
+  erases (leaving st e a) = ap (popping e a) (saved st)
+  erases (ended _ _) = refl
+
+  pub visible : {x y : Result m} → Paired x y → observe x ≡ observe y
+  visible (equal ev h k) = ap (λ z. (ev, (h, z))) (erases k)
+
+  abbrev pub run : Image → (ℕ → m.Choice) → State m → ℕ → Result m
+  run _ _ x zero = ([], x)
+  run p schedule x (suc n) = step m p (schedule n) (run p schedule x n).1
+
+  abbrev extend : (p : Table) (c : m.Choice) {x y : Result m}
+      → Paired x y
+      → Paired (step m (original p) c x.1) (step m (compile p) c y.1)
+  extend p c (equal _ h k) = lockstep p c h k
+
+  pub all-steps :
+      (p : Table) (schedule : ℕ → m.Choice) (id : ℕ) (b : Bool) (h : m.Heap) (l : m.Local) (n : ℕ)
+      → Paired
+          (run (original p) schedule (start m id b h l) n)
+          (run (compile p) schedule (start m id b h l) n)
+  all-steps _ _ id _ h l zero = equal [] h (running generic empty id 0 l)
+  all-steps p schedule id b h l (suc n) = extend p (schedule n) (all-steps p schedule id b h l n)
+
+-- Equality at every time index includes the events of that transition,
+-- the complete heap, return or failure status and all live logical frames.
+abbrev pub Preserves : Table → Image → Type 1
+Preserves p q =
+    (m : Model) (schedule : ℕ → m.Choice) (id : ℕ) (b : Bool) (h : m.Heap) (l : m.Local) (n : ℕ)
+    → observe m (run m (original p) schedule (start m id b h l) n)
+      ≡ observe m (run m q schedule (start m id b h l) n)
+
+pub sound : (p : Table) (q : Image) → compile p ≡ q → Preserves p q
+sound p q eq m schedule id b h l n =
+    visible m (all-steps m p schedule id b h l n)
+    ∙ ap (λ f. observe m (run m f schedule (start m id b h l) n)) eq

@@ -1,0 +1,136 @@
+-- A closed fragment of check_lam and variable lookup. Domains and result
+-- are canonical base type IDs, with a nondependent arrow spine.
+from Mixer.Arena use at, column, imm, index, num, pointer, word
+from Mixer.Emit use literal
+from Mixer.Engine use Def, Defs, run
+from Mixer.Pass use fork
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from RattleLanguage.Bytes use read_digits
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use
+    Body, Ty, add, assign, binary, call, copy, eq, function, load, lt, raw_pointer, return, seq,
+    skip, store, strict, sub, unreachable
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, bool, to_block
+from RattleMemory.Memory use Memory, load_bytes
+from RattleMemory.Result use done
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- 0..3 tag, link, domain and scope pointers. 4..7 term handle, depth,
+-- arrow count and expected result. The link is a body handle or BVAR index.
+-- 8 is the tag count. Temps 9..12 are words. 13 holds a comparison or recursive answer.
+abbrev answer : Body
+answer = seq (return (copy 13)) skip
+
+abbrev lookup : Body
+lookup = seq (assign 9 (load (index 1 (copy 4)))) (
+    seq (assign 13 (binary lt word (copy 9) (copy 5))) (
+      fork 13
+        (seq (assign 10 (binary (sub strict) word (copy 5) (imm 1))) (
+          seq (assign 10 (binary (sub strict) word (copy 10) (copy 9))) (
+            seq (assign 11 (load (index 3 (copy 10))))
+              (seq (assign 13 (binary eq word (copy 11) (copy 7))) answer))))
+        (literal false)))
+
+abbrev under : Body
+under = seq (assign 9 (load (index 1 (copy 4)))) (
+    seq (assign 10 (load (index 2 (copy 5)))) (
+      seq (assign 11 (load (index 3 (copy 5)))) (
+        seq (store (index 3 (copy 5)) (copy 10)) (
+          seq (assign 12 (binary (add strict) word (copy 5) (imm 1))) (
+            seq
+              (call 13 (function 0 [])
+                [ copy 0, copy 1, copy 2, copy 3, copy 9, copy 12, copy 6, copy 7, copy 8 ])
+              (seq (store (index 3 (copy 5)) (copy 11)) answer))))))
+
+-- A different supported constructor is a type mismatch. For other
+-- constructors we have no rule, so no successful run is certified.
+abbrev expect : ℕ → ℕ → Body → Body
+expect wanted other proceed = seq (assign 13 (binary eq word (copy 12) (imm wanted))) (
+    fork 13 proceed (
+      seq (assign 13 (binary eq word (copy 12) (imm other)))
+        (fork 13 (literal false) (seq unreachable skip))))
+
+abbrev pub visit : Def
+visit = record {
+  params = [ raw_pointer, raw_pointer, raw_pointer, raw_pointer, word, word, word, word, word ];
+  vars = [ word, word, word, word, Ty.bool ];
+  body = seq (assign 13 (binary lt word (copy 4) (copy 8))) (
+      fork 13
+        (seq (assign 12 (load (index 0 (copy 4)))) (
+          seq (assign 13 (binary lt word (copy 5) (copy 6)))
+            (fork 13 (expect 97 1 under) (expect 1 97 lookup))))
+        (seq unreachable skip));
+}
+
+abbrev pub functions : Defs
+functions zero = some visit
+functions _ = none
+
+abbrev pub arena : List ℕ → List ℕ → List ℕ → List ℕ → Memory
+arena tags links dom stack =
+    [ column 0 tags, column 1 links, column 2 dom, record (column 3 stack) { writable = true } ]
+
+abbrev pub arguments : List ℕ → List ℕ → ℕ → List Value
+arguments tags dom expected = [ pointer 0, pointer 1, pointer 2, pointer 3, num 0, num 0,
+    num (length dom), num expected, num (length tags) ]
+
+-- Read back every scratch slot via checked, aligned memory accesses.
+abbrev pub contents : Memory → ℕ → ℕ → Option (List ℕ)
+contents m address zero = some []
+contents m address (suc n) =
+    elim (load_bytes m (record { address = address; provenance = to_block 3 }) 8 8) [
+      | done data-bytes ↦
+          bind (read_digits 8 data-bytes) λ v. bind (contents m (address + 8) n) λ vs. some (v ∷ vs)
+      | _ ↦ none
+    ]
+
+abbrev pub slots : Memory → Option (List ℕ)
+slots m = contents m (at 3) 2
+
+abbrev pub check-with : ℕ → List ℕ → List ℕ → List ℕ → List ℕ → ℕ → Option (Bool × List ℕ)
+check-with fuel saved tags links dom expected =
+    elim (run functions fuel 0 (arguments tags dom expected) (scalar Ty.bool)
+      (arena tags links dom saved)) [
+        | some (bool b, w, _) ↦ bind (contents w (at 3) (length saved)) λ vs. some (b, vs)
+        | _ ↦ none
+      ]
+
+abbrev pub check : List ℕ → List ℕ → List ℕ → ℕ → Option (Bool × List ℕ)
+check = check-with 64 [ 91, 92 ]
+
+abbrev pub outer : Option (Bool × List ℕ)
+outer = check [ 97, 97, 1 ] [ 1, 2, 1 ] [ 0, 1 ] 0
+
+abbrev pub inner : Option (Bool × List ℕ)
+inner = check [ 97, 97, 1 ] [ 1, 2, 0 ] [ 0, 1 ] 0
+
+pub restores : outer ≡ some (true, [ 91, 92 ])
+restores = refl
+
+pub refused : inner ≡ some (false, [ 91, 92 ])
+refused = refl
+
+pub unbound : check [ 97, 1 ] [ 1, 1 ] [ 0 ] 0 ≡ some (false, [ 91, 92 ])
+unbound = refl
+
+pub broken : check [ 97, 1 ] [ 9, 0 ] [ 0 ] 0 ≡ none
+broken = refl
+
+pub wrapped : check [ 97, 1 ] [ 2305843009213693953, 0 ] [ 0 ] 0 ≡ none
+wrapped = refl
+
+pub too-deep : check [ 97, 97, 97, 1 ] [ 1, 2, 3, 0 ] [ 0, 0, 0 ] 0 ≡ none
+too-deep = refl
+
+pub three :
+    check-with 100 [ 91, 92, 93 ] [ 97, 97, 97, 1 ] [ 1, 2, 3, 2 ] [ 0, 1, 1 ] 0
+    ≡ some (true, [ 91, 92, 93 ])
+three = refl
+
+pub unsupported : check [ 24 ] [ 0 ] [] 0 ≡ none
+unsupported = refl

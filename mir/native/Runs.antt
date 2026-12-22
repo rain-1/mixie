@@ -1,0 +1,29 @@
+-- Compilation of the literal image, with the source safety premise discharged.
+from Build.Checked use executable, image
+from Build.Launch use source, safe
+from Prim.Native.Nat use ℕ
+from Rattle.link.specs.Loading use file_of
+from Rattle.linux.specs.Executable use IsHost, IsStart, Process, RunsAs, linux_with
+from Rattle.linux.specs.Lemmas.Inputs use inputs_are_possible
+from Rattle.linux.specs.Settings use launched, inputs_of
+from RattleBehavior.Behavior use HangingCalls, IsSafe
+from X86User.Linux.Execve.Loaded use Launch, Launch-valid
+from X86User.Linux.Host use Host
+from X86User.Linux.Mm.Allocator use Allocator
+from std.Bool use true
+from std.Path use ◌≡◌
+
+abbrev pub locals : ℕ
+locals = executable.is_executable.locals_size
+
+pub safe_launch : (l : Launch) → Launch-valid l ≡ true → IsSafe (launched l locals source)
+safe_launch l valid =
+    safe (inputs_of l) (inputs_are_possible (file_of image) l (executable.is_executable.loads l valid))
+
+pub runs : (h : Host) (l : Launch) (hang : HangingCalls) (start : Process)
+    → Launch-valid l ≡ true
+    → IsHost (launched l locals source) h l
+    → IsStart h hang (file_of image) l start
+    → (alloc : Allocator)
+    → RunsAs (launched l locals source) h.config hang start (linux_with alloc)
+runs h l hang start valid = executable.is_executable.runs h l hang start (safe_launch l valid)

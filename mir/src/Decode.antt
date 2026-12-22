@@ -1,0 +1,182 @@
+-- Proof-producing unpacking. Each edge cites its exact parent slot.
+from Mixer.Closure use
+    Result, Term, ann, app, bind, cell, delta, exhausted, family, indexed, inspect, lam, mismatch,
+    nullary, ok, pi, recursor, unary, univ, var
+from Mixer.Conversion use number
+from Mixer.Packed use Image, Layout, address, child, guard, layout, tag, variable
+from Mixer.Registry use constructor, data-type, definition, elimination, indexed-elim, loose
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb, ltb
+from std.Bool use cond, true
+from std.Path use subst, ◌≡◌
+
+abbrev pub header : (m : Image) (w k a n : ℕ) → Result (Layout m w (k, a, n))
+header m w k a n = bind (layout m w) λ h. bind (number h.0.0 k) λ p.
+    bind (number h.0.1 a)
+      λ q. bind (number h.0.2 n) λ r. ok (subst (Layout m w) (λ i. (p i, q i, r i)) h.1)
+
+-- Universe levels without parameters are LIST [LEVEL constant []].
+abbrev Constant : Image → ℕ → ℕ → Type 0
+Constant m w i =
+    (ls : ℕ) × (l : ℕ) × Layout m w (80, 0, 1)
+    × (child m w 0 ≡ ok ls)
+    × Layout m ls (7, 0, 1)
+    × (child m ls 0 ≡ ok l)
+    × Layout m l (8, i, 0)
+
+mutual
+  pub data Rep (m : Image) : ℕ → Term → Type 0 where
+    former : {w k : ℕ} → data-type m w ≡ ok k → Rep m w (family k)
+    linked : {w id body : ℕ} {t : Term}
+        → definition m w ≡ ok (id, body)
+        → Rep m body t
+        → eqb (loose t) 0 ≡ true
+        → Rep m w (delta id t)
+    point : {w k : ℕ} → constructor m w ≡ ok (k, 0) → Rep m w (nullary k)
+    recursive :
+        {w k : ℕ} {t : Term} → constructor m w ≡ ok (k, 1) → Kid m w 0 t → Rep m w (unary k t)
+    cons : {w k : ℕ} {i x xs : Term}
+        → constructor m w ≡ ok (k, 3)
+        → Kid m w 0 i
+        → Kid m w 1 x
+        → Kid m w 2 xs
+        → Rep m w (cell k i x xs)
+    indexed-rule : {w k u : ℕ} → indexed-elim m w ≡ ok (k, u) → Rep m w (indexed k u)
+    indexed-cases : {w e k u : ℕ} {t p a b : Term}
+        → Layout m w (25, 0, 5)
+        → child m w 0 ≡ ok e
+        → indexed-elim m e ≡ ok (k, u)
+        → Kid m w 1 t
+        → Kid m w 2 p
+        → Kid m w 3 a
+        → Kid m w 4 b
+        → Rep m w (app (app (app (app (indexed k u) t) p) a) b)
+    eliminator : {w k u : ℕ} → elimination m w ≡ ok (k, u) → Rep m w (recursor k u)
+    saturated : {w e k u : ℕ} {p a b : Term}
+        → Layout m w (25, 0, 4)
+        → child m w 0 ≡ ok e
+        → elimination m e ≡ ok (k, u)
+        → Kid m w 1 p
+        → Kid m w 2 a
+        → Kid m w 3 b
+        → Rep m w (app (app (app (recursor k u) p) a) b)
+    bound : {w : ℕ} → variable w ≡ true → Layout m w (1, address w, 0) → Rep m w (var (address w))
+    universe : {w i : ℕ} → Constant m w i → Rep m w (univ i)
+    product :
+        {w : ℕ} {a b : Term} → Layout m w (96, 0, 2) → Kid m w 0 a → Kid m w 1 b → Rep m w (pi a b)
+    abstraction : {w : ℕ} {t : Term} → Layout m w (97, 0, 1) → Kid m w 0 t → Rep m w (lam t)
+    annotation :
+        {w : ℕ} {a t : Term} → Layout m w (26, 0, 2) → Kid m w 0 a → Kid m w 1 t → Rep m w (ann a t)
+    local-binding : {w : ℕ} {a t b : Term}
+        → Layout m w (99, 0, 3)
+        → Kid m w 0 a
+        → Kid m w 1 t
+        → Kid m w 2 b
+        → Rep m w (app (lam b) (ann a t))
+    application :
+        {w n : ℕ} {t : Term} → Layout m w (24, 0, suc (suc n)) → Prefix m w (suc n) t → Rep m w t
+
+  pub data Kid (m : Image) : ℕ → ℕ → Term → Type 0 where
+    via : {w i v : ℕ} {t : Term} → child m w i ≡ ok v → Rep m v t → Kid m w i t
+
+  -- Index is the last child consumed, inclusive.
+  pub data Prefix (m : Image) : ℕ → ℕ → Term → Type 0 where
+    first : {w : ℕ} {t : Term} → Kid m w 0 t → Prefix m w 0 t
+    more :
+        {w i : ℕ} {f x : Term} → Prefix m w i f → Kid m w (suc i) x → Prefix m w (suc i) (app f x)
+
+abbrev Packet : (Term → Type 0) → Type 0
+Packet P = (t : Term) × ℕ × P t
+
+abbrev Parser : Image → Type 0
+Parser m = ℕ → (w : ℕ) → Result (Packet (Rep m w))
+
+mod _ (m : Image) (go : Parser m) (w : ℕ) where
+  abbrev read : ℕ → (i : ℕ) → Result (Packet (Kid m w i))
+  read fuel i = inspect (child m w i) λ v p. bind (go fuel v) λ t. ok (t.0, t.1, via p t.2)
+
+  abbrev spine : ℕ → (i : ℕ) → Result (Packet (Prefix m w i))
+  spine fuel zero = bind (read fuel 0) λ t. ok (t.0, t.1, first t.2)
+  spine fuel (suc i) =
+      bind (spine fuel i) λ f. bind (read f.1 (suc i)) λ x. ok (app f.0 x.0, x.1, more f.2 x.2)
+
+  abbrev args : ℕ → ℕ → Result (Packet (Rep m w))
+  args fuel (suc (suc i)) = bind (guard (ltb i fuel)) λ _.
+      bind (header m w 24 0 (suc (suc i)))
+        λ p. bind (spine fuel (suc i)) λ t. ok (t.0, t.1, application p t.2)
+  args _ _ = mismatch
+
+  abbrev con : ℕ → (p : ℕ × ℕ) → constructor m w ≡ ok p → Result (Packet (Rep m w))
+  con fuel (k, zero) e = ok (nullary k, fuel, point e)
+  con fuel (k, suc zero) e = bind (read fuel 0) λ t. ok (unary k t.0, t.1, recursive e t.2)
+  con fuel (k, suc (suc (suc zero))) e = bind (read fuel 0) λ i.
+      bind (read i.1 1)
+        λ x. bind (read x.1 2) λ xs. ok (cell k i.0 x.0 xs.0, xs.1, cons e i.2 x.2 xs.2)
+  con _ _ _ = mismatch
+
+  abbrev head : ℕ → Result (Packet (Rep m w))
+  head fuel = elim (elimination m w) [
+    | ok _ ↦ inspect (elimination m w) λ k p. ok (recursor k.0 k.1, fuel, eliminator p)
+    | _ ↦ inspect (indexed-elim m w) λ k p. ok (indexed k.0 k.1, fuel, indexed-rule p)
+  ]
+
+  abbrev cases : ℕ → Result (Packet (Rep m w))
+  cases fuel = bind (layout m w) λ d.
+      cond (eqb d.0.2 5)
+        (bind (header m w 25 0 5) λ h. inspect (child m w 0) λ e r.
+          inspect (indexed-elim m e) λ k q. bind (read fuel 1) λ t. bind (read t.1 2) λ p.
+            bind (read p.1 3) λ a. bind (read a.1 4) λ b.
+              ok (app (app (app (app (indexed k.0 k.1) t.0) p.0) a.0) b.0, b.1,
+                indexed-cases h r q t.2 p.2 a.2 b.2))
+        (bind (header m w 25 0 4) λ h. inspect (child m w 0) λ e r. inspect (elimination m e) λ k q.
+          bind (read fuel 1) λ p. bind (read p.1 2) λ a. bind (read a.1 3) λ b.
+            ok (app (app (app (recursor k.0 k.1) p.0) a.0) b.0, b.1, saturated h r q p.2 a.2 b.2))
+
+  abbrev runtime : ℕ → Result (Packet (Rep m w))
+  runtime fuel =
+      cond (eqb (tag w) 81)
+        (inspect (definition m w) λ pair h.
+          bind (go fuel pair.1)
+            λ t. bind (guard (eqb (loose t.0) 0)) λ q. ok (delta pair.0 t.0, t.1, linked h t.2 q))
+        (cond (eqb (tag w) 45) (inspect (constructor m w) (con fuel)) (
+          cond (eqb (tag w) 85) (head fuel) (
+            cond (eqb (tag w) 25) (cases fuel)
+              (inspect (data-type m w) λ k p. ok (family k, fuel, former p)))))
+
+  abbrev dispatch : ℕ → Result (Packet (Rep m w))
+  dispatch fuel =
+      cond (eqb (tag w) 1)
+        (bind (guard (variable w))
+          λ v. bind (header m w 1 (address w) 0) λ p. ok (var (address w), fuel, bound v p))
+        (cond (eqb (tag w) 97)
+          (bind (header m w 97 0 1)
+            λ p. bind (read fuel 0) λ b. ok (lam b.0, b.1, abstraction p b.2))
+          (cond (eqb (tag w) 24) (bind (layout m w) λ h. args fuel h.0.2) (
+            cond (eqb (tag w) 26)
+              (bind (header m w 26 0 2) λ p.
+                bind (read fuel 0)
+                  λ a. bind (read a.1 1) λ t. ok (ann a.0 t.0, t.1, annotation p a.2 t.2))
+              (cond (eqb (tag w) 96)
+                (bind (header m w 96 0 2) λ p.
+                  bind (read fuel 0)
+                    λ a. bind (read a.1 1) λ b. ok (pi a.0 b.0, b.1, product p a.2 b.2))
+                (cond (eqb (tag w) 99)
+                  (bind (header m w 99 0 3) λ p. bind (read fuel 0) λ a. bind (read a.1 1) λ t.
+                    bind (read t.1 2)
+                      λ b. ok (app (lam b.0) (ann a.0 t.0), b.1, local-binding p a.2 t.2 b.2))
+                  (cond (eqb (tag w) 80)
+                    (bind (header m w 80 0 1) λ h. inspect (child m w 0) λ ls p.
+                      bind (header m ls 7 0 1) λ l. inspect (child m ls 0) λ k q.
+                        bind (layout m k) λ u.
+                          bind (header m k 8 u.0.1 0)
+                            λ r. ok (univ u.0.1, fuel, universe (ls, k, h, p, l, q, r)))
+                    (runtime fuel)))))))
+
+-- Thread remaining work through siblings as well as bounding recursion.
+abbrev parse : (m : Image) → ℕ → Parser m
+parse m zero _ _ = exhausted
+parse m (suc n) zero _ = exhausted
+parse m (suc n) (suc k) w = dispatch m (parse m n) w k
+
+abbrev pub decode : ℕ → (m : Image) (w : ℕ) → Result ((t : Term) × Rep m w t)
+decode fuel m w = bind (parse m fuel fuel w) λ p. ok (p.0, p.2)

@@ -1,0 +1,22 @@
+-- Machine-state equivalence includes the entire memory and history.
+-- In particular, when the input is the optimizer, the returned optimizer
+-- has exactly the same runs on arbitrary subsequent client arenas.
+from Mixer.AIProgram use load, Checked, entries
+from Mixer.ReflectCodec use Stream
+use Mixer.Simulation as S
+from Mixer.Words use link
+from Prim.Native.Nat use ℕ
+from RattleMachine.Machine use State, Steps
+from std.Path use sym
+
+abbrev pub Runs : Stream → State → State → Type 0
+Runs xs = Steps (link (load xs))
+
+pub replay : (fuel : ℕ) (xs ys : Stream) → Checked fuel xs ys → (a b : State) →
+    (Runs xs a b → Runs ys a b) × (Runs ys a b → Runs xs a b)
+replay fuel xs ys h a b =
+    let p = link (load xs) in
+    let fs = p.functions in
+    let gs = (link (load ys)).functions in
+    let e = entries fuel xs ys h in
+    (S.steps p fs gs e, S.steps p gs fs (λ i. sym (e i)))

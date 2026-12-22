@@ -1,0 +1,78 @@
+-- Keep the Linux main, foreign calls and statics fixed while replacing
+-- the optimizer prefix. The source safety obligation can be discharged
+-- on the original, imported program before any optimizer rewrites.
+use Build.Analyzer as A
+from Build.Checked use executable, image
+from Build.Statics use value as ids
+from Build.Whole use value, main
+use Mixer.AIProgram as AI
+from Mixer.ReflectCodec use Stream
+from Mixer.Program use Equivalent, install, Table
+from Mixer.Simulation use steps
+from Prim.Native.Nat use ℕ, zero, suc
+from Rattle.link.specs.Loading use file_of
+from Rattle.linux.specs.Executable use IsHost, IsStart, Process, RunsAs, linux_with
+from Rattle.linux.specs.Settings use launched
+from RattleBehavior.Behavior use Source, HangingCalls, IsSafe
+from RattleDenotation.Operations use call, Invocation
+from RattleDenotation.Program use Program, tree_for
+from RattleLanguage.Syntax use Function, Ty, u8
+from RattleLanguage.Types use scalar
+from RattleMachine.Machine use State, Steps
+from RattleMini.Program use program_of, usual_config
+from X86User.Linux.Execve.Loaded use Launch
+from X86User.Linux.Host use Host
+from X86User.Linux.Mm.Allocator use Allocator
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌, ◌++◌, map
+from std.Path use refl, sym, ◌≡◌, ◌∙◌
+
+abbrev pub p : Program
+p = program_of value ids
+
+mod _ (q : Program) (n : ℕ) (tail : List Function) where
+  prefix : (fs : List Function) (j : ℕ) (i : Invocation) →
+      tree_for q (get_elem? (fs ++ tail) j) i ≡ tree_for q (get_elem? (map (AI.pass n) fs ++ tail) j) i
+  prefix [] _ _ = refl
+  prefix (f ∷ _) zero (call name args ty) = AI.function-law n f q.declarations name.generic_args args ty
+  prefix (_ ∷ fs) (suc j) i = prefix fs j i
+
+  extend : (fs gs : List Function) → map (AI.pass n) fs ≡ gs →
+      Equivalent q (get_elem? (fs ++ tail)) (get_elem? (gs ++ tail))
+  extend fs gs h (call name args ty) = rw (← h) (prefix fs name.id (call name args ty))
+
+abbrev pub original : Table
+original = get_elem? (AI.load A.supplied ++ [ main ])
+
+agreement : (xs ys : Stream) (n : ℕ) (h : AI.Checked n xs ys) →
+    map (AI.pass n) (AI.load xs) ≡ AI.load ys
+agreement xs ys n h = rw (h.source, h.result) h.matches
+
+pub installed : Equivalent p original p.functions
+installed = extend p A.budget [ main ] (AI.load A.supplied) A.output
+    (agreement A.supplied A.returned A.budget A.checked ∙ A.mir-result)
+
+pub replay : (a b : State) →
+    (Steps (install p original) a b → Steps p a b) × (Steps p a b → Steps (install p original) a b)
+replay a b = (steps p original p.functions installed, steps p p.functions original (λ i. sym (installed i)))
+
+abbrev pub source : Source
+source = record { program = p; main = call (record { id = value.main; generic_args = [] })
+    [] (scalar (Ty.int u8)); config = usual_config }
+
+abbrev pub before : Source
+before = record source { program = install p original }
+
+abbrev pub locals : ℕ
+locals = executable.is_executable.locals_size
+
+pub safe : (l : Launch) → IsSafe (launched l locals before) → IsSafe (launched l locals source)
+safe l h o trace (s, start, run) = h o trace (s, start, (replay s _).1 run)
+
+pub runs : (h : Host) (l : Launch) (hang : HangingCalls) (start : Process)
+    → IsSafe (launched l locals before)
+    → IsHost (launched l locals source) h l
+    → IsStart h hang (file_of image) l start
+    → (alloc : Allocator)
+    → RunsAs (launched l locals source) h.config hang start (linux_with alloc)
+runs h l hang start safety = executable.is_executable.runs h l hang start (safe l safety)
