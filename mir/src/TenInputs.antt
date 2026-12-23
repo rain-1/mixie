@@ -1,0 +1,69 @@
+-- Each item is its own one-function program with a recursive entry 0.
+-- Check acceptance now, without invoking the optimizer.
+use Mixer.TenGrid as G
+use Mixer.MIRFront as F
+from Mixer.TenSpec use houses, fees, pairs, products, pay, bridge, tiles, digits
+from Mixer.TenMIR use table
+from Mixer.StageProgram use Module
+from Mixer.ReflectCodec use encode
+from RattleLanguage.Syntax use Function
+from std.List use List, []
+from std.Bool use true, false
+from std.Option use some, none
+from std.Path use refl
+
+abbrev program : List Function → Module
+program fs = elim (F.recover fs) [ some ps ↦ ps | none ↦ [] ]
+
+abbrev pub Ready : List Function → Type 0
+Ready fs = F.Admitted fs (encode (program fs))
+
+abbrev pub nonadjacent : List Function
+nonadjacent = table houses
+pub nonadjacent-input : Ready nonadjacent
+nonadjacent-input = record { program = program nonadjacent; parsed = refl; valid = refl; fed = refl; exact = refl }
+
+abbrev pub stair-cost : List Function
+stair-cost = table fees
+pub stair-cost-input : Ready stair-cost
+stair-cost-input = record { program = program stair-cost; parsed = refl; valid = refl; fed = refl; exact = refl }
+
+abbrev pub take-ends-of-pair : List Function
+take-ends-of-pair = table pairs
+pub take-ends-of-pair-input : Ready take-ends-of-pair
+take-ends-of-pair-input = record { program = program take-ends-of-pair; parsed = refl; valid = refl; fed = refl; exact = refl }
+
+abbrev pub segment-products : List Function
+segment-products = table products
+pub segment-products-input : Ready segment-products
+segment-products-input = record { program = program segment-products; parsed = refl; valid = refl; fed = refl; exact = refl }
+
+abbrev pub pair-or-pay : List Function
+pair-or-pay = table pay
+pub pair-or-pay-input : Ready pair-or-pay
+pair-or-pay-input = record { program = program pair-or-pay; parsed = refl; valid = refl; fed = refl; exact = refl }
+
+abbrev pub broken-bridge : List Function
+broken-bridge = table bridge
+pub broken-bridge-input : Ready broken-bridge
+broken-bridge-input = record { program = program broken-bridge; parsed = refl; valid = refl; fed = refl; exact = refl }
+
+abbrev pub tilings-with-holes : List Function
+tilings-with-holes = table tiles
+pub tilings-with-holes-input : Ready tilings-with-holes
+tilings-with-holes-input = record { program = program tilings-with-holes; parsed = refl; valid = refl; fed = refl; exact = refl }
+
+abbrev pub decode-digits : List Function
+decode-digits = table digits
+pub decode-digits-input : Ready decode-digits
+decode-digits-input = record { program = program decode-digits; parsed = refl; valid = refl; fed = refl; exact = refl }
+
+abbrev pub paths : List Function
+paths = G.table false
+pub paths-input : Ready paths
+paths-input = record { program = program paths; parsed = refl; valid = refl; fed = refl; exact = refl }
+
+abbrev pub delannoy : List Function
+delannoy = G.table true
+pub delannoy-input : Ready delannoy
+delannoy-input = record { program = program delannoy; parsed = refl; valid = refl; fed = refl; exact = refl }

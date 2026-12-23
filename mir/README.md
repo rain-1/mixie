@@ -2,6 +2,10 @@
 
 [Architecture wall chart and proof index](architecture/README.md) · [Printable PDF](architecture/architecture.pdf)
 
+[Ten verified, naïve challenge programs](ten/README.md) give Mixie a
+benchmark before specialization. Run `make -C mir ten` to check the proofs
+and compare the programs with the original Scheme functions.
+
 **One 15-function Rattle MIR optimizer runs both passes on itself.**
 It folds one branch and reaches a fixed point. The rebuilt optimizer
 then converts [Climbing Stairs](STAIRS.md) from exponential recursion

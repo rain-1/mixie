@@ -1,0 +1,51 @@
+-- Read-only calls with the result and final block in the type.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.ReflectEffects as E
+from Mixer.FrameArena use Arena
+from Mixer.StageBytes use Word
+from Mixer.StageRules use Reads
+from Mixer.StageLink use invoke
+from Mixer.Arena use num
+from Mixer.Words use link, imm
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from RattleDenotation.Program use enter
+from RattleDenotation.Expressions use Locals
+from RattleIntegers.Integer use difference, pos, modulo
+from RattleLanguage.Syntax use Function, add, sub, mul, wrapping
+from native.Bool use leb, ltb-eq-true_iff
+from std.List use List
+from std.Bool use true
+from std.Path use refl, subst, ◌≡◌
+
+abbrev pub post : Arena → ℕ → R.Post
+post m r z v = (z ≡ m) × (v ≡ r)
+
+abbrev pub Exact : List Function → ℕ → Arena → ℕ → ℕ → ℕ → Type 1
+Exact fs d m i n v = E.Exact fs d m.bs (enter (link fs) (invoke 0 i n)) v m.bs
+
+mod _ {fs : List Function} {d : ℕ} {m : Arena} {i n v : ℕ} where
+  abbrev pub child : Exact fs d m i n v → R.Entry fs d m 0 i n (post m v)
+  child e = record { out = m; result = v; proof = e; spec = (refl, refl) }
+
+  pub exact : R.Entry fs d m 0 i n (post m v) → Exact fs d m i n v
+  exact h = rw (h.spec.0, h.spec.1) at h.proof
+
+pub literal : (l : Locals) (x : ℕ) → Word x → Reads l (imm x) x
+literal l x w = rw ((ltb-eq-true_iff x _).1 w, U.decode x w, U.typed x w) refl
+
+pub plus : (a b : ℕ) → Word (a + b) → U.Calc (add wrapping) a b (num (a + b))
+plus a b h = subst (λ r. U.Calc (add wrapping) a b (num r)) (U.truncate _ h) (U.plus a b)
+
+pub times : (a b : ℕ) → Word (a * b) → U.Calc (mul wrapping) a b (num (a * b))
+times a b h = subst (λ r. U.Calc (mul wrapping) a b (num r)) (U.truncate _ h) (U.times a b)
+
+pub minus : (a b : ℕ) → Word a → b ≤ a → U.Calc (sub wrapping) a b (num (a - b))
+minus a zero w h = rw (let e : a - 0 ≡ a + 0 = omega in e) (plus a 0 omega)
+minus a (suc n) w h =
+    let b = suc n in
+    let yes : leb b a ≡ true = grind_qf in
+    let eqn : difference a b ≡ pos (a - b) = rw yes refl in
+    let small : modulo (pos (a - b)) 18446744073709551616 ≡ a - b = omega in
+    let actual : modulo (difference a b) 18446744073709551616 ≡ a - b = rw eqn small in
+    rw (actual, U.decode (a - b) omega) refl

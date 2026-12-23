@@ -1,0 +1,63 @@
+-- Instantiations at the shared sizes of the original scorecard.
+-- The surrounding memory and the starting offset are still arbitrary.
+use Mixer.FrameOps as O
+use Mixer.TenRun as Run
+use Mixer.TenBounds as B
+use Mixer.TenGrid as G
+use Mixer.TenInputs as I
+from Mixer.TenSpec use Task, houses, fees, pairs, products, pay, bridge, tiles, digits, solve
+from std.Path use refl, ◌≡◌
+from Mixer.TenFits use check, enough
+from Mixer.TenMIR use table
+from Mixer.TenRules use post, child
+from Mixer.FrameArena use Arena
+from Mixer.ReflectMemory use Span
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from RattleLanguage.Syntax use Function
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Bool use true, false
+
+abbrev Example : List Function → List ℕ → ℕ → Type 1
+Example fs xs v = (m : Arena) (i : ℕ) → i + length xs ≤ 65536 → Span m.mem i xs →
+    O.Checked fs (length xs) m 0 i (length xs) (post m v)
+
+example : (j : Task) (xs : List ℕ) → check j xs ≡ true → Example (table j) xs (solve j xs)
+example j xs fit m i cap src = Run.checked j m i xs cap src (enough j xs fit)
+
+pub nonadjacent : Example I.nonadjacent [ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 ] 8
+nonadjacent = example houses [ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 ] refl
+
+pub stair-cost : Example I.stair-cost [ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 ] 8
+stair-cost = example fees [ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 ] refl
+
+pub take-ends-of-pair : Example I.take-ends-of-pair [ 64, 63, 62, 61, 60, 59, 58, 57, 56, 55, 54, 53, 52, 51, 50 ] 23254
+take-ends-of-pair = example pairs [ 64, 63, 62, 61, 60, 59, 58, 57, 56, 55, 54, 53, 52, 51, 50 ] refl
+
+pub segment-products : Example I.segment-products [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 ] 130767436800
+segment-products = example products [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 ] refl
+
+pub pair-or-pay : Example I.pair-or-pay [ 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0 ] 7
+pair-or-pay = example pay [ 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0 ] refl
+
+pub broken-bridge : Example I.broken-bridge [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ] 1597
+broken-bridge = example bridge [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ] refl
+
+pub tilings-with-holes : Example I.tilings-with-holes [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ] 987
+tilings-with-holes = example tiles [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ] refl
+
+pub decode-digits : Example I.decode-digits [ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 ] 987
+decode-digits = example digits [ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 ] refl
+
+pub paths : (m : Arena) → O.Checked I.paths 16 m 0 8 8 (post m 12870)
+paths m = O.check (child {m = m} {i = 8} {n = 8}
+    (G.run m false 16 8 8 omega omega omega (B.grid false 8 8 omega)))
+
+pub delannoy : (m : Arena) → O.Checked I.delannoy 12 m 0 6 6 (post m 8989)
+delannoy m = O.check (child {m = m} {i = 6} {n = 6}
+    (G.run m true 12 6 6 omega omega omega (B.grid true 6 6 omega)))
+
+-- Even though the cheapest stair route fits, the losing walk would wrap to
+-- zero. Reject it as a natural-number optimization problem.
+pub overflow : check fees [ 18446744073709551615, 1 ] ≡ false
+overflow = refl

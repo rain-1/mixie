@@ -1,0 +1,103 @@
+-- Simple sufficient domains. No premise about an answer or execution
+-- is needed for arrays of up to 19 decimal values or these small grids.
+from Mixer.TenSpec use Task, houses, fees, pairs, products, pay, bridge, tiles, digits,
+    empty, single, combine, solve, Fits, room, gap
+from Mixer.TenGrid use count
+from Mixer.StageBytes use Word
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from native.Nat use mul-le-mul_left, mul-le-mul_right
+from native.Bool use leb, eqb
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, cond, true, false
+
+abbrev pub Decimal : List ℕ → Type 0
+Decimal [] = Unit
+Decimal (x ∷ xs) = (x ≤ 9) × Decimal xs
+
+abbrev power : ℕ → ℕ → ℕ
+power _ zero = 1
+power a (suc n) = a * power a n
+
+bound : (n : ℕ) → (1 ≤ power 10 n) × (power 10 n ≤ power 10 (suc n))
+bound zero = (omega, omega)
+bound (suc n) = (omega (bound n).0, omega (bound n).0)
+
+mono : (m n : ℕ) → m ≤ n → power 10 m ≤ power 10 n
+mono zero n _ = (bound n).0
+mono (suc m) zero h = absurd omega
+mono (suc m) (suc n) h = omega (mono m n omega)
+
+choose : {f : Bool} (x y n : ℕ) → x ≤ n → y ≤ n → cond f x y ≤ n
+choose {f = true} _ _ _ a _ = a
+choose {f = false} _ _ _ _ b = b
+
+mod _ (x y a b r : ℕ) (u : x ≤ 9) (v : y ≤ 9) (ha : a ≤ 10 * r) (hb : b ≤ r)
+      (lo : 1 ≤ r) (hi : 100 * r ≤ 10000000000000000000) where
+  step : (j : Task) → room j x y a b × (combine j x y a b ≤ 100 * r)
+  step houses = (omega, choose (x + b) a (100 * r) omega omega)
+  step fees = ((omega, omega), choose (x + a) (x + b) (100 * r) omega omega)
+  step pairs =
+      let w : x * y ≤ 81 = omega (mul-le-mul_right y u, mul-le-mul_left 9 v) in
+      ((omega, omega), choose (x * y + b) a (100 * r) omega omega)
+  step products =
+      let w = mul-le-mul_right a u in
+      let g : x + y ≤ 18 = omega in let z = mul-le-mul_right b g in
+      ((omega, omega, omega), choose ((x + y) * b) (x * a) (100 * r) omega omega)
+  step pay =
+      let g : gap x y ≤ 9 = choose (y - x) (x - y) 9 omega omega in
+      ((omega, omega), choose (x + a) (gap x y + b) (100 * r) omega omega)
+  step bridge = (omega, choose 0 (a + b) (100 * r) omega omega)
+  step tiles = (omega, choose a (cond (eqb y 1) a (a + b)) (100 * r) omega (choose a (a + b) (100 * r) omega omega))
+  step digits = ((omega, omega, omega), choose 0 (cond (leb (10 * x + y) 26) (a + b) a) (100 * r) omega (choose (a + b) a (100 * r) omega omega))
+
+base : (j : Task) → empty j ≤ 1
+base houses = omega
+base fees = omega
+base pairs = omega
+base products = omega
+base pay = omega
+base bridge = omega
+base tiles = omega
+base digits = omega
+
+last : (j : Task) (x : ℕ) → x ≤ 9 → single j x ≤ 10
+last houses x h = omega
+last fees x h = omega
+last pairs x h = omega
+last products x h = omega
+last pay x h = omega
+last bridge x h = choose 0 1 10 omega omega
+last tiles x h = omega
+last digits x h = choose 0 1 10 omega omega
+
+pub array : (j : Task) (xs : List ℕ) → length xs ≤ 19 → Decimal xs →
+    Fits j xs × (solve j xs ≤ power 10 (length xs))
+array j [] _ _ = (tt, base j)
+array j (x ∷ []) _ h = (tt, last j x h.0)
+array j (x ∷ y ∷ xs) small h =
+    let l = array j (y ∷ xs) omega h.1 in let r = array j xs omega h.1.1 in
+    let s = step x y (solve j (y ∷ xs)) (solve j xs) (power 10 (length xs)) h.0 h.1.0 l.1 r.1
+        (bound (length xs)).0 (omega (mono (length xs) 17 omega)) j in
+    ((l.0, r.0, s.0), omega s.1)
+
+positive : (n : ℕ) → 1 ≤ power 3 n
+positive zero = omega
+positive (suc n) = omega (positive n)
+
+grid-size : (b : Bool) (d x y : ℕ) → count b d x y ≤ power 3 d
+grid-size _ d zero _ = positive d
+grid-size _ d (suc _) zero = positive d
+grid-size _ zero (suc _) (suc _) = omega
+grid-size false (suc d) (suc x) (suc y) =
+    omega (grid-size false d x (suc y), grid-size false d (suc x) y)
+grid-size true (suc d) (suc x) (suc y) =
+    omega (grid-size true d x (suc y), grid-size true d (suc x) y, grid-size true d x y)
+
+grows : (m n : ℕ) → m ≤ n → power 3 m ≤ power 3 n
+grows zero n _ = positive n
+grows (suc m) zero h = absurd omega
+grows (suc m) (suc n) h = omega (grows m n omega)
+
+pub grid : (b : Bool) (x y : ℕ) → x + y ≤ 40 → Word (count b (x + y) x y)
+grid b x y h = omega (grid-size b (x + y) x y, grows (x + y) 40 h)

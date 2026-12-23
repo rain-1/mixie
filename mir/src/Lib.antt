@@ -345,3 +345,16 @@ pub mod Combined
 pub mod CombinedLaw
 pub mod CombinedGuard
 pub mod CombinedPipeline
+pub mod TenSpec
+pub mod TenMIR
+pub mod TenRules
+pub mod TenScore
+pub mod TenRun
+pub mod TenChoices
+pub mod TenRoutes
+pub mod TenGrid
+pub mod TenBounds
+pub mod Ten
+pub mod TenInputs
+pub mod TenFits
+pub mod TenExamples

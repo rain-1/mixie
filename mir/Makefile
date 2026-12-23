@@ -243,3 +243,7 @@ stairs:
 .PHONY: combined
 combined:
 	python3 -B mvp/combined.py
+
+.PHONY: ten
+ten:
+	python3 -B mvp/ten.py

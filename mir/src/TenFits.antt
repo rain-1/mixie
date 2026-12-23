@@ -1,0 +1,49 @@
+-- Decidable overflow certificates for concrete instances. These are
+-- proof-side checks only, never calls made by the executable programs.
+from Mixer.TenSpec use Task, houses, fees, pairs, products, pay, digits, bridge, tiles, solve, Fits, room, gap
+from Mixer.ReflectCodec use both
+from Mixer.StageBytes use Word
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌
+from native.Bool use ltb, ltb-eq-true_iff
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, true, ◌&&◌
+from std.Path use ◌≡◌
+
+abbrev fits : ℕ → Bool
+fits n = ltb n 18446744073709551616
+
+proof : {n : ℕ} → fits n ≡ true → Word n
+proof {n} = (ltb-eq-true_iff n _).0
+
+abbrev test : Task → ℕ → ℕ → ℕ → ℕ → Bool
+test houses x _ _ b = fits (x + b)
+test fees x _ a b = fits (x + a) && fits (x + b)
+test pairs x y _ b = fits (x * y) && fits (x * y + b)
+test products x y a b = fits (x + y) && (fits (x * a) && fits ((x + y) * b))
+test pay x y a b = fits (x + a) && fits (gap x y + b)
+test digits x y a b = fits (10 * x) && (fits (10 * x + y) && fits (a + b))
+test _ _ _ a b = fits (a + b)
+
+sound : (j : Task) (x y a b : ℕ) → test j x y a b ≡ true → room j x y a b
+sound houses _ _ _ _ h = proof h
+sound fees _ _ _ _ h = (proof (both h).0, proof (both h).1)
+sound pairs _ _ _ _ h = (proof (both h).0, proof (both h).1)
+sound products _ _ _ _ h = (proof (both h).0, proof (both (both h).1).0, proof (both (both h).1).1)
+sound pay _ _ _ _ h = (proof (both h).0, proof (both h).1)
+sound digits _ _ _ _ h = (proof (both h).0, proof (both (both h).1).0, proof (both (both h).1).1)
+sound bridge _ _ _ _ h = proof h
+sound tiles _ _ _ _ h = proof h
+
+abbrev pub check : Task → List ℕ → Bool
+check _ [] = true
+check _ (_ ∷ []) = true
+check j (x ∷ y ∷ xs) = check j (y ∷ xs) && (check j xs &&
+    test j x y (solve j (y ∷ xs)) (solve j xs))
+
+pub enough : (j : Task) (xs : List ℕ) → check j xs ≡ true → Fits j xs
+enough j [] _ = tt
+enough j (x ∷ []) _ = tt
+enough j (x ∷ y ∷ xs) h =
+    let k = both (both h).1 in
+    (enough j (y ∷ xs) (both h).0, enough j xs k.0,
+     sound j x y (solve j (y ∷ xs)) (solve j xs) k.1)

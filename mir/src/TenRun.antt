@@ -1,0 +1,73 @@
+-- Execution on every arena containing the input slice. Cells outside
+-- that slice are arbitrary. Both child calls return the original block.
+from Mixer.StageRules use start, end
+from RattleDenotation.Expressions use update
+from RattleLanguage.Value use bool
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.FrameOps as O
+use Mixer.TenScore as Score
+use Mixer.MIRPrior as Pred
+from Mixer.TenRules use post, plus, literal, child, exact, Exact
+from Mixer.TenSpec use Task, empty, solve, base, lone, step, Fits
+from Mixer.TenMIR use table, main, done
+from Mixer.FrameArena use Arena
+from Mixer.ReflectMemory use Span
+from Mixer.StageBytes use Word
+from Mixer.Arena use num
+from Mixer.Words use word, imm
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌
+from native.List use length
+from native.Bool use eqb
+from std.List use List, [], ◌∷◌
+from std.Bool use true, false
+from std.Path use refl, ◌≡◌
+
+mod _ (j : Task) (m : Arena) where
+  abbrev Result : ℕ → ℕ → List ℕ → Type 1
+  Result d i xs = Word (solve j xs) × Exact (table j) d m i (length xs) (solve j xs)
+
+  pub run : (d i : ℕ) (xs : List ℕ) → length xs ≤ d → i + length xs ≤ 65536 →
+      Span m.mem i xs → Fits j xs → Result d i xs
+  run d i [] _ cap _ _ =
+      (base j, exact {m = m} {i = i} {n = 0} (R.begin {j = 0} (main j) i 0 refl refl refl refl refl refl omega omega
+        (R.decide 0 0 true omega refl refl refl refl refl
+          (λ _. R.pop {k = end} {r = done (imm (empty j))} (R.finish (empty j) (base j) (literal (update (start i 0) 3 (bool true)) _ (base j)) (refl, refl)))
+          (λ e. absurd grind_qf))))
+  run d i (x ∷ []) _ cap src _ =
+      let wx : Word x = rw (← src.0) (m.ok i omega) in
+      (lone j x wx, exact {m = m} {i = i} {n = 1} (R.begin {j = 0} (main j) i 1 refl refl refl refl refl refl omega omega
+        (R.decide 1 0 false omega refl refl refl refl refl
+          (λ e. absurd grind_qf) (λ _. R.mask i omega refl refl (R.fetch i omega refl refl refl
+          (R.decide 1 1 true omega refl refl refl refl refl
+           (λ _. Score.lone d m _ _ x wx (rw (← src.0) refl) j)
+           (λ e. absurd grind_qf)))))))
+  run zero i (x ∷ y ∷ xs) h _ _ _ = absurd omega
+  run (suc d) i (x ∷ y ∷ xs) dep cap src fit =
+      let n = length (x ∷ y ∷ xs) in let p = length (y ∷ xs) in let q = length xs in
+      let wx : Word x = rw (← src.0) (m.ok i omega) in
+      let wy : Word y = rw (← src.1.0) (m.ok (i + 1) omega) in
+      let a = solve j (y ∷ xs) in let b = solve j xs in
+      let left = run d (i + 1) (y ∷ xs) omega omega src.1 fit.0 in
+      let at : Span m.mem (i + 2) xs = rw (let e : i + 2 ≡ i + 1 + 1 = omega in e) src.1.1 in
+      let right = run d (i + 2) xs omega omega at fit.1 in
+      (step j x y a b left.0 right.0 fit.2,
+       exact {m = m} {i = i} {n = n} (R.begin {j = 0} (main j) i n refl refl refl refl refl refl omega omega
+       (R.decide n 0 (eqb n 0) omega refl refl refl (U.equal _ _) refl
+        (λ e. absurd grind_qf) (λ _. R.mask i omega refl refl (R.fetch i omega refl refl refl
+        (R.decide n 1 (eqb n 1) omega refl refl refl (U.equal _ _) refl
+         (λ e. absurd grind_qf) (λ _.
+         R.calc i 1 (num (i + 1)) word omega refl (U.typed (i + 1) omega) refl refl (plus i 1 omega) refl
+         (R.mask (i + 1) omega refl refl (R.fetch (i + 1) omega refl refl refl
+         (R.calc n 1 (num p) word omega refl (U.typed p omega) refl refl (Pred.minus n 0 p omega omega omega) refl
+         (R.invoke (i + 1) p refl refl refl refl (child {fs = table j} {d = d} {m = m} {i = i + 1} {n = p} {v = a} left.1) left.0
+         (R.calc i 2 (num (i + 2)) word omega refl (U.typed (i + 2) omega) refl refl (plus i 2 omega) refl
+         (R.calc n 2 (num q) word omega refl (U.typed q omega) refl refl (Pred.minus n 1 q omega omega omega) refl
+         (R.invoke (i + 2) q refl refl refl refl (child {fs = table j} {d = d} {m = m} {i = i + 2} {n = q} {v = b} right.1) right.0
+           (Score.join (suc d) m _ _ x wx (rw (← src.0) refl) y a b wy left.0 right.0
+             (rw (← src.1.0) refl) refl refl j fit.2)))))))))))))))
+
+  pub checked : (i : ℕ) (xs : List ℕ) → i + length xs ≤ 65536 →
+      Span m.mem i xs → Fits j xs →
+      O.Checked (table j) (length xs) m 0 i (length xs) (post m (solve j xs))
+  checked i xs cap src fit = O.check (child {m = m} {i = i} {n = length xs} (run (length xs) i xs omega cap src fit).1)

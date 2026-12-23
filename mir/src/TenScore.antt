@@ -1,0 +1,101 @@
+-- Proofs for the last item and the arithmetic after the recursive calls.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+from Mixer.TenRules use post, plus, minus, times
+from Mixer.TenSpec use Task, houses, fees, pairs, products, pay, bridge, tiles, digits, single, combine, room, gap
+from Mixer.TenMIR use last, score, main, table
+from Mixer.FrameArena use Arena
+from Mixer.StageBytes use Word
+from Mixer.StageRules use Reads, K
+from Mixer.Arena use num
+from Mixer.Words use word
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌
+from RattleLanguage.Syntax use copy, local_types
+from RattleDenotation.Expressions use Locals
+from native.Bool use eqb, ltb, leb
+from std.Path use refl, ◌≡◌
+
+mod _ (d : ℕ) (m : Arena) (l : Locals) (k : K) (x : ℕ) (wx : Word x) (rx : Reads l (copy 5) x) where
+  pub lone : (j : Task) → R.Goal (table j) d m (local_types (main j)) (last j) l k (post m (single j x))
+  lone houses = R.finish x wx rx (refl, refl)
+  lone fees = R.finish x wx rx (refl, refl)
+  lone pairs = R.finish 0 omega refl (refl, refl)
+  lone products = R.finish x wx rx (refl, refl)
+  lone pay = R.finish x wx rx (refl, refl)
+  lone bridge = R.decide x 1 (eqb x 1) wx refl rx refl (U.equal _ _) refl
+      (λ e. R.finish 0 omega refl (refl, rw e refl))
+      (λ e. R.finish 1 omega refl (refl, rw e refl))
+  lone tiles = R.finish 1 omega refl (refl, refl)
+  lone digits = R.decide x 0 (eqb x 0) wx refl rx refl (U.equal _ _) refl
+      (λ e. R.finish 0 omega refl (refl, rw e refl))
+      (λ e. R.finish 1 omega refl (refl, rw e refl))
+
+  mod _ (y a b : ℕ) (wy : Word y) (wa : Word a) (wb : Word b)
+      (ry : Reads l (copy 6) y) (ra : Reads l (copy 9) a) (rb : Reads l (copy 12) b) where
+    pub join : (j : Task) → room j x y a b →
+        R.Goal (table j) d m (local_types (main j)) (score j) l k (post m (combine j x y a b))
+    join houses h =
+        R.calc x b (num (x + b)) word wx refl (U.typed _ h) rx rb (plus _ _ h) refl
+        (R.decide a (x + b) (ltb a (x + b)) wa refl ra refl (U.less _ _) refl
+          (λ e. R.finish _ h refl (refl, rw e refl))
+          (λ e. R.finish a wa ra (refl, rw e refl)))
+    join fees h =
+        R.calc x a (num (x + a)) word wx refl (U.typed _ h.0) rx ra (plus _ _ h.0) refl
+        (R.calc x b (num (x + b)) word wx refl (U.typed _ h.1) rx rb (plus _ _ h.1) refl
+        (R.decide (x + a) (x + b) (ltb (x + a) (x + b)) h.0 refl refl refl (U.less _ _) refl
+          (λ e. R.finish _ h.0 refl (refl, rw e refl))
+          (λ e. R.finish _ h.1 refl (refl, rw e refl))))
+    join pairs h =
+        R.calc x y (num (x * y)) word wx refl (U.typed _ h.0) rx ry (times _ _ h.0) refl
+        (R.calc (x * y) b (num (x * y + b)) word h.0 refl (U.typed _ h.1) refl rb (plus _ _ h.1) refl
+        (R.decide a (x * y + b) (ltb a (x * y + b)) wa refl ra refl (U.less _ _) refl
+          (λ e. R.finish _ h.1 refl (refl, rw e refl))
+          (λ e. R.finish a wa ra (refl, rw e refl))))
+    join products h =
+        R.calc x y (num (x + y)) word wx refl (U.typed _ h.0) rx ry (plus _ _ h.0) refl
+        (R.calc x a (num (x * a)) word wx refl (U.typed _ h.1) rx ra (times _ _ h.1) refl
+        (R.calc (x + y) b (num ((x + y) * b)) word h.0 refl (U.typed _ h.2) refl rb (times _ _ h.2) refl
+        (R.decide (x * a) ((x + y) * b) (ltb (x * a) ((x + y) * b)) h.1 refl refl refl (U.less _ _) refl
+          (λ e. R.finish _ h.2 refl (refl, rw e refl))
+          (λ e. R.finish _ h.1 refl (refl, rw e refl)))))
+    join pay h =
+        R.decide x y (ltb x y) wx refl rx ry (U.less _ _) refl
+         (λ e.
+           let g : gap x y ≡ y - x = rw e refl in
+           let w : Word (y - x + b) = rw (← g) h.1 in
+           R.calc y x (num (y - x)) word wy refl (U.typed (y - x) omega) ry rx (minus y x wy grind_qf) refl
+           (R.calc x a (num (x + a)) word wx refl (U.typed _ h.0) rx ra (plus _ _ h.0) refl
+           (R.calc (y - x) b (num (y - x + b)) word omega refl (U.typed _ w) refl rb (plus _ _ w) refl
+           (R.decide (x + a) (y - x + b) (ltb (x + a) (y - x + b)) h.0 refl refl refl (U.less _ _) refl
+             (λ f. R.finish _ h.0 refl (refl, rw (g, f) refl))
+             (λ f. R.finish _ w refl (refl, rw (g, f) refl))))))
+         (λ e.
+           let g : gap x y ≡ x - y = rw e refl in
+           let w : Word (x - y + b) = rw (← g) h.1 in
+           R.calc x y (num (x - y)) word wx refl (U.typed (x - y) omega) rx ry (minus x y wx grind_qf) refl
+           (R.calc x a (num (x + a)) word wx refl (U.typed _ h.0) rx ra (plus _ _ h.0) refl
+           (R.calc (x - y) b (num (x - y + b)) word omega refl (U.typed _ w) refl rb (plus _ _ w) refl
+           (R.decide (x + a) (x - y + b) (ltb (x + a) (x - y + b)) h.0 refl refl refl (U.less _ _) refl
+             (λ f. R.finish _ h.0 refl (refl, rw (g, f) refl))
+             (λ f. R.finish _ w refl (refl, rw (g, f) refl))))))
+    join bridge h =
+        R.decide x 1 (eqb x 1) wx refl rx refl (U.equal _ _) refl
+          (λ e. R.finish 0 omega refl (refl, rw e refl))
+          (λ e. R.calc a b (num (a + b)) word wa refl (U.typed _ h) ra rb (plus _ _ h) refl
+              (R.finish _ h refl (refl, rw e refl)))
+    join tiles h =
+        R.decide x 1 (eqb x 1) wx refl rx refl (U.equal _ _) refl
+          (λ e. R.finish a wa ra (refl, rw e refl))
+          (λ e. R.decide y 1 (eqb y 1) wy refl ry refl (U.equal _ _) refl
+            (λ f. R.finish a wa ra (refl, rw (e, f) refl))
+            (λ f. R.calc a b (num (a + b)) word wa refl (U.typed _ h) ra rb (plus _ _ h) refl
+              (R.finish _ h refl (refl, rw (e, f) refl))))
+    join digits h =
+        R.decide x 0 (eqb x 0) wx refl rx refl (U.equal _ _) refl
+          (λ e. R.finish 0 omega refl (refl, rw e refl))
+          (λ e. R.calc 10 x (num (10 * x)) word omega refl (U.typed _ h.0) refl rx (times _ _ h.0) refl
+            (R.calc (10 * x) y (num (10 * x + y)) word h.0 refl (U.typed _ h.1) refl ry (plus _ _ h.1) refl
+            (R.decide (10 * x + y) 26 (leb (10 * x + y) 26) h.1 refl refl refl (U.below _ _) refl
+              (λ f. R.calc a b (num (a + b)) word wa refl (U.typed _ h.2) ra rb (plus _ _ h.2) refl
+                (R.finish _ h.2 refl (refl, rw (e, f) refl)))
+              (λ f. R.finish a wa ra (refl, rw (e, f) refl)))))

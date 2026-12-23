@@ -1,0 +1,78 @@
+-- Eight independent, recursive Rattle MIR functions. At entry, local
+-- 0 points to the arena, 1 is the offset, 2 the remaining item count.
+from Mixer.TenSpec use Task, houses, fees, pairs, products, pay, bridge, tiles, digits, empty
+from Mixer.Words use word, make, imm
+from Mixer.Arena use index
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Function, Body, Operand, BinaryOp, Statement, assign,
+    binary, load, add, sub, mul, wrapping, bit_and, lt, le, eq, seq, copy, return, skip, function
+from std.List use List, [], ◌∷◌
+
+abbrev pub done : Operand → Body
+done a = seq (return a) skip
+
+abbrev pub calc : ℕ → BinaryOp → Operand → Operand → Body → Body
+calc i op a b = seq (assign i (binary op word a b))
+
+abbrev pub choose : BinaryOp → Operand → Operand → Body → Body → Body
+choose op a b left right = calc 3 op a b (seq (Statement.cond (copy 3) left right) skip)
+
+abbrev greatest : Operand → Operand → Body
+greatest a b = choose lt a b (done b) (done a)
+
+abbrev least : Operand → Operand → Body
+least a b = choose lt a b (done a) (done b)
+
+abbrev pub last : Task → Body
+last pairs = done (imm 0)
+last bridge = choose eq (copy 5) (imm 1) (done (imm 0)) (done (imm 1))
+last tiles = done (imm 1)
+last digits = choose eq (copy 5) (imm 0) (done (imm 0)) (done (imm 1))
+last _ = done (copy 5)
+
+abbrev count-both : Body
+count-both = calc 13 (add wrapping) (copy 9) (copy 12) (done (copy 13))
+
+abbrev pair-bill : Operand → Operand → Body
+pair-bill a b = calc 13 (sub wrapping) a b
+    (calc 14 (add wrapping) (copy 5) (copy 9)
+    (calc 15 (add wrapping) (copy 13) (copy 12) (least (copy 14) (copy 15))))
+
+-- Locals 5,6 hold the first two items. Locals 9,12 are the independent
+-- recursive results for dropping one item or two. No table or cache.
+abbrev pub score : Task → Body
+score houses = calc 13 (add wrapping) (copy 5) (copy 12) (greatest (copy 9) (copy 13))
+score fees = calc 13 (add wrapping) (copy 5) (copy 9)
+    (calc 14 (add wrapping) (copy 5) (copy 12) (least (copy 13) (copy 14)))
+score pairs = calc 13 (mul wrapping) (copy 5) (copy 6)
+    (calc 14 (add wrapping) (copy 13) (copy 12) (greatest (copy 9) (copy 14)))
+score products = calc 13 (add wrapping) (copy 5) (copy 6)
+    (calc 14 (mul wrapping) (copy 5) (copy 9)
+    (calc 15 (mul wrapping) (copy 13) (copy 12) (greatest (copy 14) (copy 15))))
+score pay = choose lt (copy 5) (copy 6) (pair-bill (copy 6) (copy 5)) (pair-bill (copy 5) (copy 6))
+score bridge = choose eq (copy 5) (imm 1) (done (imm 0)) count-both
+score tiles = choose eq (copy 5) (imm 1) (done (copy 9))
+    (choose eq (copy 6) (imm 1) (done (copy 9)) count-both)
+score digits = choose eq (copy 5) (imm 0) (done (imm 0))
+    (calc 13 (mul wrapping) (imm 10) (copy 5)
+    (calc 14 (add wrapping) (copy 13) (copy 6)
+    (choose le (copy 14) (imm 26) count-both (done (copy 9)))))
+
+abbrev read : ℕ → ℕ → Body → Body
+read i a k = calc 4 bit_and (copy a) (imm 65535) (seq (assign i (load (index 0 (copy 4)))) k)
+
+abbrev pub recur : ℕ → ℕ → ℕ → Body → Body
+recur i a b = seq (Statement.call i (function 0 []) [ copy 0, copy a, copy b ])
+
+abbrev pub main : Task → Function
+main j = make 11 (calc 3 eq (copy 2) (imm 0) (seq (Statement.cond (copy 3) skip
+    (read 5 1 (choose eq (copy 2) (imm 1) (last j)
+    (calc 7 (add wrapping) (copy 1) (imm 1)
+    (read 6 7 (calc 8 (sub wrapping) (copy 2) (imm 1)
+    (recur 9 7 8 (calc 10 (add wrapping) (copy 1) (imm 2)
+    (calc 11 (sub wrapping) (copy 2) (imm 2)
+    (recur 12 10 11 (score j)))))))))))
+    (done (imm (empty j)))))
+
+abbrev pub table : Task → List Function
+table j = [ main j ]
