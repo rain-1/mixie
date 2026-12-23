@@ -1,0 +1,59 @@
+-- A live break clears the normal edge before copying the tag.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.MIREmit as Emit
+from Mixer.TransferEnd use Done
+use Mixer.TransferCalls as Call
+from Mixer.TransferLoop use Table, Room, Live, ts, body, cases, cycle, next, check
+from Mixer.TransferWalk use emitted
+from Mixer.TransferCode use advance, right
+from Mixer.TransferFrame use Base
+from Mixer.AIState use Env
+from Mixer.FrameArena use Arena, get, put, here, other
+from Mixer.FrameRep use Rep
+
+from Mixer.MIRPrior use minus
+
+from Mixer.Arena use num
+from Mixer.StageRules use more
+from Mixer.Words use word
+from Prim.Native.Nat use ℕ, suc
+from RattleLanguage.Syntax use Function, skip
+from RattleDenotation.Expressions use Locals
+from native.Bool use ltb
+from std.List use List
+from std.Option use some, none
+from std.Bool use true, false
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+
+mod _ {fs : List Function} (table : Table fs) (o : Arena) (s j i p : ℕ) (base : Base s)
+      (room : Room o j i p) where
+  pub leave : (xs : Env) → get o i ≡ 2 → suc j ≡ i → Rep o s (some xs) →
+      (l : Locals) → Live l s i → R.Goal fs 3 o ts body l cycle (Done o s j i p none)
+  leave xs tag len state l live =
+      let hi = room.high in let lo = room.low in let bound = base.1 in
+      let low = base.0 in let m = put o s 0 omega in let same = other o s 0 omega in
+      let pos = same 16384 (λ e. absurd omega) ∙ room.cursor in
+      let copy = Call.lift {p = 1} {q = i} {r = j} 2 (Emit.emit fs j table.emit m i omega hi
+          (rw pos room.space) (rw pos room.cap)) in
+      let ok = emitted o m copy.out s j i p copy.result none base room
+          (here o s 0 omega, λ k _ outside. same k (λ e. outside omega omega)) tt (rw (← pos) copy.spec) in
+      let other = right (advance 7 cases) in
+      let last = right (advance 1 (right (advance 1 other))) in
+      let k = more ts skip (more ts skip (more ts check next)) in
+      R.decide 0 i (ltb 0 i) omega refl refl live.1 (U.less _ _) refl
+        (λ _. R.mask s omega refl live.2 (Call.fetch s 1 omega refl live.0 refl state.0
+         (R.decide 1 0 false omega refl refl refl refl refl
+          (λ e. absurd grind_qf) (λ _. R.pop {k = next} {r = advance 4 cases}
+          (R.mask i omega refl live.1 (Call.fetch i 2 omega refl live.0 refl tag
+          (R.decide 2 3 false omega refl refl refl refl refl (λ e. absurd grind_qf)
+           (λ _. R.decide 2 1 false omega refl refl refl refl refl (λ e. absurd grind_qf)
+            (λ _. R.decide 2 4 false omega refl refl refl refl refl (λ e. absurd grind_qf)
+             (λ _. R.decide 2 2 true omega refl refl refl refl refl
+              (λ _. R.mask s omega refl live.2 (R.write s 0 omega omega live.0 refl refl
+              (R.pop {k = k} {r = advance 2 last}
+               (R.calc i 1 (num j) word omega refl (U.typed j omega) live.1 refl (minus i 0 j omega omega omega) refl
+               (R.invoke i j refl live.0 live.1 refl copy (rw copy.spec.result omega)
+                (R.finish j omega refl (refl, ok))))))) (λ e. absurd grind_qf)))))))))))
+        (λ e. absurd grind_qf)

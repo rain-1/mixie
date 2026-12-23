@@ -21,9 +21,10 @@ cover all instruction transfers and complete straight-line tables.
 [Recursive branches](BRANCHES.md) covers nested dynamic tests and
 stability across all positive generations of the counting optimizer
 at budget 3. [Control proofs](CONTROL.md) cover known tests and live
-loops for eligible children. The next step is to compose these proofs
-and their resource bounds through the recursive walk. We also ran
-the fixed-configuration experiment from C. The independent tree-height
+loops for eligible children. [Complete execution](MIXED.md) composes
+those proofs and resource bounds through the whole optimizer. The next
+proof will connect the packed planner to the semantic pass universally.
+We also ran the fixed-configuration experiment from C. The independent tree-height
 conjecture below remains open.
 
 For the immediate work, jump to the [first development cycle](#6-first-development-cycle).

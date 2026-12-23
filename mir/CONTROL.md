@@ -116,14 +116,13 @@ Neither asks for a successful replay or a guessed final result.
   final memory of every returning replay. The machine can still refuse
   a stack reservation.
 
-**Remaining work.** The structural child currently covers the
-[existing traversal fragment](BRANCHES.md). The retry example mixes
-folds and loops and uses bounded execution for the whole table. A
-general theorem still needs a single induction for function 12 over
-mixed nesting, including continuation splicing and agreement of each
-candidate with the reference pass. It must derive peak space, frames,
-callers and visits from the input and carry the variable-length image
-through function 0. [Native launch safety](STACK.md) is separate.
+**Composition.** The [mixed traversal](MIXED.md) supplies these child
+contracts by induction over the full tree. It proves continuation
+splicing and skipping at the machine level, carries the variable-length
+result through function 0 and checks resource bounds from the input.
+The retry example uses this structural proof at budget 3, with separate
+bounded replays for the counter and rollback regressions. Deriving
+reference pass agreement for every mixed input is the next proof.
 
 ## Reproduce
 

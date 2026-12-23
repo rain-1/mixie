@@ -58,20 +58,25 @@ Run `make -C mir specialize-verify SOURCE=mvp/abstract/recursive.mir BUDGET=3`.
 **[Known branches and loop retries](CONTROL.md) have entry proofs.**
 For both tables the kernels check variable-length output, arm selection,
 the continuation signal, repeated trials, cursor rollback and fallback.
-The structural theorems supply recursive calls for eligible arms and
-loop bodies. The mixed retry regression checks the entire pipeline by
-bounded execution.
+The [mixed traversal](MIXED.md) now supplies the recursive calls.
+
+**The [whole optimizer](src/MixProgram.antt) has a structural execution
+theorem.** From an admitted input, a trial budget and computable bounds
+on nesting and visits, it derives the output and successful execution
+of the linked 13-function table. Both self-optimization calls and the
+optimization of the importer use this theorem. Every positive generation
+inherits it at self-budget 3. Run `make -C mir execution-test`.
 
 **Next proofs for the [optimizer](mvp/analyze.word) and native wrapper**
 
-1. Generalize function 12 to mixed nesting. Compose folded arms with
-   live continuations, skip dead continuations and prove the resulting
-   packed image agrees with the pass, including each loop candidate.
-2. Derive simultaneous frame, caller, peak space and visit bounds from
-   the program and budget. Include writes and visits on rejected trials.
-3. Carry the variable-length output through function 0 and installation.
-   Prove success and pass agreement for both tables on every admitted
-   input satisfying the resulting resource check.
+1. Connect the packed planner to the reference traversal. Prove that
+   splicing a folded arm or skipping a dead continuation implements the
+   corresponding rewrite, and that dynamic arms preserve the join.
+2. Prove agreement of each loop candidate and back edge. Use
+   [TrialAgreement](src/TrialAgreement.antt) to lift this through retries.
+3. Derive `AI.Checked` for every fitting admitted mixed input. Today
+   the kernels check this condition per installation. Preserve the
+   existing raw-local layout checks when composing the pipeline.
 4. Relocate the arena, account for statics and prove the wrapper's
    initialization, comparisons, launch safety and normal exit.
 

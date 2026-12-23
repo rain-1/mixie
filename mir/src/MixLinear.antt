@@ -1,0 +1,72 @@
+-- Terminal and instruction cases of the mixed induction.
+use Mixer.FrameRules as R
+use Mixer.TransferEnd as End
+use Mixer.MixLeave as Break
+use Mixer.MixImage as Image
+use Mixer.TransferWalk as Step
+from Mixer.MixSpec use Space, Good, Works, extend, room
+from Mixer.MixPlan use Body, piece, then-do
+from Mixer.RewritePatch use Done, slice
+from Mixer.ForkCode use depth, three, Linked
+from Mixer.TransferLoop use Room, ts, body, cycle
+from Mixer.TransferFrame use Base
+from Mixer.TransferSpec use step
+from Mixer.TransferTotal use Transfer, instruction
+from Mixer.TransferLinear use tag
+from Mixer.TransferImage use Intact, reuse
+from Mixer.FrameArena use Arena, get
+from Mixer.MIRBalance use Span
+from Mixer.ReflectCodec use emit
+from Mixer.AIState use Env, State
+from Mixer.Words use Code
+from Prim.Native.Nat use ℕ, suc, ◌<◌
+from RattleLanguage.Syntax use Function, Operand
+from RattleDenotation.Expressions use Locals
+from std.List use List, []
+from std.Option use some, none
+from std.Path use ap, ◌≡◌, ◌∙◌
+
+mod _ {fs : List Function} (link : Linked fs) (n : ℕ) (o : Arena) (s j i p : ℕ)
+      (base : Base s) (b : Space j i p) where
+  finish : (m : Arena) (tape : Intact o m) (r : Room m j i p) (u : State) (l : Locals) →
+      R.Goal fs 3 m ts body l cycle (End.Done m s j i p u) →
+      R.Goal fs (depth n) m ts body l cycle (Done m s j p (piece u (slice o j i p)))
+  finish m tape r u l g =
+      record { run = R.weaken (three n g.run) λ z v h.
+          let a = Image.advanced {ref = o} {u = u} tape base r h.1 in
+          record { index = h.0; state = a.state; clean = a.clean; keep = a.keep; output = a.output } }
+
+  pub dead : (c : Code) → Span o j (emit c []) i → Good fs n o s j i p none (piece none (slice o j i p))
+  dead c source = record { shrink = omega; cap = omega; ends = tt;
+      run = λ m h q rep clean l live.
+        finish m h.tape (room b h) none l (End.dead link.core.walk m s j i p base (room b h) c
+          (reuse o m h.tape (emit c []) j i b.high source) rep l live) }
+
+  pub stop : (xs : Env) → get o i ≡ 0 → suc j ≡ i →
+      Good fs n o s j i p (some xs) (piece (some xs) (slice o j i p))
+  stop xs zero len =
+      let space = b.space in
+      record { shrink = omega; cap = omega; ends = (omega, ap (get o) omega ∙ zero);
+        run = λ m h q rep clean l live.
+          finish m h.tape (room b h) (some xs) l (End.stop link.core.walk m s j i p base (room b h) xs
+            (h.tape i b.high ∙ zero) len rep clean l live) }
+
+  pub leave : (xs : Env) → get o i ≡ 2 → suc j ≡ i →
+      Good fs n o s j i p (some xs) (piece none (slice o j i p))
+  leave xs two len = record { shrink = omega; cap = omega; ends = tt;
+      run = λ m h q rep clean l live.
+        finish m h.tape (room b h) none l (Break.leave link.core.walk m s j i p base (room b h) xs
+          (h.tape i b.high ∙ two) len rep l live) }
+
+  pub op : (k t d : ℕ) (a c : Operand) (f : ℕ) (xs : Env) (rest : Body) → j < k →
+      Transfer fs t d a c f → Span o k (instruction t d a c f) i → Works fs n o s j k rest →
+      Good fs n o s j i p (some xs) (then-do (piece (step xs t d a c) (slice o k i p)) rest)
+  op k t d a c f xs rest lo transfer hdr tail =
+      let h = tag o i t d a c f k hdr in let mid = h.0 in let space = b.space in
+      let part : Space k i p = record { low = mid; high = b.high; space = omega; cap = b.cap } in
+      extend n o s j k i p (some xs) (piece (step xs t d a c) (slice o k i p)) rest b lo mid omega omega tail
+       λ m r q rep clean l live cont.
+         Step.run link.core.walk {o = m} {s = s} {xs = xs} (record { base = base; rep = rep })
+          k i p (room part r) n t d a c f transfer clean
+          (reuse o m r.tape (instruction t d a c f) k i b.high hdr) (r.tape i b.high ∙ h.1) l live
+          (λ z e. cont z (Image.advanced {ref = o} {u = step xs t d a c} r.tape base (room part r) e))

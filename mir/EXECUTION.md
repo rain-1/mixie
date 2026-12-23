@@ -48,10 +48,12 @@ additional optimizer callers and no search for the client. For nested
 dynamic tests the driver proposes a source and resource check for
 [ForkProgram.pipeline](src/ForkProgram.antt). Each nested arm adds two
 callers. [The proof guide](BRANCHES.md) explains the exact conditions.
-For other clients, including live loops and foldable predicates, the
-driver uses `ImportTotal.pipeline` with bounded optimizer search.
-[Functions 10 and 11](CONTROL.md) also have direct entry proofs for
-eligible children. Composing them through the whole table is still open.
+For known tests, loops and arbitrary mixtures of the two, the driver
+uses [MixProgram.derived](src/MixProgram.antt). This theorem also
+constructs the first self-optimization and its fixed-point repeat.
+[The proof guide](MIXED.md) describes the source checks and variable
+output invariant. Unusually deep custom inputs outside all structural
+checks can still use bounded proof-producing search.
 
 ### Proof-producing search
 
@@ -133,7 +135,8 @@ by the export step.
 | Control | The two linked implementations of function 11 match the retry proof, including the profiling rewrite. |
 | RunEarly, RunRetry | A folded return skips a store. A loop loses a fact on retry and keeps exactly one of two tests. Both proofs reach installation. |
 | Rollback | Budget 1 restores the exact original loop. Budget 2 takes two trials with no fallback and rejects that original image. |
-| Generations | Actual self-application reaches the same table and packed words at every positive generation. Each inherits the branch theorem. |
+| RunMixedClient, MixedChecks | Both dynamic arms shrink. The kernels check the nested loops, a folded break, visit charges, insufficient depth, independent replay and installation at every positive generation. |
+| Generations | Structural execution reaches the same table and packed words at every positive generation. Each inherits the mixed execution theorem. |
 | FrameLimit | The structural proof covers 125 levels with 254 additional callers. At 126 the optimizer returns zero despite fitting both input buffers. |
 | Deep | A 14-level conditional succeeds structurally and by replay with 40 additional callers. Search with 24 refuses. |
 | Negative | Zero caller allowance, insufficient height and a corrupted expected result cannot certify the proposed outputs. |
@@ -188,11 +191,12 @@ optimized program, and `AnalyzerTest.original` maps each returning replay
 back. These two transfer lemmas allow arbitrary starting memory.
 
 **Proof boundary.** Successful import follows for every fitting admitted
-table. The optimizer has [universal transfer](OPTIMIZER_TOTAL.md) and
-complete execution for [straight-line and eligible branching programs](BRANCHES.md).
-For [folds and loops](CONTROL.md), the remaining work is to derive
-resource sufficiency and pass agreement across arbitrary nesting. The next native proof must transport
-the paths to the loaded arena and account for the wrapper's initialization,
+table. The [complete optimizer](MIXED.md) has successful execution and
+exact output for every admitted input meeting the frame, caller,
+size and visit checks. Pass agreement follows universally for
+[straight-line and eligible branching programs](BRANCHES.md). The
+kernels check it per installation for general mixed programs.
+The next native proof must transport the paths to the loaded arena and account for the wrapper's initialization,
 comparisons and exits. [AnalyzerRuns](native/AnalyzerRuns.antt) still
 requires source launch safety. An observed Linux status of zero is a
 test, separate from that obligation.

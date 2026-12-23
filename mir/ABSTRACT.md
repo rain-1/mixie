@@ -191,5 +191,7 @@ For straight-line bodies and [nested dynamic branches](BRANCHES.md)
 the complete optimizer execution follows from the input checks. The
 nested regression covers an overwrite of the first arm's state in the
 old implementation. [Known tests and live loops](CONTROL.md) now
-have entry proofs for eligible children. General execution through
-the whole table still needs bounds and agreement for mixed nesting.
+have entry proofs for eligible children. The [mixed theorem](MIXED.md) supplies
+these children by induction, then proves execution and exact readback
+through the whole table. Universal agreement between the packed
+planner and the semantic pass remains open.

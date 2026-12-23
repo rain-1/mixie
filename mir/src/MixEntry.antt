@@ -1,0 +1,141 @@
+-- Execution of main with variable-length output and an input-derived
+-- visit budget, including every discarded speculative traversal.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.FrameOps as O
+use Mixer.MIREmit as Emit
+use Mixer.TransferAdmission as A
+use Mixer.TrialCode as Loop
+from Mixer.ForkCode use depth, Linked
+from Mixer.MixTable use table, boundary, Sites, fits-all, Result, step, block
+from Mixer.MixSpec use Stack, Start
+from Mixer.MixPlan use edge
+from Mixer.MixImage use combine
+from Mixer.RewritePatch use chain, idle, Shows, Patch
+from Mixer.TransferMain use ts, main, body, tail, cycle, Live
+from Mixer.TransferCalls use lift, fetch
+from Mixer.TransferCode use advance, left
+from Mixer.TransferImage use Intact
+from Mixer.StageProgram use Module
+from Mixer.StageRules use end, more
+from Mixer.StageBytes use Word
+from Mixer.FrameArena use Arena, get, put, here, other
+from Mixer.ReflectCodec use both
+from Mixer.MIRPrior use minus
+from Mixer.Arena use num
+from Mixer.Words use word
+from Prim.Native.Nat use ℕ, suc, ◌-◌, ◌+◌, ◌≤◌
+from RattleLanguage.Syntax use Function, skip
+from RattleDenotation.Expressions use Locals
+from native.Bool use ltb
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, true, false
+from std.Path use refl, sym, subst, ◌≡◌, ◌∙◌
+
+pub record Finished (o : Arena) (a : Patch) (z : Arena) (v : ℕ) : Type 0 where
+  pub cursor : v ≡ a.image.low
+  pub output : Shows z 65536 a.image
+  pub tape : Intact o z
+  pub ok : get z 16387 ≡ 0
+  pub quota : 65536 ≤ get z 16390 + a.cost
+
+mod _ {fs : List Function} {v : Bool} (link : Linked fs) (trial : Loop.Linked fs v)
+      (n : ℕ) (stack : Stack 16400 n) (o : Arena) where
+  resume : {P : R.Post} (z : Arena) (j : ℕ) → get z 16387 ≡ 0 → (l : Locals) → Live l j →
+      ((u : Locals) → Live u j → R.Goal fs (suc (depth n)) z ts body u cycle P) →
+      R.Goal fs (suc (depth n)) z ts (advance 4 (left (advance 1 body))) l (more ts skip cycle) P
+  resume z j ok l live cont =
+      R.mask 16387 omega refl refl (fetch 16387 0 omega refl live.0 refl ok
+       (R.decide 0 0 false omega refl refl refl refl refl (λ e. absurd grind_qf)
+         (λ _. R.pop {k = more ts skip cycle} {r = skip}
+          (R.pop {k = cycle} {r = skip} (R.next {b = body} {r = tail} {k = end}
+          (cont _ (live.0, live.1)))))))
+
+  pub run : (ps : Module) → fits-all ps n ≡ true → A.All fs ps → Sites o ps →
+      boundary ps ≤ 16000 → (m : Arena) (p : ℕ) → 32768 + boundary ps ≤ p → p ≤ 65536 →
+      Start o m p → (table o ps p).cost ≤ get m 16390 → (l : Locals) → Live l (boundary ps) →
+      R.Goal fs (suc (depth n)) m ts body l cycle (Result m p (table o ps p))
+  run [] _ _ _ _ m p space cap h _ l live =
+      R.decide 0 0 false omega refl refl live.1 refl refl
+        (λ e. absurd grind_qf) (λ _. R.stop {b = body} {r = tail} {k = end}
+          (R.mask 16384 omega refl refl (fetch 16384 p omega refl live.0 refl h.cursor
+           (R.finish p omega refl (record { cursor = refl; keep = idle m 16400 p;
+             output = record { room = omega; cap = omega; cursor = h.cursor; content = λ _ a b. absurd omega } })))))
+  run ((r, c) ∷ ps) ready all sites high m p space cap h quota l live =
+      let j = boundary ps in let k = edge c j in let i = k + 2 in let lo = sites.0 in
+      let header = lift {p = 1} {q = i} {r = k} (depth n)
+          (Emit.emit fs k link.core.walk.emit m i omega high (rw h.cursor omega) (rw h.cursor cap)) in
+      let w = subst (λ u. Emit.Written m i u (i - k) header.out header.result) h.cursor header.spec in
+      let init = link.core.frames.clear header.out 16400 0 omega omega in
+      let clear = lift {fs = fs} {o = header.out} {p = 3} {q = 16400} {r = 0} {P = O.Empty 16400 header.out} (depth n)
+          (record { out = init.out; result = init.result; spec = init.spec; proof = init.exact }) in
+      let child = step link trial n stack o m c j p (both ready).0 all.0 lo sites.1 high space cap h
+          omega header.out clear.out header.result clear.result w clear.spec in
+      let f = child.spec.0 in let q = (block o c j p).image.low in
+      let next : Start o child.out q = record { tape = λ t u. f.keep.tape t u ∙ h.tape t u;
+          cursor = f.output.cursor; budget = f.keep.budget ∙ h.budget; ok = f.keep.error ∙ h.ok } in
+      R.decide 0 i (ltb 0 i) omega refl refl live.1 (U.less _ _) refl
+        (λ _. R.calc i 2 (num k) word omega refl (U.typed k omega) live.1 refl (minus i 1 k omega omega omega) refl
+         (R.invoke i k refl live.0 live.1 refl header (rw w.result omega)
+         (R.invoke 16400 0 refl live.0 refl refl clear (rw clear.spec.result omega)
+         (R.invoke k 16400 refl live.0 refl refl child (rw f.index omega)
+         (resume child.out j next.ok _ (live.0, rw f.index refl)
+           (λ u regs. R.promote {Q = Result child.out q (table o ps q)}
+             (run ps (both ready).1 all.1 sites.2 omega child.out q child.spec.1
+              (omega (f.output.cap)) next (omega (f.keep.quota)) u regs)
+             (λ z v t. record { cursor = t.cursor; keep = chain omega f.output.cap omega f.keep t.keep;
+               output = combine f.output t.keep t.output })))))))
+        (λ e. absurd grind_qf)
+
+  pub execute : (m : Arena) → Intact o m → (ps : Module) → fits-all ps n ≡ true → A.All fs ps →
+      Sites o ps → boundary ps ≤ 16000 → (b : ℕ) → b ≤ 16 → get o 16385 ≡ b →
+      (table o ps 65536).cost ≤ 65536 →
+      O.Checked fs (suc (depth n)) m 0 (boundary ps) b (Finished o (table o ps 65536))
+  execute m tape ps ready all sites hi b budget eq cost =
+      let size = boundary ps in
+      let wb : Word b = omega in
+      let m1 = put m 16384 65536 omega in
+      let m2 = put m1 16385 b wb in
+      let m3 = put m2 16387 0 omega in
+      let m4 = put m3 16388 0 omega in
+      let m5 = put m4 16389 0 omega in
+      let m6 = put m5 16390 65536 omega in
+      let init : Start o m6 65536 = record {
+          tape = λ j bound.
+              other m5 16390 65536 omega j (λ e. absurd omega) ∙
+              other m4 16389 0 omega j (λ e. absurd omega) ∙
+              other m3 16388 0 omega j (λ e. absurd omega) ∙
+              other m2 16387 0 omega j (λ e. absurd omega) ∙
+              other m1 16385 b wb j (λ e. absurd omega) ∙
+              other m 16384 65536 omega j (λ e. absurd omega) ∙ tape j bound;
+          cursor = other m5 16390 65536 omega 16384 (λ e. absurd omega) ∙
+              other m4 16389 0 omega 16384 (λ e. absurd omega) ∙
+              other m3 16388 0 omega 16384 (λ e. absurd omega) ∙
+              other m2 16387 0 omega 16384 (λ e. absurd omega) ∙
+              other m1 16385 b wb 16384 (λ e. absurd omega) ∙ here m 16384 65536 omega;
+          ok = other m5 16390 65536 omega 16387 (λ e. absurd omega) ∙
+              other m4 16389 0 omega 16387 (λ e. absurd omega) ∙
+              other m3 16388 0 omega 16387 (λ e. absurd omega) ∙ here m2 16387 0 omega;
+          budget = other m5 16390 65536 omega 16385 (λ e. absurd omega) ∙
+              other m4 16389 0 omega 16385 (λ e. absurd omega) ∙
+              other m3 16388 0 omega 16385 (λ e. absurd omega) ∙
+              other m2 16387 0 omega 16385 (λ e. absurd omega) ∙ here m1 16385 b wb ∙ sym eq } in
+      let available = here m5 16390 65536 omega in
+      O.check {j = 0} {d = size} {s = b}
+       (R.begin {j = 0} main size b link.core.entry refl refl refl refl refl omega wb
+       (R.decide 16000 size (ltb 16000 size) omega refl refl refl (U.less _ _) refl
+        (λ e. absurd grind_qf) (λ _. R.pop {k = end} {r = advance 2 main.body}
+        (R.decide 16 b (ltb 16 b) omega refl refl refl (U.less _ _) refl
+         (λ e. absurd grind_qf) (λ _. R.pop {k = end} {r = advance 4 main.body}
+         (R.mask 16384 omega refl refl (R.write 16384 65536 omega omega refl refl refl
+         (R.mask 16385 omega refl refl (R.write 16385 b wb omega refl refl refl
+         (R.mask 16387 omega refl refl (R.write 16387 0 omega omega refl refl refl
+         (R.mask 16388 omega refl refl (R.write 16388 0 omega omega refl refl refl
+         (R.mask 16389 omega refl refl (R.write 16389 0 omega omega refl refl refl
+         (R.mask 16390 omega refl refl (R.write 16390 65536 omega omega refl refl refl
+         (R.start-loop {b = body} {r = tail}
+          (R.promote {Q = Result m6 65536 (table o ps 65536)}
+           (run ps ready all sites hi m6 65536 omega omega init (rw available cost) _ (refl, refl))
+           (λ z v t. record { cursor = t.cursor; output = t.output;
+             tape = λ j w. t.keep.tape j w ∙ init.tape j w;
+             ok = t.keep.error ∙ init.ok; quota = omega (t.keep.quota) }))))))))))))))))))))

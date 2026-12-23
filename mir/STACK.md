@@ -106,6 +106,7 @@ writes a postfix image backwards into the high half of the arena.
 | [Nested client](mvp/abstract/nested.word) | 62 | 89 | 3 → 3 |
 | [Retry after a lost fact](mvp/abstract/retry.word) | 91 | 104 | 2 → 1 |
 | [Early return](mvp/abstract/early.word) | 35 | 50 | 1 → 0 |
+| [Mixed nested control](mvp/abstract/mixed.word) | 127 | 114 | 4 → 1 |
 | All 16 handlers | 172 | 159 | 3 → 3 |
 
 The [driver](mvp/stack.py) builds the second importer from its returned
@@ -159,6 +160,7 @@ The executable implementation also has direct proofs for these regions.
 | [Dynamic branches](BRANCHES.md), functions 10, 12 and 0 | Run both arms from the same state, protect the first result through nested calls, join the answers and resume. Each nested level needs two additional callers. |
 | [Known branches](CONTROL.md), function 10 | Keep the comparison, walk only the selected arm and return the correct cursor and continuation signal for eligible children. |
 | [Loop trials](CONTROL.md), function 11 | For eligible bodies, derive each trial, retry on a changed header and restore the original body on exhaustion. Charge discarded walks against the visit quota. |
+| [Complete traversal](MIXED.md), functions 12 and 0 | Run arbitrary mixtures of these cases within the frame and visit bounds. Recover the exact predicted stream from the returned bytes. |
 
 The generated link equations check the actual routines and both suffixes.
 [The recursive execution theorem](EXECUTION.md) covers any successful
@@ -172,8 +174,10 @@ and pass agreement for every fitting admitted straight-line client.
 [ForkProgram.pipeline](src/ForkProgram.antt) extends this to nested
 dynamic tests under [source and resource checks](BRANCHES.md).
 [Generations](mvp/abstract/Generations.antt) gives the same guarantee
-after any positive number of self-optimizations at budget 3. Known
-tests and live loops still use bounded execution for whole tables. [FrameLimit](mvp/abstract/FrameLimit.antt)
+after any positive number of self-optimizations at budget 3. The [mixed
+execution proof](MIXED.md) also covers known tests and live loops for
+the whole table, with a separate pass check for each installation.
+[FrameLimit](mvp/abstract/FrameLimit.antt)
 proves that a 1,020-word admitted image can exceed the frame limit.
 
 ## 4. Compile the self-optimized analyzer

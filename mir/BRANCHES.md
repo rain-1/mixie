@@ -148,18 +148,17 @@ two executions [Generations](mvp/abstract/Generations.antt) proves
   function table and exact packed words.
 * `client` proves the pipeline for each such table and any eligible
   client, including clients supplied later at any budget from 0 to 16.
+* `mixed` derives [complete optimizer execution](MIXED.md) on later
+  mixed clients. `installed` adds the pipeline given pass agreement.
 * `reuse` transports returning executions and caller-bounded paths in
   both directions between the original and every positive generation.
   This covers arbitrary later invocations, including loops, with the
   same final memory. It requires an execution to transport.
 
 This result fixes the seed, configuration, self-input and self-budget.
-It permits arbitrarily many finite repetitions. The two base executions
-use bounded proof-producing evaluation because the optimizer itself
-contains loops and foldable predicates. [The control proofs](CONTROL.md)
-cover folded arms and repeated trials with rollback at the two function
-boundaries. General success still needs an induction over mixed nesting
-and resource bounds for the entire table. Relocation and launch safety for the
+It permits arbitrarily many finite repetitions. Both base executions
+use the [mixed traversal theorem](MIXED.md), including the loops and
+folded predicates in the optimizer itself. Relocation and launch safety for the
 [native wrapper](STACK.md) are separate obligations.
 
 ## Reproduce
@@ -175,5 +174,5 @@ make -C mir specialize-verify SOURCE=mvp/abstract/recursive.mir BUDGET=3
 
 Inspect `out/stack/execution/src/RunNested.antt` and
 `out/stack/custom/execution/src/RunClient.antt` for the applications
-of `Forks.generated` through installation. Clients outside the
-structural fragment continue to use [bounded execution](EXECUTION.md).
+of `Forks.generated` through installation. For clients with known tests
+or live loops, see the [mixed execution proof](MIXED.md).

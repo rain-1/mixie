@@ -1,0 +1,71 @@
+-- Every comparison predicts either a Boolean or no fact.
+use Mixer.MixDynamic as Dyn
+use Mixer.MixFold as Fold
+from Mixer.MixPlan use Body, select, visit, head
+from Mixer.MixSpec use Space, Good, Works
+from Mixer.RewritePatch use slice
+from Mixer.TransferCompare use fact
+from Mixer.TransferFacts use op
+from Mixer.AITransfer use known, combine, result
+from Mixer.TransferFrame use Base
+from Mixer.TransferTotal use Test, predicate
+from Mixer.ForkCode use Linked
+from Mixer.MIRBalance use Span
+from Mixer.ReflectCodec use emit
+from Mixer.FrameArena use Arena, get
+from Mixer.AIState use Env, Const, flag
+from Mixer.Words use Code
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌
+from RattleLanguage.Syntax use Function, Operand, lt, le, eq, ne
+from native.Bool use eqb, ltb
+from std.List use List, []
+from std.Option use Option, some, none
+from std.Bool use Bool, cond, true, false
+from std.Path use refl, ◌≡◌
+
+abbrev TestFact : Option Const → Type 0
+TestFact (some (Const.word _)) = ⊥
+TestFact _ = Unit
+
+valid : (t : ℕ) (x y : Option Const) → TestFact (combine (op t) x y)
+valid t (some (Const.word x)) (some (Const.word y)) = test (ltb x 18446744073709551616)
+    (eqb t 12) (eqb t 13) (eqb t 14)
+  where
+    test : (b l m n : Bool) → TestFact (cond b (result (cond l lt (cond m le (cond n eq ne))) x y) none)
+    test false _ _ _ = tt
+    test true true _ _ = tt
+    test true false true _ = tt
+    test true false false true = tt
+    test true false false false = tt
+valid _ _ _ = tt
+
+mod _ {fs : List Function} (link : Linked fs) (n : ℕ) (o : Arena) (s j r k h i p : ℕ)
+      (base : Base s) (child : Base (s + 128)) (b : Space j (suc i) p)
+      (lo : j < r) (mid : r < k) (hi : k < h) (bound : h < i)
+      (xs : Env) (t : ℕ) (a c : Operand) (test : Test fs t a c)
+      (span : Span o h (predicate t a c) i) (tag : get o (suc i) ≡ 1)
+      (x y z : Code) (first : Span o k (emit x []) h) (second : Span o r (emit y []) k)
+      (source : Span o j (emit z []) r)
+      (left right rest : Body) (lx : Works fs n o (s + 128) k h left)
+      (ry : Works fs n o (s + 128) r k right)
+      (fx : Works fs n o s k h left) (fy : Works fs n o s r k right)
+      (tail : Works fs (suc (suc n)) o s j r rest) where
+
+  abbrev Goal : Option Const → Type 1
+  Goal v = Good fs (suc (suc n)) o s j (suc i) p (some xs)
+      (select v xs (slice o h (suc i) p) (head o h i (p - (suc i - h + 2))) (visit left) (visit right) rest)
+
+  cases : (v : Option Const) → fact xs t a c ≡ v → TestFact v → Goal v
+  cases none e _ =
+      Dyn.run link n o s j r k h i p base child b lo mid hi bound xs t a c test span tag
+        left right rest lx ry tail e
+  cases (some (flag true)) e _ =
+      Fold.run link n o s j r k h i p base b lo mid hi bound xs t a c test span tag
+        x y z first second source rest tail true e left fx
+  cases (some (flag false)) e _ =
+      Fold.run link n o s j r k h i p base b lo mid hi bound xs t a c test span tag
+        x y z first second source rest tail false e right fy
+  cases (some (Const.word _)) _ bad = absurd bad
+
+  pub run : Goal (fact xs t a c)
+  run = cases _ refl (valid t (known xs a) (known xs c))

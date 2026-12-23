@@ -1,0 +1,111 @@
+-- Thread the first arm's *actual* cursor through rotation, the second
+-- walk and merge. The second walk cannot overwrite the saved result.
+use Mixer.FrameRules as R
+use Mixer.FrameOps as O
+use Mixer.FrameJoin as J
+use Mixer.TransferReference as Ref
+use Mixer.StageScalar as U
+use Mixer.MixImage as I
+from Mixer.RewritePatch use Done, Shows, Image, Keep, Child, Patch, slice, chain
+from Mixer.MixPlan use arms, piece, cat
+from Mixer.ForkSwap use rotate
+from Mixer.ForkCode use dynamic, ts, tail, depth, one
+from Mixer.ForkFlow use Stays
+from Mixer.TransferCode use advance
+from Mixer.TransferCalls use lift
+from Mixer.TransferLoop use Room
+from Mixer.TransferFrame use Base
+from Mixer.StageRules use Reads, end, more
+from Mixer.StageAddress use pointer
+from Mixer.FrameArena use Arena, get, reverse, forward
+from Mixer.FrameRep use Rep, transport
+from Mixer.AIState use State, below
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, copy
+from RattleDenotation.Expressions use Locals
+from native.Bool use eqb
+from std.List use List
+from std.Bool use Bool, cond, true, false
+from std.Option use some
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+bit : (b : Bool) → cond b 0 1 ≤ 1
+bit true = omega
+bit false = omega
+
+mod _ {o m z : Arena} {s p c : ℕ} where
+  pub move : Base s → 32768 ≤ p → Keep o m s p c → Stays m z s → Keep o z s p c
+  move (lo, hi) space f same = record {
+      tape = λ k small. same k (λ a b. absurd omega) ∙ f.tape k small;
+      lower = λ k a b. same k (λ x y. absurd omega) ∙ f.lower k a b;
+      suffix = λ k a. same k (λ x y. absurd omega) ∙ f.suffix k a;
+      budget = same _ (λ x y. absurd omega) ∙ f.budget;
+      error = same _ (λ x y. absurd omega) ∙ f.error;
+      quota = omega (same 16390 (λ x y. absurd omega), f.quota) }
+
+mod _ {m z : Arena} {s p : ℕ} {a : Image} where
+  pub stays : Base s → Shows m p a → Stays m z s → Shows z p a
+  stays (lo, hi) h same =
+      let space = h.room in
+      record { room = space; cap = h.cap; cursor = same _ (λ x y. absurd omega) ∙ h.cursor;
+        content = λ k u v. same _ (λ x y. absurd omega) ∙ h.content k u v }
+
+mod _ {fs : List Function} (ops : O.Verified fs) (n : ℕ)
+      (o : Arena) (s j k h i p : ℕ) (base : Base s) (child : Base (s + 128))
+      (lo : j < k) (mid : k < h) (high : h < i) (room : Room o h i p)
+      (ref : Arena) (u : State) (x y : Patch) (quota : x.cost + y.cost ≤ get o 16390)
+      (first : Child fs (depth n) o (s + 128) k h (p - (i - h)) u x)
+      (second : Child fs (depth n) o (s + 128) j k x.image.low u y) where
+
+  abbrev hdr : Image
+  hdr = slice ref h i p
+
+  abbrev Result : R.Post
+  Result = Done o s j p (arms hdr x y)
+
+  right : (m : Arena) → Keep o m s p x.cost → Shows m p (cat hdr x.image) →
+      Rep m s x.state → Rep m (s + 128) u → Ref.Clean x.state →
+      (l : Locals) → l 0 ≡ some (pointer 65536) → Reads l (copy 2) s →
+      Reads l (copy 11) (s + 128) → Reads l (copy 12) k →
+      R.Goal fs (suc (depth n)) m ts (advance 9 dynamic) l (more ts tail end) Result
+  right m f left saved input clean l ptr src dst at =
+      let hi = room.high in let space = room.space in let limit = child.1 in let low = base.0 in
+      let b = second m f.tape f.budget (f.error ∙ room.clean) left.cursor (omega (f.quota)) input in
+      let keep = transport m b.out s s x.state (λ i t. b.spec.keep.lower _ omega omega) saved in
+      let c = ops.merge b.out s (s + 128) omega omega (forward _ _ omega) x.state y.state keep b.spec.state in
+      let z : R.Entry fs (depth n) b.out 5 s (s + 128) (J.Joined s (s + 128) b.out x.state y.state) =
+          one (suc (suc n)) (record { out = c.out; result = c.result; spec = c.spec; proof = c.exact }) in
+      let done : Keep o b.out s p (x.cost + y.cost) =
+          chain omega (omega (left.cap)) omega f b.spec.keep in
+      let same : Stays b.out z.out s = λ v a. z.spec.outside v (λ g w. a g omega) in
+      R.invoke k (s + 128) refl ptr at dst b (rw b.spec.index omega)
+       (R.invoke s (s + 128) refl ptr src dst z (omega (bit (below y.state x.state)))
+        (R.finish j omega (rw b.spec.index refl) (record { index = refl; state = z.spec.state;
+            clean = Ref.join x.state y.state clean b.spec.clean;
+            keep = move base omega done same;
+            output = stays base (I.combine left b.spec.keep b.spec.output) same })))
+
+  pub run : (m : Arena) → Done o s h p (piece u hdr) m h →
+      (l : Locals) → l 0 ≡ some (pointer 65536) → Reads l (copy 2) s → Reads l (copy 8) h →
+      R.Goal fs (suc (depth n)) m ts (advance 1 dynamic) l (more ts tail end) Result
+  run m f l ptr src at =
+      let hi = room.high in let space = room.space in let limit = child.1 in let low = base.0 in
+      let init = ops.clone m (s + 128) s omega omega (reverse _ _ omega) u f.state in
+      let a = lift {fs = fs} {o = m} {p = 4} {q = s + 128} {r = s} {P = O.Copy (s + 128) s m u} (depth n)
+          (record { out = init.out; result = init.result; spec = init.spec; proof = init.exact }) in
+      let same : Stays m a.out s = λ v away. a.spec.outside v (λ r w. away omega omega) in
+      let g = move base omega f.keep same in
+      let head = stays base f.output same in
+      let b = first a.out g.tape g.budget (g.error ∙ room.clean) head.cursor (omega (g.quota)) a.spec.state in
+      let keep = transport a.out b.out s s u (λ i t. b.spec.keep.lower _ omega omega) a.spec.right in
+      let done : Keep o b.out s p x.cost = chain omega omega omega g b.spec.keep in
+      R.plus s 128 omega omega refl src refl
+       (R.invoke (s + 128) s refl ptr refl src a (rw a.spec.result omega)
+        (R.invoke h (s + 128) refl ptr at refl b (rw b.spec.index omega)
+         (R.decide k 0 (eqb k 0) omega refl (rw b.spec.index refl) refl
+           (U.equal _ _) refl
+           (λ e. absurd grind_qf) (λ _. R.pop {r = advance 6 dynamic}
+            (rotate ops s child (depth n) u x.state keep b.spec.state ptr src refl
+              (λ z left fresh away v addr frame other e.
+                right z (move base omega done away) (stays base (I.combine head b.spec.keep b.spec.output) away) left fresh b.spec.clean
+                  v addr frame other (rw (e, b.spec.index) refl)))))))

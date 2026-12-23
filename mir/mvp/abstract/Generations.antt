@@ -20,7 +20,11 @@ use Mixer.ImportTable as Seed
 use Mixer.ImportTotal as Import
 use Mixer.ReflectMemory as M
 use Mixer.ForkTree as Tree
-from Execution.RunImporter use abi-Analyzer
+use Execution.Control as Control
+use Mixer.MixProgram as Mixed
+use Mixer.MixTable as Table
+use Mixer.MixSpec as Spec
+use Mixer.AIProgram as AI
 from Mixer.ForkCode use depth
 from Mixer.ReflectCodec use Stream
 from Prim.Native.Nat use ℕ, suc, ◌≤◌
@@ -46,8 +50,8 @@ initial v z path =
     (read, rw eq G.start)
 
 pub again : P.analyzer Analyzer.output 24 Analyzer.budget Analyzer.returned Analyzer.returned
-again = P.execute Analyzer.output (W.initial (0 ∷ Analyzer.returned))
-    (length Analyzer.returned) Analyzer.budget abi-Analyzer 24000 24 omega omega Analyzer.returned refl
+again = Mixed.derived Forks.optimized Control.generated 20 (omega, omega)
+    Analyzer.program Analyzer.returned refl refl refl omega refl Analyzer.budget omega refl
 
 pub exists : (n : ℕ) → Generation (suc n) Analyzer.output Analyzer.returned
 exists = G.exists Raw.output Analyzer.supplied Analyzer.budget Analyzer.output Analyzer.returned
@@ -66,6 +70,25 @@ pub client : (n : ℕ) (fs : List Function) (ys : Stream) → Generation (suc n)
     P.Pipeline Seed.table fs p (Import.depth p) (suc (depth d)) b xs xs
 client n fs ys g p xs h d fit size words hi image b bound =
     rw (stable n fs ys g).0 (Forks.generated p xs h d fit size words hi image b bound)
+
+-- Every positive generation terminates on every fitting mixed client.
+-- The output is computed from its input alone. An installation additionally
+-- checks that the result agrees with the verified abstract interpreter.
+mod _ (n : ℕ) (fs : List Function) (ys : Stream) (g : Generation (suc n) fs ys)
+      (p : List Function) (xs : Stream) (h : Front.Admitted p xs)
+      (d : ℕ) (stack : Spec.Stack 16400 d) (fit : Table.fits-all h.program d ≡ true)
+      (hi : length xs ≤ 16000) (image : M.fits xs ≡ true)
+      (b : ℕ) (bound : b ≤ 16) (cost : Mixed.enough h.program b ≡ true) where
+  pub mixed : P.analyzer fs (suc (depth d)) b xs (Mixed.output h.program b)
+  mixed = rw (stable n fs ys g).0
+      (Mixed.derived Forks.optimized Control.generated d stack h.program xs h.fed h.valid fit hi image b bound cost)
+
+  pub installed : Import.count p ≤ 30000 → M.fits (Wire.encode p) ≡ true →
+      AI.Checked b xs (Mixed.output h.program b) →
+      P.Pipeline Seed.table fs p (Import.depth p) (suc (depth d)) b xs (Mixed.output h.program b)
+  installed size words agreement =
+      rw (stable n fs ys g).0
+        (Mixed.pipeline Forks.optimized Control.generated d stack p xs h fit size words hi image b bound cost agreement)
 
 -- On arbitrary later invocations this transports a replay or a caller-
 -- bounded path in either direction, including for clients with loops.

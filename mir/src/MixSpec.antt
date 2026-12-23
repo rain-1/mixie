@@ -1,0 +1,81 @@
+-- Invariant of walk's body loop. Its starting memory may already
+-- contain arbitrary output from a discarded outer or inner trial.
+use Mixer.FrameRules as R
+use Mixer.MixImage as I
+from Mixer.RewritePatch use Done, Patch
+from Mixer.MixPlan use Body, then-do
+from Mixer.FoldFinish use Ends
+from Mixer.ForkCode use depth
+from Mixer.FrameArena use Arena, get
+from Mixer.FrameRep use Rep
+from Mixer.TransferFrame use Base
+from Mixer.TransferImage use Intact
+from Mixer.TransferReference use Clean
+from Mixer.TransferLoop use Live, Room, ts, body, cycle
+from Mixer.AIState use State
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from RattleLanguage.Syntax use Function
+from RattleDenotation.Expressions use Locals
+from std.List use List
+from std.Path use ◌∙◌, ◌≡◌
+
+pub record Space (j i p : ℕ) : Type 0 where
+  pub low : j < i
+  pub high : i ≤ 16000
+  pub space : 32768 + (i - j) ≤ p
+  pub cap : p ≤ 65536
+
+abbrev pub Stack : ℕ → ℕ → Type 0
+Stack s n = (16400 ≤ s) × (s + 64 * n ≤ 32512)
+
+pub base : {s n : ℕ} → Stack s n → Base s
+base h = (h.0, omega (h.1))
+
+pub record Start (o m : Arena) (p : ℕ) : Type 0 where
+  pub tape : Intact o m
+  pub budget : get m 16385 ≡ get o 16385
+  pub cursor : get m 16384 ≡ p
+  pub ok : get m 16387 ≡ 0
+
+pub room : {o m : Arena} {j i p : ℕ} → Space j i p → Start o m p → Room m j i p
+room b h = record { low = b.low; high = b.high; space = b.space; cap = b.cap;
+    cursor = h.cursor; clean = h.ok }
+
+pub record Good (fs : List Function) (n : ℕ) (o : Arena) (s j i p : ℕ) (u : State) (a : Patch) : Type 1 where
+  pub shrink : p - (i - j) ≤ a.image.low
+  pub cap : a.image.low ≤ p
+  pub ends : Ends a.state a.image p
+  pub run : (m : Arena) → Start o m p → a.cost ≤ get m 16390 → Rep m s u → Clean u →
+      (l : Locals) → Live l s i → R.Goal fs (depth n) m ts body l cycle (Done m s j p a)
+
+abbrev pub Works : List Function → ℕ → Arena → ℕ → ℕ → ℕ → Body → Type 1
+Works fs n o s j i f = (p : ℕ) (u : State) → Space j i p → Good fs n o s j i p u (f p u)
+
+-- Continuation after an instruction, dynamic split, live fold or loop.
+mod _ {fs : List Function} (n : ℕ) (o : Arena) (s j k i p : ℕ) (u : State)
+      (a : Patch) (f : Body) (b : Space j i p) (lo : j < k) (mid : k < i)
+      (shrink : p - (i - k) ≤ a.image.low) (cap : a.image.low ≤ p)
+      (tail : Works fs n o s j k f) where
+  abbrev rest : Patch
+  rest = f a.image.low a.state
+
+  abbrev pub Prefix : Type 1
+  Prefix = (m : Arena) → Start o m p → a.cost ≤ get m 16390 → Rep m s u → Clean u →
+      (l : Locals) → Live l s i →
+      ((z : Arena) → Done m s k p a z k → (v : Locals) → Live v s k →
+       R.Goal fs (depth n) z ts body v cycle (Done m s j p (then-do a f))) →
+      R.Goal fs (depth n) m ts body l cycle (Done m s j p (then-do a f))
+
+  pub extend : Prefix → Good fs n o s j i p u (then-do a f)
+  extend step =
+      let space = b.space in let hi = b.high in let top = b.cap in
+      let g = tail a.image.low a.state (record { low = lo; high = omega; space = omega; cap = omega }) in
+      record { shrink = omega (g.shrink); cap = omega (g.cap);
+        ends = I.ends rest.state a.image rest.image p cap g.ends;
+        run = λ m h q rep clean l live.
+           step m h omega rep clean l live λ z r v live2.
+            R.promote {Q = Done z s j a.image.low rest}
+              (g.run z (record { tape = λ t w. r.keep.tape t w ∙ h.tape t w;
+                 budget = r.keep.budget ∙ h.budget; cursor = r.output.cursor; ok = r.keep.error ∙ h.ok })
+                 (omega (r.keep.quota)) r.state r.clean v live2)
+              (λ w t e. I.append r e) }

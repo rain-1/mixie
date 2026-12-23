@@ -1,0 +1,87 @@
+-- One induction over Code. The continuation uses the same frame and
+-- depth. Only an arm or trial body spends another pair of callers.
+use Mixer.TrialCode as Loop
+use Mixer.MixLoop as Trial
+use Mixer.MixChoice as Choice
+use Mixer.MixLinear as L
+use Mixer.MixBegin as Begin
+use Mixer.TransferAdmission as A
+from Mixer.MixPlan use plan, fits, visit, edge
+from Mixer.MixSpec use Stack, Space, base, Works, Start
+from Mixer.MixSlice use part, header
+from Mixer.RewritePatch use Done
+from Mixer.TransferReference use Clean
+from Mixer.ForkCode use Linked, depth
+from Mixer.MIRBalance use Span
+from Mixer.FrameOps use Checked, check
+from Mixer.FrameArena use Arena, get
+from Mixer.FrameRep use Rep
+from Mixer.ReflectCodec use emit, both, field, operand
+from Mixer.AIState use State
+from Mixer.Words use Code, op, end, leave, branch, while
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌
+from RattleLanguage.Syntax use Function
+from std.List use List, [], ◌∷◌
+from std.Option use some, none
+from std.Bool use Bool, true, false≢true
+from std.Path use ◌≡◌
+
+mod _ {fs : List Function} {v : Bool} (link : Linked fs) (loop : Loop.Linked fs v) (o : Arena) where
+  pub walk : (c : Code) (s n j i : ℕ) → Stack s n → fits c n ≡ true → A.Body fs c →
+      Span o j (emit c []) i → Works fs n o s j i (plan o c j i)
+  walk c s n j i stack fit all source p none b =
+      L.dead link n o s j i p (base stack) b c source
+  walk end s n j i stack fit all source p (some xs) b =
+      L.stop link n o s j i p (base stack) b xs (rw (← source.1) source.0) source.1
+  walk leave s n j i stack fit all source p (some xs) b =
+      L.leave link n o s j i p (base stack) b xs (rw (← source.1) source.0) source.1
+  walk (op t d a b f k) s n j i stack fit all source p (some xs) w =
+      let h = part o i k (field t ∷ field d ∷ operand a (operand b (field f ∷ 3 ∷ []))) j source in
+      let r = edge k j in
+      L.op link n o s j i p (base stack) w r t d a b f xs (plan o k j r) h.0 all.0 h.2
+        (walk k s n j r stack fit all.1 h.1)
+  walk (branch _ _ _ _ _ _) _ zero _ _ _ bad _ _ _ _ _ = absurd (false≢true bad)
+  walk (branch _ _ _ _ _ _) _ (suc zero) _ _ _ bad _ _ _ _ _ = absurd (false≢true bad)
+  walk (branch t a b x y k) s (suc (suc n)) j i stack fit all source p (some xs) w =
+      let lo = stack.0 in let hi = stack.1 in let d = suc (suc n) in
+      let child : Stack (s + 128) n = (omega, omega) in let same : Stack s n = (lo, omega) in
+      let tail = field t ∷ operand a (operand b (1 ∷ [])) in
+      let r = edge k j in let u = edge y r in let h = edge x u in
+      let kr = part o i k (emit y (emit x tail)) j source in
+      let yr = part o i y (emit x tail) r kr.2 in
+      let xr = part o i x tail u yr.2 in
+      let head = header o i h t a b 1 xr.2 in let m = head.0 in let len = head.2 in
+      let left = both fit in let right = both left.1 in
+      let g = Choice.run link n o s j r u h m p (base stack) (base child) (rw len w)
+          kr.0 yr.0 xr.0 head.1 xs t a b all.0 head.4 (rw len head.3) x y k xr.1 yr.1 kr.1
+          (plan o x u h) (plan o y r u) (plan o k j r)
+          (walk x (s + 128) n u h child left.0 all.1 xr.1)
+          (walk y (s + 128) n r u child right.0 all.2 yr.1)
+          (walk x s n u h same left.0 all.1 xr.1)
+          (walk y s n r u same right.0 all.2 yr.1)
+          (walk k s d j r stack right.1 all.3 kr.1) in
+      rw (← len, let eq : suc m - 1 ≡ m = omega in eq) g
+  walk (while _ _ _ _ _) _ zero _ _ _ bad _ _ _ _ _ = absurd (false≢true bad)
+  walk (while _ _ _ _ _) _ (suc zero) _ _ _ bad _ _ _ _ _ = absurd (false≢true bad)
+  walk (while t a b x k) s (suc (suc n)) j i stack fit all source p (some xs) w =
+      let lo = stack.0 in let hi = stack.1 in let d = suc (suc n) in
+      let child : Stack (s + 128) n = (omega, omega) in
+      let tail = field t ∷ operand a (operand b (4 ∷ [])) in
+      let r = edge k j in let h = edge x r in
+      let kr = part o i k (emit x tail) j source in
+      let xr = part o i x tail r kr.2 in
+      let head = header o i h t a b 4 xr.2 in let m = head.0 in let len = head.2 in
+      let g = Trial.run link loop n o s j r h m p (base stack) (base child) (rw len w)
+          kr.0 xr.0 head.1 xs t a b all.0 head.4 (rw len head.3) x xr.1
+          (plan o x r h) (plan o k j r)
+          (walk x (s + 128) n r h child (both fit).0 all.1 xr.1)
+          (walk k s d j r stack (both fit).1 all.2 kr.1) in
+      rw (← len) g
+
+  pub run : (c : Code) (s n j i p : ℕ) (u : State) → Stack s n → fits c n ≡ true →
+      A.Body fs c → Span o j (emit c []) i → Space j i p → Start o o p →
+      (visit (plan o c j i) p u).cost ≤ get o 16390 → Rep o s u → Clean u →
+      Checked fs (depth n) o 12 i s (Done o s j p (visit (plan o c j i) p u))
+  run c s n j i p u stack fit all source b h quota rep clean =
+      check {j = 12} {d = i} {s = s}
+       (Begin.run link.core.walk (base stack) b (walk c s n j i stack fit all source p u b) o h quota rep clean)

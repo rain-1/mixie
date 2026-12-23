@@ -1,5 +1,6 @@
 """Re-execute generated importer and optimizer tables inside the AnTT kernels."""
 import argparse
+import ast
 import json
 import os
 import re
@@ -36,7 +37,7 @@ from std.Bool use true, false
 
 def generated(root, name):
     text = (root / name / "src/Lib.antt").read_text()
-    return re.sub(r"(?m)^abbrev (source|raw|original|supplied|returned|budget) :", r"abbrev pub \1 :", text)
+    return re.sub(r"(?m)^abbrev (source|raw|original|supplied|returned|budget|program) :", r"abbrev pub \1 :", text)
 
 
 def ready(module, count):
@@ -68,9 +69,51 @@ structural = Total.import-all {client}.original {client}.source {client}.recogni
 """
 
 
+def mixed_depth(source):
+    """Propose two caller slots per nested arm or loop, checked by fits-all."""
+    tags = ast.literal_eval(re.search(r"^supplied = (.+)$", source, re.M)[1])
+    stack = []
+    peak = 0
+    for tag in tags:
+        if tag in (0, 2):
+            stack.append(0)
+        elif tag == 1:
+            left, right = stack.pop(), stack.pop()
+            stack[-1] = max(stack[-1], 1 + max(left, right))
+        elif tag == 4:
+            inner = stack.pop()
+            stack[-1] = max(stack[-1], 1 + inner)
+        elif tag == 5:
+            need(len(stack) == 1, "bad control tree at function boundary")
+            peak = max(peak, stack.pop())
+    need(not stack, "unterminated function")
+    return 2 * peak
+
+
+def mixed_pipeline(front, engine, client, depth):
+    fork, trial = ("raw", "original") if engine == "Raw" else ("optimized", "generated")
+    return f"""
+pub prediction : Mixed.output {client}.source {client}.budget ≡ {client}.returned
+prediction = refl
+
+pub optimize : P.analyzer {engine}.output {depth} {client}.budget {client}.supplied {client}.returned
+optimize = subst (P.analyzer {engine}.output {depth} {client}.budget {client}.supplied) prediction
+    (Mixed.derived Forks.{fork} Control.{trial} {depth - 4} (omega, omega)
+      {client}.source {client}.supplied {client}.fed {client}.accepted refl omega refl {client}.budget omega refl)
+
+pub checked : P.Pipeline {front}.output {engine}.output {client}.original (Total.depth {client}.original) {depth}
+    {client}.budget {client}.supplied {client}.returned
+checked = Total.pipeline {engine}.output {client}.original {depth}
+    {client}.budget {client}.supplied {client}.returned
+    {client}.admitted optimize {client}.checked omega refl omega refl
+"""
+
+
 def pipeline(front, engine, client, method):
     if method is not None:
         module, structural_depth = method
+        if module == "Mixed":
+            return mixed_pipeline(front, engine, client, structural_depth)
         shape = f"{client}.straight" if module == "Linear" else f"{structural_depth - 4} {client}.forks"
         return f"""
 pub checked : P.Pipeline {front}.output {engine}.output {client}.original (Total.depth {client}.original) {structural_depth}
@@ -134,8 +177,8 @@ def prepare(root, custom):
     clients = ["Client"]
     if not custom:
         tables.update(Recursive="recursive", Operators="operators", Straight="linear", Nested="nested",
-                      Retry="retry", Early="early")
-        clients.extend(["Recursive", "Operators", "Straight", "Nested", "Retry", "Early"])
+                      Retry="retry", Early="early", MixedClient="mixed")
+        clients.extend(["Recursive", "Operators", "Straight", "Nested", "Retry", "Early", "MixedClient"])
     # A dead loop can need Forks with zero extra splits, giving
     # the same caller bound as Linear. Keep the witness kind explicit.
     methods = {}
@@ -147,21 +190,35 @@ def prepare(root, custom):
             match = re.search(r"^pub forks : Tree.tables source (\d+) ≡ true$", source, re.M)
             if match:
                 methods[mod] = ("Forks", 4 + int(match[1]))
+        if mod in ("Analyzer", "Importer"):
+            need(mixed_depth(source) <= 20, "producer outgrew its caller allowance")
+            methods[mod] = ("Mixed", 24)
+        elif mod in clients and mod not in methods:
+            extra = mixed_depth(source)
+            if extra <= 250:
+                methods[mod] = ("Mixed", 4 + extra)
         write(mod, source)
     if not custom:
+        for name in ("Client", "MixedClient", "Retry", "Early", "Operators"):
+            need(methods[name][0] == "Mixed", f"{name} lost the mixed traversal proof")
         need(methods.get("Straight") == ("Linear", 4), "linear client lost the structural optimizer proof")
         need(methods.get("Nested") == ("Forks", 10) and methods.get("Recursive") == ("Forks", 6),
              "nested or recursive client lost the structural branch proof")
 
     def proof(name, actors, client, body, conclusions):
         imports = "".join(f"use Execution.{m} as {m}\n" for m in dict.fromkeys([*actors, client]))
-        if client in methods:
+        if name.startswith("Run") and client in methods:
             proof_module, _ = methods[client]
-            imports += f"use Execution.{proof_module} as {proof_module}\n"
+            if proof_module == "Mixed":
+                imports += ("use Mixer.MixProgram as Mixed\nuse Execution.Forks as Forks\n"
+                            "use Execution.Control as Control\n")
+            else:
+                imports += f"use Execution.{proof_module} as {proof_module}\n"
         signatures = "".join(ready(m, 13 if m in ("Analyzer", "Raw") else 6) for m in actors)
         write(name, imports + COMMON + signatures + body)
         claims.extend(f"Execution.{name}.{thm}" for thm in conclusions)
 
+    proof("Signatures", ["Analyzer"], "Analyzer", "", ["abi-Analyzer"])
     copy = structural("Copy") + """
 pub table : Seed.output ≡ Import.table
 table = refl
@@ -185,6 +242,8 @@ pub self : Importer.original ≡ Copy.output
 self = refl
 """
         conclusions = ["checked", "structural"]
+        if methods.get(client, (None,))[0] == "Mixed":
+            conclusions.extend(["prediction", "optimize"])
         # Keep independent bounded replays as regressions, without
         # imposing their search bounds on a custom client's importer.
         if not custom:
@@ -238,8 +297,10 @@ generated =
     write("Control", (MIR / "mvp/abstract/Control.antt").read_text())
     claims.extend("Execution.Control." + thm for thm in ("original", "generated"))
     write("Generations", (MIR / "mvp/abstract/Generations.antt").read_text())
-    claims.extend("Execution.Generations." + thm for thm in ("initial", "again", "exists", "stable", "client", "reuse"))
+    claims.extend("Execution.Generations." + thm for thm in ("initial", "again", "exists", "stable", "client", "mixed", "installed", "reuse"))
     if not custom:
+        write("MixedChecks", (MIR / "mvp/abstract/MixedChecks.antt").read_text())
+        claims.extend("Execution.MixedChecks." + thm for thm in ("depth", "charges", "replay", "later"))
         write("Rollback", (MIR / "mvp/abstract/Rollback.antt").read_text())
         claims.extend("Execution.Rollback." + thm for thm in ("exhausted", "checked", "restored", "counts", "stale"))
         write("FrameLimit", (MIR / "mvp/abstract/FrameLimit.antt").read_text())
@@ -288,6 +349,12 @@ def verify(root, custom=False):
                  "Mixer.TrialDecision.decide", "Mixer.TrialStep.run", "Mixer.TrialLoop.run",
                  "Mixer.TrialEntry.run", "Mixer.TrialAgreement.agrees",
                  "Mixer.ControlStructural.fold", "Mixer.ControlStructural.repeat",
+                 "Mixer.MixImage.append", "Mixer.MixBegin.run", "Mixer.MixLeave.leave",
+                 "Mixer.MixDispatch.closed", "Mixer.MixDynamic.run", "Mixer.MixFold.run",
+                 "Mixer.MixLoop.run", "Mixer.MixLoop.fits-all", "Mixer.MixChoice.run",
+                 "Mixer.MixWalk.walk", "Mixer.MixWalk.run", "Mixer.MixTable.step",
+                 "Mixer.MixEntry.run", "Mixer.MixEntry.execute", "Mixer.MixProgram.written",
+                 "Mixer.MixProgram.optimize", "Mixer.MixProgram.derived", "Mixer.MixProgram.pipeline",
                  "Mixer.MIRProducer.execute", "Mixer.MIRWitness.machine",
                  "Mixer.MIRReuse.machine", "Mixer.MIRReuse.only",
                  "Mixer.MIRPush.push", "Mixer.MIRPush.full", "Mixer.MIRPrior.prior",

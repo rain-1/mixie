@@ -1,0 +1,39 @@
+-- A mixed table with a break under a folded test inside two loops.
+-- Compare the structural theorem against a separate bounded replay.
+use Execution.MixedClient as Client
+use Execution.Retry as Retry
+use Execution.Analyzer as Analyzer
+use Execution.RunMixedClient as Run
+use Execution.Generations as G
+use Mixer.MixProgram as M
+use Mixer.MixTable as T
+use Mixer.MIRProducer as P
+use Mixer.MIRWitness as W
+use Mixer.ImportTable as Seed
+use Mixer.ImportTotal as Import
+from Prim.Native.Nat use ℕ
+from native.List use length
+from std.List use ◌∷◌
+from std.Path use refl, ◌≡◌
+from std.Bool use true, false
+
+pub depth : (T.fits-all Client.source 10 ≡ true) × (T.fits-all Client.source 9 ≡ false)
+depth = (refl, refl)
+
+-- A failed first trial still costs three recursive walks. Accepting
+-- the second adds a trial, two dynamic arms and one folded arm.
+pub charges : ((M.predict Retry.source 0).cost ≡ 1) ×
+    ((M.predict Retry.source 1).cost ≡ 4) × ((M.predict Retry.source 2).cost ≡ 8) ×
+    ((M.predict Client.source 3).cost ≡ 8)
+charges = (refl, refl, refl, refl)
+
+pub replay : P.analyzer Analyzer.output 14 Client.budget Client.supplied Client.returned
+replay = P.execute Analyzer.output (W.initial (0 ∷ Client.supplied))
+    (length Client.supplied) Client.budget Run.abi-Analyzer 24000 14 omega omega Client.returned refl
+
+pub later : (n : ℕ) → P.Pipeline Seed.table Analyzer.output Client.original
+    (Import.depth Client.original) 14 Client.budget Client.supplied Client.returned
+later n = G.installed n Analyzer.output Analyzer.returned (G.exists n)
+    Client.original Client.supplied (record { program = Client.source; parsed = Client.recognized;
+      valid = Client.accepted; fed = Client.fed; exact = Client.reconstructed })
+    10 (omega, omega) refl omega refl Client.budget omega refl omega refl Client.checked

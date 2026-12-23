@@ -1,0 +1,63 @@
+-- An unknown predicate retains the test and both rewritten arms.
+use Mixer.MixDispatch as D
+use Mixer.MixSplit as Split
+use Mixer.MixBegin as Begin
+from Mixer.MixPlan use Body, arms, visit, then-do
+from Mixer.MixSpec use Space, Good, Works, extend, room
+from Mixer.RewritePatch use slice
+from Mixer.TransferCompare use fact
+from Mixer.TransferReference use change
+from Mixer.TransferFrame use Base
+from Mixer.TransferImage use reuse
+from Mixer.TransferTotal use Test, predicate
+from Mixer.ForkCode use Linked
+from Mixer.MIRBalance use Span
+from Mixer.FrameArena use Arena, get
+from Mixer.AIState use Env, State
+from Mixer.TransferArg use Input
+from Mixer.RewritePatch use Patch, Image
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌<◌
+from RattleLanguage.Syntax use Function, Operand
+from std.List use List
+from std.Option use some, none
+from std.Path use ◌≡◌, ◌∙◌
+
+mod _ {fs : List Function} (link : Linked fs) (n : ℕ) (o : Arena) (s j r k h i p : ℕ)
+      (base : Base s) (child : Base (s + 128)) (b : Space j (suc i) p)
+      (lo : j < r) (mid : r < k) (hi : k < h) (bound : h < i)
+      (xs : Env) (t : ℕ) (a c : Operand) (test : Test fs t a c)
+      (span : Span o h (predicate t a c) i) (tag : get o (suc i) ≡ 1)
+      (x y rest : Body) (left : Works fs n o (s + 128) k h x)
+      (right : Works fs n o (s + 128) r k y) (tail : Works fs (suc (suc n)) o s j r rest) where
+
+  abbrev u : State
+  u = Split.tested xs
+  abbrev hdr : Image
+  hdr = slice o h (suc i) p
+  abbrev lft : Patch
+  lft = visit x hdr.low u
+  abbrev snd : Patch
+  snd = visit y lft.image.low u
+
+  pub run : fact xs t a c ≡ none →
+      Good fs (suc (suc n)) o s j (suc i) p (some xs) (then-do (arms hdr lft snd) rest)
+  run unknown =
+      let high = b.high in let space = b.space in let cap = b.cap in
+      let part : Space h (suc i) p = record { low = omega; high = high; space = omega; cap = cap } in
+      let bx : Space k h hdr.low = record { low = hi; high = omega; space = omega; cap = omega } in
+      let lx = left hdr.low u bx in let sl = lx.shrink in let cl = lx.cap in
+      let by : Space r k lft.image.low = record { low = mid; high = omega; space = omega; cap = omega } in
+      let ry = right lft.image.low u by in
+      extend (suc (suc n)) o s j r (suc i) p (some xs) (arms hdr lft snd) rest b lo omega
+        (omega (ry.shrink)) (omega (ry.cap)) tail
+       λ m w quota rep clean l live cont.
+         let input : Input m s xs = record { base = base; rep = rep } in
+         let safe = change xs clean 3 (λ e. absurd omega) none in
+         let call = Split.run link n m s r k h i p xs input clean child mid hi (room part w)
+             o w.tape lft snd quota
+             (Begin.child link.core.walk child bx lx m w safe)
+             (Begin.child link.core.walk child by ry m w safe)
+             t a c test unknown (reuse o m w.tape (predicate t a c) h i omega span) in
+         D.split link n {o = m} {s = s} {xs = xs} input r (suc i) p
+           (room (record { low = omega; high = high; space = omega; cap = cap }) w)
+           (arms hdr lft snd) (w.tape _ high ∙ tag) call l live cont

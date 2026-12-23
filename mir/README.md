@@ -7,6 +7,10 @@ The project uses upstream Rattle MIR syntax and denotation. The
 optimize its own Rattle code. See the [roadmap](ROADMAP.md) for milestone
 status and the [original plan](PLAN.md) for earlier acceptance tests.
 
+* [Complete optimizer execution](MIXED.md) derives the returned bytes
+  for fitting admitted tables with mixed branches, loops and breaks.
+  Both self-optimization calls now use the structural theorem. Semantic
+  agreement for general mixed inputs is checked per installation.
 * [Known branches, loop retries and rollback](CONTROL.md) proves
   execution of functions 10 and 11 in both optimizer tables for
   eligible recursive children, including recovery after failed trials.

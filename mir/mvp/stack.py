@@ -162,6 +162,9 @@ def run(root, env, source, fuel):
                 text += f"\npub forks : Tree.tables source {extra} ≡ true\nforks = refl\n"
                 print(f"{name}: structural branch theorem applies", flush=True)
         result, rounds, misses = ai.optimize(fn, image, budget)
+        if name == "mixed":
+            expected = (3, 0, 1) if budget == 0 else (1, 2, 0)
+            need((result.count(1), rounds, misses) == expected, "wrong nested loop result")
         text += f"abbrev budget : ℕ\nbudget = {budget}\n" + reflect.returned(result)
         built = compile_table(name, text, mir=True, fixed=analyzer, analyzer=analyzer)
         dest = root / name
@@ -196,7 +199,7 @@ def run(root, env, source, fuel):
         for producer in (importer, rebuilt, optimized):
             import_limits(producer)
         print("All three importers passed both capacity and overflow tests.", flush=True)
-        for name in ("nested", "retry", "early"):
+        for name in ("nested", "retry", "early", "mixed"):
             _, _, cases[name] = seed(name + "-seed", HERE / f"abstract/{name}.word")
         _, ops, cases["operators"] = seed("ops-seed", HERE / "abstract/operators.word")
     outputs = {}
@@ -221,6 +224,10 @@ def run(root, env, source, fuel):
             need(ai.optimize(engine, image, 1) == (image, 1, 1), "one-trial rollback failed")
             stable, trials, misses = ai.optimize(engine, image, 2)
             need((trials, misses) == (2, 0) and stable.count(1) == 1, "wrong retry result")
+        if name == "mixed":
+            for x, y, expected in [(0, 3, 4), (1, 3, 2), (5, 2, 0), (2, 0, 0)]:
+                mem = (bootstrap.Word * 65536)()
+                need(fn(mem, x, y) == expected and mem[0] == 0, "nested fold or break was lost")
         if name == "early":
             mem = (bootstrap.Word * 65536)()
             need(fn(mem, 7, 9) == 7 and mem[0] == 0, "dead suffix was executed")
@@ -249,7 +256,7 @@ if __name__ == "__main__":
         need(source.strip(), "empty client")
     root = ROOT / "custom" if args.source else ROOT
     root.mkdir(exist_ok=True, parents=True)
-    for name in (["client"] if args.source else ["recursive", "relocated", "operators", "linear", "nested", "retry", "early"]):
+    for name in (["client"] if args.source else ["recursive", "relocated", "operators", "linear", "nested", "retry", "early", "mixed"]):
         (root / name / "optimized.mir").unlink(missing_ok=True)
     with tempfile.TemporaryDirectory() as cache:
         os.environ["ANTT_CACHE_DIR"] = cache

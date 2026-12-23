@@ -130,5 +130,6 @@ predicates. [The recursive branch proof](BRANCHES.md) combines three
 clones to protect a sibling result while the second arm runs. The
 complete walk is proved for straight-line bodies and eligible dynamic
 tests. [The control proofs](CONTROL.md) use the same frame contracts
-for selected arms and repeated loop trials. Mixed nesting through
-the whole table and native launch safety remain open.
+for selected arms and repeated loop trials. [MixWalk](src/MixWalk.antt)
+composes them through arbitrary nesting under the [frame and visit
+bounds](MIXED.md). Native launch safety remains open.

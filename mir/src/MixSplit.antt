@@ -1,0 +1,75 @@
+-- Function 10, unknown predicate. Decode operands and emit the
+-- original comparison header before entering the two arm walks.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.MIREmit as Emit
+use Mixer.TransferTotal as T
+use Mixer.TransferCompare as C
+use Mixer.TransferCalls as Call
+use Mixer.MixArms as Arms
+use Mixer.MixImage as I
+from Mixer.RewritePatch use Done, Child, Patch, slice
+from Mixer.MixPlan use arms
+from Mixer.TransferImage use Intact
+from Mixer.ForkCode use split, depth, one, Linked
+from Mixer.TransferArg use Input
+from Mixer.TransferReference use Clean
+from Mixer.TransferLoop use Room
+from Mixer.TransferWalk use emitted
+from Mixer.TransferFrame use Base
+from Mixer.FrameArena use Arena, get
+from Mixer.AIState use Env, State, set
+from Mixer.ReflectCodec use operand
+from Mixer.MIRBalance use Span
+from Mixer.MIRPrior use minus
+from Mixer.Arena use num
+from Mixer.Words use word
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, Operand
+from std.Bool use true
+from std.List use List, []
+from std.Option use some, none
+from std.Path use refl, subst, ◌≡◌, ◌∙◌
+
+abbrev pub tested : Env → State
+tested xs = some (set xs 3 none)
+
+mod _ {fs : List Function} (link : Linked fs) (n : ℕ) (o : Arena) (s j k h i p : ℕ)
+      (xs : Env) (input : Input o s xs) (clean : Clean (some xs))
+      (child : Base (s + 128)) (lo : j < k) (mid : k < h) (room : Room o h (suc i) p)
+      (ref : Arena) (tape : Intact ref o) (x y : Patch) (quota : x.cost + y.cost ≤ get o 16390)
+      (first : Child fs (depth n) o (s + 128) k h (p - (suc i - h)) (tested xs) x)
+      (second : Child fs (depth n) o (s + 128) j k x.image.low (tested xs) y) where
+
+  pub run : (t : ℕ) (a b : Operand) → T.Test fs t a b → C.fact xs t a b ≡ none →
+      Span o h (T.predicate t a b) i →
+      R.Entry fs (suc (depth n)) o 10 (suc i) s (Done o s j p (arms (slice ref h (suc i) p) x y))
+  run t a b test unknown span =
+      let core = link.core.walk in let low = input.base.0 in let limit = child.1 in
+      let hi = room.high in let space = room.space in let cap = room.cap in
+      let ha = T.split {o = o} {j = suc h} {i = i} a (operand b []) span.1 in
+      let hb = T.split {o = o} {j = ha.0} {i = i} b [] ha.3 in
+      let left = ha.1 in let right = hb.1 in let len = hb.3 in
+      let act = test o s h i xs input clean omega span in
+      let cmp : R.Entry fs (depth n) o 9 i s (C.Compared o s xs none) =
+          one (suc (suc n)) (record { out = act.0.out; result = act.0.result;
+              spec = subst (λ v. C.Compared o s xs v act.0.out act.0.result) unknown act.0.spec; proof = act.0.exact }) in
+      let cursor = cmp.spec.1.1 16384 (λ e. absurd omega) (λ a b. absurd omega) ∙ room.cursor in
+      let write = Call.lift {p = 1} {q = suc i} {r = h} (depth n)
+          (Emit.emit fs h core.emit cmp.out (suc i) omega hi (rw cursor omega) (rw cursor cap)) in
+      let part : Room o h (suc i) p = record { low = omega; high = hi; space = omega; cap = cap;
+          cursor = room.cursor; clean = room.clean } in
+      let progress = emitted o cmp.out write.out s h (suc i) p write.result (tested xs) input.base part
+          cmp.spec.1 (subst (λ v. Clean (some (set xs 3 v))) unknown act.1) (subst (λ q. Emit.Written cmp.out (suc i) q (suc i - h) write.out write.result) cursor write.spec) in
+      let f = I.advanced {ref = ref} {u = tested xs} tape input.base part progress in
+      R.begin {j = 10} split (suc i) s link.code refl refl refl refl refl omega omega
+       (R.calc (suc i) 1 (num i) word omega refl (U.typed i omega) refl refl (minus (suc i) 0 i omega omega omega) refl
+        (Call.offset core.transfer b ha.0 i omega omega (rw (← len) hb.2) refl refl refl
+         (Call.offset core.transfer a (suc h) ha.0 left omega ha.2 refl refl refl
+          (R.calc (suc h) 1 (num h) word omega refl (U.typed h omega) refl refl (minus (suc h) 0 h omega omega omega) refl
+           (R.invoke i s refl refl refl refl cmp (rw cmp.spec.0 omega)
+            (R.decide 0 0 true omega refl (rw cmp.spec.0 refl) refl refl refl
+             (λ _. R.invoke (suc i) h refl refl refl refl write (rw write.spec.result omega)
+               (Arms.run link.core.frames n o s j k h (suc i) p input.base child lo mid omega room ref
+                 (tested xs) x y quota first second write.out f _ refl refl refl))
+             (λ e. absurd grind_qf)))))))

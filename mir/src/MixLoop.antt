@@ -1,0 +1,105 @@
+-- Each trial has its own recursive walk at the saved mark. The
+-- induction hypothesis applies to every new header, even after a
+-- nested retry has left unobserved data below the cursor.
+use Mixer.TrialCode as Loop
+use Mixer.TrialEntry as Entry
+use Mixer.MixDispatch as D
+use Mixer.MixBegin as Begin
+from Mixer.TrialPlan use solve, grow, accept, charge, Walks
+from Mixer.MixPlan use Body, push, piece, visit, test, then-do
+from Mixer.MixSpec use Space, Good, Works, extend, room
+from Mixer.MixImage use cover
+from Mixer.RewritePatch use Done, Image, Patch, slice
+from Mixer.TransferReference use change
+from Mixer.TransferFrame use Base
+from Mixer.TransferImage use reuse, Intact
+from Mixer.TransferTotal use Test, predicate
+from Mixer.TransferCompare use fact
+from Mixer.ForkCode use Linked, depth
+from Mixer.MIRBalance use Span
+from Mixer.FrameArena use Arena, get
+from Mixer.ReflectCodec use emit
+from Mixer.AIState use Env, below
+from Mixer.Words use Code
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleLanguage.Syntax use Function, Operand
+from std.List use List, []
+from std.Option use some, none
+from std.Bool use Bool, cond, true, false
+from std.Path use refl, ap, sym, subst, fun_ext, ◌≡◌, ◌∙◌
+
+abbrev Bound : ℕ → ℕ → Patch → Type 0
+Bound l r a = (l ≤ a.image.low) × (a.image.low ≤ r)
+
+mod _ (r : ℕ) (orig : Image) (cap : orig.low ≤ r) (body : Env → Patch)
+      (fits : (xs : Env) → Bound orig.low r (body xs)) where
+  pub fits-all : (n : ℕ) (xs : Env) → Bound orig.low r (solve orig body n xs)
+  fits-all zero _ = (omega, cap)
+  fits-all (suc n) xs =
+      let a = body xs in let w = solve orig body n (grow xs a.state) in
+      choose (below a.state (some xs)) (accept a) (charge a.cost w) (fits xs)
+         (fits-all n (grow xs a.state))
+    where
+      choose : (v : Bool) (x y : Patch) → Bound orig.low r x → Bound orig.low r y →
+          Bound orig.low r (cond v x y)
+      choose true _ _ a _ = a
+      choose false _ _ _ a = a
+
+same : (o m : Arena) (j i p : ℕ) → Intact o m → i ≤ 16000 → slice m j i p ≡ slice o j i p
+same o m j i p tape hi =
+    let build : (ℕ → ℕ) → Image = λ f. record { low = p - (i - j); at = f } in ap build
+      (fun_ext λ a. tape (i - (p - 1 - a)) omega)
+
+mod _ {fs : List Function} {v : Bool} (link : Linked fs) (loop : Loop.Linked fs v)
+      (n : ℕ) (o : Arena) (s j r h i p : ℕ) (base : Base s) (child : Base (s + 128))
+      (b : Space j (suc i) p) (lo : j < r) (mid : r < h) (bound : h < i)
+      (xs : Env) (t : ℕ) (a c : Operand) (check : Test fs t a c)
+      (span : Span o h (predicate t a c) i) (tag : get o (suc i) ≡ 4)
+      (code : Code) (source : Span o r (emit code []) h)
+      (x rest : Body) (inner : Works fs n o (s + 128) r h x)
+      (tail : Works fs (suc (suc n)) o s j r rest) where
+
+  abbrev hdr : Image
+  hdr = slice o h (suc i) p
+  abbrev q : ℕ
+  q = hdr.low
+  abbrev body : Env → Patch
+  body u = visit x q (test t a c u)
+  abbrev answer : Patch
+  answer = solve (slice o r h q) body (get o 16385) xs
+  abbrev prefix : Patch
+  prefix = push (piece none hdr) answer
+
+  pub run : Good fs (suc (suc n)) o s j (suc i) p (some xs) (then-do prefix rest)
+  run =
+      let high = b.high in let space = b.space in let cap = b.cap in
+      let part : Space r (suc i) p = record { low = omega; high = high; space = omega; cap = cap } in
+      let bx : Space r h q = record { low = mid; high = omega; space = omega; cap = omega } in
+      let ih = λ (u : Env). inner q (test t a c u) bx in
+      let fit = fits-all q (slice o r h q) omega body (λ u. ((ih u).shrink, (ih u).cap)) (get o 16385) xs in
+      let top : q + (suc i - h) ≡ p = omega in
+      extend (suc (suc n)) o s j r (suc i) p (some xs) prefix rest b lo omega
+        (omega (fit.0)) (omega (fit.1)) tail
+       λ m w quota rep clean l live cont.
+         let walks : Walks fs (depth n) m s r h q t a c body =
+             λ u safe. Begin.child link.core.walk child bx (ih u) m w
+               (change u safe 3 (λ e. absurd omega) (fact u t a c)) in
+         let eq : solve (slice m r h q) body (get m 16385) xs ≡ answer =
+             rw (same o m r h q w.tape omega, w.budget) refl in
+         let call = Entry.run loop (suc (suc n)) m s r h i q t base child mid bound high
+             bx.space omega w.ok (w.cursor ∙ sym top) a c check
+             (reuse o m w.tape (predicate t a c) h i omega span) code
+             (reuse o m w.tape (emit code []) r h omega source) body walks xs rep clean
+             (rw eq (omega)) in
+         let done = subst (λ u. Entry.Result m s r h i q u call.out call.result) eq call.spec in
+         let result : Done m s r p prefix call.out call.result = record {
+             index = done.index; state = done.state; clean = done.clean-out;
+             keep = record { tape = done.preserved.tape; lower = done.preserved.lower;
+               suffix = λ u a. done.preserved.suffix u omega; budget = done.preserved.budget;
+               error = done.preserved.error; quota = omega (done.preserved.quota) };
+             output = cover {x = hdr} omega (λ u a r.
+                ap (get call.out) (let e : u ≡ q + (suc i - h) - 1 - (p - 1 - u) = omega in e) ∙
+                done.header (p - 1 - u) omega ∙ w.tape _ omega) done.output } in
+         D.loop link n {o = m} {s = s} {xs = xs} (record { base = base; rep = rep })
+           r (suc i) p (room part w) prefix (w.tape _ high ∙ tag)
+           (record { out = call.out; result = call.result; proof = call.exact; spec = result }) l live cont

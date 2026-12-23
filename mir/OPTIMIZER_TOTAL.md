@@ -18,6 +18,12 @@ optimizing the optimizer.
 [Recursive branches](BRANCHES.md) extends the second theorem to nested
 dynamic tests and every positive self-optimization generation at budget 3.
 
+The [mixed execution theorem](MIXED.md) derives the full run and its
+output for every fitting admitted table, including combinations of
+known tests, dynamic tests, loops and breaks. The more general theorem
+uses a packed planner. Agreement with the semantic pass for that
+fragment is currently checked per installation.
+
 An admitted image of just **1,020 words**
 makes the current optimizer return zero. The [counterexample](#where-size-stops-being-enough)
 also checks that the image and the source event stream fit their buffers.
@@ -143,11 +149,10 @@ callers construct the example only.
 [The branch invariant](BRANCHES.md) now bounds simultaneous frames,
 output, visits and callers for nested unknown tests. The [control
 proofs](CONTROL.md) extend the output invariant to variable lengths
-and charge every attempted body walk. The enclosing traversal must
-still compose the continuation signal and derive the resource bounds
-for arbitrary mixtures of folds and loops.
-The optimizer and importer themselves contain control flow. Their
-initial self-application runs use [bounded execution proofs](EXECUTION.md).
+and charge every attempted body walk. [MixWalk](src/MixWalk.antt) now composes
+these contracts and proves the peak output bound through all retries.
+Both self-optimization runs and optimization of the importer use the
+[whole-table theorem](MIXED.md).
 Native relocation, wrapper initialization and launch safety are separate.
 
 ## Reproduce

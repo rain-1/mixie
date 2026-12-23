@@ -105,7 +105,8 @@ actual table decoded from the optimizer's returned memory. It applies
 [MIRReuse](src/MIRReuse.antt) and `ImportTotal.transfer` once. Every later
 fitting admitted input then has a returning path on the optimized
 importer with the same bound, cursor, extracted stream and decoded table.
-The proof of that initial optimization still uses bounded execution.
+The [mixed execution theorem](MIXED.md) now constructs that initial
+optimization from the importer image and resource checks.
 
 Run from the repository root with the [pinned tools](README.md#reproduce).
 

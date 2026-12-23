@@ -1,0 +1,106 @@
+-- Thread the variable cursor across an entire table. The budget lives
+-- in the reference arena and the visit quota is shared by all bodies.
+use Mixer.TransferMain as Main
+use Mixer.TransferAdmission as A
+use Mixer.MixWalk as Walk
+use Mixer.MixBegin as Begin
+use Mixer.MixImage as I
+use Mixer.MixArms as Arms
+use Mixer.TrialCode as Loop
+use Mixer.FrameRules as R
+use Mixer.FrameOps as O
+use Mixer.MIREmit as Emit
+from Mixer.MixSpec use Space, Stack, Start
+from Mixer.ForkCode use Linked, depth
+from Mixer.MixPlan use plan, fits, size, edge, visit, push, piece
+from Mixer.RewritePatch use Done, Shows, Keep, Patch, slice, chain
+from Mixer.ReflectCodec use emit, Stream
+from Mixer.MIRBalance use Span
+from Mixer.FrameArena use Arena, get
+from Mixer.AIState use top
+from Mixer.StageProgram use Module
+from Mixer.Words use Code
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, true, ◌&&◌
+from std.Path use refl, sym, ◌≡◌, ◌∙◌
+
+abbrev pub fits-all : Module → ℕ → Bool
+fits-all [] _ = true
+fits-all ((_, c) ∷ ps) n = fits c n && fits-all ps n
+
+abbrev pub boundary : Module → ℕ
+boundary [] = 0
+boundary ((_, c) ∷ ps) = edge c (boundary ps) + 2
+
+abbrev pub Sites : Arena → Module → Type 0
+Sites _ [] = Unit
+Sites o ((_, c) ∷ ps) =
+    let j = boundary ps in let k = edge c j in (j < k) × Span o j (emit c []) k × Sites o ps
+
+mod _ (o : Arena) where
+  length : (xs : Stream) (j i : ℕ) → Span o j xs i → size xs j ≡ i
+  length [] _ _ h = h
+  length (_ ∷ xs) j i h = length xs (suc j) i h.1
+
+  pub locate : (ps : Module) (i : ℕ) → Main.Layout o ps i → (boundary ps ≡ i) × Sites o ps
+  locate [] i h = (sym h, tt)
+  locate ((_, c) ∷ ps) i h =
+      let u = locate ps h.0 h.2 in
+      let v : edge c (boundary ps) ≡ h.1 = rw u.0 (length (emit c []) h.0 h.1 h.4) in
+      (rw v h.5, (rw (v, u.0) h.3, rw (v, u.0) h.4, u.1))
+
+  abbrev pub block : Code → ℕ → ℕ → Patch
+  block c j p =
+      let k = edge c j in let hdr = slice o k (k + 2) p in
+      push (piece top hdr) (visit (plan o c j k) hdr.low top)
+
+  abbrev pub table : Module → ℕ → Patch
+  table [] p = piece top (record { low = p; at = λ _. 0 })
+  table ((_, c) ∷ ps) p =
+      let a = block c (boundary ps) p in push a (table ps a.image.low)
+
+pub record Result (m : Arena) (p : ℕ) (a : Patch) (z : Arena) (v : ℕ) : Type 0 where
+  pub cursor : v ≡ a.image.low
+  pub keep : Keep m z 16400 p a.cost
+  pub output : Shows z p a.image
+
+mod _ {fs : List Function} {v : Bool} (link : Linked fs) (loop : Loop.Linked fs v)
+      (n : ℕ) (stack : Stack 16400 n) (o m : Arena) (c : Code) (j p : ℕ)
+      (fit : fits c n ≡ true) (all : A.Body fs c) (lo : j < edge c j)
+      (source : Span o j (emit c []) (edge c j)) (high : edge c j + 2 ≤ 16000)
+      (space : 32768 + (edge c j + 2) ≤ p) (cap : p ≤ 65536) (h : Start o m p)
+      (quota : (block o c j p).cost ≤ get m 16390) where
+  abbrev k : ℕ
+  k = edge c j
+  abbrev i : ℕ
+  i = k + 2
+  abbrev q : ℕ
+  q = p - (i - k)
+
+  pub step : (a z : Arena) (u w : ℕ) → Emit.Written m i p (i - k) a u → O.Empty 16400 a z w →
+      R.Entry fs (depth n) z 12 k 16400 (λ t v. Done m 16400 j p (block o c j p) t v ×
+          (32768 + j ≤ (block o c j p).image.low))
+  step a z u v w clear =
+      let keep : Keep m a 16400 p 0 = record {
+          tape = λ t tbound. w.outside t (λ e. absurd omega) (λ a b. absurd omega);
+          lower = λ t a b. absurd omega; suffix = λ t tbound. w.outside t (λ e. absurd omega) (λ a b. absurd omega);
+          budget = w.outside _ (λ e. absurd omega) (λ a b. absurd omega);
+          error = w.outside _ (λ e. absurd omega) (λ a b. absurd omega);
+          quota = omega (w.outside 16390 (λ e. absurd omega) (λ a b. absurd omega)) } in
+      let shown = I.copied {o = m} {z = a} {j = k} {i = i} {p = p} {ref = o}
+          h.tape high omega (w.position ∙ w.result) w.copied in
+      let same = λ (t : ℕ) (off : 16400 ≤ t → t < 32768 → ⊥).
+          clear.outside t (λ a b. off a omega) in
+      let kept = Arms.move {z = z} (omega, omega) omega keep same in
+      let hdr = Arms.stays {z = z} {s = 16400} (omega, omega) shown same in
+      let b : Space j k q = record { low = lo; high = omega; space = omega; cap = omega } in
+      let g = Walk.walk link loop o c 16400 n j k stack fit all source q top b in
+      let child = Begin.run link.core.walk (omega, omega) b g z
+          (record { cursor = hdr.cursor; ok = kept.error ∙ h.ok; budget = kept.budget ∙ h.budget;
+              tape = λ t a. kept.tape t a ∙ h.tape t a }) (omega (kept.quota)) clear.state refl in
+      record { out = child.out; result = child.result; proof = child.proof;
+        spec = (record { index = child.spec.index; state = child.spec.state; clean = child.spec.clean;
+          keep = chain omega omega omega kept child.spec.keep;
+          output = I.combine hdr child.spec.keep child.spec.output }, omega (g.shrink)) }

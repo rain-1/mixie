@@ -1,0 +1,39 @@
+-- Give every recursive subcall a boundary computed from the source.
+from Mixer.ForkSlice use cut
+from Mixer.MixPlan use size, edge
+from Mixer.MIRBalance use Span
+from Mixer.FrameArena use Arena, get
+from Mixer.ReflectCodec use emit, Stream, field, operand
+from Mixer.TransferTotal use predicate
+from Mixer.Words use Code
+from Prim.Native.Nat use ℕ, suc, ◌<◌
+from RattleLanguage.Syntax use Operand, copy, constant
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+mod _ (o : Arena) (i : ℕ) where
+  pub part : (c : Code) (r : Stream) (j : ℕ) → Span o j (emit c r) i →
+      (j < edge c j) × Span o j (emit c []) (edge c j) × Span o (edge c j) r i
+  part c r j h =
+      let w = cut o i c r j h in
+      rw (length-at w.0 (emit c []) j w.2) (w.1, w.2, w.3)
+    where
+      length-at : (k : ℕ) (xs : Stream) (j : ℕ) → Span o j xs k → size xs j ≡ k
+      length-at _ [] _ h = h
+      length-at k (_ ∷ xs) j h = length-at k xs (suc j) h.1
+
+  pub header : (j t : ℕ) (a b : Operand) (v : ℕ) →
+      Span o j (field t ∷ operand a (operand b (v ∷ []))) i →
+      (k : ℕ) × (j < k) × (suc k ≡ i) × (get o i ≡ v) × Span o j (predicate t a b) k
+  header j _ (copy _) (copy _) _ h =
+      let k = suc (suc (suc (suc (suc j)))) in let z = h.1.1.1.1.1 in
+      (k, omega, z.1, rw (← z.1) z.0, (h.0, (h.1.0, (h.1.1.0, (h.1.1.1.0, (h.1.1.1.1.0, refl))))))
+  header j _ (copy _) (constant _ _) _ h =
+      let k = suc (suc (suc (suc (suc (suc j))))) in let z = h.1.1.1.1.1.1 in
+      (k, omega, z.1, rw (← z.1) z.0, (h.0, (h.1.0, (h.1.1.0, (h.1.1.1.0, (h.1.1.1.1.0, (h.1.1.1.1.1.0, refl)))))))
+  header j _ (constant _ _) (copy _) _ h =
+      let k = suc (suc (suc (suc (suc (suc j))))) in let z = h.1.1.1.1.1.1 in
+      (k, omega, z.1, rw (← z.1) z.0, (h.0, (h.1.0, (h.1.1.0, (h.1.1.1.0, (h.1.1.1.1.0, (h.1.1.1.1.1.0, refl)))))))
+  header j _ (constant _ _) (constant _ _) _ h =
+      let k = suc (suc (suc (suc (suc (suc (suc j)))))) in let z = h.1.1.1.1.1.1.1 in
+      (k, omega, z.1, rw (← z.1) z.0, (h.0, (h.1.0, (h.1.1.0, (h.1.1.1.0, (h.1.1.1.1.0, (h.1.1.1.1.1.0, (h.1.1.1.1.1.1.0, refl))))))))

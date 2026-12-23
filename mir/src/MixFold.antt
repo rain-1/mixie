@@ -1,0 +1,114 @@
+-- The replacement comparison is two words longer than the old test.
+-- Even at peak, the skipped arm and continuation supply those words.
+-- For a live arm, trimming its last zero frees a word before resuming.
+use Mixer.FrameRules as R
+use Mixer.MixDispatch as D
+use Mixer.MixBegin as Begin
+use Mixer.FoldEntry as Fold
+use Mixer.FoldHeader as H
+from Mixer.FoldFinish use Ends, token
+from Mixer.MixPlan use Body, fuse, folded, visit, head
+from Mixer.MixSpec use Space, Good, Works, extend, room, Start
+from Mixer.MixImage use cover, stamped
+from Mixer.RewritePatch use Keep, Done, Image, Patch
+from Mixer.TransferReference use Clean, change
+from Mixer.TransferFrame use Base
+from Mixer.TransferImage use reuse
+from Mixer.TransferTotal use Test, predicate
+from Mixer.TransferCompare use fact
+from Mixer.ForkCode use Linked, depth
+from Mixer.MIRBalance use Span
+from Mixer.FrameArena use Arena, get
+from Mixer.FrameRep use Rep
+from Mixer.ReflectCodec use emit
+from Mixer.AIState use Env, State, flag
+from Mixer.Words use Code
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleLanguage.Syntax use Function, Operand
+from std.List use List, []
+from std.Option use some, none
+from std.Bool use Bool, cond, true, false
+from std.Path use refl, subst, sym, ◌≡◌, ◌∙◌
+
+abbrev output : State → Image → ℕ → Patch
+output u w c = record { state = u; image = w; cost = c }
+
+mod _ {fs : List Function} (link : Linked fs) (n : ℕ) (o : Arena) (s j r i p : ℕ)
+      (base : Base s) (b : Space j i p) (lo : j < r) (mid : r < i)
+      (xs : Env) (tag : get o i ≡ 1) (k : Code) (source : Span o j (emit k []) r)
+      (rest : Body) (tail : Works fs (suc (suc n)) o s j r rest)
+      (hdr w : Image) (cost : ℕ) (cap : hdr.low ≤ p)
+      (shrink : p - (i - r) ≤ w.low + 1) (top : w.low ≤ hdr.low) where
+
+  abbrev part : Space r i p
+  part = record { low = mid; high = b.high; space = omega (b.space); cap = b.cap }
+
+  abbrev result : State → Patch
+  result u = folded hdr (output u w cost)
+
+  finish : (u : State) → Ends u w hdr.low →
+      ((m : Arena) → Start o m p → cost ≤ get m 16390 → Rep m s (some xs) → Clean (some xs) →
+       R.Entry fs (suc (depth n)) m 10 i s (Done m s (token r u) p (result u))) →
+      Good fs (suc (suc n)) o s j i p (some xs) (fuse u (result u) rest)
+  finish none _ call =
+      let space = b.space in let high = b.high in
+      record { shrink = omega; cap = omega; ends = tt;
+        run = λ m a q rep clean l live.
+          D.closed link n {o = m} {s = s} {xs = xs} (record { base = base; rep = rep })
+            r i p (room part a) (result none) k j lo (reuse o m a.tape (emit k []) j r omega source)
+            (a.tape _ high ∙ tag) (call m a q rep clean) l live
+            (λ z h. record { index = refl; state = h.state; clean = h.clean; output = h.output; keep = h.keep }) }
+  finish (some ys) ends call =
+      extend (suc (suc n)) o s j r i p (some xs) (result (some ys)) rest b lo mid
+        shrink (omega (ends.0)) tail
+       λ m a q rep clean l live cont.
+         D.split link n {o = m} {s = s} {xs = xs} (record { base = base; rep = rep })
+           r i p (room part a) (result (some ys)) (a.tape _ b.high ∙ tag) (call m a q rep clean) l live cont
+
+mod _ {fs : List Function} (link : Linked fs) (n : ℕ) (o : Arena) (s j r k h i p : ℕ)
+      (base : Base s) (b : Space j (suc i) p) (lo : j < r) (mid : r < k) (hi : k < h) (bound : h < i)
+      (xs : Env) (t : ℕ) (a c : Operand) (check : Test fs t a c)
+      (span : Span o h (predicate t a c) i) (tag : get o (suc i) ≡ 1)
+      (x y z : Code) (first : Span o k (emit x []) h) (second : Span o r (emit y []) k)
+      (source : Span o j (emit z []) r) (rest : Body) (tail : Works fs (suc (suc n)) o s j r rest)
+      (v : Bool) (known : fact xs t a c ≡ some (flag v))
+      (arm : Body) (walk : Works fs n o s (cond v k r) (cond v h k) arm) where
+
+  abbrev q : ℕ
+  q = p - (suc i - h + 2)
+  abbrev hdr : Image
+  hdr = head o h i q
+  abbrev u : State
+  u = Fold.tested xs v
+  abbrev w : Patch
+  w = visit arm q u
+
+  fits : (v : Bool) → (cond v k r < cond v h k) × (cond v h k ≤ h) ×
+      (cond v h k - cond v k r < h - r)
+  fits true = (hi, omega, omega)
+  fits false = (mid, omega, omega)
+
+  pub run : Good fs (suc (suc n)) o s j (suc i) p (some xs) (fuse w.state (folded hdr w) rest)
+  run =
+      let high = b.high in let space = b.space in let cap = b.cap in
+      let f = fits v in let small = f.2 in
+      let bx : Space (cond v k r) (cond v h k) q =
+          record { low = f.0; high = omega (f.1); space = omega; cap = omega } in
+      let ih = walk q u bx in
+      let eq : H.top (suc h) i q ≡ p = omega in
+      finish link n o s j r (suc i) p base b lo omega xs tag z source rest tail hdr w.image w.cost
+        omega (omega (ih.shrink)) ih.cap w.state ih.ends
+       λ m start quota rep clean.
+         let g = Fold.run link (suc (suc n)) m s r k h i q xs (record { base = base; rep = rep })
+             clean mid hi high omega omega (start.cursor ∙ sym eq) start.ok x y
+             (reuse o m start.tape (emit x []) k h omega first)
+             (reuse o m start.tape (emit y []) r k omega second)
+             t a c check (reuse o m start.tape (predicate t a c) h i omega span)
+             v known w ih.ends quota
+             (Begin.child link.core.walk base bx ih m start
+                (change xs clean 3 (λ e. absurd omega) (some (flag v)))) in
+         record { out = g.out; result = g.result; proof = g.exact;
+           spec = record { index = g.spec.index; state = g.spec.state; clean = g.spec.clean;
+             keep = subst (λ u. Keep m g.out s u w.cost) eq g.spec.keep;
+             output = cover {x = hdr} omega
+               (λ a l r. stamped o m g.out h i q start.tape omega omega g.spec.header a l omega) g.spec.output } }

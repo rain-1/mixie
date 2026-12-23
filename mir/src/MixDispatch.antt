@@ -1,0 +1,117 @@
+-- The three control transfers in the actual body of function 12.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.TransferCalls as Call
+use Mixer.TransferWalk as Step
+from Mixer.ForkCode use depth, Linked
+from Mixer.RewritePatch use Done, Patch
+use Mixer.TrialEnd as Scan
+from Mixer.MIRPrior use minus
+from Mixer.MIRBalance use Span
+from Mixer.ReflectCodec use emit
+from Mixer.Words use Code, word
+from Mixer.Arena use num
+from Mixer.TransferImage use reuse
+from Mixer.TransferLoop use Room, Live, ts, body, cases, cycle, next, check
+from Mixer.TransferCode use advance
+from Mixer.TransferArg use Input
+from Mixer.AIState use Env
+from Mixer.FrameArena use Arena, get
+from Mixer.StageRules use more
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌<◌
+from RattleLanguage.Syntax use Function, skip
+from RattleDenotation.Expressions use Locals
+from native.Bool use ltb, leb
+from std.List use List, []
+from std.Bool use true, false
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+mod _ {fs : List Function} (link : Linked fs) (n : ℕ) {o : Arena} {s : ℕ} {xs : Env} (input : Input o s xs)
+      (j i p : ℕ) (room : Room o j i p) (a : Patch) {P : R.Post} where
+  pub split : get o i ≡ 1 →
+      R.Entry fs (suc (depth n)) o 10 i s (Done o s j p a) →
+      (l : Locals) → Live l s i →
+      ((z : Arena) → Done o s j p a z j →
+        (u : Locals) → Live u s j → R.Goal fs (suc (suc (depth n))) z ts body u cycle P) →
+      R.Goal fs (suc (suc (depth n))) o ts body l cycle P
+  split tag child l live cont =
+      let high = input.base.1 in let lo = room.low in let hi = room.high in
+      let k = more ts skip (more ts check next) in
+      R.decide 0 i (ltb 0 i) omega refl refl live.1 (U.less _ _) refl
+        (λ _. R.mask s omega refl live.2 (Call.fetch s 1 omega refl live.0 refl input.rep.0
+         (R.decide 1 0 false omega refl refl refl refl refl
+          (λ e. absurd grind_qf) (λ _. R.pop {k = next} {r = advance 4 cases}
+          (R.mask i omega refl live.1 (Call.fetch i 1 omega refl live.0 refl tag
+          (R.decide 1 3 false omega refl refl refl refl refl (λ e. absurd grind_qf)
+           (λ _. R.decide 1 1 true omega refl refl refl refl refl
+            (λ _. R.invoke i s refl live.0 live.1 live.2 child (rw child.spec.index omega)
+              (R.decide 32768 j (leb 32768 j) omega refl refl (rw child.spec.index refl) (U.below _ _) refl
+               (λ e. absurd grind_qf) (λ _. R.pop {k = k} {r = skip}
+                (R.pop {k = more ts check next} {r = skip}
+                 (R.pop {k = next} {r = check}
+                  (Step.resume link.core.walk input j i p room child.out (child.spec.keep.error ∙ room.clean) _
+                    (live.0, rw child.spec.index refl, live.2)
+                    (cont child.out (rw_child child.spec))))))))
+            (λ e. absurd grind_qf)))))))))
+        (λ e. absurd grind_qf)
+    where
+      rw_child : Done o s j p a child.out child.result → Done o s j p a child.out j
+      rw_child h = record { index = refl; state = h.state; clean = h.clean; output = h.output; keep = h.keep }
+
+  pub loop : get o i ≡ 4 →
+      R.Entry fs (suc (depth n)) o 11 i s (Done o s j p a) →
+      (l : Locals) → Live l s i →
+      ((z : Arena) → Done o s j p a z j →
+        (u : Locals) → Live u s j → R.Goal fs (suc (suc (depth n))) z ts body u cycle P) →
+      R.Goal fs (suc (suc (depth n))) o ts body l cycle P
+  loop tag child l live cont =
+      let high = input.base.1 in let lo = room.low in let hi = room.high in
+      let k = more ts skip (more ts check next) in
+      R.decide 0 i (ltb 0 i) omega refl refl live.1 (U.less _ _) refl
+        (λ _. R.mask s omega refl live.2 (Call.fetch s 1 omega refl live.0 refl input.rep.0
+         (R.decide 1 0 false omega refl refl refl refl refl
+          (λ e. absurd grind_qf) (λ _. R.pop {k = next} {r = advance 4 cases}
+          (R.mask i omega refl live.1 (Call.fetch i 4 omega refl live.0 refl tag
+          (R.decide 4 3 false omega refl refl refl refl refl (λ e. absurd grind_qf)
+           (λ _. R.decide 4 1 false omega refl refl refl refl refl (λ e. absurd grind_qf)
+            (λ _. R.decide 4 4 true omega refl refl refl refl refl
+             (λ _. R.invoke i s refl live.0 live.1 live.2 child (rw child.spec.index omega)
+                (R.pop {k = k} {r = skip}
+                 (R.pop {k = more ts check next} {r = skip}
+                  (R.pop {k = next} {r = check}
+                   (Step.resume link.core.walk input j i p room child.out (child.spec.keep.error ∙ room.clean) _
+                    (live.0, rw child.spec.index refl, live.2)
+                    (cont child.out (rw_child child.spec)))))))
+             (λ e. absurd grind_qf))))))))))
+        (λ e. absurd grind_qf)
+    where
+      rw_child : Done o s j p a child.out child.result → Done o s j p a child.out j
+      rw_child h = record { index = refl; state = h.state; clean = h.clean; output = h.output; keep = h.keep }
+
+  pub closed : (c : Code) (r : ℕ) → r < j → Span o r (emit c []) j → get o i ≡ 1 →
+      R.Entry fs (suc (depth n)) o 10 i s (Done o s (j + 32768) p a) →
+      (l : Locals) → Live l s i →
+      ((z : Arena) → Done o s (j + 32768) p a z (j + 32768) → P z r) →
+      R.Goal fs (suc (suc (depth n))) o ts body l cycle P
+  closed c r bound source tag child l live cont =
+      let high = input.base.1 in let lo = room.low in let hi = room.high in
+      R.decide 0 i (ltb 0 i) omega refl refl live.1 (U.less _ _) refl
+        (λ _. R.mask s omega refl live.2 (Call.fetch s 1 omega refl live.0 refl input.rep.0
+         (R.decide 1 0 false omega refl refl refl refl refl
+          (λ e. absurd grind_qf) (λ _. R.pop {k = next} {r = advance 4 cases}
+          (R.mask i omega refl live.1 (Call.fetch i 1 omega refl live.0 refl tag
+          (R.decide 1 3 false omega refl refl refl refl refl (λ e. absurd grind_qf)
+           (λ _. R.decide 1 1 true omega refl refl refl refl refl
+            (λ _. R.invoke i s refl live.0 live.1 live.2 child (rw child.spec.index omega)
+              (R.decide 32768 (j + 32768) (leb 32768 (j + 32768)) omega refl refl (rw child.spec.index refl) (U.below _ _) refl
+               (λ _. R.calc (j + 32768) 32768 (num j) word omega refl (U.typed j omega)
+                (rw child.spec.index refl) refl (minus (j + 32768) 32767 j omega omega omega) refl
+                (Scan.skip link.core c r j omega omega
+                 (reuse o child.out child.spec.keep.tape (emit c []) r j omega source) refl live.0 refl
+                 (R.finish r omega refl (cont child.out (rw_child child.spec)))))
+               (λ e. absurd grind_qf)))
+            (λ e. absurd grind_qf)))))))))
+        (λ e. absurd grind_qf)
+    where
+      rw_child : Done o s (j + 32768) p a child.out child.result → Done o s (j + 32768) p a child.out (j + 32768)
+      rw_child h = record { index = refl; state = h.state; clean = h.clean; output = h.output; keep = h.keep }

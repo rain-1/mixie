@@ -1,0 +1,96 @@
+-- Pure prediction for one invocation of walk. Addresses j and i bound
+-- the source (j,i], p is the exclusive end of the new image. A pass
+-- through the inner loop does not spend the entry charge a second time.
+use Mixer.FoldFinish as End
+use Mixer.TrialPlan as Trial
+from Mixer.RewritePatch use Image, Patch, slice
+from Mixer.TransferSpec use step
+from Mixer.TransferCompare use fact
+from Mixer.AIState use State, Env, Const, flag, join, set
+from Mixer.FrameArena use Arena, get
+from Mixer.ReflectCodec use emit, Stream
+from Mixer.Words use Code, op, branch, while, leave, end
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌
+from RattleLanguage.Syntax use Operand
+from native.Bool use ltb, eqb
+from std.List use [], ◌∷◌
+from std.Bool use Bool, cond, true, false, ◌&&◌
+from std.Option use Option, some, none
+
+abbrev pub fits : Code → ℕ → Bool
+fits end _ = true
+fits leave _ = true
+fits (op _ _ _ _ _ k) n = fits k n
+fits (branch _ _ _ x y k) (suc (suc n)) = fits x n && (fits y n && fits k (suc (suc n)))
+fits (while _ _ _ x k) (suc (suc n)) = fits x n && fits k (suc (suc n))
+fits _ _ = false
+
+abbrev pub size : Stream → ℕ → ℕ
+size [] j = j
+size (_ ∷ xs) j = size xs (suc j)
+
+abbrev pub edge : Code → ℕ → ℕ
+edge c j = size (emit c []) j
+
+abbrev pub cat : Image → Image → Image
+cat x y = record { low = y.low; at = λ a. cond (ltb a x.low) (y.at a) (x.at a) }
+
+abbrev pub piece : State → Image → Patch
+piece u x = record { state = u; image = x; cost = 0 }
+
+abbrev pub push : Patch → Patch → Patch
+push x y = record { state = y.state; image = cat x.image y.image; cost = x.cost + y.cost }
+
+abbrev pub arms : Image → Patch → Patch → Patch
+arms hdr x y = record { state = join x.state y.state; image = cat (cat hdr x.image) y.image;
+    cost = x.cost + y.cost }
+
+abbrev pub head : Arena → ℕ → ℕ → ℕ → Image
+head o h i q = record { low = q; at = λ a.
+    cond (eqb a q) (get o (suc h)) (cond (eqb a (q + 1)) 9
+      (cond (eqb a (q + 2 + (i - suc h))) 8
+        (cond (eqb a (q + 3 + (i - suc h))) 3 (get o (i - (q + 2 + (i - suc h) - 1 - a)))))) }
+
+abbrev pub folded : Image → Patch → Patch
+folded hdr x = record { state = x.state; image = cat hdr (End.trim x.state x.image); cost = x.cost }
+
+abbrev pub Body : Type 0
+Body = ℕ → State → Patch
+
+abbrev pub then-do : Patch → Body → Patch
+then-do x k = push x (k x.image.low x.state)
+
+abbrev pub fuse : State → Patch → Body → Patch
+fuse none x _ = x
+fuse (some _) x k = then-do x k
+
+abbrev pub select : Option Const → Env → Image → Image → Body → Body → Body → Patch
+select (some (flag v)) xs hdr alt x y k =
+    let w = cond v x y alt.low (some (set xs 3 (some (flag v)))) in
+    fuse w.state (folded alt w) k
+select _ xs hdr alt x y k =
+    let u = some (set xs 3 none) in let a = x hdr.low u in
+    then-do (arms hdr a (y a.image.low u)) k
+
+abbrev pub test : ℕ → Operand → Operand → Env → State
+test t a b xs = some (set xs 3 (fact xs t a b))
+
+abbrev pub visit : Body → Body
+visit f p u = Trial.charge 1 (f p u)
+
+mod _ (o : Arena) where
+  abbrev pub plan : Code → ℕ → ℕ → Body
+  plan _ j i p none = piece none (slice o j i p)
+  plan end j i p (some xs) = piece (some xs) (slice o j i p)
+  plan leave j i p (some _) = piece none (slice o j i p)
+  plan (op t d a b _ k) j i p (some xs) =
+      let r = edge k j in then-do (piece (step xs t d a b) (slice o r i p)) (plan k j r)
+  plan (branch t a b x y k) j i p (some xs) =
+      let r = edge k j in let v = edge y r in let h = edge x v in
+      select (fact xs t a b) xs (slice o h i p) (head o h (i - 1) (p - (i - h + 2)))
+          (visit (plan x v h)) (visit (plan y r v)) (plan k j r)
+  plan (while t a b x k) j i p (some xs) =
+      let r = edge k j in let h = edge x r in let hdr = slice o h i p in
+      let w = Trial.solve (slice o r h hdr.low)
+             (λ u. visit (plan x r h) hdr.low (test t a b u)) (get o 16385) xs in
+      then-do (push (piece none hdr) w) (plan k j r)

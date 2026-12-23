@@ -1,0 +1,114 @@
+-- From a packed admitted program alone, compute a stream and prove that
+-- both linked optimizers return exactly that stream in Rattle memory.
+use Mixer.MIRFront as Front
+use Mixer.MIRWire as Wire
+use Mixer.ImportTable as Seed
+use Mixer.ImportTotal as Import
+use Mixer.AIProgram as AI
+use Mixer.TransferImage as I
+use Mixer.TransferAdmission as A
+use Mixer.TransferMain as Main
+use Mixer.MIRWitness as W
+use Mixer.MIRProducer as P
+use Mixer.ReflectCheck as Check
+use Mixer.ReflectMemory as M
+use Mixer.TrialCode as Loop
+use Mixer.MixEntry as Entry
+use Mixer.StageScalar as U
+from Mixer.MixSpec use Stack
+from Mixer.MixTable use table, boundary, fits-all, locate
+from Mixer.RewritePatch use Shows, Image, Patch
+from Mixer.ForkCode use depth, Linked
+from Mixer.FrameArena use Arena, put, here, other
+from Mixer.ReflectCodec use encode, Stream
+from Mixer.StageProgram use Module
+from Mixer.StageMachine use wide
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌
+from RattleLanguage.Syntax use Function
+from native.List use length
+from native.Bool use leb, leb-eq-true_iff
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, true
+from std.Path use refl, subst, sym, ◌≡◌, ◌∙◌
+
+abbrev pub reference : Module → ℕ → Arena
+reference ps b = put (W.initial (0 ∷ encode ps)) 16385 (wide b) (U.bound b)
+
+abbrev pub predict : Module → ℕ → Patch
+predict ps b = table (reference ps b) ps 65536
+
+abbrev pub enough : Module → ℕ → Bool
+enough ps b = leb (predict ps b).cost 65536
+
+abbrev pub collect : Image → ℕ → ℕ → Stream
+collect a i zero = []
+collect a i (suc n) = a.at i ∷ collect a (i + 1) n
+
+abbrev pub words : Image → Stream
+words a = collect a a.low (65536 - a.low)
+
+abbrev pub output : Module → ℕ → Stream
+output ps b = words (predict ps b).image
+
+mod _ (z : Arena) (a : Image) (h : Shows z 65536 a) where
+  read : (i n : ℕ) → a.low ≤ i → i + n ≡ 65536 →
+      (length (collect a i n) ≡ n) × M.Span z.mem i (collect a i n)
+  read i zero lo hi = (refl, tt)
+  read i (suc n) lo hi =
+      let k = read (i + 1) n omega omega in
+      (omega (k.0), (h.content i lo omega, k.1))
+
+  pub written : W.Written (words a) z a.low
+  written =
+      let u = read a.low (65536 - a.low) omega (omega (h.cap)) in
+      let length-ok : a.low + length (words a) ≡ 65536 = omega (u.0, h.cap) in
+      record { low = h.room; high = length-ok;
+          bytes = M.readback (words a) a.low z.mem z.bs omega z.ok z.at u.1 }
+
+mod _ {fs : List Function} {v : Bool} (link : Linked fs) (trial : Loop.Linked fs v)
+      (n : ℕ) (stack : Stack 16400 n) (ps : Module) (valid : Check.valid ps ≡ true)
+      (fits : fits-all ps n ≡ true) (hi : length (encode ps) ≤ 16000) (fit : M.fits (encode ps) ≡ true)
+      (b : ℕ) (bound : b ≤ 16) (cost : enough ps b ≡ true) where
+
+  pub optimize : P.analyzer fs (suc (depth n)) b (encode ps) (output ps b)
+  optimize =
+      let xs = encode ps in let m = W.initial (0 ∷ xs) in let o = reference ps b in
+      let size = length xs in let input = (M.loaded (0 ∷ xs) fit).1 in
+      let same : I.Intact m o = λ k small. other m 16385 (wide b) (U.bound b) k (λ e. absurd omega) in
+      let tape = I.reuse m o same xs 0 size hi (I.loaded m xs 0 size omega input) in
+      let h = Main.layout o size ps [] tape in
+      let layout : Main.Layout o ps size = rw (← h.2) h.1 in
+      let at = locate o ps size layout in
+      let budget = here m 16385 (wide b) (U.bound b) ∙ U.truncate b omega in
+      let g = Entry.execute link trial n stack o m (λ k w. sym (same k w)) ps fits
+          (A.admitted fs link.core.walk.transfer ps valid) at.1 (omega (at.0)) b bound budget
+          ((leb-eq-true_iff _ _).0 cost) in
+      let spec = subst (W.Written (output ps b) g.out) (sym g.spec.cursor)
+          (written g.out (predict ps b).image g.spec.output) in
+      let run : P.Run fs m (boundary ps) b (suc (depth n)) (output ps b) =
+          record { out = g.out; result = g.result; spec = spec; exact = g.exact;
+                   machine = g.machine; safe = g.safe; only = g.only } in
+      subst (λ u. P.Run fs m u b (suc (depth n)) (output ps b)) at.0 run
+
+-- Relate the predicted stream to an externally supplied packed input.
+-- The output is fixed by the theorem before checking pass agreement.
+mod _ {fs : List Function} {v : Bool} (link : Linked fs) (trial : Loop.Linked fs v)
+      (n : ℕ) (stack : Stack 16400 n) (ps : Module) (xs : Stream) (fed : xs ≡ encode ps)
+      (valid : Check.valid ps ≡ true) (fits : fits-all ps n ≡ true)
+      (hi : length xs ≤ 16000) (fit : M.fits xs ≡ true)
+      (b : ℕ) (bound : b ≤ 16) (cost : enough ps b ≡ true) where
+  pub derived : P.analyzer fs (suc (depth n)) b xs (output ps b)
+  derived = rw fed (optimize link trial n stack ps valid fits
+      (rw (← fed) hi) (rw (← fed) fit) b bound cost)
+
+mod _ {fs : List Function} {v : Bool} (link : Linked fs) (trial : Loop.Linked fs v)
+      (n : ℕ) (stack : Stack 16400 n) (p : List Function) (xs : Stream) (h : Front.Admitted p xs)
+      (fits : fits-all h.program n ≡ true) (size : Import.count p ≤ 30000)
+      (words : M.fits (Wire.encode p) ≡ true) (hi : length xs ≤ 16000) (fit : M.fits xs ≡ true)
+      (b : ℕ) (bound : b ≤ 16) (cost : enough h.program b ≡ true) where
+  pub pipeline : AI.Checked b xs (output h.program b) →
+      P.Pipeline Seed.table fs p (Import.depth p) (suc (depth n)) b xs (output h.program b)
+  pipeline agreement =
+      Import.pipeline fs p (suc (depth n)) b xs (output h.program b) h
+        (derived link trial n stack h.program xs h.fed h.valid fits hi fit b bound cost)
+        agreement size words hi fit

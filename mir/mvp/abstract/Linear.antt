@@ -15,7 +15,7 @@ use Mixer.ImportTotal as Import
 use Mixer.StageProgram as S
 use Mixer.ReflectCodec as C
 use Mixer.ReflectMemory as M
-from Execution.RunImporter use abi-Analyzer
+from Execution.Signatures use abi-Analyzer
 from Mixer.Words use op, imm, end
 from Prim.Native.Nat use ℕ, ◌≤◌
 from RattleLanguage.Syntax use Function, copy
