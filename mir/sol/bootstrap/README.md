@@ -46,14 +46,31 @@ uses separate disposable builds and the tuning artifacts.
 | RIV-101 | [Imported execution](lowering/README.md) exercised the 18 inventory gaps and matched all 13 native outputs. The independent [reconciliation program](unseen/README.md) exercises borrowed enum matching and two refusal paths. |
 | RIV-102 | [Live probes](live/README.md) showed that eager reduction consumed 35.9% of diagnostic wall time on self-application and 11.2% on Strides. A mode-only optimization needs stronger evidence. |
 
+## Run the third wave
+
+Run `make -C mir source-selfapply` to build the ordinary Rattle optimizer,
+specialize its own linked control flow, and run the actual returned
+images on further inputs. The first run records a local baseline. Later
+runs verify it. Use `make -C mir source-bounds` to include the resource
+checks. With the [direct control snapshots](../../DIRECT.md) available,
+`make -C mir source-verified-plan` adds the typed graph and proof replay.
+`make -C mir source-checker` also builds an isolated checker from that plan.
+
+| Issue | Evidence |
+| --- | --- |
+| RIV-103 | [Self-application](selfapply/README.md) folded two policy tests. S1 and S2 matched byte for byte and 123 behavior checks passed. |
+| RIV-104 | [First projection](first/README.md) through S1 eliminated 48 reachable opcode tests and kept two live input branches. |
+| RIV-105 | [Typed export](typed/README.md) covered 44 original bodies and 118 output bodies. |
+| RIV-107 | [Generated edits](bridge/README.md) reconstructed 24 jumps and 129 calls from residuals at typed sites. |
+| RIV-109 | [Edge verification](edgeproof/README.md) replayed the matching typed and lockstep proofs in both stock kernels. |
+| RIV-110 | [Checker build and timings](linker/README.md) and [runtime reachability](reach/README.md) passed their functional checks. Neither the linked plan nor the [scratch-buffer change](speed/WAITING.md) demonstrated a reliable speedup. |
+| RIV-111 | [Manifest](binding/README.md) binds S0, S1 and S2. Portable bundling and downstream checker artifacts remain open. |
+| RIV-112 | [Bounds](bounds/README.md) cover graph fuel, scratch and short-output cases. Full stack and host I/O guarantees remain open. |
+
 ## Next decisions
 
-The source specializer consumes B1 requests. The importer executes its
-compiler output on a separate Python machine. To specialize the specializer
-itself, bridge those representations and run the resulting program with
-dynamic program and fact inputs. Reserve the self-application claim for
-a replay of the actual returned S1 and S2 images.
-
-For the verifier, trace the eager force/reduce call graph and look for
-work a specialized version could eliminate. Keep the stock checker as
-the baseline and the holdout out of the selection process.
+Bind an interpreter as the program input to S and keep client programs
+dynamic to generate a compiler. Keep this distinct from fixing the policy
+word, which is the self-application demonstrated here. Keep the stock
+checker installed while evaluating any further optimization against
+the full corpus.

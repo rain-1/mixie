@@ -1,0 +1,42 @@
+--- a/kernels/proved/kernel/src/eval.rs
++++ b/kernels/proved/kernel/src/eval.rs
+@@ -81,3 +81,4 @@
+ #[inline(always)]
+-fn chase(m: &mut M, g: &G, cx: T, eager: bool, waiting: &mut Vec<T>, mut v: T) -> T {
++fn chase(m: &mut M, g: &G, cx: T, eager: bool, waiting: &mut Option<Vec<T>>, first: T) -> T {
++    let mut v = first;
+     loop {
+@@ -86,3 +87,5 @@
+         }
+-        waiting.push(v);
++        if let Some(rest) = waiting {
++            rest.push(v);
++        }
+         let (r, end) = reduce(m, g, cx, eager, v);
+@@ -99,2 +102,5 @@
+         }
++        if waiting.is_none() {
++            *waiting = Some(buffer(m));
++        }
+         v = r;
+@@ -105,8 +111,16 @@
+ pub fn force(m: &mut M, g: &G, cx: T, eager: bool, v: T) -> T {
+-    let mut waiting = buffer(m);
++    // Keep the first value in a local. Only a second reduction needs
++    // storage for the rest of the memoization path.
++    let mut waiting = None;
+     let r = chase(m, g, cx, eager, &mut waiting, v);
+-    if !advice::cut(&m.adv) {
+-        hand_out(m, cx, eager, &waiting, r);
++    let completed = !advice::cut(&m.adv);
++    if completed {
++        set_cell(&mut m.memo, cell_kind(eager), cx, v, r);
++    }
++    if let Some(rest) = waiting {
++        if completed {
++            hand_out(m, cx, eager, &rest, r);
++        }
++        release(m, rest);
+     }
+-    release(m, waiting);
+     r

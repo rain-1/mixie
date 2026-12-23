@@ -34,3 +34,7 @@ captures the input files and executable present at replay time. It does not
 independently rebuild the driver or MIR, establish that the compiler executable
 produced those artifacts from the captured sources, prove equivalence of the
 optimizer, or authenticate a manifest from an untrusted source.
+
+[Example manifest](example.json) records the first verified run. It is
+evidence for that build. The local verifier reads its own recorded baseline
+in `out/sw3` so toolchain and environment changes remain visible.

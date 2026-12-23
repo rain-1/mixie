@@ -1,0 +1,174 @@
+{
+  "artifacts": {
+    "analysis.mir": {
+      "sha256": "c268e88addd85627876759affc03d2b011ce4cd37b12abeb9a297f2640226b38",
+      "size_bytes": 15107
+    },
+    "analysis.rti": {
+      "sha256": "d721eb894496cac9926b56c6eb4f833bc62d37c382825212704114134ca84001",
+      "size_bytes": 835
+    },
+    "core.mir": {
+      "sha256": "9aa8bf9edc0085b64f2694d035e21902879081628621d0736dbd087ccd80121f",
+      "size_bytes": 3246742
+    },
+    "core.rti": {
+      "sha256": "92d491b809f5edd1659909b0862469c425d34cd38e239e80346180b1e60fb72f",
+      "size_bytes": 1107264
+    },
+    "driver": {
+      "sha256": "ebaa4faaeb12ebc46cb9aa76136894880c1dbe79a25f78d9bb14443f1470e175",
+      "size_bytes": 127016
+    },
+    "emitter.mir": {
+      "sha256": "73c5ebdd1b2b9f9d7c474a4433e161810a453f429fd5464738e787b8eba8cca0",
+      "size_bytes": 17797
+    },
+    "emitter.rti": {
+      "sha256": "ca2c3691a8af6a3fa7fc51237905b6d6098144a30b8c889eb54df12c5a5112ea",
+      "size_bytes": 579
+    },
+    "optimizer.mir": {
+      "sha256": "8e5db28d1db1841058c019d895b895a94f54aa0416d2cfceb82036bda3cec96c",
+      "size_bytes": 7756
+    },
+    "optimizer.rti": {
+      "sha256": "8a7b4bc14fc4adae0efd26b792f4899a3ff706d4a68700eeaeabfad434952c65",
+      "size_bytes": 588
+    },
+    "s0.bin": {
+      "sha256": "d9a93d6dbae09559f8d825cae5f9378cf0f5e1e1258dae0290c5dd185c78070e",
+      "size_bytes": 60448
+    },
+    "s1.bin": {
+      "sha256": "83d489e3d345a2a166cf12b4b56f169b83b6fac3e2e77aad9191576c093eb2f8",
+      "size_bytes": 60448
+    },
+    "s2.bin": {
+      "sha256": "83d489e3d345a2a166cf12b4b56f169b83b6fac3e2e77aad9191576c093eb2f8",
+      "size_bytes": 60448
+    }
+  },
+  "commands": {
+    "build": [
+      "python3",
+      "-B",
+      "mir/sol/bootstrap/selfapply/compile.py"
+    ],
+    "interpreted": "Graph(S1).invoke(request(S0))",
+    "native": [
+      "out/sw3/driver"
+    ],
+    "stages": [
+      "python3",
+      "-B",
+      "mir/sol/bootstrap/selfapply/stages.py"
+    ]
+  },
+  "compiler": {
+    "executable": {
+      "sha256": "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0",
+      "size_bytes": 111869920
+    },
+    "mir_header": "rattle 178810e5606b0129 mir"
+  },
+  "edges": {
+    "s1.bin": {
+      "cursor_words": 7556,
+      "graph_input": "s0.bin",
+      "producer": "driver",
+      "request": {
+        "sha256": "3c32ca2de5c0115c52c2c0ae775f420de0e131803eb904f9c61932091dc4d550",
+        "size_bytes": 60480
+      },
+      "status": 0
+    },
+    "s2.bin": {
+      "cursor_words": 7556,
+      "graph_input": "s0.bin",
+      "producer": "s1.bin",
+      "request": {
+        "sha256": "47ac99b76f449d9def22562b17b4ac97f6218919b6cb73d20501052be646fd32",
+        "size_bytes": 60472
+      },
+      "status": 0
+    }
+  },
+  "format": 1,
+  "parameters": {
+    "entry": "optimizer::specialize",
+    "fixed": 1,
+    "fuel": 100000,
+    "policy": 1,
+    "units": [
+      "core",
+      "analysis",
+      "emitter",
+      "optimizer"
+    ]
+  },
+  "sources": {
+    "mixie": {
+      "mir/sol/bootstrap/binding/check.py": {
+        "sha256": "054e6af5ee439a211216341b1673465881e79e9da0eb0eb3243da3b9ecfce1bf",
+        "size_bytes": 7162
+      },
+      "mir/sol/bootstrap/bta/analysis.rt": {
+        "sha256": "f348b531639bc577f94f3fc9448669784fcbc042bab8b7517405eb9defe76603",
+        "size_bytes": 10315
+      },
+      "mir/sol/bootstrap/emitter/emit.rt": {
+        "sha256": "c7fa8cbb4c98a4d9c84158592e1ee3f088d0b37eec1d1bcdb5b5c6a6101eafcb",
+        "size_bytes": 9253
+      },
+      "mir/sol/bootstrap/linked/importer.py": {
+        "sha256": "6af50a23fc08537b7cdc35c806c946955ecffd12ecb997b2da673b3fe4392d4c",
+        "size_bytes": 13604
+      },
+      "mir/sol/bootstrap/linked/schema.py": {
+        "sha256": "6f6adc79ba141d646429997129a3145770284660a078ec02bc6169c6f1bb80b1",
+        "size_bytes": 5092
+      },
+      "mir/sol/bootstrap/lowering/machine.py": {
+        "sha256": "e6518eb7ac196a5221e483dccd4443ba4baf816e5adb4726a2843a58c91acfdc",
+        "size_bytes": 11279
+      },
+      "mir/sol/bootstrap/selfapply/build.sh": {
+        "sha256": "d1a7d804f602e0ad4ed443cb6fdc92f1e75d3e1dc098ffaaf692124a40ce7ae7",
+        "size_bytes": 745
+      },
+      "mir/sol/bootstrap/selfapply/compile.py": {
+        "sha256": "20ff113402af902a7ae11fbbfe0c2380447c0c51eadc1ff6e1d00208f995a9e2",
+        "size_bytes": 1297
+      },
+      "mir/sol/bootstrap/selfapply/driver.rt": {
+        "sha256": "025f6a1f802def7d87cc86b0a99268fe4dc91707d67c9736730237da1a4f68a1",
+        "size_bytes": 981
+      },
+      "mir/sol/bootstrap/selfapply/graph.py": {
+        "sha256": "a2da2a18c3f0edfb624adc6f7a543c01f506bf0682dc1a6493f16617a52458a7",
+        "size_bytes": 6442
+      },
+      "mir/sol/bootstrap/selfapply/optimizer.rt": {
+        "sha256": "91c117fb6a0dc8da341a05f50a79eff49800e9184e529df4f61d70ff85f02173",
+        "size_bytes": 4050
+      },
+      "mir/sol/bootstrap/selfapply/stages.py": {
+        "sha256": "47094544eef05491a161af8ab9574ea6744073752a2d1217cdc1c89dabe1d30e",
+        "size_bytes": 1891
+      }
+    },
+    "rattle_mir_core": {
+      "file_count": 1630,
+      "listing_sha256": "610fa3cb998981bce8df3c585552838531e587ab98ce0695f8a768826436a3e4"
+    },
+    "rattle_native_library": {
+      "file_count": 3726,
+      "listing_sha256": "e249147326ad45e85dafcb5152f1f3c2d9217ee98482199cd459c9d40655ae44"
+    },
+    "rattle_native_steps": {
+      "sha256": "ffd8228d6c60a5ce878bd5f1def279b7d68f07f0bb25121321d05d70961c1917",
+      "size_bytes": 9627
+    }
+  }
+}

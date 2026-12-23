@@ -365,3 +365,31 @@ source-specializer: source-bootstrap
 	python3 -B sol/bootstrap/lowering/check.py
 	python3 -B sol/bootstrap/unseen/check.py
 	python3 -B sol/bootstrap/certificate/check.py
+
+.PHONY: source-selfapply source-verified-plan source-checker
+source-selfapply:
+	python3 -B sol/bootstrap/selfapply/compile.py
+	python3 -B sol/bootstrap/selfapply/stages.py
+	python3 -B sol/bootstrap/selfapply/check.py
+	@if test -f ../out/sw3/stage-manifest.json; then \
+		python3 -B sol/bootstrap/binding/check.py; \
+	else \
+		python3 -B sol/bootstrap/binding/check.py --record; \
+	fi
+	python3 -B sol/bootstrap/first/check.py
+
+# Requires the independent rustc snapshots from the direct target.
+source-verified-plan: source-selfapply
+	mkdir -p ../out/typed3
+	python3 -B sol/bootstrap/typed/export.py ../out/typed3/graph.json
+	python3 -B sol/bootstrap/typed/check.py ../out/typed3/graph.json
+	PYTHONPATH=sol/bootstrap/selfapply python3 -B sol/bootstrap/bridge/control.py --emitter generated --graph ../out/typed3/graph.json --output ../out/sw3/edits.json
+	python3 -B sol/bootstrap/edgeproof/check.py ../out/sw3/edits.json
+
+source-checker: source-verified-plan
+	python3 -B sol/bootstrap/linker/build.py
+
+.PHONY: source-bounds
+source-bounds: source-selfapply
+	python3 -B sol/bootstrap/bounds/check.py ../out/sw3
+	python3 -B sol/bootstrap/bounds/prove.py

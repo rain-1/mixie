@@ -1,0 +1,47 @@
+-- Arithmetic lemmas for the validated graph pass. The program-to-model
+-- correspondence and uniqueness of discovered PCs are source invariants.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌≤◌, ◌<◌
+
+-- At loop entry, "processed + pending" counts the PCs marked discovered.
+-- A pop processes one PC and each new successor takes one pending slot.
+pub pop-push :
+    (n processed pending added : ℕ) →
+    1 ≤ pending → added ≤ 2 → processed + pending + added ≤ n →
+    ((processed + 1) + (pending - 1 + added) ≤ n) ×
+    (n + (pending - 1 + added) ≤ 2 * n)
+pop-push n processed pending added nonempty degree room = (omega, omega)
+
+-- Each push writes at the current end of the pending stack.
+pub push-index :
+    (n processed pending added i : ℕ) →
+    1 ≤ pending → processed + pending + added ≤ n → i < added →
+    n + (pending - 1 + i) < 2 * n
+push-index n processed pending added i nonempty room next = omega
+
+pub record-index :
+    (n w pc field : ℕ) → 6 + 4 * n ≤ w → pc < n → field < 4 →
+    6 + 4 * pc + field < w
+record-index n w pc field framed valid slot = omega
+
+-- Fuel pays once for the staging copy, once per marked PC popped, and
+-- once for publication. The two copy costs use the entire image width.
+pub exact-fuel :
+    (w reached fuel : ℕ) → w + reached ≤ fuel →
+    (w ≤ fuel - w - reached) → 2 * w + reached ≤ fuel
+exact-fuel w reached fuel walk publish = omega
+
+pub enough-fuel :
+    (w reached fuel : ℕ) → 2 * w + reached ≤ fuel →
+    (w + reached ≤ fuel) × (w ≤ fuel - w - reached)
+enough-fuel w reached fuel exact = (omega, omega)
+
+pub one-short :
+    (w reached : ℕ) → 1 ≤ w →
+    (w + reached ≤ (2 * w + reached) - 1) ×
+    (((2 * w + reached) - 1) - w - reached < w)
+one-short w reached nonzero = (omega, omega)
+
+pub worst-case :
+    (w n reached : ℕ) → reached ≤ n →
+    2 * w + reached ≤ 2 * w + n
+worst-case w n reached visited = omega

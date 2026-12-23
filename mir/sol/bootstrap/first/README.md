@@ -27,3 +27,7 @@ residual and the unspecialized B1 interpreter against an independent
 accumulator-machine evaluator. The checks compare the status, return value,
 committed length, and entire memory, including rollback after refusal,
 capacity exhaustion, and overflow and untouched memory after a bounds error.
+
+The adapter verifies the recorded S1 digest before use. Run
+`make -C mir source-selfapply` to build the stages, verify the manifest
+and execute these cases in order.
