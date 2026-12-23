@@ -6,8 +6,8 @@ from Mixer.StageMachine use wide
 use Mixer.StageScalar as U
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
 from native.Bool use eqb, ltb, ltb-eq-true_iff, ltb-eq-false_iff
-from std.Bool use Bool, cond, true, false, ◌&&◌
-from std.List use List, [], ◌∷◌
+from std.Bool use Bool, cond, true, false, false≢true, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ap, refl, ◌≡◌, ◌∙◌
 
 pub data Edge : Type 0 where
@@ -158,3 +158,35 @@ step-digit s r well bound =
     let h = s.progress.edges in let e = dependency x y in
     rw (eq, times-eight h bound)
        (ap (λ t. cond (eqb r.op 5) t h) (append-digit h e))
+
+abbrev pub has-unknown : List Edge → Bool
+has-unknown [] = false
+has-unknown (e ∷ es) = cond (eqb (number e) 6) true (has-unknown es)
+
+pub unknown-append : (xs ys : List Edge) → has-unknown xs ≡ true → has-unknown (xs ++ ys) ≡ true
+unknown-append [] ys h = absurd (false≢true h)
+unknown-append (e ∷ es) ys h =
+  split (eqb (number e) 6) h (unknown-append es ys)
+  where
+  split : (b : Bool) → cond b true (has-unknown es) ≡ true →
+    (has-unknown es ≡ true → has-unknown (es ++ ys) ≡ true) →
+    cond b true (has-unknown (es ++ ys)) ≡ true
+  split true _ _ = refl
+  split false h go = go h
+
+pub append-unknown : (es : List Edge) → has-unknown (es ++ [ unknown ]) ≡ true
+append-unknown [] = refl
+append-unknown (e ∷ es) =
+  split (eqb (number e) 6) (append-unknown es)
+  where
+  split : (b : Bool) → has-unknown (es ++ [ unknown ]) ≡ true →
+    cond b true (has-unknown (es ++ [ unknown ])) ≡ true
+  split true _ = refl
+  split false h = h
+
+pub reject-unknown : (es : List Edge) → has-unknown es ≡ true → select es ≡ 0
+reject-unknown [] _ = refl
+reject-unknown [ _ ] _ = refl
+reject-unknown [ a, b ] h = grind_qf
+reject-unknown [ a, b, c ] h = grind_qf
+reject-unknown (_ ∷ _ ∷ _ ∷ _ ∷ _) _ = refl

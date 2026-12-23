@@ -4,7 +4,7 @@ use MIRAnalysis.Policy as P
 use Mixer.DP as D
 use Mixer.StageScalar as U
 from Mixer.StageMachine use wide
-from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌<◌
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌<◌
 from native.Bool use eqb, ltb
 from std.Bool use Bool, cond, true, false, ◌&&◌
 from std.Path use refl, ◌≡◌, ◌∙◌
@@ -20,10 +20,7 @@ Fits (D.literal n) = n < 4294967296
 Fits (D.shift i p m) = (0 < i) × ((p < 4294967296) × (m < 4294967296))
 
 abbrev pub transfer : ℕ → D.Fact → D.Fact → D.Fact
-transfer zero x _ = x
-transfer (suc zero) (D.shift i p m) (D.literal n) = D.shift i (p + n) m
-transfer (suc (suc zero)) (D.shift i p m) (D.literal n) = D.shift i p (m + n)
-transfer _ _ _ = D.unknown
+transfer = D.transfer
 
 abbrev pub row : ℕ → ℕ → A.Row ℕ
 row tag literal = record { op = tag; lhs = 0; rhs = 0; literal = literal }
@@ -71,9 +68,7 @@ minus (D.shift i p m) (D.literal n) hx hy h =
 -- The exact record for the legacy pair of tested offsets. A false result
 -- includes any non-affine operand and any disagreement in its input axis.
 abbrev pub edge : D.Fact × D.Fact → ℕ → ℕ → ℕ → ℕ → Bool
-edge (D.shift i p m, D.shift j q n) a b c d =
-    eqb i 1 && eqb j 2 && eqb (p + b) (m + a) && eqb (q + d) (n + c)
-edge _ _ _ _ _ = false
+edge = D.edge
 
 abbrev pub class : D.Fact × D.Fact → P.Edge
 class pair =

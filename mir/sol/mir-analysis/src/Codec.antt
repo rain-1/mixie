@@ -25,10 +25,10 @@ from RattleLanguage.Syntax use Function, Operand, copy, constant
 from native.Bool use eqb
 from native.List use length, get_or
 from native.Nat use add-zero, add_assoc
-from std.Bool use cond, true
+from std.Bool use Bool, cond, true, false
 from std.List use List, [], ◌∷◌, reverse
 from std.Option use Option, some, none
-from std.Path use refl, ◌≡◌, ◌∙◌
+from std.Path use ap, refl, ◌≡◌, ◌∙◌
 
 abbrev pub Row : Type 0
 Row = A.Row ℕ
@@ -36,7 +36,7 @@ Row = A.Row ℕ
 abbrev pub event : ℕ → ℕ → ℕ → ℕ → Row
 event tag x y value = record { op = tag; lhs = x; rhs = y; literal = value }
 
-abbrev marker : ℕ → Row
+abbrev pub marker : ℕ → Row
 marker tag = event tag 0 0 0
 
 pub record Tape : Type 0 where
@@ -55,38 +55,56 @@ Env = ℕ → ℕ
 abbrev pub initial : Env
 initial i = cond (eqb i 1) 1 (cond (eqb i 2) 2 0)
 
-abbrev set : Env → ℕ → ℕ → Env
+abbrev pub set : Env → ℕ → ℕ → Env
 set env i n j = cond (eqb i j) n (env j)
 
 -- Saturation preserves the fact that the literal exceeded the analysis
 -- limit, even if a caller supplies a too-wide natural in a quoted table.
-abbrev operand : Operand → Env → Tape → Tape × ℕ
+abbrev pub operand : Operand → Env → Tape → Tape × ℕ
 operand (copy i) env t = (t, env i)
 operand (constant _ n) env t = (add t (event 1 0 0 (min n 4294967296)), t.next)
 
-abbrev walk : Code → Env → Tape → Tape
+pub data Action : Type 0 where
+  move plus minus self store foreign forget : Action
+
+abbrev pub action : ℕ → ℕ → Action
+action n target = cond (eqb n 0) move (cond (eqb n 1) plus (cond (eqb n 2) minus
+  (cond (eqb n 9) store (cond (eqb n 10) (cond (eqb target 0) self foreign) forget))))
+
+abbrev pub stops : Action → Bool
+stops store = true
+stops foreign = true
+stops _ = false
+
+abbrev pub unary : ℕ → ℕ → Operand → Env → Tape → Tape × Env
+unary tag d a env t =
+  let x = operand a env t in
+  (add x.0 (event tag x.1 0 0), set env d x.0.next)
+
+abbrev pub binary : ℕ → ℕ → Operand → Operand → Env → Tape → Tape × Env
+binary tag d a b env t =
+  let x = operand a env t in let y = operand b env x.0 in
+  (add y.0 (event tag x.1 y.1 0), set env d y.0.next)
+
+abbrev pub instruction : Action → ℕ → Operand → Operand → Env → Tape → Tape × Env
+instruction move d a b env t = unary 2 d a env t
+instruction plus d a b env t = binary 3 d a b env t
+instruction minus d a b env t = binary 4 d a b env t
+instruction self d a b env t = binary 5 d a b env t
+instruction store d a b env t = (add t (marker 7), env)
+instruction foreign d a b env t = (add t (marker 10), env)
+instruction forget d a b env t = (t, set env d 0)
+
+abbrev pub walk : Code → Env → Tape → Tape
 walk end env t = t
 walk leave env t = add t (marker 9)
 walk (while cmp a b x k) env t = add t (marker 8)
 walk (branch cmp a b l r k) env t =
   let arms = walk r env (walk l env t) in
   walk k (λ _. arms.next) (add arms (marker 6))
-walk (op zero dst a b target k) env t =
-  let x = operand a env t in
-  walk k (set env dst x.0.next) (add x.0 (event 2 x.1 0 0))
-walk (op (suc zero) dst a b target k) env t =
-  let x = operand a env t in let y = operand b env x.0 in
-  walk k (set env dst y.0.next) (add y.0 (event 3 x.1 y.1 0))
-walk (op (suc (suc zero)) dst a b target k) env t =
-  let x = operand a env t in let y = operand b env x.0 in
-  walk k (set env dst y.0.next) (add y.0 (event 4 x.1 y.1 0))
-walk (op (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) dst a b target k) env t = add t (marker 7)
-walk (op (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) dst a b zero k) env t =
-  let x = operand a env t in let y = operand b env x.0 in
-  walk k (set env dst y.0.next) (add y.0 (event 5 x.1 y.1 0))
-walk (op (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) dst a b (suc target) k) env t = add t (marker 10)
-walk (op n dst a b target k) env t =
-  walk k (set env dst 0) t
+walk (op n d a b target k) env t =
+  let act = action n target in let s = instruction act d a b env t in
+  cond (stops act) s.0 (walk k s.1 s.0)
 
 abbrev pub encode : Code → List Row
 encode p = reverse (walk p initial empty).reversed
@@ -227,10 +245,14 @@ pub admitted-agreement : (n locals : ℕ) (p : Code) (fs : List Function)
 admitted-agreement n locals p fs stream h hp =
     rw (admitted fs stream h locals p hp) (reference-agreement n (encode p))
 
+pub return-agreement : (n : ℕ) (rs : List Row) →
+  run_function ctx (A.analyzer n) (M.input (args n rs)) ≡
+      pure (num (L.reference n (used n rs) rs))
+return-agreement n rs =
+  tape-agreement n rs ∙ ap (λ w. pure (num w)) (from-events n rs ∙ L.agrees n (used n rs) rs)
+
 pub decoded-agreement : (n : ℕ) (rs : List Row) →
   (run_function ctx (A.analyzer n) (M.input (args n rs)) >>= λ v. pure (P.decode v)) ≡
       pure (P.read (L.reference n (used n rs) rs))
 decoded-agreement n rs =
-  let result = L.reference n (used n rs) rs in
-  rw (tape-agreement n rs, from-events n rs, L.agrees n (used n rs) rs,
-      pure-bind (num result) (λ v. pure (P.decode v))) refl
+  rw (return-agreement n rs, pure-bind (num (L.reference n (used n rs) rs)) (λ v. pure (P.decode v))) refl

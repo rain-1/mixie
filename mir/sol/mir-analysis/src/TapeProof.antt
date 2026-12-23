@@ -1,0 +1,238 @@
+-- Prefix accounting for the syntax encoder and the natural-number tape fold.
+use MIRAnalysis.Codec as E
+use MIRAnalysis.Facts as F
+use MIRAnalysis.Legacy as L
+use MIRAnalysis.Policy as P
+use MIRAnalysis.Reference as R
+use Mixer.StageScalar as U
+from Mixer.Words use Code, op, branch, while, end, leave
+from Prim.Native.Nat use ℕ, zero, suc, min, ◌+◌, ◌<◌, ◌≤◌
+from RattleLanguage.Syntax use Operand, copy, constant
+from native.Bool use eqb, ltb
+from native.List use length, length-reverse
+from std.Bool use Bool, cond, true, false, false≢true, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌, reverse, reverse-cons
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+pub data Grows (t : E.Tape) : E.Tape → Type 0 where
+  unchanged : Grows t t
+  pushed : (u : E.Tape) (r : E.Row) → Grows t u → Grows t (E.add u r)
+
+abbrev pub push : (t : E.Tape) (r : E.Row) → Grows t (E.add t r)
+push t r = pushed t r unchanged
+
+pub trans : {t u v : E.Tape} → Grows t u → Grows u v → Grows t v
+trans p unchanged = p
+trans p (pushed u r q) = pushed u r (trans p q)
+
+pub operand-growth : (a : Operand) (e : E.Env) (t : E.Tape) →
+    Grows t (E.operand a e t).0
+operand-growth (copy _) e t = unchanged
+operand-growth (constant _ n) e t = push t (E.event 1 0 0 (min n 4294967296))
+
+binary-growth : (tag : ℕ) (d : ℕ) (a b : Operand) (e : E.Env) (t : E.Tape) →
+    Grows t (E.binary tag d a b e t).0
+binary-growth tag d a b e t =
+  pushed _ _ (trans (operand-growth a e t) (operand-growth b e (E.operand a e t).0))
+
+pub instruction-growth : (act : E.Action) (d : ℕ) (a b : Operand) (e : E.Env) (t : E.Tape) →
+    Grows t (E.instruction act d a b e t).0
+instruction-growth E.move d a b e t = pushed _ _ (operand-growth a e t)
+instruction-growth E.plus d a b e t = binary-growth 3 d a b e t
+instruction-growth E.minus d a b e t = binary-growth 4 d a b e t
+instruction-growth E.self d a b e t = binary-growth 5 d a b e t
+instruction-growth E.store d a b e t = push t (E.marker 7)
+instruction-growth E.foreign d a b e t = push t (E.marker 10)
+instruction-growth E.forget d a b e t = unchanged
+
+pub growth : (p : Code) (e : E.Env) (t : E.Tape) → Grows t (E.walk p e t)
+growth end e t = unchanged
+growth leave e t = push t (E.marker 9)
+growth (while _ _ _ _ _) e t = push t (E.marker 8)
+growth (branch _ _ _ l r k) e t =
+  let left = E.walk l e t in let arms = E.walk r e left in
+  trans (pushed arms (E.marker 6) (trans (growth l e t) (growth r e left)))
+    (growth k (λ _. arms.next) (E.add arms (E.marker 6)))
+growth (op n d a b f k) e t =
+  let act = E.action n f in let s = E.instruction act d a b e t in
+  trans (instruction-growth act d a b e t)
+    (choose (E.stops act) s.0 (E.walk k s.1 s.0) (growth k s.1 s.0))
+  where
+  choose : (b : Bool) (x y : E.Tape) → Grows x y → Grows x (cond b x y)
+  choose true x y _ = unchanged
+  choose false x y g = g
+
+-- The extra edge trace is ghost state. A barrier contributes the same
+-- unknown pair as DP.collect, whereas the executable stores a barrier bit.
+pub record Scan : Type 0 where
+  pub state : L.State
+  pub fits : Bool
+  pub ordered : List P.Edge
+
+abbrev pub start : Scan
+start = record { state = L.start; fits = true; ordered = [] }
+
+abbrev pub advance : Scan → E.Row → Scan
+advance s r =
+  let w = R.words r in let t = s.state in
+  record { state = L.step t w; fits = s.fits && F.fitting (L.result t w);
+    ordered = cond (eqb w.op 5) (s.ordered ++ [ F.class (L.left t w, L.right t w) ])
+      (cond (ltb w.op 7) s.ordered (s.ordered ++ [ P.unknown ])) }
+
+abbrev backward : List E.Row → Scan
+backward [] = start
+backward (r ∷ rs) = advance (backward rs) r
+
+abbrev pub view : E.Tape → Scan
+view t = backward t.reversed
+
+abbrev pub Well : E.Tape → Type 0
+Well t = (t.next < 18446744073709551616) ×
+  (((view t).state.next ≡ t.next) × ((view t).fits ≡ true))
+
+good-and : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+good-and true b h = (refl, h)
+good-and false b h = absurd (false≢true h)
+
+pub before-add : (t : E.Tape) (r : E.Row) → Well (E.add t r) → Well t
+before-add t r h = (omega, (grind_qf, (good-and _ _ h.1.1).0))
+
+pub row-fits : (t : E.Tape) (r : E.Row) → Well (E.add t r) →
+  F.fitting (L.result (view t).state (R.words r)) ≡ true
+row-fits t r h = (good-and _ _ h.1.1).1
+
+pub before : {t u : E.Tape} → Grows t u → Well u → Well t
+before unchanged h = h
+before (pushed u r g) h = before g (before-add u r h)
+
+pub next-law : {t : E.Tape} → Grows E.empty t → (view t).state.next ≡ t.next
+next-law unchanged = refl
+next-law (pushed u r g) = ap suc (next-law g)
+
+reverse-count : {t : E.Tape} → Grows E.empty t → t.next ≡ 3 + length t.reversed
+reverse-count unchanged = refl
+reverse-count (pushed u r g) = rw (reverse-count g) grind_qf
+
+pub count-law : {t : E.Tape} → Grows E.empty t → t.next ≡ 3 + length (reverse t.reversed)
+count-law {t} g = reverse-count g ∙ ap (λ k. 3 + k) (sym (length-reverse t.reversed))
+
+pub old-read : (t : E.Tape) (r : E.Row) (i : ℕ) → i < t.next → Well (E.add t r) →
+    L.lookup i (view (E.add t r)).state.facts ≡ L.lookup i (view t).state.facts
+old-read t r i older h =
+  let previous = before-add t r h in
+  let ne : eqb i t.next ≡ false = grind_qf in
+  rw (previous.1.0, U.truncate t.next previous.0, ne) refl
+
+pub fresh-read : (t : E.Tape) (r : E.Row) → Well (E.add t r) →
+    L.lookup t.next (view (E.add t r)).state.facts ≡ L.result (view t).state (R.words r)
+fresh-read t r h =
+  let previous = before-add t r h in
+  let eq : eqb t.next t.next ≡ true = grind_qf in
+  rw (previous.1.0, U.truncate t.next previous.0, eq) refl
+
+pub keeps : {t u : E.Tape} → Grows t u → (i : ℕ) → i < t.next → Well u →
+    (i < u.next) × (L.lookup i (view u).state.facts ≡ L.lookup i (view t).state.facts)
+keeps unchanged i bound _ = (bound, refl)
+keeps (pushed u r g) i bound h =
+  let p = keeps g i bound (before-add u r h) in
+  (omega, old-read u r i p.0 h ∙ p.1)
+
+abbrev forward : List E.Row → Scan → Scan
+forward [] s = s
+forward (r ∷ rs) s = forward rs (advance s r)
+
+forward-append : (xs ys : List E.Row) (s : Scan) →
+    forward (xs ++ ys) s ≡ forward ys (forward xs s)
+forward-append [] ys s = refl
+forward-append (r ∷ rs) ys s = forward-append rs ys (advance s r)
+
+backward-forward : (rs : List E.Row) → backward rs ≡ forward (reverse rs) start
+backward-forward [] = refl
+backward-forward (r ∷ rs) =
+    ap (λ s. advance s r) (backward-forward rs) ∙
+      rw (reverse-cons r rs, forward-append (reverse rs) [ r ] start) refl
+
+forward-fail : (rs : List E.Row) (s : Scan) → s.fits ≡ false → (forward rs s).fits ≡ false
+forward-fail [] s h = h
+forward-fail (r ∷ rs) s h = forward-fail rs (advance s r) (rw h refl)
+
+bounded-walk : (n : ℕ) (rs : List E.Row) (s : Scan) → length rs ≤ n → s.fits ≡ true →
+  L.walk n rs s.state ≡ cond (forward rs s).fits (L.finish (forward rs s).state) 5
+bounded-walk zero [] s _ h = rw h refl
+bounded-walk zero (r ∷ rs) s bound _ = absurd omega
+bounded-walk (suc n) [] s _ h = rw h refl
+bounded-walk (suc n) (r ∷ rs) s bound h =
+  check (F.fitting (L.result s.state (R.words r))) refl
+    (λ good. bounded-walk n rs (advance s r) omega good)
+  where
+  check : (b : Bool) → F.fitting (L.result s.state (R.words r)) ≡ b →
+    ((advance s r).fits ≡ true →
+      L.walk n rs (advance s r).state ≡ cond (forward rs (advance s r)).fits (L.finish (forward rs (advance s r)).state) 5) →
+    cond b (L.walk n rs (advance s r).state) 5 ≡
+      cond (forward rs (advance s r)).fits (L.finish (forward rs (advance s r)).state) 5
+  check true e go = go (rw (h, e) refl)
+  check false e _ = rw (forward-fail rs (advance s r) (rw (h, e) refl)) refl
+
+pub within-capacity : (n : ℕ) (t : E.Tape) →
+    n + 3 < 18446744073709551616 → length (reverse t.reversed) ≤ n →
+    L.reference n (E.used n (reverse t.reversed)) (reverse t.reversed) ≡
+      cond (view t).fits (L.finish (view t).state) 5
+within-capacity n t small bound =
+  let rs = reverse t.reversed in
+  let count : min (suc n) (length rs) ≡ length rs = grind_qf in
+  let fits : ltb n (length rs) ≡ false = grind_qf in
+  let order = backward-forward t.reversed in
+  rw (count, U.truncate n omega, U.truncate (length rs) omega, fits, order)
+    (bounded-walk n rs start bound refl)
+
+pub finishes : (n : ℕ) (t : E.Tape) →
+    n + 3 < 18446744073709551616 → length (reverse t.reversed) ≤ n →
+    (view t).fits ≡ true →
+    L.reference n (E.used n (reverse t.reversed)) (reverse t.reversed) ≡ L.finish (view t).state
+finishes n t small bound clean = within-capacity n t small bound ∙ rw clean refl
+
+-- Every ghost edge added by a barrier is unknown. If there was no
+-- barrier, the ghost trace is exactly the executable's ordered calls.
+record Coherent (s : Scan) : Type 0 where
+  plain : s.state.blocked ≡ false → s.state.edges ≡ s.ordered
+  barrier : s.state.blocked ≡ true → P.has-unknown s.ordered ≡ true
+
+coherent-step : (s : Scan) (r : E.Row) → Coherent s → Coherent (advance s r)
+coherent-step s r h =
+  check (eqb (R.words r).op 5) (ltb (R.words r).op 7) refl refl
+  where
+  check : (call normal : Bool) → eqb (R.words r).op 5 ≡ call → ltb (R.words r).op 7 ≡ normal →
+    Coherent (advance s r)
+  check true true ce ne =
+    let edge = F.class (L.left s.state (R.words r), L.right s.state (R.words r)) in
+    rw (ce, ne) (record {
+      plain = λ no. ap (λ xs. xs ++ [ edge ]) (h.plain no);
+      barrier = λ yes. P.unknown-append s.ordered [ edge ] (h.barrier yes) })
+  check false true ce ne = rw (ce, ne) (record { plain = h.plain; barrier = h.barrier })
+  check false false ce ne =
+    rw (ce, ne) (record {
+      plain = λ impossible. absurd (false≢true (sym impossible));
+      barrier = λ _. P.append-unknown s.ordered })
+  check true false ce ne = absurd grind_qf
+
+coherent : (rs : List E.Row) → Coherent (backward rs)
+coherent [] = record { plain = λ _. refl; barrier = λ e. e }
+coherent (r ∷ rs) = coherent-step (backward rs) r (coherent rs)
+
+abbrev pub erase-barrier : ℕ → ℕ
+erase-barrier n = cond (eqb n 4) 0 n
+
+pub select-erases : (es : List P.Edge) → erase-barrier (P.select es) ≡ P.select es
+select-erases [] = refl
+select-erases [ _ ] = refl
+select-erases [ a, b ] = grind_qf
+select-erases [ a, b, c ] = grind_qf
+select-erases (_ ∷ _ ∷ _ ∷ _ ∷ _) = refl
+
+pub finish-order : (t : E.Tape) → erase-barrier (L.finish (view t).state) ≡ P.select (view t).ordered
+finish-order t = split (view t).state.blocked refl (coherent t.reversed)
+  where
+  split : (b : Bool) → (view t).state.blocked ≡ b → Coherent (view t) →
+    erase-barrier (cond b 4 (P.select (view t).state.edges)) ≡ P.select (view t).ordered
+  split true e h = sym (P.reject-unknown (view t).ordered (h.barrier e))
+  split false e h = select-erases (view t).state.edges ∙ ap P.select (h.plain e)

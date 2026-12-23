@@ -1,0 +1,174 @@
+-- The public theorem composes source collection, schedule selection, and
+-- MIR execution. The only extra premises concern input admission and size.
+use MIRAnalysis.Analysis as A
+use MIRAnalysis.Codec as E
+use MIRAnalysis.Facts as F
+use MIRAnalysis.Legacy as L
+use MIRAnalysis.Machine as M
+use MIRAnalysis.Policy as P
+use MIRAnalysis.Result as R
+use MIRAnalysis.Source as S
+use MIRAnalysis.TapeProof as T
+use Mixer.DP as D
+use Mixer.MIRFront as Front
+from Mixer.Arena use num
+from Mixer.Emit use ctx
+from Mixer.ReflectCodec use Stream
+from Mixer.StageLink use frame
+from Mixer.Words use Code, link
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌<◌, ◌≤◌
+from RattleDenotation.Denotation use run_function
+from RattleDenotation.Program use enter
+from RattleLanguage.Syntax use Function
+from RattleTrees.Proofs.Tree use pure-bind
+from RattleTrees.Tree use pure, ◌>>=◌
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, cond, true, false
+from std.List use List, [], ◌∷◌, map
+from std.Option use some, none
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+class-cond : (b : Bool) (x y : P.Edge) → P.number (cond b x y) ≡ cond b (P.number x) (P.number y)
+class-cond true x y = refl
+class-cond false x y = refl
+
+record Tests (p : D.Fact × D.Fact) : Type 0 where
+  next : eqb (P.number (F.class p)) 1 ≡ D.edge p 1 0 0 1
+  next-two : eqb (P.number (F.class p)) 2 ≡ D.edge p 2 0 0 2
+  left : eqb (P.number (F.class p)) 3 ≡ D.edge p 0 1 0 0
+  above : eqb (P.number (F.class p)) 4 ≡ D.edge p 0 0 0 1
+  diagonal : eqb (P.number (F.class p)) 5 ≡ D.edge p 0 1 0 1
+
+tests : (p : D.Fact × D.Fact) → Tests p
+tests (D.unknown, y) = record { next = refl; next-two = refl; left = refl; above = refl; diagonal = refl }
+tests (D.literal n, y) = record { next = refl; next-two = refl; left = refl; above = refl; diagonal = refl }
+tests (D.shift i p m, D.unknown) = record { next = refl; next-two = refl; left = refl; above = refl; diagonal = refl }
+tests (D.shift i p m, D.literal n) = record { next = refl; next-two = refl; left = refl; above = refl; diagonal = refl }
+tests (D.shift i p m, D.shift j q n) = record {
+  next = simp class-cond grind_qf; next-two = simp class-cond grind_qf;
+  left = simp class-cond grind_qf; above = simp class-cond grind_qf; diagonal = simp class-cond grind_qf }
+
+code-cond : (b : Bool) (x y : D.Plan) → R.code (cond b x y) ≡ cond b (R.code x) (R.code y)
+code-cond true x y = refl
+code-cond false x y = refl
+
+pub selector : (es : D.Edges) → P.select (map F.class es) ≡ R.code (D.choose es)
+selector [] = refl
+selector [ _ ] = refl
+selector [ a, b ] =
+  let x = tests a in let y = tests b in
+  simp (code-cond, x.next, y.next-two, x.left, y.above) refl
+selector [ a, b, c ] =
+  let x = tests a in let y = tests b in let z = tests c in
+  simp (code-cond, x.left, y.above, z.diagonal) grind_qf
+selector (_ ∷ _ ∷ _ ∷ _ ∷ _) = refl
+
+abbrev source-tape : Code → E.Tape
+source-tape p = E.walk p E.initial E.empty
+
+-- The host selects an event capacity. Fits tests every produced literal
+-- and affine fact, including facts that are never used by a recursive edge.
+abbrev pub Fits : ℕ → Code → Type 0
+Fits n p = (n + 3 < 18446744073709551616) ×
+  ((length (E.encode p) ≤ n) × ((T.view (source-tape p)).fits ≡ true))
+
+abbrev pub fitting : ℕ → Code → Bool
+fitting n p = cond (ltb (n + 3) 18446744073709551616)
+    (cond (ltb n (length (E.encode p))) false (T.view (source-tape p)).fits) false
+
+pub fit-witness : (n : ℕ) (p : Code) → fitting n p ≡ true → Fits n p
+fit-witness n p h =
+  let size : n + 3 < 18446744073709551616 = grind_qf in
+  let events : length (E.encode p) ≤ n = grind_qf in
+  let sized : ltb (n + 3) 18446744073709551616 ≡ true = grind_qf in
+  let enough : ltb n (length (E.encode p)) ≡ false = grind_qf in
+  (size, (events, rw (sized, enough) at h))
+
+abbrev pub result : ℕ → Code → ℕ
+result n p = L.reference n (E.used n (E.encode p)) (E.encode p)
+
+source-well : (n : ℕ) (p : Code) → Fits n p → T.Well (source-tape p)
+source-well n p h =
+  let growth = T.growth p E.initial E.empty in let count = T.count-law growth in
+  (rw count omega, (T.next-law growth, h.1.1))
+
+pub plan-code : (n : ℕ) (p : Code) → Fits n p → T.erase-barrier (result n p) ≡ R.code (D.analyze p)
+plan-code n p h =
+  ap T.erase-barrier (T.finishes n (source-tape p) h.0 h.1.0 h.1.1) ∙
+    T.finish-order (source-tape p) ∙ ap P.select (S.collected p (source-well n p h)) ∙
+    selector (D.collect p D.initial)
+
+erase-project : (n : ℕ) → R.project (R.read n) ≡ R.project (R.read (T.erase-barrier n))
+erase-project n = test (eqb n 4) refl
+  where
+  test : (b : Bool) → eqb n 4 ≡ b → R.project (R.read n) ≡ R.project (R.read (cond b 0 n))
+  test false _ = refl
+  test true h = let exact : n ≡ 4 = grind_qf in rw exact refl
+
+pub plan : (n : ℕ) (p : Code) → Fits n p → R.project (R.read (result n p)) ≡ D.analyze p
+plan n p h = erase-project (result n p) ∙ ap (λ w. R.project (R.read w)) (plan-code n p h) ∙
+  R.project-code (D.analyze p)
+
+abbrev pub diagnostic : Code → ℕ
+diagnostic p = cond (T.view (source-tape p)).state.blocked 4 (R.code (D.analyze p))
+
+-- Report the precise raw result as well as equality after forgetting the
+-- diagnostic. A fitting barrier returns the distinct code 4.
+pub result-code : (n : ℕ) (p : Code) → Fits n p →
+  result n p ≡ diagnostic p
+result-code n p h = T.finishes n (source-tape p) h.0 h.1.0 h.1.1 ∙ split (T.view (source-tape p)).state.blocked refl
+  where
+  split : (b : Bool) → (T.view (source-tape p)).state.blocked ≡ b →
+    cond b 4 (P.select (T.view (source-tape p)).state.edges) ≡ cond b 4 (R.code (D.analyze p))
+  split true _ = refl
+  split false e =
+    let fold = T.finishes n (source-tape p) h.0 h.1.0 h.1.1 in
+    let es = (T.view (source-tape p)).state.edges in
+    let folded : result n p ≡ P.select es = fold ∙ rw e refl in
+    sym (T.select-erases es) ∙ ap T.erase-barrier (sym folded) ∙ plan-code n p h
+
+pub entry : (n : ℕ) (p : Code) → Fits n p →
+  enter (link [ A.analyzer n ]) (M.invocation (E.args n (E.encode p))) ≡
+    frame (pure (num (diagnostic p)))
+entry n p h = E.reference-agreement n (E.encode p) ∙ ap (λ w. frame (pure (num w))) (result-code n p h)
+
+pub executes : (n : ℕ) (p : Code) → Fits n p →
+  (run_function ctx (A.analyzer n) (M.input (E.args n (E.encode p))) >>= λ v. pure (R.project (R.decode v))) ≡
+    pure (D.analyze p)
+executes n p h =
+  let rs = E.encode p in
+  ap (λ t. t >>= λ v. pure (R.project (R.decode v))) (E.return-agreement n rs) ∙
+    pure-bind (num (result n p)) (λ v. pure (R.project (R.decode v))) ∙ ap pure (plan n p h)
+
+pub admitted-agreement : (n locals : ℕ) (p : Code) (fs : List Function)
+  (stream : Stream) (h : Front.Admitted fs stream) →
+  h.program ≡ [ (locals, p) ] → Fits n p →
+  elim (E.table fs) [
+    none ↦ pure D.decline
+  | some rs ↦ (run_function ctx (A.analyzer n) (M.input (E.args n rs)) >>= λ v. pure (R.project (R.decode v)))
+  ] ≡ pure (D.analyze p)
+admitted-agreement n locals p fs stream h hp fit =
+  rw (E.admitted fs stream h locals p hp) (executes n p fit)
+
+pub admitted-entry : (n locals : ℕ) (p : Code) (fs : List Function)
+  (stream : Stream) (h : Front.Admitted fs stream) →
+  h.program ≡ [ (locals, p) ] → Fits n p →
+  elim (E.table fs) [
+    none ↦ pure (num 4)
+  | some rs ↦ enter (link [ A.analyzer n ]) (M.invocation (E.args n rs))
+  ] ≡ frame (pure (num (diagnostic p)))
+admitted-entry n locals p fs stream h hp fit =
+  rw (E.admitted fs stream h locals p hp) (entry n p fit)
+
+pub over-events : (n : ℕ) (p : Code) → suc n < 18446744073709551616 →
+  n < length (E.encode p) →
+  run_function ctx (A.analyzer n) (M.input (E.args n (E.encode p))) ≡ pure (num 5)
+over-events n p size exceeds = E.over-budget n (E.encode p) size exceeds
+
+pub over-affine : (n : ℕ) (p : Code) → n + 3 < 18446744073709551616 → length (E.encode p) ≤ n →
+  (T.view (source-tape p)).fits ≡ false →
+  run_function ctx (A.analyzer n) (M.input (E.args n (E.encode p))) ≡ pure (num 5)
+over-affine n p size enough fails =
+  E.return-agreement n (E.encode p) ∙
+    ap (λ w. pure (num w)) (T.within-capacity n (source-tape p) size enough ∙ rw fails refl)

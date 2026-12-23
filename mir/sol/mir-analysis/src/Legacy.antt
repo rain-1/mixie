@@ -12,10 +12,10 @@ from std.Bool use Bool, cond, true, false
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
 
-abbrev History : Type 0
+abbrev pub History : Type 0
 History = List (ℕ × D.Fact)
 
-abbrev lookup : ℕ → History → D.Fact
+abbrev pub lookup : ℕ → History → D.Fact
 lookup id [] = D.unknown
 lookup id ((i, x) ∷ xs) = cond (eqb id (wide i)) x (lookup id xs)
 
@@ -29,13 +29,13 @@ abbrev pub start : State
 start = record { next = 3; facts = [ (0, D.unknown), (1, D.shift 1 0 0), (2, D.shift 2 0 0) ];
   edges = []; blocked = false }
 
-abbrev left : State → A.Row ℕ → D.Fact
+abbrev pub left : State → A.Row ℕ → D.Fact
 left s r = lookup r.lhs s.facts
 
-abbrev right : State → A.Row ℕ → D.Fact
+abbrev pub right : State → A.Row ℕ → D.Fact
 right s r = lookup r.rhs s.facts
 
-abbrev result : State → A.Row ℕ → D.Fact
+abbrev pub result : State → A.Row ℕ → D.Fact
 result s r = F.result r (left s r) (right s r)
 
 abbrev pub step : State → A.Row ℕ → State
@@ -45,7 +45,7 @@ step s r = record {
   blocked = cond (ltb r.op 7) s.blocked true
 }
 
-abbrev finish : State → ℕ
+abbrev pub finish : State → ℕ
 finish s = cond s.blocked 4 (P.select s.edges)
 
 abbrev pub walk : ℕ → List (A.Row ℕ) → State → ℕ

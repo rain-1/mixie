@@ -15,17 +15,21 @@ PLANS = ["unknown (unmatched)", "suffix", "grid", "grid with diagonal",
 
 PROBE = """
 use MIRAnalysis.Analysis as A
+use MIRAnalysis.Agreement as DPProof
+use MIRAnalysis.Result as Result
+use Mixer.DP as DP
 use MIRAnalysis.Codec as E
 use MIRAnalysis.Machine as M
 use MIRAnalysis.Legacy as L
-use Mixer.MIRFront as F
 use Mixer.TenInputs as T
 from Mixer.Arena use num
 from Mixer.StageLink use frame
-from Mixer.Words use link
+from Mixer.Words use Code, link
+from Mixer.ReflectCodec use encode
 from Prim.Native.Nat use ℕ
 from RattleDenotation.Program use enter
 from RattleTrees.Tree use pure
+from std.Bool use Bool
 from std.Option use some, none
 
 abbrev source : List Function
@@ -43,6 +47,21 @@ rows = elim (E.table source) [ some xs ↦ xs | none ↦ [] ]
 pub singleton : E.table source ≡ some rows
 singleton = refl
 
+abbrev body : Code
+body = elim (T.program source) [ [ (_, p) ] ↦ p | _ ↦ end ]
+
+abbrev locals : ℕ
+locals = elim (T.program source) [ [ (n, _) ] ↦ n | _ ↦ 0 ]
+
+abbrev fits : Bool
+fits = DPProof.fitting capacity body
+
+abbrev pub fit-flag : ℕ
+fit-flag = std.Bool.cond fits 1 0
+
+abbrev pub dp-result : ℕ
+dp-result = Result.code (DP.analyze body)
+
 abbrev pub packet : List ℕ
 packet = E.packet capacity rows
 
@@ -57,6 +76,13 @@ expected = L.reference capacity (E.used capacity rows) rows
 
 pub agreement : enter (link [ A.analyzer capacity ]) (M.invocation (E.args capacity rows)) ≡ frame (pure (num expected))
 agreement = E.reference-agreement capacity rows
+
+pub dp-agreement : fits ≡ true →
+    enter (link [ A.analyzer capacity ]) (M.invocation (E.args capacity rows)) ≡
+      frame (pure (num (DPProof.diagnostic body)))
+unfolding admitted
+dp-agreement fit = DPProof.admitted-entry capacity locals body source (encode (T.program source))
+    admitted refl (DPProof.fit-witness capacity body fit)
 """
 
 
@@ -69,6 +95,7 @@ def main():
     base.mkdir(parents=True, exist_ok=True)
     test = Path(tempfile.mkdtemp(prefix="input-", dir=base))
     check_rattle(test)
+    capture(test / "revision.txt", ["git", "rev-parse", "HEAD"])
     (test / "src").mkdir()
     config = json.loads((PROJECT / "antt-project.json").read_text())
     config["name"] = "AnalyzerInput"
@@ -81,7 +108,9 @@ def main():
                       .replace("SOURCE", options.mir.read_text().strip()))
     env = dict(os.environ, ANTT_CACHE_DIR=str(test / "cache"))
     capture(test / "surface.log", [TOOLS / "antt", "check", "-j", "3", source.parent], env)
-    replay_kernel(test, env, ["AnalyzerInput.admitted", "AnalyzerInput.singleton", "AnalyzerInput.agreement"])
+    replay_kernel(test, env, [
+        "AnalyzerInput.admitted", "AnalyzerInput.singleton", "AnalyzerInput.agreement", "AnalyzerInput.dp-agreement",
+    ])
 
     def nf(name):
         return capture(test / f"{name}.mir", [TOOLS / "antt", "nf", "--whole", source, name], env)[0]
@@ -93,6 +122,17 @@ def main():
     invoke, _ = build(test, "analyzer", body, width)
     actual = invoke(packed)
     require(actual == result and actual < len(PLANS), f"Analyzer returned {actual}, reference returned {result}")
+    flag = int(nf("fit-flag"))
+    require(flag in (0, 1), f"Unexpected resource flag {flag}")
+    fits = flag == 1
+    dp = int(nf("dp-result"))
+    if fits:
+        require((0 if actual == 4 else actual) == dp, f"Analyzer returned {actual}, Mixer.DP.analyze returned {dp}")
+    else:
+        require(actual == 5, f"Expected explicit budget exhaustion, got {actual}")
+    (test / "result.json").write_text(json.dumps({
+        "capacity": options.capacity, "fits": fits, "result": actual, "mixer_dp": dp,
+    }, indent=2) + "\n")
     print(f"{PLANS[actual]} (code {actual})")
     print(test)
 
