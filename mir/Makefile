@@ -351,5 +351,5 @@ source-bootstrap:
 	python3 -B sol/bootstrap/linked/check.py
 	python3 -B sol/bootstrap/inventory/check.py
 	python3 -B sol/bootstrap/inventory/report.py
-	python3 -B sol/bootstrap/crosscheck/check.py
 	python3 -B sol/bootstrap/projection/check.py
+	python3 -B sol/bootstrap/crosscheck/check.py --projection

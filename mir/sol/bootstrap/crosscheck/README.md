@@ -22,3 +22,7 @@ return zero. This exercises the actual retained code and its dependencies.
 It does not prove that the extraction works for every program. The
 inspection executable is an unproved diagnostic. Python handles the
 outer file header, and the independent decoder starts at the payload.
+
+After running the projection fixtures, add `--projection` to check and
+replay their four crates as well. The reader reuses results only for
+byte-identical core and inventory inputs.

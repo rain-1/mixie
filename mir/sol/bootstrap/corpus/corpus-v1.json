@@ -1,0 +1,367 @@
+[
+  {
+    "id": "direct-checker",
+    "controls": [
+      {
+        "text": "\"direct-checker\" : (A : Type 0) → A → A\n\"direct-checker\" = λ A x. x\n",
+        "verdict": "accept",
+        "items": 1
+      },
+      {
+        "text": "\"direct-checker\" : (A : Type 0) → A → A\n\"direct-checker\" = λ A x. A\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "\"direct-checker\" : (A : Type 0) → A → A\n\"direct-checker\" = λ A x. (\n",
+        "verdict": "malformed"
+      },
+      {
+        "text": "\"direct-checker\" : (A : Type 0) → A → A\n\"direct-checker\" = λ A x. x\n",
+        "verdict": "resource",
+        "flags": [
+          "--step-limit",
+          "1"
+        ]
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → (F x)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f x)))))))))\n",
+        "verdict": "accept",
+        "items": 1
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → ((the ((j : I) → (Type 0)) (λ i. (F i))) x)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f x)))))))))\n",
+        "verdict": "accept",
+        "items": 1
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → (F y)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f x)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → ((the ((j : I) → (Type 0)) (λ i. (F i))) y)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f x)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → (G x)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f x)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → ((the ((j : I) → (Type 0)) (λ i. (G i))) x)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f x)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → (G y)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f x)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → ((the ((j : I) → (Type 0)) (λ i. (G i))) y)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f x)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → (F x)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f y)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → ((the ((j : I) → (Type 0)) (λ i. (F i))) x)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f y)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → (F y)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f y)))))))))\n",
+        "verdict": "accept",
+        "items": 1
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → ((the ((j : I) → (Type 0)) (λ i. (F i))) y)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f y)))))))))\n",
+        "verdict": "accept",
+        "items": 1
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → (G x)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f y)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → ((the ((j : I) → (Type 0)) (λ i. (G i))) x)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f y)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → (G y)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f y)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → ((the ((j : I) → (Type 0)) (λ i. (G i))) y)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f y)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → (F x)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f z)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → ((the ((j : I) → (Type 0)) (λ i. (F i))) x)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f z)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → (F y)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f z)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → ((the ((j : I) → (Type 0)) (λ i. (F i))) y)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f z)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → (G x)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f z)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → ((the ((j : I) → (Type 0)) (λ i. (G i))) x)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f z)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → (G y)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f z)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((J : (Type 0)) → ((F : ((j : I) → (Type 0))) → ((G : ((j : I) → (Type 0))) → ((f : ((i : I) → (F i))) → ((x : I) → ((y : I) → ((z : J) → ((the ((j : I) → (Type 0)) (λ i. (G i))) y)))))))))\nchoose = (λ I. (λ J. (λ F. (λ G. (λ f. (λ x. (λ y. (λ z. (f z)))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((A : (Type 0)) → ((x : A) → A))\nchoose = (λ A. (λ x. x))\n",
+        "verdict": "accept",
+        "items": 1
+      },
+      {
+        "text": "choose : ((p : ((A : (Type 0)) → ((x : A) → A))) → ((A : (Type 0)) → ((x : A) → A)))\nchoose = (λ p. p)\n",
+        "verdict": "accept",
+        "items": 1
+      },
+      {
+        "text": "choose : ((A : (Type 0)) → ((p : ((A : (Type 0)) → ((x : A) → A))) → ((B : (Type 0)) → ((x : B) → A))))\nchoose = (λ A. (λ p. p))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : (Type 1)\nchoose = (Type 0)\n",
+        "verdict": "accept",
+        "items": 1
+      },
+      {
+        "text": "choose : (Type 0)\nchoose = (Type 0)\n",
+        "verdict": "type-error"
+      }
+    ]
+  },
+  {
+    "id": "source-contracts",
+    "controls": [
+      {
+        "text": "\"source-contracts\" : (A : Type 0) → (P : A → Type 0) → (x : A) → P x → P x\n\"source-contracts\" = λ A P x proof. proof\n",
+        "verdict": "accept",
+        "items": 1
+      },
+      {
+        "text": "\"source-contracts\" : (A : Type 0) → (P : A → Type 0) → (x : A) → P x → P x\n\"source-contracts\" = λ A P x proof. x\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "\"source-contracts\" : (A : Type 0) → (P : A → Type 0) → (x : A) → P x → P x\n\"source-contracts\" = λ A P x proof. proof (\n",
+        "verdict": "malformed"
+      },
+      {
+        "text": "\"source-contracts\" : (A : Type 0) → (P : A → Type 0) → (x : A) → P x → P x\n\"source-contracts\" = λ A P x proof. proof\n",
+        "verdict": "resource",
+        "flags": [
+          "--step-limit",
+          "1"
+        ]
+      }
+    ],
+    "artifact": {
+      "inputs": {
+        "out/expanded/temp/frog-theorem-uvqhjfxx/core.contracts.cache": "7f0280c11bc1b4f695b5142c39f34a0b17a68de1d4268bff734b6178840063ec",
+        "out/expanded/temp/frog-theorem-uvqhjfxx/frog.contracts.cache": "d3189bdd751c0ae58a035775b530497f9e9981e9bcd64d84dd021f489ddbcbe6",
+        "out/expanded/temp/frog-theorem-uvqhjfxx/frog.theorem.cache": "873abdd1696db2a9ef944fc29e6957ed49a2c1c510162a44495268a36e1684e0",
+        "out/expanded/temp/frog-theorem-uvqhjfxx/frog.typed.cache": "c3475dea64039610c0b87d039370a86ef5ee39eb5f951ec6771284938ac212eb"
+      },
+      "claims": [
+        "Rattle-frog-crate-theorems.gap",
+        "Rattle-frog-crate-theorems.frog_energy",
+        "Rattle-frog-crate-src.frog_energy",
+        "Rattle-frog-contracts.frog_energy-ensures-as-written",
+        "Rattle-frog-crate-proofs.frog_energy-loop-index-preserved"
+      ],
+      "flags": [
+        "--kernel",
+        "both",
+        "-j",
+        "3",
+        "--allow-native-ext",
+        "nat,char,string",
+        "--allow-axioms",
+        "Prim.Axiom.ac,Prim.Axiom.lem"
+      ],
+      "items": 259677,
+      "stock_log": "out/expanded/temp/frog-theorem-uvqhjfxx/kernels.txt"
+    }
+  },
+  {
+    "id": "rolling-proofs",
+    "controls": [
+      {
+        "text": "\"rolling-proofs\" : (I : Type 0) → (Row : I → Type 0) → (i : I) → (j : I) → Row i → Row j → Row i\n\"rolling-proofs\" = λ I Row i j current next. current\n",
+        "verdict": "accept",
+        "items": 1
+      },
+      {
+        "text": "\"rolling-proofs\" : (I : Type 0) → (Row : I → Type 0) → (i : I) → (j : I) → Row i → Row j → Row i\n\"rolling-proofs\" = λ I Row i j current next. next\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "\"rolling-proofs\" : (I : Type 0) → (Row : I → Type 0) → (i : I) → (j : I) → Row i → Row j → Row i\n\"rolling-proofs\" = λ I Row i j current next. current (\n",
+        "verdict": "malformed"
+      },
+      {
+        "text": "\"rolling-proofs\" : (I : Type 0) → (Row : I → Type 0) → (i : I) → (j : I) → Row i → Row j → Row i\n\"rolling-proofs\" = λ I Row i j current next. current\n",
+        "verdict": "resource",
+        "flags": [
+          "--step-limit",
+          "1"
+        ]
+      }
+    ],
+    "artifact": {
+      "inputs": {
+        "out/expanded/temp/rolling-wire-strides/rolling.theorem.cache": "5379f3b43fec92c1903fef10ea8d12103b4543fd8d49891b45b58477dfb3a058",
+        "out/expanded/temp/rolling-wire-strides/rolling.verdict.mir.cache": "ea6ba23c41afb5977dc997bac357e77cae69accb8584e8da37ab32957c7c3d12"
+      },
+      "claims": [
+        "Program.theorem",
+        "Rattle-strides_rolling-crate-theorems.strides"
+      ],
+      "flags": [
+        "--kernel",
+        "both",
+        "-j",
+        "3",
+        "--allow-native-ext",
+        "nat,char,string",
+        "--allow-axioms",
+        "Prim.Axiom.ac,Prim.Axiom.lem"
+      ],
+      "items": 58235,
+      "stock_log": "out/expanded/temp/rolling-wire-strides/kernels-checked.txt"
+    }
+  },
+  {
+    "id": "full-optimizer",
+    "controls": [
+      {
+        "text": "\"full-optimizer\" : (A : Type 0) → (B : Type 0) → (C : Type 0) → (A → B) → (B → C) → A → C\n\"full-optimizer\" = λ A B C lower assemble input. assemble (lower input)\n",
+        "verdict": "accept",
+        "items": 1
+      },
+      {
+        "text": "\"full-optimizer\" : (A : Type 0) → (B : Type 0) → (C : Type 0) → (A → B) → (B → C) → A → C\n\"full-optimizer\" = λ A B C lower assemble input. lower input\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "\"full-optimizer\" : (A : Type 0) → (B : Type 0) → (C : Type 0) → (A → B) → (B → C) → A → C\n\"full-optimizer\" = λ A B C lower assemble input. assemble (lower input) (\n",
+        "verdict": "malformed"
+      },
+      {
+        "text": "\"full-optimizer\" : (A : Type 0) → (B : Type 0) → (C : Type 0) → (A → B) → (B → C) → A → C\n\"full-optimizer\" = λ A B C lower assemble input. assemble (lower input)\n",
+        "verdict": "resource",
+        "flags": [
+          "--step-limit",
+          "1"
+        ]
+      }
+    ],
+    "artifact": {
+      "inputs": {
+        "out/d3-closure-mECkyQ/fresh": "92a4f93c6f18591b210b44df43fefc9f76729f847040ca3a75a8556f83c45beb"
+      },
+      "claims": [
+        "Build.Checked.executable",
+        "Build.Analyzer.mir-correct",
+        "Build.Analyzer.fixed",
+        "Build.Client.correct-layout",
+        "LoadedOptimizer.Final.execution",
+        "LoadedOptimizer.Final.ready",
+        "LoadedOptimizer.Final.runs_as",
+        "LoadedOptimizer.Final.normal_exit",
+        "Build.Checked.image"
+      ],
+      "flags": [
+        "--kernel",
+        "both",
+        "-j",
+        "3",
+        "--allow-native-ext",
+        "nat,char,string",
+        "--allow-axioms",
+        "Prim.Axiom.ac,Prim.Axiom.lem",
+        "--step-limit",
+        "400000000000"
+      ]
+    }
+  },
+  {
+    "id": "self-application",
+    "controls": [
+      {
+        "text": "\"self-application\" : (Image : Type 0) → (Image → Image) → (Image → Image) → Image → Image\n\"self-application\" = λ Image optimize rebuilt seed. rebuilt (optimize seed)\n",
+        "verdict": "accept",
+        "items": 1
+      },
+      {
+        "text": "\"self-application\" : (Image : Type 0) → (Image → Image) → (Image → Image) → Image → Image\n\"self-application\" = λ Image optimize rebuilt seed. rebuilt optimize\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "\"self-application\" : (Image : Type 0) → (Image → Image) → (Image → Image) → Image → Image\n\"self-application\" = λ Image optimize rebuilt seed. rebuilt (optimize seed) (\n",
+        "verdict": "malformed"
+      },
+      {
+        "text": "\"self-application\" : (Image : Type 0) → (Image → Image) → (Image → Image) → Image → Image\n\"self-application\" = λ Image optimize rebuilt seed. rebuilt (optimize seed)\n",
+        "verdict": "resource",
+        "flags": [
+          "--step-limit",
+          "1"
+        ]
+      }
+    ],
+    "artifact": {
+      "inputs": {
+        "out/expanded/tmpresqkceq/cache": "2510b0d3ebc22421df58e34c2c88a5e7ce9bc3a3ba18af1df0663a24b990a94c"
+      },
+      "claims": [
+        "Example57a4b738bc2cb834.self-input",
+        "Example57a4b738bc2cb834.exact",
+        "Example8653adc6f7b1121c.installed-nonadjacent",
+        "Example8653adc6f7b1121c.installed-stair-cost",
+        "Example8653adc6f7b1121c.installed-take-ends-of-pair",
+        "Example8653adc6f7b1121c.installed-segment-products",
+        "Example8653adc6f7b1121c.installed-pair-or-pay",
+        "Example8653adc6f7b1121c.installed-broken-bridge",
+        "Example8653adc6f7b1121c.installed-tilings-with-holes",
+        "Example8653adc6f7b1121c.installed-decode-digits",
+        "Example8653adc6f7b1121c.installed-paths",
+        "Example8653adc6f7b1121c.installed-delannoy",
+        "Example3a54fc022ea1a068.optimized",
+        "Example3a54fc022ea1a068.same-states",
+        "Example3a54fc022ea1a068.fixed",
+        "Example3a54fc022ea1a068.reusable"
+      ],
+      "flags": [
+        "--kernel",
+        "both",
+        "-j",
+        "3",
+        "--allow-native-ext",
+        "nat,char,string",
+        "--step-limit",
+        "150000000"
+      ],
+      "items": 15320,
+      "stock_log": "out/expanded/tmpresqkceq/kernels.txt"
+    }
+  }
+]

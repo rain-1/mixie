@@ -1,0 +1,110 @@
+[
+  {
+    "id": "dependent-index-holdout",
+    "controls": [
+      {
+        "text": "choose : ((I : (Type 0)) → ((H : ((a : I) → ((j : I) → (Type 0)))) → ((k : ((a : I) → I)) → ((c : I) → ((f : ((i : I) → ((H c) (k i)))) → ((x : I) → ((y : I) → ((H c) (k x)))))))))\nchoose = (λ I. (λ H. (λ k. (λ c. (λ f. (λ x. (λ y. (f x))))))))\n",
+        "verdict": "accept",
+        "items": 1
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((H : ((a : I) → ((j : I) → (Type 0)))) → ((k : ((a : I) → I)) → ((c : I) → ((f : ((i : I) → ((H c) (k i)))) → ((x : I) → ((y : I) → ((H c) (k y)))))))))\nchoose = (λ I. (λ H. (λ k. (λ c. (λ f. (λ x. (λ y. (f x))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((H : ((a : I) → ((j : I) → (Type 0)))) → ((k : ((a : I) → I)) → ((c : I) → ((f : ((i : I) → ((H c) (k i)))) → ((x : I) → ((y : I) → ((H x) (k x)))))))))\nchoose = (λ I. (λ H. (λ k. (λ c. (λ f. (λ x. (λ y. (f x))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((H : ((a : I) → ((j : I) → (Type 0)))) → ((k : ((a : I) → I)) → ((c : I) → ((f : ((i : I) → ((H c) (k i)))) → ((x : I) → ((y : I) → ((H x) (k y)))))))))\nchoose = (λ I. (λ H. (λ k. (λ c. (λ f. (λ x. (λ y. (f x))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((H : ((a : I) → ((j : I) → (Type 0)))) → ((k : ((a : I) → I)) → ((c : I) → ((f : ((i : I) → ((H c) (k i)))) → ((x : I) → ((y : I) → ((H c) (k x)))))))))\nchoose = (λ I. (λ H. (λ k. (λ c. (λ f. (λ x. (λ y. (f y))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((H : ((a : I) → ((j : I) → (Type 0)))) → ((k : ((a : I) → I)) → ((c : I) → ((f : ((i : I) → ((H c) (k i)))) → ((x : I) → ((y : I) → ((H c) (k y)))))))))\nchoose = (λ I. (λ H. (λ k. (λ c. (λ f. (λ x. (λ y. (f y))))))))\n",
+        "verdict": "accept",
+        "items": 1
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((H : ((a : I) → ((j : I) → (Type 0)))) → ((k : ((a : I) → I)) → ((c : I) → ((f : ((i : I) → ((H c) (k i)))) → ((x : I) → ((y : I) → ((H x) (k x)))))))))\nchoose = (λ I. (λ H. (λ k. (λ c. (λ f. (λ x. (λ y. (f y))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "choose : ((I : (Type 0)) → ((H : ((a : I) → ((j : I) → (Type 0)))) → ((k : ((a : I) → I)) → ((c : I) → ((f : ((i : I) → ((H c) (k i)))) → ((x : I) → ((y : I) → ((H x) (k y)))))))))\nchoose = (λ I. (λ H. (λ k. (λ c. (λ f. (λ x. (λ y. (f y))))))))\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "\"dependent-index-holdout\" : (A : Type 1) → A → A\n\"dependent-index-holdout\" = λ A x. x\n",
+        "verdict": "accept",
+        "items": 1
+      },
+      {
+        "text": "\"dependent-index-holdout\" : (A : Type 1) → A → A\n\"dependent-index-holdout\" = λ A x. A\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "\"dependent-index-holdout\" : (A : Type 1) → A → A\n\"dependent-index-holdout\" = λ A x. (\n",
+        "verdict": "malformed"
+      },
+      {
+        "text": "\"dependent-index-holdout\" : (A : Type 1) → A → A\n\"dependent-index-holdout\" = λ A x. x\n",
+        "verdict": "resource",
+        "flags": [
+          "--step-limit",
+          "1"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rolling-holdout",
+    "controls": [
+      {
+        "text": "\"rolling-holdout\" : (A : Type 0) → A → A\n\"rolling-holdout\" = λ A x. x\n",
+        "verdict": "accept",
+        "items": 1
+      },
+      {
+        "text": "\"rolling-holdout\" : (A : Type 0) → A → A\n\"rolling-holdout\" = λ A x. A\n",
+        "verdict": "type-error"
+      },
+      {
+        "text": "\"rolling-holdout\" : (A : Type 0) → A → A\n\"rolling-holdout\" = λ A x. (\n",
+        "verdict": "malformed"
+      },
+      {
+        "text": "\"rolling-holdout\" : (A : Type 0) → A → A\n\"rolling-holdout\" = λ A x. x\n",
+        "verdict": "resource",
+        "flags": [
+          "--step-limit",
+          "1"
+        ]
+      }
+    ],
+    "artifact": {
+      "inputs": {
+        "out/expanded/temp/rolling-wire-climbing/rolling.theorem.cache": "6f6e54736085dcc9b64eeb15774827e626b66bfda7069f5023d3f02736583544",
+        "out/expanded/temp/rolling-wire-climbing/rolling.verdict.mir.cache": "9e08fc087251c01164b1114f9e59dcb702adaacbe42920cfe027c19366a82f7c"
+      },
+      "claims": [
+        "Program.theorem",
+        "Rattle-climbing_rolling-crate-theorems.climbing"
+      ],
+      "flags": [
+        "--kernel",
+        "both",
+        "-j",
+        "3",
+        "--allow-native-ext",
+        "nat,char,string",
+        "--allow-axioms",
+        "Prim.Axiom.ac,Prim.Axiom.lem"
+      ],
+      "items": 58320,
+      "stock_log": "out/expanded/temp/rolling-wire-climbing/kernels-checked.txt"
+    }
+  }
+]

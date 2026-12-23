@@ -51,7 +51,7 @@ def compare(tool, path):
     return unit
 
 
-def replay_inventory(directory, units):
+def replay_cases(directory, units):
     table = importer.link(units, "cases::main")
     paths = []
     for index, unit in enumerate(units):
@@ -66,7 +66,7 @@ def replay_inventory(directory, units):
     subprocess.run([compiler, "interpret", "--crate-name", "cases", "--library-crates", "core",
                     "--output", result, *paths], check=True)
     if result.read_text().splitlines() != ["returned 0"]:
-        raise ValueError("trimmed three-crate execution failed")
+        raise ValueError("trimmed multi-crate execution failed")
     print(f"Trimmed interpreter passed with {len(table.functions)} functions, "
           f"{len(table.declarations)} declarations and {len(table.edges)} call edges")
 
@@ -74,7 +74,10 @@ def replay_inventory(directory, units):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="*", type=Path, help="override default inventory replay with custom files")
+    parser.add_argument("--projection", action="store_true", help="also replay the projection fixtures")
     args = parser.parse_args()
+    if args.projection and args.files:
+        parser.error("--projection requires the default inventory")
     output = ROOT / "out/bootstrap"
     output.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=output) as temp:
@@ -84,7 +87,19 @@ def main():
         files = args.files or [inventory / f"{name}.mir" for name in ("core", "inventory", "cases")]
         units = [compare(tool, path) for path in files]
         if not args.files:
-            replay_inventory(Path(temp), units)
+            replay_cases(Path(temp), units)
+        if args.projection:
+            projection = ROOT / "out/sol/bootstrap-projection"
+            projected = []
+            for name in ("core", "inventory", "residual", "cases"):
+                path = projection / f"{name}.mir"
+                if name in ("core", "inventory") and path.read_bytes() == (inventory / path.name).read_bytes():
+                    projected.append(units[len(projected)])
+                else:
+                    projected.append(compare(tool, path))
+            projection_dir = Path(temp) / "projection"
+            projection_dir.mkdir()
+            replay_cases(projection_dir, projected)
 
 
 if __name__ == "__main__":
