@@ -1,0 +1,7 @@
+[ make 1 (
+    seq (assign 5 (operand (imm 17)))
+    (seq (assign 3 (binary eq (int u64) (copy 5) (imm 17)))
+    (seq (cond (copy 3)
+        (seq (assign 5 (binary bit_xor (int u64) (copy 1) (copy 2))) skip)
+        (seq (assign 5 (operand (imm 19))) skip))
+    (seq (return (copy 5)) skip)))) ]

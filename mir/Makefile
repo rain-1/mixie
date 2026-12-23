@@ -317,3 +317,11 @@ expanded-projections:
 
 checker-trace:
 	python3 -B sol/checker-proof/check.py
+
+.PHONY: next-check
+# Reuse the generated artifacts from analyzer-native-verify.
+next-check:
+	python3 -B sol/next/stack/check.py
+	python3 -B sol/next/termination/check.py --kernels
+	python3 -B sol/next/output/check.py
+	python3 -B sol/next/inputs/check.py

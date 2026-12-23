@@ -1,0 +1,56 @@
+-- Source MIR can refuse the entry frame independently of launch resources.
+use Build.AnalyzerRuns as A
+use RattleMachine.Machine as M
+use RattleMachine.Thread as T
+from Build.Whole use main
+from Mixer.Emit use ctx
+from Mixer.Solo use world
+from RattleMachine.History use empty_history
+from RattleMemory.Memory use Memory
+from RattleMemory.Result use done
+from RattleDenotation.Denotation use goes_on, run_function
+from RattleDenotation.Operations use reserve, for_frame
+from RattleLanguage.Syntax use Ty, u8
+from RattleLanguage.Types use scalar
+from RattleTrees.Node use op
+from RattleTrees.Proofs.Tree use root-node, pure-bind
+from std.Bool use true
+from std.Logic use inl
+from RattleLanguage.Syntax use stack_overflow
+from RattleTrees.Tree use node, pure, root
+from RattleDenotation.Program use enter
+from RattleMachine.World use World
+from std.List use [], ◌∷◌
+from std.Option use some, some-injective
+from std.Path use refl, sym, ◌≡◌
+
+abbrev thread : T.Thread
+thread = T.at_node (root (enter A.p A.source.main)) [ pure ]
+
+starts : goes_on ctx main [] (scalar (Ty.int u8)) ≡ true
+starts = refl
+
+entry : enter A.p A.source.main ≡ node (op (inl (reserve for_frame))
+    λ _. run_function ctx main [])
+entry = simp (starts, pure-bind) refl
+
+at_entry : M.runs_out thread ≡ some stack_overflow
+at_entry = simp (entry, root-node) refl
+
+pub entry_overflow : (w : World) → w.sleepers ≡ [] →
+    M.Steps A.p (M.running [ T.new_thread A.source.main ] w)
+      (M.halted (M.aborted stack_overflow) w.trace)
+entry_overflow w awake =
+    M.first_step
+      (M.schedules [ T.new_thread A.source.main ] w 0 (T.new_thread A.source.main)
+        refl (rw awake refl) (M.moves (T.calls A.source.main pure [])))
+      (M.first_step
+        (M.schedules [ thread ] w 0 thread refl (rw awake refl) (M.exhausts thread at_entry))
+        (M.no_steps _))
+
+-- A successful memory initialization supplies the awake singleton.
+pub initialized_overflow : (m : Memory) →
+    (s : M.State) → M.start A.source.main (done m) ≡ some s →
+    M.Steps A.p s (M.halted (M.aborted stack_overflow) [])
+initialized_overflow m s eq =
+    rw (sym (some-injective _ s eq)) (entry_overflow (world m empty_history) refl)

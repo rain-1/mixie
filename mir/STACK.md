@@ -262,3 +262,6 @@ termination or expose the source arena as a Linux output buffer.
 
 [Explore the proof](https://rain-1.github.io/rattle-mixie/explorer/)
 or [regenerate the page](explorer/README.md).
+
+See the [follow-up investigations](sol/next/README.md) for a checked
+MIR overflow example, physical stack estimates and client I/O prototypes.

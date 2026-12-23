@@ -1,0 +1,58 @@
+# After the self-applied optimizer
+
+These investigations start from the [checked optimizer](../../STACK.md)
+at revision `a666e5c`. They preserve its ELF and distinguish what we
+can prove about it from what we can observe on individual runs.
+
+## Reproduction
+
+Use the [pinned Rattle toolchain](../../README.md#reproduce) and run
+the following commands from the Mixie root. The first builds the native
+projects and shared libraries. A previously verified build can be reused.
+
+```sh
+make -C mir analyzer-native-verify
+make -C mir next-check
+```
+
+## From depth to successful exit
+
+[Stack audit · RIV-61](stack/README.md) examines the actual prologues
+and call sites. Given the certified caller bound, the conservative
+estimate at the call into the wrapper is 6,960 bytes of guard headroom
+and 6,968 bytes of mapped space including scratch. The call graph
+tightens these estimates to 5,552 and 5,560 bytes. These figures
+exclude startup. They are disassembly estimates, not launch theorems.
+
+[Termination · RIV-62](termination/README.md) proves a counterexample
+to unconditional success at the MIR level. Even a successfully
+initialized machine can refuse its first frame in two steps. The
+corresponding native question requires a resource argument about
+the generated code and the host. A separate fairness argument is
+needed to exclude endless executions.
+
+### Optional model experiment
+
+Run `python3 -B mir/sol/next/launch.py /path/to/x86-run` with AnTT on
+PATH. The driver compares the ELF with the normalized proof image, runs
+a copy of those bytes as `./mixie` with only `LC_ALL=C` in the
+environment, and distinguishes invalid launches from process exits.
+Our [Lean compatibility build](../paths-native/README.md) gave the
+following results. Step counts are observations for this environment.
+
+| Placement seed | 0 MiB | 1 MiB | 8 MiB |
+| --- | --- | --- | --- |
+| 61 | Launch refused | Exit 0 in 1,878,080 steps | Exit 0 in 1,878,080 steps |
+| 62 | Launch refused | Exit 0 in 1,878,104 steps | Exit 0 in 1,878,104 steps |
+
+The zero-limit case is rejected by the runner before the program runs.
+The other four runs returned empty stdout. They establish neither a
+minimum stack limit nor universal termination.
+
+## Observable input and output
+
+[Output · RIV-63](output/README.md) serializes and checks the 384-byte
+client result from a replay with the self-optimized shared library.
+[Inputs · RIV-67](inputs/README.md) exercises the shared libraries with
+two independent clients and checks a rejected ABI. The certified ELF
+still embeds its client and tests the residual internally.
