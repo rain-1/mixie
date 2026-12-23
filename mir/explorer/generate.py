@@ -41,7 +41,8 @@ def generate(project, dest):
         f"--start-address={start}", f"--stop-address={start + 160}", "mixie"], cwd=project, text=True)
     client = (project / "src/Client.antt").read_text()
     analyzer = (project / "src/Analyzer.antt").read_text()
-    data = dict(image=base64.b64encode(image).decode(), start=start, entry=entry,
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=MIR, text=True).strip()
+    data = dict(revision=revision, image=base64.b64encode(image).decode(), start=start, entry=entry,
                 asm="\n".join(line.strip() for line in asm.splitlines() if re.match(r"^\s*[0-9a-f]+:", line)),
                 source=(MIR / "mvp/abstract/relocated.mir").read_text(),
                 optimizer=(MIR / "mvp/analyze.word").read_text(),

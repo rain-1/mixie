@@ -1,7 +1,7 @@
 "use strict";
 const el = id => document.getElementById(id);
 const reference = Uint8Array.from(atob(proof.image), c => c.charCodeAt(0));
-const root = "https://github.com/rain-1/scheme-specialization-lab/blob/codex/verified-mixie/mir/";
+const root = "https://github.com/rain-1/mixie/blob/" + proof.revision + "/mir/";
 const theorem = "sol/relocated-arena/loaded/src/Final.antt";
 el("final").href = root + theorem;
 el("instructions").href = root + "explorer/README.md";
