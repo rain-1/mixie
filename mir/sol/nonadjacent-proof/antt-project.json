@@ -1,0 +1,11 @@
+{
+  "name": "SolNonadjacentProof",
+  "mounts": {
+    "Mixer": "../..",
+    "RattleLanguage": "../../../../rattle/rattle/logic/semantics/language",
+    "RattleMemory": "../../../../rattle/rattle/logic/semantics/memory",
+    "native": "../../../../rattle/rattle/antt/lib/native",
+    "std": "../../../../rattle/rattle/antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}
