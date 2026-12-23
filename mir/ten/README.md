@@ -97,9 +97,36 @@ Python 3.10+, GCC and Chez Scheme installed, run
 make -C mir ten
 ```
 
+For one challenge, use the name of its MIR file without the extension.
+Omit `CASE` to run the same command for the whole suite.
+
+```sh
+make -C mir ten-check CASE=paths
+make -C mir ten CASE=paths
+make -C mir ten-dp CASE=paths
+```
+
+The first command checks the input and installation proof with a local
+cache. The second verifies and tests the recursive baseline. The third
+derives the optimized table, verifies it and compares its result and work.
+Single runs read only the selected MIR file. The imported AnTT modules
+and shared fixture checks still cover common dependencies.
+
+The two full verification modes write `report.json` in `out/ten/` or
+`out/ten-dp/`. Single runs use `single/<name>/` inside those directories,
+so a run for Paths leaves the suite report intact. A new run marks its
+report incomplete until all checks pass.
+
+| Report field | Evidence |
+|---|---|
+| `both_kernels_no_axioms` | Named conclusions replayed by both kernels with no axioms in their dependency reports. The native nat, char and string extensions are enabled. |
+| `observed` | Shared arguments, result and native comparison counts. DP runs add stress cases and interpreter counts of MIR statements and calls. |
+| `elapsed_seconds` | Wall time for the verification and comparison pipelines, including setup and test overhead. These times do not measure the speed of a compiled function. |
+
 The [driver](../mvp/ten.py) checks equality of each .mir file and the
-printed table against the proved definition. It tests that changing
-the decoding limit from 26 to 27 fails the equality proof. Both kernels
+printed table against the proved definition. The suite tests that changing
+the decoding limit from 26 to 27 fails the equality proof. Single runs
+change a constant in the selected input and, for DP, its output. Both kernels
 recheck the complete certificates and the driver checks the named
 theorem dependencies for axioms.
 
@@ -110,3 +137,23 @@ include empty arrays, ties, zeros, nonzero offsets, slices at the end
 of the arena, grids with a zero dimension and all ten shared inputs.
 The formal guarantee ends at MIR. The comparison tests the GCC builds
 and the correspondence with the historical Scheme implementations.
+
+## Change a shared example
+
+Edit [the manifest](../mvp/ten_cases.py). Each key connects a MIR file
+to the matching declarations in TenInputs, Ten, DPTen and TenExamples.
+The entry specifies its task, shared input, expected answer, comparison
+cases and historical Scheme source. Then run
+
+```sh
+make -C mir ten-examples
+make -C mir ten-check
+```
+
+Review the changed lines in [TenExamples](../src/TenExamples.antt).
+The generator replaces only the marked region. Normal runs reject stale
+examples. AnTT checks each stated answer against the formal definitions.
+Chez receives the source locations, calling conventions and test inputs
+and evaluates the original functions without access to the expected answers.
+New challenges still require an independent specification, an executable
+MIR input and proofs for the original and optimized contracts.

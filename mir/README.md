@@ -14,6 +14,9 @@ For the edit loop use `make -C mir ten-check`. This checks source equality,
 admission and installation using a local cache. Run `make -C mir ten-dp`
 before relying on a generated table. It independently checks the export
 with both kernels and runs the negative and native tests.
+Add `CASE=paths` to any of these three commands to select one program.
+See [the runner guide](ten/README.md#run-the-checks) for the shared
+examples and the separate proof, work and timing fields in each report.
 
 **One 15-function Rattle MIR optimizer runs both passes on itself.**
 It folds one branch and reaches a fixed point. The rebuilt optimizer

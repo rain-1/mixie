@@ -107,7 +107,7 @@ executed statement in a sequence once. A block and its loop marker
 count together. Each repeated test, branch and assignment counts again.
 Calls exclude entry into the top-level function. All optimized call
 counts are zero. The ratios compare statement counts on the original
-Mixie [shared inputs](../mvp/ten.py), independent of CPU timing.
+Mixie [shared inputs](../mvp/ten_cases.py), independent of CPU timing.
 
 | Program | Recursive calls | Original statements | DP statements | Original / DP |
 |---|---:|---:|---:|---:|

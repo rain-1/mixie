@@ -50,7 +50,7 @@ def pipeline(work):
 
     dest = work / "driver"
     with patch.object(subprocess, "run", observe):
-        programs, originals = ten.check_tables(dict(os.environ, ANTT_CACHE_DIR=str(work / "final")), dest, True)
+        programs, originals, _ = ten.check_tables(dict(os.environ, ANTT_CACHE_DIR=str(work / "final")), dest, True)
     timed(times, "native and differential tests", lambda: ten.compare(programs, originals, dest, True))
     return times
 
@@ -149,9 +149,10 @@ def development(work):
         shutil.copy(path, root / "ten")
     times = {}
 
-    def run(label, reject=None):
+    def run(label, reject=None, selected=None):
+        args = ["--case", selected] if selected else []
         result = timed(times, label, lambda: subprocess.run(
-            [sys.executable, "-B", "mvp/ten.py", "--check"], cwd=root,
+            [sys.executable, "-B", "mvp/ten.py", "--check", *args], cwd=root,
             capture_output=True, text=True))
         log = result.stdout + result.stderr
         (OUT / (label + ".log")).write_text(log)
@@ -163,6 +164,24 @@ def development(work):
     run("dev-cold")
     run("dev-warm")
     examples = root / "src/TenExamples.antt"
+    original = examples.read_text()
+    answer = ten.CASES["paths"].answer
+    examples.write_text(original.replace(f"post m {answer}", f"post m {answer + 1}"))
+    run("dev-stale-fixture", "stale TenExamples fixtures")
+    regenerate = [sys.executable, "-B", "mvp/ten.py", "--write-examples"]
+    subprocess.run(regenerate, cwd=root, check=True)
+    if examples.read_text() != original:
+        raise RuntimeError("shared example regeneration changed the original proofs")
+    # Even matching generated text cannot make a false manifest answer true.
+    manifest = root / "mvp/ten_cases.py"
+    definitions = manifest.read_text()
+    if definitions.count(str(answer)) != 1:
+        raise ValueError("update the Paths answer mutation for the current manifest")
+    manifest.write_text(definitions.replace(str(answer), str(answer + 1)))
+    subprocess.run(regenerate, cwd=root, check=True)
+    run("dev-false-fixture", "TypeMismatch: in `paths`", selected="paths")
+    manifest.write_text(definitions)
+    subprocess.run(regenerate, cwd=root, check=True)
     edited = examples.read_text() + EXAMPLES
     examples.write_text(edited)
     run("dev-edit")
@@ -172,6 +191,8 @@ def development(work):
     table = root / "ten/decode-digits.mir"
     good = table.read_text()
     table.write_text(good.replace("(constant (int u64) 26)", "(constant (int u64) 27)"))
+    run("dev-paths-only", selected="paths")
+    run("dev-digits-only", "TypeMismatch: in `source-decode-digits`", selected="decode-digits")
     run("dev-bad-table", "TypeMismatch: in `source-decode-digits`")
     table.write_text(good)
     run("dev-recovered")

@@ -72,6 +72,22 @@ After restoring the input, both kernels replay the project in a fresh
 cache. The audit checks the dependency reports for `plus`, `times`,
 `minus`, `combine-code` and the two example claims for axioms.
 
+### RIV-52 · One definition per shared challenge
+
+The [manifest](mvp/ten_cases.py) supplies inputs, example answers, test
+ranges, Scheme source paths and the names of the contract declarations.
+The [runner](ten/README.md#run-the-checks) accepts a single case or the
+whole suite. It records kernel-checked claims, measured MIR work and
+pipeline durations separately. The optimizer receives the MIR table and
+its admission proof. It never consults the fixture to choose an algorithm.
+
+The development audit exercises two independent failure modes. If the
+generated example drifts, the runner refuses it before checking. If the
+manifest itself gives the wrong answer and the example is regenerated,
+AnTT must reject the proof of Paths. The audit also corrupts the Digits
+input, checks that Paths still works alone, and requires rejection of
+both Digits alone and the suite. All edits happen in a temporary copy.
+
 ### Baseline before the fast command
 
 One baseline run on an i7-1185G7, Linux x86-64, Python 3.13.5, Mixie

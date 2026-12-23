@@ -246,11 +246,11 @@ combined:
 
 .PHONY: ten
 ten:
-	python3 -B mvp/ten.py
+	python3 -B mvp/ten.py $(if $(CASE),--case "$(CASE)")
 
 .PHONY: ten-dp
 ten-dp:
-	python3 -B mvp/ten.py --dp
+	python3 -B mvp/ten.py --dp $(if $(CASE),--case "$(CASE)")
 
 .PHONY: audit
 audit:
@@ -258,4 +258,8 @@ audit:
 
 .PHONY: ten-check
 ten-check:
-	python3 -B mvp/ten.py --check
+	python3 -B mvp/ten.py --check $(if $(CASE),--case "$(CASE)")
+
+.PHONY: ten-examples
+ten-examples:
+	python3 -B mvp/ten.py --write-examples

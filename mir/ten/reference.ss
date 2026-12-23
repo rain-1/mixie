@@ -1,31 +1,21 @@
-;; Run the ten original definitions in Chez. Only the test driver uses
-;; Scheme. The specifications and execution proofs are independent.
-(define (source path) (call-with-input-file path read))
-(define decisions (source "challenges/arena/decisions.scm"))
-(define (row name rows) (car (reverse (assq name rows))))
-(define sources
-  (list (cons 'nonadjacent (source "examples/nonadjacent.scm"))
-        (cons 'stair-cost (source "challenges/min-stairs.scm"))
-        (cons 'paths (source "examples/lattice-paths.scm"))
-        (cons 'delannoy (row 'delannoy (source "challenges/arena/grids.scm")))
-        (cons 'broken-bridge (row 'broken-bridge (source "challenges/tiers/easy.scm")))
-        (cons 'pair-or-pay (row 'pair-or-pay (source "challenges/tiers/medium.scm")))
-        (cons 'take-ends-of-pair (row 'take-ends-of-pair decisions))
-        (cons 'segment-products (row 'segment-products decisions))
-        (cons 'tilings-with-holes (row 'tilings-with-holes decisions))
-        (cons 'decode-digits (row 'decode-digits decisions))))
+;; The driver supplies only names, source locations and calling conventions.
+;; Evaluate the historical Scheme definitions independently of the MIR answers.
+(define (load-program item)
+  (let* ([name (car item)]
+         [source (call-with-input-file (cadr item) read)]
+         [def (if (eq? (car source) 'define)
+                  source
+                  (car (reverse (assq name source))))]
+         [fn (eval `(let () ,def ,(caadr def)) (environment '(chezscheme)))])
+    (cons name
+          (if (caddr item)
+              (lambda (args) (apply fn (map (lambda (n) (make-list n 1)) args)))
+              fn))))
 (define programs
-  (map (lambda (item)
-         (let ([def (cdr item)])
-           (cons (car item) (eval `(let () ,def ,(caadr def)) (environment '(chezscheme))))))
-       sources))
+  (map load-program (read (open-input-string (cadr (command-line))))))
 (let loop ()
   (let ([request (read)])
     (unless (eof-object? request)
-      (let ([name (car request)] [args (cdr request)])
-        (write (apply (cdr (assq name programs))
-                      (if (memq name '(paths delannoy))
-                          (map (lambda (n) (make-list n 1)) args)
-                          (list args))))
-        (newline))
+      (write ((cdr (assq (car request) programs)) (cdr request)))
+      (newline)
       (loop))))
