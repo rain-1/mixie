@@ -20,31 +20,31 @@ pub data Fact : Type 0 where
   literal : ℕ → Fact
   shift : ℕ → ℕ → ℕ → Fact
 
-abbrev Env : Type 0
+abbrev pub Env : Type 0
 Env = ℕ → Fact
 
-abbrev initial : Env
+abbrev pub initial : Env
 initial i = cond (eqb i 1) (shift 1 0 0) (cond (eqb i 2) (shift 2 0 0) unknown)
 
-abbrev lookup : Env → Operand → Fact
+abbrev pub lookup : Env → Operand → Fact
 lookup l (copy i) = l i
 lookup _ (constant _ n) = literal n
 
-abbrev transfer : ℕ → Fact → Fact → Fact
+abbrev pub transfer : ℕ → Fact → Fact → Fact
 transfer zero a _ = a
 transfer (suc zero) (shift i p m) (literal k) = shift i (p + k) m
 transfer (suc (suc zero)) (shift i p m) (literal k) = shift i p (m + k)
 transfer _ _ _ = unknown
 
-abbrev Edges : Type 0
+abbrev pub Edges : Type 0
 Edges = List (Fact × Fact)
 
 -- The supported call sites are straight-line within a branch. Lose
 -- all facts at the join and mark stores, loops and foreign calls bad.
-abbrev bad : Edges
+abbrev pub bad : Edges
 bad = [ (unknown, unknown) ]
 
-abbrev collect : Code → Env → Edges
+abbrev pub collect : Code → Env → Edges
 collect end _ = []
 collect leave _ = bad
 collect (while _ _ _ _ _) _ = bad
@@ -58,15 +58,15 @@ pub data Plan : Type 0 where
   decline suffix : Plan
   grid : Bool → Plan
 
-abbrev edge : (Fact × Fact) → ℕ → ℕ → ℕ → ℕ → Bool
+abbrev pub edge : (Fact × Fact) → ℕ → ℕ → ℕ → ℕ → Bool
 edge (shift i p m, shift j q n) a b c d =
     eqb i 1 && eqb j 2 && eqb (p + b) (m + a) && eqb (q + d) (n + c)
 edge _ _ _ _ _ = false
 
-abbrev orthogonal : (Fact × Fact) → (Fact × Fact) → Bool
+abbrev pub orthogonal : (Fact × Fact) → (Fact × Fact) → Bool
 orthogonal a b = edge a 0 1 0 0 && edge b 0 0 0 1
 
-abbrev choose : Edges → Plan
+abbrev pub choose : Edges → Plan
 choose [ a, b ] = cond (edge a 1 0 0 1 && edge b 2 0 0 2) suffix
     (cond (orthogonal a b) (grid false) decline)
 choose [ a, b, c ] = cond (orthogonal a b && edge c 0 1 0 1) (grid true) decline
