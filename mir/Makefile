@@ -400,3 +400,12 @@ source-futamura:
 	python3 -B sol/bootstrap/futamura/run.py
 	python3 -B sol/bootstrap/limits4/check.py
 	python3 -B sol/bootstrap/composition/check.py
+
+.PHONY: source-law
+source-law: source-futamura
+	@set -e; run="../out/sw4/$$(cat ../out/sw4/latest.txt)"; \
+	for check in bind5/check bind5/test_check validate5/check adverse5/check \
+	             graphlaw5/check templatelaw5/check law5/check checked5/replay compose5/check; do \
+	    echo "Checking $$check against $$run"; \
+	    python3 -B "sol/bootstrap/$$check.py" "$$run"; \
+	done

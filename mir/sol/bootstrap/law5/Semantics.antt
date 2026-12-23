@@ -1,0 +1,61 @@
+from Prim.Native.Nat use ℕ, ◌+◌
+from native.Bool use eqb, ltb
+from std.Bool use true, false
+from std.Nat use zero, suc
+from std.Path use refl, ◌≡◌
+
+abbrev Memory : Type 0
+Memory = ℕ → ℕ
+
+abbrev put : Memory → ℕ → ℕ → Memory
+put memory address value index =
+    elim (eqb index address) [ true ↦ value | false ↦ memory index ]
+
+-- Every constructor consumes one instruction of fuel.
+pub data Tree : Type 0 where
+    step : Tree → Tree
+    read : ℕ → (ℕ → Tree) → Tree
+    plus : ℕ → ℕ → (ℕ → Tree) → Tree
+    emit : ℕ → Tree → Tree
+    ret : ℕ → Tree
+    refuse : Tree
+
+abbrev equal-word : ℕ → ℕ → ℕ
+equal-word left right = elim (eqb left right) [ true ↦ 1 | false ↦ 0 ]
+
+abbrev branch : ℕ → Tree → Tree → Tree
+branch condition on-nonzero on-zero =
+    elim (eqb condition 0) [ true ↦ step on-zero | false ↦ step on-nonzero ]
+
+pub data Outcome : Type 0 where
+    result : ℕ → ℕ → ℕ → Memory → Outcome
+
+abbrev failed : Memory → ℕ → Outcome
+failed arena status = result status 0 0 arena
+
+-- Pending words are stored newest first, with their original offsets.
+pub data Pending : Type 0 where
+    empty : Pending
+    push : ℕ → ℕ → Pending → Pending
+
+abbrev commit : Pending → Memory → ℕ → Memory
+commit empty arena wr = arena
+commit (push index value rest) arena wr =
+    put (commit rest arena wr) (wr + index) value
+
+abbrev observe : std.Nat.ℕ → Tree → Memory → ℕ → ℕ → ℕ → ℕ → ℕ → Pending → Outcome
+observe zero tree arena rd len wr cap count pending = failed arena 6
+observe (suc fuel) tree arena rd len wr cap count pending =
+    elim tree [
+        step next ↦ observe fuel next arena rd len wr cap count pending
+      | read index next ↦ elim (ltb index len) [
+            true ↦ observe fuel (next (arena (rd + index))) arena rd len wr cap count pending
+          | false ↦ failed arena 2 ]
+      | plus left right next ↦ elim (ltb (left + right) 18446744073709551616) [
+            true ↦ observe fuel (next (left + right)) arena rd len wr cap count pending
+          | false ↦ failed arena 4 ]
+      | emit value next ↦ elim (ltb count cap) [
+            true ↦ observe fuel next arena rd len wr cap (count + 1) (push count value pending)
+          | false ↦ failed arena 3 ]
+      | ret value ↦ result 0 count value (commit pending arena wr)
+      | refuse ↦ failed arena 5 ]

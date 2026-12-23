@@ -6,7 +6,7 @@ specialization, and checks its own build evidence faster. Two unmodified
 kernels must be able to validate the evidence independently. Speed is a
 hypothesis until measured. Keep a working stock path at every milestone.
 
-See the [first four waves and reproduction commands](sol/bootstrap/README.md).
+See the [first five waves and reproduction commands](sol/bootstrap/README.md).
 
 ## What already works
 

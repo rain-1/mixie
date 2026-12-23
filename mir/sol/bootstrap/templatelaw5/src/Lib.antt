@@ -1,0 +1,83 @@
+from Prim.Native.Nat use ℕ, suc, zero
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+abbrev append : {A : Type 0} → List A → List A → List A
+append [] ys = ys
+append (x ∷ xs) ys = x ∷ append xs ys
+
+-- In a prepared row the payload cell is initially zero. The slot number
+-- and the one-word length cell are fixed.
+pub data Row : Type 0 where
+    row : ℕ → ℕ → ℕ → Row
+
+abbrev holes : ℕ → ℕ → List Row
+holes slot zero = []
+holes slot (suc count) = row slot 1 0 ∷ holes (suc slot) count
+
+abbrev flatten : List Row → List ℕ
+flatten [] = []
+flatten (row slot width word ∷ rest) = slot ∷ width ∷ word ∷ flatten rest
+
+-- The direct B1 serializer enumerates the client words in slot order.
+abbrev bindings : ℕ → List ℕ → List ℕ
+bindings slot [] = []
+bindings slot (word ∷ client) = slot ∷ 1 ∷ word ∷ bindings (suc slot) client
+
+-- Copy the request, then replace the third word of each binding row.
+abbrev patch-rows : List ℕ → List ℕ → List ℕ
+patch-rows (slot ∷ width ∷ old ∷ rest) (word ∷ client) =
+    slot ∷ width ∷ word ∷ patch-rows rest client
+patch-rows words client = words
+
+abbrev pub bind-words : ℕ → List ℕ → List ℕ → List ℕ
+bind-words zero words client = patch-rows words client
+bind-words (suc skip) [] client = []
+bind-words (suc skip) (x ∷ xs) client = x ∷ bind-words skip xs client
+
+rows-agree : (slot : ℕ) (client : List ℕ) →
+    patch-rows (flatten (holes slot (length client))) client ≡ bindings slot client
+rows-agree slot [] = refl
+rows-agree slot (word ∷ client) =
+    ap (λ rest. slot ∷ 1 ∷ word ∷ rest) (rows-agree (suc slot) client)
+
+skip-prefix : (head rows client : List ℕ) →
+    bind-words (length head) (append head rows) client ≡ append head (patch-rows rows client)
+skip-prefix [] rows client = refl
+skip-prefix (x ∷ xs) rows client = ap (λ tail. x ∷ tail) (skip-prefix xs rows client)
+
+abbrev prefix : List ℕ → ℕ → List ℕ
+prefix image slots = 1 ∷ 1000000 ∷ 1 ∷ length image ∷ slots ∷ image
+
+abbrev pub prepared : List ℕ → ℕ → List ℕ
+prepared image slots = append (prefix image slots) (flatten (holes 0 slots))
+
+abbrev pub bound-request : List ℕ → ℕ → List ℕ → List ℕ
+bound-request image slots client =
+    bind-words (length (prefix image slots)) (prepared image slots) client
+
+abbrev pub direct-request : List ℕ → List ℕ → List ℕ
+direct-request image client =
+    append (prefix image (length client)) (bindings 0 client)
+
+pub request-agreement : (image : List ℕ) (client : List ℕ) (slots : ℕ) →
+    slots ≡ length client →
+    bound-request image slots client ≡ direct-request image client
+request-agreement image client slots arity =
+    rw arity (
+      skip-prefix (prefix image (length client)) (flatten (holes 0 (length client))) client
+      ∙ ap (append (prefix image (length client))) (rows-agree 0 client))
+
+pub emitter-agreement : {Result : Type 0} (emit : List ℕ → Result)
+    (image : List ℕ) (client : List ℕ) (slots : ℕ) →
+    slots ≡ length client →
+    emit (bound-request image slots client) ≡ emit (direct-request image client)
+emitter-agreement emit image client slots arity =
+    ap emit (request-agreement image client slots arity)
+
+pub serialized-agreement : (image template client : List ℕ) (slots : ℕ) →
+    prepared image slots ≡ template → slots ≡ length client →
+    bind-words (length (prefix image slots)) template client ≡ direct-request image client
+serialized-agreement image template client slots layout arity =
+    rw (sym layout) (request-agreement image client slots arity)

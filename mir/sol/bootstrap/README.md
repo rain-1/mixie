@@ -83,3 +83,26 @@ prior local manifest before deliberately recording a new baseline with
 Open work includes instantiating the one-step correctness law for the
 implementation, proving end-to-end resource bounds and extending the
 portable bundle through the installed checker.
+
+## Fifth wave
+
+Run `make -C mir source-law` with the environment above. The
+[checked specializer](checked5/README.md) publishes a fresh native result
+only after both kernels verify its exact request, returned words and
+behavior over all model inputs. The [concrete projection proofs](compose5/README.md)
+cover the two compilers and six programs from the fourth wave.
+
+| Linear | Evidence |
+| --- | --- |
+| RIV-116 | [B1 observation proofs](law5/README.md) and [packet certificates](checked5/Packet.antt) |
+| RIV-117 | [Control simulation for the five closures](graphlaw5/README.md) |
+| RIV-118 | [Template binding for arbitrary client words](templatelaw5/README.md) |
+| RIV-119 | [Independent translation validator](validate5/translation.py) |
+| RIV-120 | [Fresh build and stage provenance](bind5/README.md) |
+| RIV-121 | [Second and third projection equations](compose5/README.md) |
+| RIV-122 | [Packet edits and positive controls](adverse5/README.md) |
+| RIV-123 | [Proof coverage audit](audit5/README.md) |
+
+RIV-115 remains open for B1 evaluator refinement (RIV-124), concrete
+machine simulation (RIV-125) and correctness of the raw Rattle producer
+for every supported successful request (RIV-126).

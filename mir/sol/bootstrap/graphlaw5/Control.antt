@@ -1,0 +1,72 @@
+from Prim.Native.Nat use ℕ, suc, zero
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+pub data Test : Type 0 where
+  equal different : Test
+
+abbrev pub compare : Test → ℕ → ℕ → Bool
+compare equal x y = eqb x y
+compare different x y = cond (eqb x y) false true
+
+-- A slot's transition includes its next program counter and store.
+pub data State (Store : Type 0) : Type 0 where
+  at : ℕ → Store → State Store
+
+abbrev pub literal : (Store : Type 0) → (ℕ → Bool → Store → Store)
+    → ℕ → ℕ → Bool → Store → State Store
+literal Store put next dst value store = at next (put dst value store)
+
+abbrev pub comparison : (Store : Type 0) → (ℕ → Bool → Store → Store)
+    → ℕ → ℕ → Test → ℕ → ℕ → Store → State Store
+comparison Store put next dst test argument value store =
+    literal Store put next dst (compare test argument value) store
+
+pub comparison-step : (Store : Type 0) (put : ℕ → Bool → Store → Store)
+    (next dst : ℕ) (test : Test) (argument value : ℕ) (folded : Bool)
+    → compare test argument value ≡ folded
+    → (store : Store)
+    → comparison Store put next dst test argument value store ≡
+      literal Store put next dst folded store
+comparison-step Store put next dst test argument value folded law store =
+    λ i. literal Store put next dst (law i) store
+
+abbrev pub jump : (Store : Type 0) → ℕ → Store → State Store
+jump Store target store = at target store
+
+abbrev pub branch : (Store : Type 0) → (ℕ → Store → Bool)
+    → ℕ → ℕ → ℕ → Store → State Store
+branch Store get dst onTrue onFalse store =
+    jump Store (cond (get dst store) onTrue onFalse) store
+
+-- Only a state reached immediately after the writer is used here.
+pub branch-step : (Store : Type 0) (get : ℕ → Store → Bool)
+    (put : ℕ → Bool → Store → Store) (dst onTrue onFalse target : ℕ) (folded : Bool)
+    → ((store : Store) → get dst (put dst folded store) ≡ folded)
+    → cond folded onTrue onFalse ≡ target
+    → (store : Store)
+    → branch Store get dst onTrue onFalse (put dst folded store) ≡
+      jump Store target (put dst folded store)
+branch-step Store get put dst onTrue onFalse target folded readback selected store =
+    (λ i. jump Store (cond (readback store i) onTrue onFalse) (put dst folded store))
+    ∙ (λ i. jump Store (selected i) (put dst folded store))
+
+pub retained-step : (S : Type 0) (action : S → S) (state : S)
+    → action state ≡ action state
+retained-step S action state = refl
+
+abbrev pub run : (S : Type 0) → (S → S) → ℕ → S → S
+run S step zero state = state
+run S step (suc fuel) state = run S step fuel (step state)
+
+-- The invariant may refer to both the counter and the store.
+pub lockstep : (S : Type 0) (Invariant : S → Type 0) (source target : S → S)
+    → ((s : S) → Invariant s → source s ≡ target s)
+    → ((s : S) → Invariant s → Invariant (source s))
+    → (fuel : ℕ) (state : S) → Invariant state
+    → run S source fuel state ≡ run S target fuel state
+lockstep S Invariant source target same preserve zero state valid = refl
+lockstep S Invariant source target same preserve (suc fuel) state valid =
+    lockstep S Invariant source target same preserve fuel (source state) (preserve state valid)
+    ∙ (λ i. run S target fuel (same state valid i))

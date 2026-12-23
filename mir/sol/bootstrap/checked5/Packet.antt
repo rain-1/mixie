@@ -1,0 +1,97 @@
+-- Each instruction has one definition, used by serialization and evaluation.
+pub data Op : Type 0 where
+    constant static load : ℕ → ℕ → Op
+    add equal split : ℕ → ℕ → ℕ → Op
+    write jump return-word : ℕ → Op
+    stop : Op
+
+abbrev encode : Op → List ℕ
+encode (constant x y) = [ 0, 2, x, y ]
+encode (static x y) = [ 1, 2, x, y ]
+encode (add x y z) = [ 2, 3, x, y, z ]
+encode (equal x y z) = [ 3, 3, x, y, z ]
+encode (load x y) = [ 4, 2, x, y ]
+encode (write x) = [ 5, 1, x ]
+encode (jump x) = [ 6, 1, x ]
+encode (split x y z) = [ 7, 3, x, y, z ]
+encode (return-word x) = [ 9, 1, x ]
+encode stop = [ 10, 0 ]
+
+abbrev flatten : List Op → List ℕ
+flatten [] = []
+flatten (x ∷ xs) = encode x ++ flatten xs
+
+abbrev zeros : ℕ → List ℕ
+zeros Prim.Native.Nat.zero = []
+zeros (Prim.Native.Nat.suc n) = 0 ∷ zeros n
+
+abbrev slots : ℕ → List ℕ → List ℕ
+slots i [] = []
+slots i (x ∷ xs) = i ∷ 1 ∷ x ∷ slots (i + 1) xs
+
+abbrev image : ℕ → ℕ → ℕ → List Op → List ℕ
+image n inputs regs code = [ 1, n, inputs, regs, length code ] ++ zeros n ++ flatten code
+
+abbrev request : List ℕ → List ℕ → List ℕ
+request source args = [ 1, 1000000, 1, length source, length args ] ++ source ++ slots 0 args
+
+abbrev packet : List ℕ → List ℕ → List ℕ
+packet req target = [ 2, length req, 1 ] ++ req ++ (length target ∷ target)
+
+-- depth bounds symbolic expansion, independently of the observer's fuel.
+-- Forward edges and a depth of length code make the first clause unreachable.
+abbrev expand : (ℕ → Memory → Tree) → List Op → List ℕ → ℕ → ℕ → Memory → Tree
+expand fallback code args Prim.Native.Nat.zero pc r = fallback pc r
+expand fallback code args (Prim.Native.Nat.suc depth) pc r =
+    elim (get_or code pc stop) [
+        constant x y ↦ step (expand fallback code args depth (pc + 1) (put r x y))
+      | static x y ↦ step (expand fallback code args depth (pc + 1) (put r x (get_or args y 0)))
+      | add x y z ↦ plus (r y) (r z) (λ v. expand fallback code args depth (pc + 1) (put r x v))
+      | equal x y z ↦ step (expand fallback code args depth (pc + 1) (put r x (equal-word (r y) (r z))))
+      | load x y ↦ read (r y) (λ v. expand fallback code args depth (pc + 1) (put r x v))
+      | write x ↦ emit (r x) (expand fallback code args depth (pc + 1) r)
+      | jump x ↦ step (expand fallback code args depth x r)
+      | split x y z ↦ branch (r x) (expand fallback code args depth y r) (expand fallback code args depth z r)
+      | return-word x ↦ ret (r x)
+      | stop ↦ refuse ]
+
+abbrev expand-from-entry : (ℕ → Memory → Tree) → List Op → List ℕ → ℕ → Memory → Tree
+expand-from-entry fallback code args inputs xs =
+    expand fallback code args (length code) 0 (λ i. elim (ltb i inputs) [ true ↦ xs i | false ↦ 0 ])
+
+abbrev tree : List Op → List ℕ → ℕ → Memory → Tree
+tree = expand-from-entry (λ pc r. refuse)
+
+-- Acyclicity check includes both arms of every branch, even dead ones.
+abbrev edge-ok : ℕ → ℕ → Op → Bool
+edge-ok pc n (jump x) = ltb pc x && ltb x n
+edge-ok pc n (split x y z) = ltb pc y && ltb y n && ltb pc z && ltb z n
+edge-ok pc n (return-word x) = true
+edge-ok pc n stop = true
+edge-ok pc n other = ltb (pc + 1) n
+
+abbrev edges : ℕ → ℕ → List Op → Bool
+edges pc n [] = true
+edges pc n (op ∷ ops) = edge-ok pc n op && edges (pc + 1) n ops
+
+abbrev forward : List Op → Bool
+forward code = ltb 0 (length code) && edges 0 (length code) code
+
+-- A certificate identifies both the issued request and the returned packet.
+-- Equality of trees precedes interpretation of memory, statuses or fuel.
+abbrev Certified : List ℕ → List ℕ → List Op → List ℕ → List Op → ℕ → ℕ → Type 0
+Certified issued received source args target inputs regs =
+    (issued ≡ request (image (length args) inputs regs source) args) ×
+    (received ≡ packet issued (image (length args) inputs regs target)) ×
+    ((forward source ≡ true) × (forward target ≡ true)) ×
+    ((xs : Memory) (left right : ℕ → Memory → Tree) →
+        expand-from-entry left source args inputs xs ≡ expand-from-entry right target args inputs xs)
+
+pub specialization-law : (issued received : List ℕ) (source : List Op) (args : List ℕ)
+    (target : List Op) (inputs regs : ℕ) →
+    Certified issued received source args target inputs regs →
+    (xs arena : Memory) (rd len wr cap : ℕ) (fuel : std.Nat.ℕ) →
+    observe fuel (tree target args inputs xs) arena rd len wr cap 0 empty ≡
+    observe fuel (tree source args inputs xs) arena rd len wr cap 0 empty
+specialization-law issued received source args target inputs regs cert xs arena rd len wr cap fuel =
+    ap (λ t. observe fuel t arena rd len wr cap 0 empty) (sym (cert.3 xs (λ pc r. refuse) (λ pc r. refuse)))
