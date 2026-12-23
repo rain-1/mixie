@@ -1,0 +1,9 @@
+pub fn paths(x: u64, y: u64) -> u64 {
+    if x == 0 {
+        1
+    } else if y == 0 {
+        1
+    } else {
+        paths(x - 1, y) + paths(x, y - 1)
+    }
+}

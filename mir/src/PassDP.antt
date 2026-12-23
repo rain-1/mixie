@@ -1,0 +1,81 @@
+-- DP proofs hold only in the arena program and for calls in the
+-- specified family. The optimizer can change stack depth and local slots.
+use Mixer.DPInstall as I
+use Mixer.DPLaw as L
+use Mixer.DPProof as Proof
+use Mixer.ReflectCheck as Check
+use Mixer.TenInputs as T
+from Mixer.DP use propose
+from Mixer.Program use Table
+from Mixer.PassChain use Domain, Pass, Returns, Stable, gate, accept
+from Mixer.StageBytes use block
+from Mixer.StageLink use invoke
+from Mixer.Words use link
+from Mixer.FrameArena use Arena
+from Mixer.FrameBudget use replay
+from Mixer.MIRReuse use Runs
+from RattleMemory.Memory use Memory
+from RattleLanguage.Value use Value
+from Mixer.ReflectMemory use Span
+from Mixer.TenSpec use Fits
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌
+from RattleDenotation.Program use Program
+from RattleLanguage.Syntax use Function
+from native.List use length
+from std.List use List, []
+from std.Bool use true
+from std.Path use refl, ◌≡◌
+
+abbrev pub arena : Program
+arena = link []
+
+abbrev pub slots : List Function → Table
+slots fs = (link fs).functions
+
+abbrev pub Input : Table → Type 0
+Input fs = (ls : List Function) × T.Ready ls × (slots ls ≡ fs)
+
+abbrev pub calls : I.Family → Domain
+calls (I.grid _) i w = (m : Arena) × (x : ℕ) × (y : ℕ) × (x + y ≤ 40) ×
+    (invoke 0 x y ≡ i) × (block m.bs ≡ w)
+calls (I.array j) i w = (m : Arena) × (x : ℕ) × (xs : List ℕ) ×
+    (x + length xs ≤ 65536) × Span m.mem x xs × Fits j xs ×
+    (invoke 0 x (length xs) ≡ i) × (block m.bs ≡ w)
+
+-- The client ABI is fixed even though DP adds private scratch variables.
+pub stable : (k : I.Family) → Stable (slots (I.source k)) (slots (propose (I.source k)))
+stable (I.grid b) zero = rw (Proof.grid b) refl
+stable (I.grid b) (suc _) = rw (Proof.grid b) refl
+stable (I.array j) zero = rw (Proof.array j) refl
+stable (I.array j) (suc _) = rw (Proof.array j) refl
+
+pub agree : {fs gs : List Function} {d x y r : ℕ} {m : Arena} →
+    L.Verified fs gs d m x y r → (v : Value) (z : Memory) →
+    (Runs (link fs) (invoke 0 x y) (block m.bs) v z → Runs (link gs) (invoke 0 x y) (block m.bs) v z) ×
+    (Runs (link gs) (invoke 0 x y) (block m.bs) v z → Runs (link fs) (invoke 0 x y) (block m.bs) v z)
+agree h v z =
+    let eq = L.same h in
+    ((λ run. let u = h.source.only v z run in
+        rw (u.0, u.1, eq.0, eq.1) (replay h.target.exact.path)),
+     (λ run. let u = h.target.only v z run in
+        rw (u.0, u.1, ← eq.0, ← eq.1) (replay h.source.exact.path)))
+
+pub correct : (k : I.Family) → Returns (calls k) arena (slots (I.source k)) (slots (propose (I.source k)))
+correct (I.grid b) i w (m, x, y, size, ei, ew) v z =
+    rw (← ei, ← ew) (agree (L.grid b m x y size) v z)
+correct (I.array j) i w (m, x, xs, cap, src, fit, ei, ew) v z =
+    rw (← ei, ← ew) (agree (L.array j m x xs cap src fit) v z)
+
+pub checked : (k : I.Family) (fs : Table) (a : Input fs) →
+    Check.same (I.image a.0) (I.image (I.source k)) ≡ true → I.accepted a.0 ≡ true →
+    Stable fs (slots (I.optimize a.0 a.1)) × Returns (calls k) arena fs (slots (I.optimize a.0 a.1))
+checked k fs a match ok = rw (← a.2, I.selected a.0 a.1 ok, I.identify a.0 a.1 k
+    (Check.equal (I.image a.0) (I.image (I.source k)) match))
+    (stable k, correct k)
+
+abbrev pub optimize : (k : I.Family) → Pass arena Input (Returns (calls k))
+optimize k fs a =
+    gate (Check.same (I.image a.0) (I.image (I.source k))) λ match.
+    gate (I.accepted a.0) λ ok.
+    let h = checked k fs a match ok in
+    accept (slots (I.optimize a.0 a.1)) h.0 h.1

@@ -1,0 +1,116 @@
+-- A client of the mixed contract. Start with a dispatching interpreter,
+-- recover the recursive Paths table, then replace it with a rolling row.
+use Mixer.PassChain as C
+use Mixer.PassEffects as E
+use Mixer.PassDP as D
+use Mixer.DPInstall as I
+use Mixer.TenInputs as T
+use Mixer.DPLaw as L
+use Mixer.TenGrid as G
+use Mixer.DPGrid as Row
+from Mixer.DPProof use Output, rows
+from Mixer.Program use Table, install
+from Mixer.StageProgram use original
+from Mixer.StageBytes use block
+from Mixer.StageLink use invoke
+from Mixer.FrameArena use Arena
+from Mixer.Arena use num
+from Mixer.FrameBudget use replay
+from Mixer.MIRReuse use Runs
+from Mixer.Words use dispatch-free
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from native.List use length
+from std.List use List
+from std.Bool use true, false
+from std.Path use refl, fun_ext, subst, ap, ◌∙◌, ◌≡◌
+
+abbrev pub input : List Function
+input = original (T.program T.paths)
+
+abbrev pub start : Table
+start = D.slots input
+
+abbrev pub middle : Table
+middle = (E.simplify 3 D.arena start tt).table
+
+pub recursive : D.slots T.paths ≡ middle
+recursive = fun_ext slots
+  where
+    slots : (i : ℕ) → D.slots T.paths i ≡ middle i
+    slots zero = refl
+    slots (suc _) = refl
+
+abbrev pub Source : Table → Type 0
+Source fs = fs ≡ start
+
+pub bridge : (fs : Table) → Source fs → (E.simplify 3 D.arena fs tt).accepted ≡ true →
+    D.slots T.paths ≡ (E.simplify 3 D.arena fs tt).table
+bridge fs e _ = rw e recursive
+
+abbrev pub pipeline : (k : I.Family) → C.Pass D.arena Source (C.Returns (D.calls k))
+pipeline k = C.chain (C.before (D.calls k))
+    (λ fs (_ : Source fs). E.simplify 3 D.arena fs tt) (D.optimize k)
+    (λ fs e ok. (T.paths, T.paths-input, bridge fs e ok))
+
+abbrev pub paths : C.Result D.arena (C.Returns (D.calls (I.grid false))) start
+paths = pipeline (I.grid false) start refl
+
+pub accepted : paths.accepted ≡ true
+accepted = refl
+
+pub installed : paths.table ≡ D.slots (Row.table false)
+installed = refl
+
+pub residual : (out : List Function) × (paths.table ≡ D.slots out) × Output out
+residual = (Row.table false, installed, rows false)
+
+pub dispatching : dispatch-free input ≡ false
+dispatching = refl
+
+pub direct : dispatch-free T.paths ≡ true
+direct = refl
+
+-- The second pass is asked for Delannoy. Its domain does not match.
+-- Roll back even the successful removal of the interpreter switches.
+abbrev pub refused : C.Result D.arena (C.Returns (D.calls (I.grid true))) start
+refused = pipeline (I.grid true) start refl
+
+pub rollback : (refused.accepted ≡ false) × (refused.table ≡ start)
+rollback = (refl, refused.fallback refl)
+
+mod _ (m : Arena) (x y : ℕ) (size : x + y ≤ 40) where
+  abbrev pub Run : Table → Value → Memory → Type 1
+  Run fs = Runs (install D.arena fs) (invoke 0 x y) (block m.bs)
+
+  pub both : (v : Value) (z : Memory) →
+      (Run start v z → Run paths.table v z) × (Run paths.table v z → Run start v z)
+  both = paths.sound accepted (invoke 0 x y) (block m.bs) (m, x, y, size, refl, refl)
+
+  abbrev pub answer : Value
+  answer = num (length (G.walks false (x + y) x y))
+
+  pub executes : Run start answer (block m.bs) × Run paths.table answer (block m.bs)
+  executes =
+      let h = (L.grid false m x y size).target in
+      let target : Run paths.table answer (block m.bs) =
+          subst (λ z. Run paths.table answer (block z.bs)) h.spec.0
+              (rw (installed, ← h.spec.1) (replay h.exact.path)) in
+      ((both _ _).1 target, target)
+
+  pub original-unique : (v : Value) (z : Memory) → Run start v z →
+      (v ≡ answer) × (z ≡ block m.bs)
+  original-unique v z run =
+      let h = (L.grid false m x y size).source in
+      let front = (E.simplify 3 D.arena start tt).sound refl in
+      let mid : Run middle v z =
+          (C.restrict (λ _ _. Unit) D.arena start middle front (invoke 0 x y) (block m.bs) tt v z).0 run in
+      let eq = h.only v z (rw recursive mid) in
+      (eq.0 ∙ ap num h.spec.1, eq.1 ∙ ap (λ a. block a.bs) h.spec.0)
+
+  pub unique : (v : Value) (z : Memory) → Run paths.table v z →
+      (v ≡ answer) × (z ≡ block m.bs)
+  unique = C.transfer {p = D.arena} (paths.sound accepted) (invoke 0 x y) (block m.bs)
+      (m, x, y, size, refl, refl) (λ v z. (v ≡ answer) × (z ≡ block m.bs)) original-unique

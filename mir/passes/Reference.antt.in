@@ -1,0 +1,88 @@
+-- Minimal stage-0 reference frontend probe, without library dependencies.
+-- The empty core reserves its own crate ID. No production verifier verdict.
+from RattleReference.Program.Crates use compile_crate
+from RattleReference.Program.Linking use no_crates, link, Compiled
+from RattleReference.Names.Crates use Crate
+from RattleReference.Prelude use [], ◌∷◌, text, accepted, refused, Outcome, ◌>>=◌
+from RattleReference.Encoding.BuiltIn use Definition
+from RattleDenotation.Program use Program
+from RattleDenotation.Operations use Invocation
+from RattleDenotation.Platform use Event
+from RattleMachine.Machine use MayEnd, Outcome as End
+from RattleLanguage.Syntax use int, u64
+from std.List use List
+from std.Option use none, some
+from std.Bool use Bool, true, false
+from std.Path use refl, ◌≡◌
+use Mixer.PassEffects as E
+use Mixer.PassPaths as Paths
+use Mixer.PassChain as C
+use Mixer.Program as P
+use Mixer.MIRFront as F
+from native.List use length
+from Prim.Native.Nat use ℕ
+
+abbrev source : Crate
+source = record { name = text "client"; dependencies = []; files = [ ([], text @SOURCE@) ] }
+
+abbrev build : Outcome (Compiled × Unit)
+build = (compile_crate (no_crates (record { max_type_depth = 128 })
+    (record { search_depth = 128; max_macro_depth = 128 }))
+    (record { name = text "core"; dependencies = []; files = [ ([], text "") ] })
+    >>= λ c. compile_crate c source) tt
+
+abbrev pub emitted : Outcome (List Definition)
+emitted = elim build [ accepted (c, _) ↦ accepted c.definitions | refused e ↦ refused e ]
+
+
+-- Parametric in the actual Compiled record. No renumbering, replacement
+-- declarations, or fabricated default program on a failed elaboration.
+mod _ (c : Compiled) where
+  abbrev pub p : Program
+  p = link (λ _. none) c
+
+  abbrev pub optimized : C.Result p C.Effects p.functions
+  optimized = E.simplify 3 p p.functions tt
+
+  abbrev pub q : Program
+  q = P.install p optimized.table
+
+  pub preserved : (i : Invocation) (o : End) (ev : List Event) →
+      (MayEnd p i o ev → MayEnd q i o ev) × (MayEnd q i o ev → MayEnd p i o ev)
+  preserved = E.outcomes p p.functions optimized
+
+  pub declarations : p.declarations ≡ q.declarations
+  declarations = refl
+
+  pub abi : C.signature (p.functions 2) ≡ C.signature (q.functions 2)
+  abi = optimized.stable 2
+
+  abbrev layout : Bool
+  layout = elim (p.functions 2) [
+    some record { parameters = [ int u64, int u64 ]; result = int u64; .. } ↦ true
+    | _ ↦ false ]
+
+  abbrev outside : Bool
+  outside = elim (p.functions 2) [
+    some f ↦ elim (F.recover [ f ]) [ none ↦ true | some _ ↦ false ]
+    | none ↦ false ]
+
+  abbrev count : ℕ
+  count = elim (q.functions 2) [ some f ↦ length f.variables | none ↦ 0 ]
+
+-- This computed observation is a regression test, separate from the
+-- preservation law above. A refusal propagates to the driver.
+abbrev pub observed : Outcome (Bool × Bool × Bool × ℕ)
+observed = elim build [
+  accepted (c, _) ↦ accepted (layout c, outside c, (optimized c).accepted, count c)
+  | refused e ↦ refused e ]
+
+-- Include the independent arena client in the replay.
+pub committed : Paths.paths.accepted ≡ true
+committed = Paths.accepted
+
+-- Force the full transformed body when exporting the diagnostic example.
+abbrev pub transformed : Outcome (std.Option.Option RattleLanguage.Syntax.Function)
+transformed = elim build [
+  accepted (c, _) ↦ accepted ((q c).functions 2)
+  | refused e ↦ refused e ]

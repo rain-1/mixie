@@ -369,3 +369,7 @@ pub mod DPProof
 pub mod DPLaw
 pub mod DPTen
 pub mod DPInstall
+pub mod PassChain
+pub mod PassEffects
+pub mod PassDP
+pub mod PassPaths

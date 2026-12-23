@@ -4,6 +4,11 @@
 
 [Research infrastructure audit](AUDIT.md) · Build costs, proof boundaries and the next Rattle source experiment
 
+[Composing verified optimization passes](PASSES.md) · Follow Paths from
+interpreter dispatch to a call-free rolling row, with the original result
+and memory proof. Run `make -C mir passes` to replay the chain and compare
+its calling convention to Rattle's reference frontend.
+
 **Mixie eliminates recursion in [eleven verified challenge programs](ten/README.md).**
 The [dynamic programming pass](ten/DP.md) derives nine reverse scans
 and two rolling rows from the MIR. Both kernels check each generated

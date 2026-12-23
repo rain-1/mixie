@@ -25,7 +25,7 @@ pub data Family : Type 0 where
   array : Task → Family
   grid : Bool → Family
 
-abbrev source : Family → List Function
+abbrev pub source : Family → List Function
 source (array j) = M.table j
 source (grid b) = G.table b
 
@@ -46,7 +46,7 @@ abbrev library : List Family
 library = [ array houses, array fees, array pairs, array products, array pay, array bandwidth,
     array bridge, array tiles, array digits, grid false, grid true ]
 
-abbrev image : List Function → Stream
+abbrev pub image : List Function → Stream
 image fs = encode (T.program fs)
 
 -- Carry a proof of the match through the search. Recompilation of both
@@ -81,6 +81,13 @@ proof : (k : Family) → Contract k (source k) (propose (source k))
 proof (array j) = Law.array j
 proof (grid b) = Law.grid b
 
+-- Pin the requested contract as well as asking the installer to authorize
+-- the source. Never infer a client's domain from the shape of the proposal.
+pub identify : (fs : List Function) (r : T.Ready fs) (k : Family) →
+    image fs ≡ image (source k) → fs ≡ source k
+identify fs r k h = sym (F.roundtrip fs (image fs) r) ∙ ap AI.load h ∙
+    F.roundtrip (source k) (image (source k)) (ready k)
+
 mod _ (fs : List Function) (r : T.Ready fs) where
   pub fallback : accepted fs ≡ false → optimize fs r ≡ fs
   fallback h = decide (find (image fs) library) refl
@@ -95,6 +102,12 @@ mod _ (fs : List Function) (r : T.Ready fs) where
       decide : (p : Found (image fs)) → find (image fs) library ≡ p → Installed fs (optimize fs r)
       decide none e = let bad : false ≡ true = rw e at h in absurd grind_qf
       decide (some (k, eq)) e =
-          let same = sym (F.roundtrip fs (image fs) r) ∙ ap AI.load eq ∙
-              F.roundtrip (source k) (image (source k)) (ready k) in
-          (k, rw (e, same) (proof k))
+          (k, rw (e, identify fs r k eq) (proof k))
+
+pub selected : (fs : List Function) (r : T.Ready fs) →
+    accepted fs ≡ true → optimize fs r ≡ propose fs
+selected fs r h = decide (find (image fs) library) refl
+  where
+    decide : (p : Found (image fs)) → find (image fs) library ≡ p → optimize fs r ≡ propose fs
+    decide none e = let bad : false ≡ true = rw e at h in absurd grind_qf
+    decide (some _) e = rw e refl

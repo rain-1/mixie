@@ -1,0 +1,107 @@
+-- The program fixes declarations, statics, platform calls and foreign
+-- functions. Installation replaces only its FunctionId-indexed table.
+from Mixer.Program use Table, install, Equivalent
+use Mixer.MIRReuse as Reuse
+from RattleDenotation.Program use Program
+from RattleDenotation.Operations use Invocation
+from RattleLanguage.Syntax use Function, FunctionId, skip
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from std.List use []
+from std.Option use Option, some, none
+from std.Bool use Bool, true, false, true≢false, false≢true
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+-- Only local scratch storage and code may change at a slot.
+abbrev pub signature : Option Function → Option Function
+signature none = none
+signature (some f) = some (record f { variables = []; body = skip })
+
+abbrev pub Stable : Table → Table → Type 0
+Stable fs gs = (id : FunctionId) → signature (fs id) ≡ signature (gs id)
+
+abbrev pub Law : Type 2
+Law = Program → Table → Table → Type 1
+
+pub record Result (p : Program) (R : Law) (fs : Table) : Type 1 where
+  pub table : Table
+  pub stable : Stable fs table
+  pub accepted : Bool
+  pub sound : accepted ≡ true → R p fs table
+  pub fallback : accepted ≡ false → table ≡ fs
+
+abbrev pub Pass : Program → (Table → Type 0) → Law → Type 1
+Pass p D R = (fs : Table) → D fs → Result p R fs
+
+abbrev pub Any : Table → Type 0
+Any _ = Unit
+
+mod _ {p : Program} {R : Law} {fs : Table} where
+  abbrev pub accept : (gs : Table) → Stable fs gs → R p fs gs → Result p R fs
+  accept gs abi h = record { table = gs; stable = abi; accepted = true;
+      sound = λ _. h; fallback = λ e. absurd (true≢false e) }
+
+  abbrev pub gate : (b : Bool) → (b ≡ true → Result p R fs) → Result p R fs
+  gate true k = k refl
+  gate false _ = record { table = fs; stable = λ _. refl; accepted = false;
+      sound = λ e. absurd (false≢true e); fallback = λ _. refl }
+
+  pub certified : (r : Result p R fs) → (fs ≡ r.table → R p fs r.table) → R p fs r.table
+  certified r identity = choose r.accepted refl
+    where
+      choose : (b : Bool) → r.accepted ≡ b → R p fs r.table
+      choose true e = r.sound e
+      choose false e = identity (sym (r.fallback e))
+
+abbrev pub Join : Law → Law → Law → Type 1
+Join R S T = (p : Program) (fs gs hs : Table) → R p fs gs → S p gs hs → T p fs hs
+
+-- Partial success does not commit. The next domain must hold on the
+-- exact intermediate table, and only on the accepted branch.
+abbrev pub chain : {p : Program} {D E : Table → Type 0} {R S T : Law} →
+    Join R S T → (first : Pass p D R) → Pass p E S →
+    ((fs : Table) (d : D fs) → (first fs d).accepted ≡ true → E (first fs d).table) →
+    Pass p D T
+chain {p} join first second bridge fs d =
+    let a = first fs d in gate a.accepted λ ha.
+    let b = second a.table (bridge fs d ha) in gate b.accepted λ hb.
+    accept b.table (λ i. a.stable i ∙ b.stable i)
+        (join p fs a.table b.table (a.sound ha) (b.sound hb))
+
+pub record Effects (p : Program) (fs gs : Table) : Type 1 where
+  pub entries : Equivalent p fs gs
+
+pub effects : Join Effects Effects Effects
+effects _ _ _ _ a b = record { entries = λ i. a.entries i ∙ b.entries i }
+
+abbrev pub Domain : Type 1
+Domain = Invocation → Memory → Type 0
+
+abbrev pub Returns : Domain → Law
+Returns D p fs gs = (i : Invocation) (m : Memory) → D i m → (v : Value) (z : Memory) →
+    (Reuse.Runs (install p fs) i m v z → Reuse.Runs (install p gs) i m v z) ×
+    (Reuse.Runs (install p gs) i m v z → Reuse.Runs (install p fs) i m v z)
+
+pub restrict : (D : Domain) (p : Program) (fs gs : Table) → Effects p fs gs → Returns D p fs gs
+restrict D p fs gs h i m _ v z =
+    (Reuse.returns (install p fs) (install p gs) refl h.entries i m v z,
+     Reuse.returns (install p gs) (install p fs) refl (λ j. sym (h.entries j)) i m v z)
+
+pub returning : (D : Domain) → Join (Returns D) (Returns D) (Returns D)
+returning D _ _ _ _ a b i m d v z =
+    let l = a i m d v z in let r = b i m d v z in
+    (λ h. r.0 (l.0 h), λ h. l.1 (r.1 h))
+
+pub before : (D : Domain) → Join Effects (Returns D) (Returns D)
+before D p fs gs hs a = returning D p fs gs hs (restrict D p fs gs a)
+
+pub after : (D : Domain) → Join (Returns D) Effects (Returns D)
+after D p fs gs hs a b = returning D p fs gs hs a (restrict D p gs hs b)
+
+-- A client may keep its original postcondition, including predicates on
+-- final memory. This uses the backward direction of returning agreement.
+pub transfer : {D : Domain} {p : Program} {fs gs : Table} → Returns D p fs gs →
+    (i : Invocation) (m : Memory) → D i m → (post : Value → Memory → Type 0) →
+    ((v : Value) (z : Memory) → Reuse.Runs (install p fs) i m v z → post v z) →
+    (v : Value) (z : Memory) → Reuse.Runs (install p gs) i m v z → post v z
+transfer h i m d post prior v z run = prior v z ((h i m d v z).1 run)

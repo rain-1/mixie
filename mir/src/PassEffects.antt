@@ -1,0 +1,64 @@
+-- Lift existing body passes over any upstream Program, including sparse
+-- function IDs and foreign calls. No Words recovery or relinking here.
+use Mixer.AIProgram as AI
+use Mixer.Program as P
+use Mixer.Simulation as Sim
+from Mixer.PassChain use Any, Pass, Result, Effects, signature, accept, chain, effects, certified
+from Mixer.Effects use blank
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Denotation use denotation
+from RattleDenotation.Operations use Invocation, call
+from RattleDenotation.Platform use Event
+from RattleDenotation.Program use Program, tree_for
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Types use Concrete, Declarations
+from RattleLanguage.Value use Value
+from RattleMachine.Machine use MayEnd, Outcome
+from std.List use List
+from std.Option use Option, some, none
+from std.Path use refl, sym, ◌≡◌
+
+abbrev pub map-slot : (Function → Function) → Option Function → Option Function
+map-slot _ none = none
+map-slot f (some x) = some (f x)
+
+mod _ (f : Function → Function)
+      (abi : (x : Function) → signature (some x) ≡ signature (some (f x)))
+      (law : (x : Function) (ds : Declarations) (gs : List Concrete)
+          (args : List Value) (result : Concrete) →
+          denotation ds x gs args result ≡ denotation ds (f x) gs args result) where
+  pub stable : (x : Option Function) → signature x ≡ signature (map-slot f x)
+  stable none = refl
+  stable (some x) = abi x
+
+  pub entry : (p : Program) (fs : P.Table) →
+      P.Equivalent p fs (λ id. map-slot f (fs id))
+  entry p fs (call name args ty) = slot (fs name.id)
+    where
+      slot : (x : Option Function) → tree_for p x (call name args ty) ≡
+          tree_for p (map-slot f x) (call name args ty)
+      slot none = refl
+      slot (some x) = law x p.declarations name.generic_args args ty
+
+  abbrev pub lift : (p : Program) → Pass p Any Effects
+  lift p fs _ = accept (λ id. map-slot f (fs id)) (λ id. stable (fs id))
+      (record { entries = entry p fs })
+
+abbrev pub dispatch : (p : Program) → Pass p Any Effects
+dispatch = lift (P.version blank) (λ _. refl) P.function-law
+
+abbrev pub analyze : ℕ → (p : Program) → Pass p Any Effects
+analyze fuel = lift (AI.pass fuel) (λ _. refl) (AI.function-law fuel)
+
+abbrev pub simplify : ℕ → (p : Program) → Pass p Any Effects
+simplify fuel p = chain effects (dispatch p) (analyze fuel p) (λ _ _ _. tt)
+
+mod _ (p : Program) (fs : P.Table) (r : Result p Effects fs) where
+  pub proof : P.Equivalent p fs r.table
+  proof = (certified r (λ eq. record { entries = rw (← eq) (λ _. refl) })).entries
+
+  pub outcomes : (i : Invocation) (o : Outcome) (ev : List Event) →
+      (MayEnd (P.install p fs) i o ev → MayEnd (P.install p r.table) i o ev) ×
+      (MayEnd (P.install p r.table) i o ev → MayEnd (P.install p fs) i o ev)
+  outcomes i o ev = (Sim.outcome p fs r.table proof i o ev,
+      Sim.outcome p r.table fs (λ j. sym (proof j)) i o ev)

@@ -274,5 +274,10 @@ reproduce: tools
 	$(MAKE) ten-check CASE=
 	$(MAKE) ten CASE=
 	$(MAKE) ten-dp CASE=
+	$(MAKE) passes
 	$(MAKE) verify
 	$(MAKE) audit
+
+.PHONY: passes
+passes:
+	python3 -B mvp/passes.py

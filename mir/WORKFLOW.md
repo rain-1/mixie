@@ -74,6 +74,7 @@ runs the doctor and then runs these stages in order, without a case filter.
 |---|---|
 | `ten-check` | Fast edit loop. Reuses `out/ten-check/cache` on trust. |
 | `ten` and `ten-dp` | Fresh replay with both kernels, mutation tests, native comparisons. Inspect `out/{ten,ten-dp}/report.json` for `passed` and the named claims. |
+| [`passes`](PASSES.md) | Check the composed Paths theorem, frontend ABI probe and four negative tests. Inspect `out/passes/proofs.txt`. |
 | `verify` | Fresh check of the full AnTT project, independent kernel replay and executable regressions including Rust harnesses. |
 | `audit` | Temporary edits, rejection and recovery, timings and logs in `out/audit/`. See [the audit](AUDIT.md). |
 
