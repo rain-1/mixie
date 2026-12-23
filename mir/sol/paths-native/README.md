@@ -74,7 +74,24 @@ The stock dependencies include classical declarations, as in the
 [existing native check](../../NATIVE.md).
 
 To additionally execute the same checked file on Rattle's executable
-x86 model, pass `--model /absolute/path/to/x86-run`. That runner is
-optional and was unavailable on the verification host, which lacked
-the pinned Lean toolchain. This demonstration uses no GCC code
-generation.
+x86 model, pass `--model /absolute/path/to/x86-run`. The model run is an
+execution test. This demonstration uses no GCC code generation for Paths.
+
+## Integration replay
+
+The production pipeline and the reviewed export both gave MIR SHA256
+`87286c5d74c931cf9086e6b42790a9e6de7934a84cfc3d1b5444c7b73d971ae5`.
+The 32,768-byte ELF had SHA256
+`0b76a0c8a99ce825d03ed19b0320006ff9f46ad236511a67f06914251898d824`.
+The two kernels replayed 111,459 items and reported no axioms for
+`Build.Identity.exact` or `Build.Checked.executable`. Flipping the bit
+at offset 22,288 invalidated piece 6.
+
+Both Linux and a separate run of `x86-run` returned zero for that image.
+The model checkout requests Lean 4.33.1. The review host had 4.37.1,
+so the model run used a scratch copy of the pinned x86-model sources.
+Two parameters named `given` needed renaming for the newer parser.
+They were the `setns` parameter in
+`x86-user/lean/X86User/Linux/External/Special.lean` and the `ramOf`
+parameter in `x86-run/X86Run/Run/Engine/NewProcess.lean`. Only the
+binders and their uses changed. The pinned checkout remained clean.
