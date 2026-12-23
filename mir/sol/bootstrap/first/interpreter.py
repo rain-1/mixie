@@ -2,7 +2,7 @@
 
 from enum import IntEnum
 
-from reference import Program, SpecializationRequest, word
+from reference import Code, MAX_WORD, Program, Result, SpecializationRequest, word
 
 
 class Op(IntEnum):
@@ -67,3 +67,31 @@ def request(client):
         raise ValueError("expected five opcode and word pairs")
     bindings = tuple(enumerate(value for op, arg in client for value in (int(op), arg)))
     return SpecializationRequest(INTERPRETER, bindings, 100000, 1)
+
+
+def client_semantics(client, accumulator, memory, read, write):
+    emitted = []
+    pc = 0
+    while pc < SLOTS:
+        op, operand = client[pc]
+        pc += 1
+        if op == Op.LOAD:
+            if accumulator >= read.length:
+                return Result(Code.BOUNDS)
+            accumulator = memory[read.start + accumulator]
+        elif op == Op.ADD:
+            accumulator += operand
+            if accumulator > MAX_WORD:
+                return Result(Code.OVERFLOW)
+        elif op == Op.EMIT:
+            if len(emitted) >= write.length:
+                return Result(Code.CAPACITY)
+            emitted.append(accumulator)
+        elif op == Op.SKIP_ZERO:
+            pc += int(accumulator == 0)
+        elif op == Op.RETURN:
+            memory[write.start:write.start + len(emitted)] = emitted
+            return Result(Code.OK, len(emitted), accumulator)
+        elif op == Op.REFUSE:
+            return Result(Code.REFUSED)
+    return Result(Code.REFUSED)

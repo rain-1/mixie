@@ -67,10 +67,19 @@ checks. With the [direct control snapshots](../../DIRECT.md) available,
 | RIV-111 | [Manifest](binding/README.md) binds S0, S1 and S2. Portable bundling and downstream checker artifacts remain open. |
 | RIV-112 | [Bounds](bounds/README.md) cover graph fuel, scratch and short-output cases. Full stack and host I/O guarantees remain open. |
 
-## Next decisions
+## Fourth wave
 
-Bind an interpreter as the program input to S and keep client programs
-dynamic to generate a compiler. Keep this distinct from fixing the policy
-word, which is the self-application demonstrated here. Keep the stock
-checker installed while evaluating any further optimization against
-the full corpus.
+[Second and third projections](futamura/README.md) bind actual images.
+One frozen generator produces two compilers. Both match direct specialization
+on six held-out programs. Run `make -C mir source-futamura` from the root
+with the environment above, or replay the recorded graphs with
+`python3 -B mir/sol/bootstrap/freeze/replay.py`.
+
+The graph machine now materializes mutable arrays on first write. This
+changes its source digest in existing third-wave manifests. Preserve any
+prior local manifest before deliberately recording a new baseline with
+`python3 -B mir/sol/bootstrap/binding/check.py --record`.
+
+Open work includes instantiating the one-step correctness law for the
+implementation, proving end-to-end resource bounds and extending the
+portable bundle through the installed checker.

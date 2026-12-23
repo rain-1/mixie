@@ -26,7 +26,7 @@ class Pointer:
 
     def offset(self, amount):
         index = (self.index or 0) + amount
-        if not isinstance(self.cell.value, tuple) or not 0 <= index <= len(self.cell.value):
+        if not isinstance(self.cell.value, (tuple, list)) or not 0 <= index <= len(self.cell.value):
             raise Unsupported("pointer outside allocation")
         return Pointer(self.cell, index)
 
@@ -35,7 +35,7 @@ class Pointer:
         if value is None:
             raise Unsupported("uninitialized storage")
         if self.index is None:
-            return value
+            return tuple(value) if isinstance(value, list) else value
         if self.index >= len(value):
             raise Unsupported("one-past load")
         return value[self.index]
@@ -48,7 +48,11 @@ class Pointer:
         else:
             self.get()
             array = self.cell.value
-            self.cell.value = array[:self.index] + (value,) + array[self.index + 1:]
+            # Materialize a private mutable backing on first write. Whole-value
+            # loads still return immutable snapshots, even across aliases.
+            if isinstance(array, tuple):
+                array = self.cell.value = list(array)
+            array[self.index] = value
 
 
 @dataclass(frozen=True)

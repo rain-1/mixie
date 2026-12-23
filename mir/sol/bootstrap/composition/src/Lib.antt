@@ -1,0 +1,141 @@
+from Prim.Native.Nat use ℕ
+from std.Path use ap, sym, ◌≡◌, ◌∙◌
+
+abbrev pub Memory : Type 0
+Memory = ℕ → ℕ
+
+-- Fields are fuel, output capacity, and workspace capacity.
+pub data Limits : Type 0 where
+    limits : ℕ → ℕ → ℕ → Limits
+
+-- Fields are input value, arena, read base/length, and write base/capacity.
+pub data Input : Type 0 where
+    input : ℕ → Memory → ℕ → ℕ → ℕ → ℕ → Input
+
+-- Return value and output count on success, status on failure, final memory in both.
+pub data Outcome : Type 0 where
+    returned : ℕ → ℕ → Memory → Outcome
+    failed : ℕ → Memory → Outcome
+
+pub data Result (Code : Type 0) : Type 0 where
+    artifact : Code → Result Code
+    observed : Outcome → Result Code
+
+abbrev code-or : {Code : Type 0} → Code → Result Code → Code
+code-or fallback (artifact code) = code
+code-or fallback (observed outcome) = fallback
+
+artifact-code : {Code : Type 0} {x y : Code} → artifact x ≡ artifact y → x ≡ y
+artifact-code {x = x} same = ap (code-or x) same
+
+pub data Request (Code : Type 0) : Type 0 where
+    with-static : Code → Request Code → Request Code
+    compile : Code → Request Code
+    execute : Input → Request Code
+
+mod _ (Code : Type 0)
+    (run : Code → Request Code → Limits → Result Code)
+    (Ready : Code → Code → Request Code → Limits → Limits → Type 0)
+    (specializer : Code) where
+
+    -- The stage producing a residual has its own budget. Ready relates
+    -- the residual and original executions at their respective budgets.
+    abbrev pub SpecializationLaw : Type 0
+    SpecializationLaw =
+        (program binding residual : Code) (request : Request Code)
+        (produce original specialized : Limits) →
+        run specializer (with-static program (compile binding)) produce ≡ artifact residual →
+        Ready program binding request original specialized →
+        run residual request specialized ≡ run program (with-static binding request) original
+
+    mod _ (sound : SpecializationLaw) where
+        pub second-compilation :
+            (interpreter compiler source target : Code)
+            (make-compiler direct generated : Limits) →
+            run specializer (with-static specializer (compile interpreter)) make-compiler ≡ artifact compiler →
+            run specializer (with-static interpreter (compile source)) direct ≡ artifact target →
+            Ready specializer interpreter (compile source) direct generated →
+            run compiler (compile source) generated ≡ artifact target
+        second-compilation interpreter compiler source target make-compiler direct generated compiler-ok target-ok ready =
+            sound specializer interpreter compiler (compile source) make-compiler direct generated compiler-ok ready
+            ∙ target-ok
+
+        pub third-generation :
+            (interpreter generator compiler : Code)
+            (make-generator direct generated : Limits) →
+            run specializer (with-static specializer (compile specializer)) make-generator ≡ artifact generator →
+            run specializer (with-static specializer (compile interpreter)) direct ≡ artifact compiler →
+            Ready specializer specializer (compile interpreter) direct generated →
+            run generator (compile interpreter) generated ≡ artifact compiler
+        third-generation interpreter generator compiler make-generator direct generated generator-ok compiler-ok ready =
+            sound specializer specializer generator (compile interpreter) make-generator direct generated generator-ok ready
+            ∙ compiler-ok
+
+        pub second-projection :
+            (interpreter compiler source direct-target compiled-target : Code)
+            (make-compiler direct generated original residual : Limits)
+            (args : Input) (outcome : Outcome) →
+            run specializer (with-static specializer (compile interpreter)) make-compiler ≡ artifact compiler →
+            run specializer (with-static interpreter (compile source)) direct ≡ artifact direct-target →
+            Ready specializer interpreter (compile source) direct generated →
+            run compiler (compile source) generated ≡ artifact compiled-target →
+            Ready interpreter source (execute args) original residual →
+            run interpreter (with-static source (execute args)) original ≡ observed outcome →
+            run compiled-target (execute args) residual ≡ observed outcome
+        second-projection interpreter compiler source direct-target compiled-target
+            make-compiler direct generated original residual args outcome compiler-ok direct-ok compile-ready
+            compiled-ok execute-ready interpret-ok =
+            sound interpreter source compiled-target (execute args) direct original residual
+                (direct-ok
+                    ∙ ap artifact (artifact-code (sym
+                        (second-compilation interpreter compiler source direct-target
+                            make-compiler direct generated compiler-ok direct-ok compile-ready)
+                        ∙ compiled-ok)))
+                execute-ready
+            ∙ interpret-ok
+
+        pub third-projection :
+            (interpreter generator direct-compiler generated-compiler source direct-target compiled-target : Code)
+            (make-generator make-compiler generate direct compile-budget original residual : Limits)
+            (args : Input) (outcome : Outcome) →
+            run specializer (with-static specializer (compile specializer)) make-generator ≡ artifact generator →
+            run specializer (with-static specializer (compile interpreter)) make-compiler ≡ artifact direct-compiler →
+            Ready specializer specializer (compile interpreter) make-compiler generate →
+            run generator (compile interpreter) generate ≡ artifact generated-compiler →
+            run specializer (with-static interpreter (compile source)) direct ≡ artifact direct-target →
+            Ready specializer interpreter (compile source) direct compile-budget →
+            run generated-compiler (compile source) compile-budget ≡ artifact compiled-target →
+            Ready interpreter source (execute args) original residual →
+            run interpreter (with-static source (execute args)) original ≡ observed outcome →
+            run compiled-target (execute args) residual ≡ observed outcome
+        third-projection interpreter generator direct-compiler generated-compiler source direct-target compiled-target
+            make-generator make-compiler generate direct compile-budget original residual args outcome
+            generator-ok direct-compiler-ok generate-ready generated-compiler-ok direct-target-ok compile-ready
+            compiled-ok execute-ready interpret-ok =
+            second-projection interpreter generated-compiler source direct-target compiled-target
+                make-compiler direct compile-budget original residual args outcome
+                (direct-compiler-ok
+                    ∙ ap artifact (artifact-code (sym
+                        (third-generation interpreter generator direct-compiler make-generator make-compiler generate
+                            generator-ok direct-compiler-ok generate-ready)
+                        ∙ generated-compiler-ok)))
+                direct-target-ok compile-ready compiled-ok execute-ready interpret-ok
+
+        pub accepts-two-interpreters :
+            (generator interpreter-a interpreter-b compiler-a compiler-b : Code)
+            (make-generator direct-a direct-b generate-a generate-b : Limits) →
+            (interpreter-a ≡ interpreter-b → ⊥) →
+            run specializer (with-static specializer (compile specializer)) make-generator ≡ artifact generator →
+            run specializer (with-static specializer (compile interpreter-a)) direct-a ≡ artifact compiler-a →
+            run specializer (with-static specializer (compile interpreter-b)) direct-b ≡ artifact compiler-b →
+            Ready specializer specializer (compile interpreter-a) direct-a generate-a →
+            Ready specializer specializer (compile interpreter-b) direct-b generate-b →
+            (run generator (compile interpreter-a) generate-a ≡ artifact compiler-a) ×
+            (run generator (compile interpreter-b) generate-b ≡ artifact compiler-b)
+        accepts-two-interpreters generator interpreter-a interpreter-b compiler-a compiler-b
+            make-generator direct-a direct-b generate-a generate-b distinct generator-ok compiler-a-ok compiler-b-ok
+            ready-a ready-b =
+            (third-generation interpreter-a generator compiler-a make-generator direct-a generate-a
+                generator-ok compiler-a-ok ready-a,
+             third-generation interpreter-b generator compiler-b make-generator direct-b generate-b
+                generator-ok compiler-b-ok ready-b)

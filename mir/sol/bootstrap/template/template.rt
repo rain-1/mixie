@@ -1,0 +1,77 @@
+#![targets("x86_64-linux")]
+
+use emitter::emit_linked;
+
+const INVALID: u64 = 1;
+const CAPACITY: u64 = 3;
+const BUDGET: u64 = 6;
+const FUEL: u64 = 1000000;
+
+// The input image must already pass B1 structural validation. This stage
+// accepts a word-only static signature and lays out its reusable request.
+pub fn prepare(image: &[u64], dest: &mut [u64]) -> (u64, usize) {
+    if image.len() < 5 || image.len() > 1024 || image[0] != 1 {
+        return (INVALID, 0);
+    }
+    let slots = image[1] as usize;
+    if slots > 32 || slots > image.len() - 5 { return (INVALID, 0); }
+    let mut slot = 0;
+    while slot < slots {
+        if image[5 + slot] != 0 { return (INVALID, 0); }
+        slot += 1;
+    }
+    let binding_start = 5 + image.len();
+    let size = binding_start + 3 * slots;
+    if dest.len() < size { return (CAPACITY, 0); }
+
+    let header = [1, FUEL, 1, image.len() as u64, slots as u64];
+    let mut i = 0usize;
+    while i < 5 { dest[i] = header[i]; i += 1; }
+    i = 0;
+    while i < image.len() { dest[5 + i] = image[i]; i += 1; }
+    slot = 0;
+    while slot < slots {
+        let at = binding_start + 3 * slot;
+        dest[at] = slot as u64;
+        dest[at + 1] = 1;
+        dest[at + 2] = 0;
+        slot += 1;
+    }
+    (0, size)
+}
+
+// Pass the exact populated prefix from prepare and a word per static slot.
+// Work is request + staged output + memo + binding vectors + BTA rows/queue.
+pub fn compile(prepared: &[u64], program: &[u64], output: &mut [u64],
+               work: &mut [u64]) -> (u64, usize) {
+    if prepared.len() < 10 || prepared[0] != 1 || prepared[1] != FUEL ||
+       prepared[2] != 1 { return (INVALID, 0); }
+    let image_size = prepared[3] as usize;
+    let slots = prepared[4] as usize;
+    if image_size < 5 || image_size > 1024 || slots > 32 ||
+       program.len() != slots || prepared.len() != 5 + image_size + 3 * slots {
+        return (INVALID, 0);
+    }
+    let registers = prepared[8] as usize;
+    let count = prepared[9] as usize;
+    let memo_size = 1 + 2 * slots;
+    let bindings_size = 2 * slots;
+    let facts_size = count * (1 + 2 * registers);
+    if prepared.len() > work.len() || output.len() > work.len() - prepared.len() ||
+       memo_size + bindings_size + facts_size + 2 * count >
+           work.len() - prepared.len() - output.len() { return (BUDGET, 0); }
+
+    let (request, work) = work.split_at_mut(prepared.len());
+    let (staged, work) = work.split_at_mut(output.len());
+    let (memo, work) = work.split_at_mut(memo_size);
+    let (bindings, work) = work.split_at_mut(bindings_size);
+    let (facts, scratch) = work.split_at_mut(facts_size);
+    let mut i = 0usize;
+    while i < prepared.len() { request[i] = prepared[i]; i += 1; }
+    let mut slot = 0;
+    while slot < slots {
+        request[7 + image_size + 3 * slot] = program[slot];
+        slot += 1;
+    }
+    emit_linked(request, output, staged, memo, bindings, facts, scratch)
+}

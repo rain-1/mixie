@@ -393,3 +393,10 @@ source-checker: source-verified-plan
 source-bounds: source-selfapply
 	python3 -B sol/bootstrap/bounds/check.py ../out/sw3
 	python3 -B sol/bootstrap/bounds/prove.py
+
+.PHONY: source-futamura
+source-futamura:
+	python3 -B sol/bootstrap/freeze/test_freeze.py
+	python3 -B sol/bootstrap/futamura/run.py
+	python3 -B sol/bootstrap/limits4/check.py
+	python3 -B sol/bootstrap/composition/check.py

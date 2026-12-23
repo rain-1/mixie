@@ -8,35 +8,7 @@ sys.path[:0] = [str(BOOTSTRAP / part) for part in ("selfapply", "residual")]
 from generated import emit
 from runner import decode, evaluate as run_residual
 from reference import Code, MAX_WORD, Result, Span, WORDS, evaluate as run_b1
-from interpreter import DISPATCH, DYNAMIC, INTERPRETER, Op, SLOTS, request
-
-
-def client_semantics(client, accumulator, memory, read, write):
-    emitted = []
-    pc = 0
-    while pc < SLOTS:
-        op, operand = client[pc]
-        pc += 1
-        if op == Op.LOAD:
-            if accumulator >= read.length:
-                return Result(Code.BOUNDS)
-            accumulator = memory[read.start + accumulator]
-        elif op == Op.ADD:
-            accumulator += operand
-            if accumulator > MAX_WORD:
-                return Result(Code.OVERFLOW)
-        elif op == Op.EMIT:
-            if len(emitted) >= write.length:
-                return Result(Code.CAPACITY)
-            emitted.append(accumulator)
-        elif op == Op.SKIP_ZERO:
-            pc += int(accumulator == 0)
-        elif op == Op.RETURN:
-            memory[write.start:write.start + len(emitted)] = emitted
-            return Result(Code.OK, len(emitted), accumulator)
-        elif op == Op.REFUSE:
-            return Result(Code.REFUSED)
-    return Result(Code.REFUSED)
+from interpreter import DISPATCH, DYNAMIC, INTERPRETER, Op, SLOTS, request, client_semantics
 
 
 def reachable(code):

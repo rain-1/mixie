@@ -1,0 +1,71 @@
+#![targets("x86_64-linux")]
+
+use optimizer::specialize;
+use template::{prepare, compile};
+
+fn copy_words(src: &[u64], dest: &mut [u64]) {
+    let mut i = 0usize;
+    while i < src.len() {
+        dest[i] = src[i];
+        i += 1;
+    }
+}
+
+// Specialize a graph on an image-valued argument. Emit a closed entry
+// containing its specialized control flow and immutable second operand.
+fn bind(graph: &[u64], operand: &[u64], output: &mut [u64],
+        work: &mut [u64]) -> (u64, usize) {
+    if graph.len() < 10 || graph[0] != 4 || graph[2] != 0 || operand.len() < 5 {
+        return (1, 0);
+    }
+    let n = graph.len();
+    let scratch = 2 * graph[1] as usize;
+    if work.len() < 3 * n + 10 + scratch + operand.len() + 101 { return (6, 0); }
+    let (packet, rem) = work.split_at_mut(n + 3);
+    let (image, rem) = rem.split_at_mut(n);
+    let (staged, rem) = rem.split_at_mut(n);
+    let (memo, rem) = rem.split_at_mut(1);
+    let (bindings, rem) = rem.split_at_mut(1);
+    let (facts, rem) = rem.split_at_mut(1);
+    let (queue, data) = rem.split_at_mut(scratch);
+    let mut size = operand.len();
+    let mut tag = 4u64;
+    if operand[0] == 1 {
+        let (status, used) = prepare(operand, data);
+        if status != 0 { return (status, 0); }
+        size = used;
+        tag = 2;
+    } else if operand[0] == 4 {
+        copy_words(operand, data);
+    } else { return (1, 0); }
+    if output.len() < 3 + n + size { return (3, 0); }
+    packet[0] = 3;
+    packet[1] = tag;
+    packet[2] = 1000000;
+    copy_words(graph, &mut packet[3..]);
+    let (status, count) = specialize(1, packet, image, staged, memo, bindings, facts, queue);
+    if status != 0 { return (status, 0); }
+    if count != n { return (1, 0); }
+    output[0] = 5;
+    output[1] = n as u64;
+    output[2] = size as u64;
+    copy_words(image, &mut output[3..]);
+    copy_words(&data[..size], &mut output[3 + n..]);
+    (0, 3 + n + size)
+}
+
+// First operand is an image split into its representation tag and words.
+// Tag 2 denotes a prepared interpreter with holes for program words.
+pub fn project(kind: u64, subject: &[u64], argument: &[u64],
+               output: &mut [u64], work: &mut [u64]) -> (u64, usize) {
+    if kind == 4 { return bind(subject, argument, output, work); }
+    if kind == 2 { return compile(subject, argument, output, work); }
+    if kind == 1 {
+        if work.len() < 1125 { return (6, 0); }
+        let (prepared, rest) = work.split_at_mut(1125);
+        let (status, used) = prepare(subject, prepared);
+        if status != 0 { return (status, 0); }
+        return compile(&prepared[..used], argument, output, rest);
+    }
+    (1, 0)
+}
