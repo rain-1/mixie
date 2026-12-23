@@ -1,0 +1,110 @@
+-- Bind the returned bytes to the exact tables certified by the DP pass.
+use SolRowProducer.Copy as Copy
+use Mixer.DPGrid as D
+use Mixer.DPProof as Proof
+use Mixer.DPLaw as Law
+use Mixer.TenGrid as G
+use Mixer.DPInstall as Install
+use Mixer.ReflectMemory as M
+use Mixer.MIRFront as Front
+use Mixer.AIProgram as AI
+use Mixer.StageBytes as B
+from Mixer.DPInstall use image
+from Mixer.FrameArena use Arena
+from Mixer.FrameOps use Checked
+from Mixer.TenRules use post
+from Mixer.TenInputs use Ready
+from Mixer.StageTrace use fetch, reads
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from native.List use length
+from native.Bool use ltb
+from std.Bool use Bool, false, true
+from std.Option use some, none
+from std.List use List, []
+from RattleLanguage.Syntax use Function
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub words : Bool → ℕ
+words b = length (image (D.table b))
+
+pub room : (b : Bool) → words b ≤ 32768
+room false = omega
+room true = omega
+
+mod _ (b : Bool) where
+  abbrev pub P : Arena → ℕ → Type 0
+  P z v = (v ≡ words b) ×
+      (M.read v z.bs 32768 ≡ some (image (D.table b))) ×
+      (AI.load (image (D.table b)) ≡ D.table b)
+
+  pub emitted : (m : Arena) → M.Span m.mem 0 (image (D.table b)) →
+      (capacity : ℕ) → B.Word capacity → words b ≤ capacity →
+      Checked (Copy.table (words b)) 0 m 0 0 capacity (Copy.Copied (words b) (image (D.table b)) m 0)
+  emitted m h capacity wc space = Copy.checked (words b) (room b) (image (D.table b)) refl m h capacity wc space
+
+  pub image-correct : (m : Arena) (h : M.Span m.mem 0 (image (D.table b))) →
+      (capacity : ℕ) (wc : B.Word capacity) (space : words b ≤ capacity) →
+      let run = emitted m h capacity wc space in P run.out run.result
+  image-correct m h capacity wc space =
+      let xs = image (D.table b) in
+      let run = emitted m h capacity wc space in
+      let final = M.final xs 0 m.mem m.bs (omega (room b)) m.ok m.at h in
+      (run.spec.1,
+        rw (run.spec.1, run.spec.0)
+          (M.readback xs 32768 (M.place xs 0 m.mem) (M.bytes xs 0 m.bs)
+            (omega (room b)) final.0 final.1 (M.copied xs 0 m.mem)),
+        Front.roundtrip (D.table b) xs (Proof.rows b).0)
+
+  pub rejected : (m : Arena) (capacity : ℕ) → B.Word capacity → capacity < words b →
+      Checked (Copy.table (words b)) 0 m 0 0 capacity (post m 0)
+  rejected = Copy.rejected (words b) (room b)
+
+  abbrev pub load-output : ℕ → Arena → List Function
+  load-output n z = elim (M.read n z.bs 32768) [ some xs ↦ AI.load xs | none ↦ [] ]
+
+  pub output-table : (m : Arena) (h : M.Span m.mem 0 (image (D.table b))) →
+      (capacity : ℕ) (wc : B.Word capacity) (space : words b ≤ capacity) →
+      let run = emitted m h capacity wc space in load-output run.result run.out ≡ D.table b
+  output-table m h capacity wc space =
+      let law = image-correct m h capacity wc space in rw (law.1) law.2
+
+  pub verified : (fs : List Function) → Ready fs →
+      image fs ≡ image (Install.source (Install.grid b)) →
+      (m : Arena) (h : M.Span m.mem 0 (image (D.table b))) →
+      (capacity : ℕ) (wc : B.Word capacity) (space : words b ≤ capacity) →
+      (input : Arena) (x y : ℕ) → x + y ≤ 40 →
+      let run = emitted m h capacity wc space in
+      Law.Verified fs (load-output run.result run.out) (x + y) input x y
+        (length (G.walks b (x + y) x y))
+  verified fs ready match m h capacity wc space input x y size =
+      rw (Install.identify fs ready (Install.grid b) match, output-table m h capacity wc space)
+        (rw (Proof.grid b) at (Law.grid b input x y size))
+
+  pub outside : (m : Arena) (h : M.Span m.mem 0 (image (D.table b))) →
+      (capacity : ℕ) (wc : B.Word capacity) (space : words b ≤ capacity) →
+      (j : ℕ) → j < 65536 → (32768 ≤ j → j < 32768 + words b → ⊥) →
+      let run = emitted m h capacity wc space in fetch run.out.bs j ≡ fetch m.bs j
+  outside m h capacity wc space j small away =
+      let xs = image (D.table b) in
+      let run = emitted m h capacity wc space in
+      let final = M.final xs 0 m.mem m.bs (omega (room b)) m.ok m.at h in
+      rw (run.spec.0)
+        (reads (M.place xs 0 m.mem) (M.bytes xs 0 m.bs) j final.0 final.1 small ∙
+          ap some (unchanged (ltb j 32768) refl) ∙ sym (reads m.mem m.bs j m.ok m.at small))
+    where
+      unchanged : (low : Bool) → ltb j 32768 ≡ low →
+          (M.place (image (D.table b)) 0 m.mem).ram j ≡ m.mem.ram j
+      unchanged true lt = M.before (image (D.table b)) 0 m.mem j grind_qf
+      unchanged false lt = M.untouched (image (D.table b)) 0 m.mem j (omega (let lo : 32768 ≤ j = grind_qf in lo))
+
+
+pub template-fits : (b : Bool) → M.fits (image (D.table b)) ≡ true
+template-fits false = refl
+template-fits true = refl
+
+abbrev pub staged : Bool → Arena
+staged b = let m = M.initial (image (D.table b)) in
+    record { mem = m; bs = B.contents m; ok = M.words (image (D.table b)); at = B.initial m }
+
+pub staged-template : (b : Bool) → M.Span (staged b).mem 0 (image (D.table b))
+staged-template b = M.loaded (image (D.table b)) (template-fits b)

@@ -1,0 +1,11 @@
+{
+  "name": "SolRowProducer",
+  "mounts": {
+    "Mixer": "../..",
+    "RattleDenotation": "../../../../rattle/rattle/logic/semantics/denotation",
+    "RattleLanguage": "../../../../rattle/rattle/logic/semantics/language",
+    "native": "../../../../rattle/rattle/antt/lib/native",
+    "std": "../../../../rattle/rattle/antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}

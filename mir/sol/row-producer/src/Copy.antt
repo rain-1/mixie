@@ -1,0 +1,100 @@
+-- Copy a staged template from the lower half of the arena into the upper half.
+-- Argument 2 is the available output workspace in words. Return zero before
+-- the first write if that workspace is too small, and the copied size otherwise.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.StageBytes as B
+use Mixer.ReflectMemory as M
+from Mixer.Arena use index, num
+from Mixer.FrameArena use Arena
+from Mixer.FrameOps use Checked, check
+from Mixer.FrameCopy use scan, mask-at, load-at, inc, sum
+from Mixer.TenRules use post, literal
+from Mixer.TenMIR use choose, done
+from Mixer.DPArray use move
+from Mixer.StageAddress use pointer
+from Mixer.StageRules use Reads, start, end, more
+from Mixer.ReflectCodec use Stream
+from Mixer.Words use make, imm
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from RattleDenotation.Expressions use Locals, update
+from RattleLanguage.Value use bool
+from RattleLanguage.Syntax use Function, Body, Ty, local_types, copy, seq, skip, lt, store, loop, block
+from native.List use length
+from native.Bool use ltb
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, subst, sym, ◌≡◌
+
+abbrev body : ℕ → Body
+body n = scan 5 n (seq (mask-at 5) (seq (load-at 8)
+    (seq (sum 7 5 6) (seq (mask-at 7)
+    (seq (store (index 0 (copy 4)) (copy 8)) (inc 5))))))
+
+abbrev tail : ℕ → Body
+tail n = done (imm n)
+
+abbrev begin : ℕ → Body
+begin n = move 5 (imm 0) (move 6 (imm 32768)
+    (seq (block (seq (loop (body n)) skip)) (tail n)))
+
+abbrev pub main : ℕ → Function
+main n = make 4 (choose lt (copy 2) (imm n) (done (imm 0)) (begin n))
+
+abbrev pub table : ℕ → List Function
+table n = [ main n ]
+
+abbrev ts : ℕ → List Ty
+ts n = local_types (main n)
+
+abbrev pub Copied : ℕ → Stream → Arena → ℕ → R.Post
+Copied n xs m i z v = (z.bs ≡ M.bytes xs i m.bs) × (v ≡ n)
+
+mod _ (n : ℕ) (room : n ≤ 32768) where
+  walk : (xs : Stream) (i : ℕ) → i + length xs ≡ n → (m : Arena) → M.Span m.mem i xs →
+      (l : Locals) → l 0 ≡ some (pointer 65536) → Reads l (copy 5) i → Reads l (copy 6) 32768 →
+      R.Goal (table n) 0 m (ts n) (body n) l (R.cycle (ts n) (body n) (tail n) (more (ts n) skip end))
+        (Copied n xs m i)
+  walk [] i eq m _ l base count half =
+      R.decide i n (ltb i n) omega refl count (literal l n omega) (U.less i n) refl
+        (λ f. absurd grind_qf) (λ _. R.stop {b = body n} {r = tail n} {k = more (ts n) skip end}
+          (R.finish n omega (literal (update l 3 (bool false)) n omega) (refl, refl)))
+  walk (x ∷ xs) i eq m input l base count half =
+      let w : B.Word x = rw (← input.0) (m.ok i omega) in
+      let pre = update (update l 3 (bool true)) 4 (num i) in
+      let code = seq (sum 7 5 6) (seq (mask-at 7)
+          (seq (store (index 0 (copy 4)) (copy 8)) (inc 5))) in
+      let again = R.cycle (ts n) (body n) (tail n) (more (ts n) skip end) in
+      let follow = more (ts n) skip again in
+      let next : (v : ℕ) → Type 1 = λ v.
+          R.Goal (table n) 0 m (ts n) code (update pre 8 (num v)) follow (Copied n (x ∷ xs) m i) in
+      let advance : next x = R.plus i 32768 omega omega refl count half
+          (R.mask (M.dst i) omega refl refl
+          (R.write (M.dst i) x w omega base refl refl
+          (R.plus i 1 omega omega refl count refl
+          (R.pop (R.next {b = body n} {r = tail n} {k = more (ts n) skip end}
+            (walk xs (i + 1) omega _ (M.pending xs i x m.mem omega input.1) _ base refl half)))))) in
+      R.decide i n (ltb i n) omega refl count (literal l n omega) (U.less i n) refl
+        (λ f. R.mask i omega refl count
+          (R.fetch i omega refl base refl (subst next (sym input.0) advance)))
+        (λ f. absurd grind_qf)
+
+  pub checked : (xs : Stream) → length xs ≡ n → (m : Arena) → M.Span m.mem 0 xs →
+      (capacity : ℕ) → B.Word capacity → n ≤ capacity →
+      Checked (table n) 0 m 0 0 capacity (Copied n xs m 0)
+  checked xs eq m input capacity wc enough =
+      check (R.begin {j = 0} (main n) 0 capacity refl refl refl refl refl refl omega wc
+        (R.decide capacity n (ltb capacity n) wc refl refl (literal (start 0 capacity) n omega) (U.less capacity n) refl
+          (λ f. absurd grind_qf)
+          (λ _. R.move 0 omega refl refl (R.move 32768 omega refl refl
+            (R.start-loop {b = body n} {r = tail n}
+              (walk xs 0 omega m input _ refl refl refl))))))
+
+  pub rejected : (m : Arena) (capacity : ℕ) → B.Word capacity → capacity < n →
+      Checked (table n) 0 m 0 0 capacity (post m 0)
+  rejected m capacity wc small =
+      check (R.begin {j = 0} (main n) 0 capacity refl refl refl refl refl refl omega wc
+        (R.decide capacity n (ltb capacity n) wc refl refl (literal (start 0 capacity) n omega) (U.less capacity n) refl
+          (λ _. R.finish 0 omega refl (refl, refl))
+          (λ f. absurd grind_qf)))

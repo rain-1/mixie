@@ -1,0 +1,42 @@
+scalar.bb0
+  branch word < 55296: bb1 / bb2
+scalar.bb1
+scalar.bb6
+scalar.bb2
+  branch 57343 < word: bb3 / bb4
+scalar.bb3
+scalar.bb5
+scalar.bb6
+scalar.bb4
+scalar.bb5
+scalar.bb6
+loop.bb0
+loop.bb1
+  vector length = 2
+loop.bb2
+  static branch true -> bb3
+loop.bb3
+  vector[0] = first
+loop.bb4
+loop.bb5
+  scalar(first) gates continuation; otherwise Stop::No(19)
+loop.bb6
+  index increment does not overflow
+loop.bb7
+loop.bb1
+  vector length = 2
+loop.bb2
+  static branch true -> bb3
+loop.bb3
+  vector[1] = second
+loop.bb4
+loop.bb5
+  scalar(second) gates continuation; otherwise Stop::No(19)
+loop.bb6
+  index increment does not overflow
+loop.bb7
+loop.bb1
+  vector length = 2
+loop.bb2
+  static branch false -> bb8
+loop.bb8
