@@ -1,0 +1,54 @@
+-- Replay the client's initialization and its checked optimizer invocation.
+use Build.Client as Client
+from Build.AnalyzerRuns use p
+from Build.AnalyzerInit use Stores, initialize
+from Build.AnalyzerCompare use Stream, compare_budget
+from Build.AnalyzerCall use invoke, optimize, succeeded, tree, checked_call, finish_main
+from Build.Whole use compare, example, expect
+from Mixer.Arena use num
+from Mixer.FrameBudget use Budget
+from Prim.Native.Nat use ℕ, suc, ◌-◌
+from RattleDenotation.Expressions use Locals
+from RattleDenotation.Program use enter
+from RattleLanguage.Syntax use u8
+from RattleLanguage.Value use Value, ptr, int, from_bits
+from RattleMemory.Memory use Memory, pointer_into
+from native.List use length
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub client_size : ℕ
+client_size = length Client.supplied
+
+abbrev pub client_cursor : ℕ
+client_cursor = 65536 - length Client.returned
+
+abbrev pub client_arena : ℕ → Value
+client_arena arena = ptr (pointer_into 1 arena)
+
+pub example_budget : (arena : ℕ) (l : Locals) → l 0 ≡ some (client_arena arena) →
+    {n : ℕ} {m initialized optimized final : Memory} {v : Value} →
+    Stores arena Client.supplied 1 m initialized →
+    Budget p n initialized (enter p (invoke (client_arena arena) client_size Client.budget))
+        (num client_cursor) optimized →
+    Budget p (suc n) optimized
+        (tree (compare Client.returned client_cursor) (succeeded l client_cursor) finish_main) v final →
+    Budget p (suc n) m (tree example l finish_main) v final
+example_budget arena l base stores child tail =
+    let rest = compare Client.returned client_cursor in
+    initialize arena (optimize client_size Client.budget (expect 1 client_cursor rest))
+      l finish_main base stores
+      (checked_call rest l finish_main (client_arena arena) client_size Client.budget
+        client_cursor base omega omega omega child tail)
+
+pub second_client : (arena : ℕ) (l : Locals) → l 0 ≡ some (client_arena arena) →
+    {n : ℕ} {m initialized optimized : Memory} →
+    Stores arena Client.supplied 1 m initialized →
+    Budget p n initialized (enter p (invoke (client_arena arena) client_size Client.budget))
+        (num client_cursor) optimized →
+    Stream optimized arena Client.returned client_cursor →
+    Budget p (suc n) m (tree example l finish_main) (int u8 (from_bits u8 0)) optimized
+second_client arena l base {n = n} {optimized = optimized} stores child stream =
+    example_budget arena l base stores child
+      (compare_budget p (suc n) optimized (succeeded l client_cursor)
+        arena client_cursor Client.returned base stream)

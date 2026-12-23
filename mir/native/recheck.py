@@ -34,7 +34,13 @@ def main():
                  "Build.AnalyzerExit.normal_exit", "Build.AnalyzerEntry.arena_pointer",
                  "Build.AnalyzerEntry.image_pointer", "Build.AnalyzerEntry.wrapper_ready",
                  "Build.AnalyzerReads.load_initial_word", "Build.AnalyzerReads.decoded_word",
-                 "RelocatedAnalyzerTest.replay", "LoadedOptimizer.loaded")
+                 "Build.AnalyzerSupply.iteration_budget", "Build.AnalyzerVerify.iteration_budget",
+                 "Build.AnalyzerCall.first_canonical", "Build.AnalyzerInit.initialize",
+                 "Build.AnalyzerCompare.compare_budget", "Build.AnalyzerLoop.each_budget",
+                 "Build.AnalyzerSecond.second_client", "Build.AnalyzerStack.ready",
+                 "RelocatedAnalyzerTest.replay", "LoadedOptimizer.loaded",
+                 "LoadedOptimizer.Final.execution", "LoadedOptimizer.Final.ready",
+                 "LoadedOptimizer.Final.runs_as", "LoadedOptimizer.Final.normal_exit")
     if args.packed:
         # observed depends on normal_exit, including its entire closure.
         names = ("Build.EndToEnd.kernel", "Build.EndToEnd.generated",

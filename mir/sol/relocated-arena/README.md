@@ -25,6 +25,8 @@ with the client input overwritten and returns the client residual.
 Both readbacks use Rattle loads. The [comparison](src/Compare.antt)
 checks the expected streams at the returned cursors and ends at 65,536.
 
-The stores, comparisons and calls describe the work the entry wrapper
-must perform. Proving that the wrapper's MIR statements implement this
-sequence and meet the continuation safety condition is still open.
+[Final.execution](loaded/src/Final.antt) connects this sequence to the
+entry wrapper's actual MIR statements with a 25-caller budget and clean
+final memory. The launch theorem discharges the wrapper safety condition.
+See [the native result](../../STACK.md#from-the-loaded-arena-to-the-checked-file)
+for the scope of the ordinary-exit guarantee.

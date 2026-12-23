@@ -1,0 +1,99 @@
+-- Replay the native verifier against the committed optimizer output.
+use Build.Analyzer as A
+use Build.AnalyzerLoader as D
+use Build.AnalyzerReads as Reads
+use Build.AnalyzerVerify as V
+use Build.AnalyzerLoop as L
+from Build.AnalyzerCall use finish_main, tree
+from Build.AnalyzerRuns use p
+from Build.Whole use main, each, verify, example, size
+from Mixer.Arena use num
+from Mixer.FrameBudget use Budget
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌%◌
+use RelocatedArena.Memory as M
+use RelocatedArena.Reuse as Copy
+from RattleDenotation.Denotation use Flow, normally
+from RattleDenotation.Expressions use Locals, update
+from RattleLanguage.Bytes use Bytes, read_number
+from RattleLanguage.Syntax use Static, local_types
+from RattleLanguage.Target use little_endian
+from RattleLanguage.Value use Value, ptr, bool
+from RattleMachine.Statics use Placement
+from RattleMachine.Thread use Computation
+from RattleMemory.Memory use Memory, load_bytes, pointer_into
+from RattleMemory.Result use done
+from native.List use length, get_or, get_elem?-eq-get_or
+from std.Bool use true, false
+from std.List use List, ◌∷◌
+from native.List use drop
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev pub cursor : ℕ
+cursor = 65536 - size
+
+mod _ (ss : List Static) (a : Placement D.p.declarations.target) (b : M.Base) where
+  abbrev pub Image : Type 0
+  Image = (rest : Memory) (i : ℕ) → i < length A.returned →
+      load_bytes (b.self ∷ rest) (pointer_into 0 (Reads.address ss a i)) 8 8 ≡
+          done (Reads.packed_word ss a i)
+
+  abbrev pub Arena : Locals → Type 0
+  Arena l = l 0 ≡ some (ptr (pointer_into 1 b.a))
+
+  abbrev pub ImagePointer : Locals → Type 0
+  ImagePointer l = l 4 ≡ some (ptr (pointer_into 0 (a.of_static 1)))
+
+  abbrev Cursor : Locals → Type 0
+  Cursor l = l 1 ≡ some (num cursor)
+
+  mod _ (tail : Memory) (mid : Bytes) (out : Memory) (v : Value)
+      (image : Image)
+      (room : a.of_static 1 + length A.returned * 8 < 18446744073709551616)
+      (result : Copy.read b tail size mid cursor ≡ some A.returned)
+      (next : (l : Locals) → Arena l → Budget p 25 (M.block b tail mid) (tree example l finish_main) v out) where
+    use RelocatedArena.Compare b tail as C
+
+    abbrev m : Memory
+    m = M.block b tail mid
+
+    abbrev inv : ℕ → Locals → Memory → Type 0
+    inv i l w = (l 5 ≡ some (num i)) × Arena l × ImagePointer l × Cursor l × (w ≡ m)
+
+    abbrev cycle : Flow → Computation
+    cycle = L.cycle (local_types main) (L.test size verify) example finish_main
+
+    step : (i : ℕ) (l : Locals) (w : Memory) → i < size → inv i l w →
+        ((u : Locals) (z : Memory) → inv (suc i) u z →
+            Budget p 25 z (cycle (normally u)) v out) →
+        Budget p 25 w (V.iteration (update l 3 (bool true)) cycle) v out
+    step i l w hi (idx, ha, hp, hc, mem) rest =
+        let j = i + cursor in
+        let x = get_or A.returned i 0 in
+        let small : j < 65536 = omega in
+        let load = M.load b tail mid j small in
+        let at : cursor + i ≡ j = omega in
+        let fetched : Copy.fetch b tail mid j ≡ some x = rw (← at) (C.indexed mid cursor A.returned i x result
+            (get_elem?-eq-get_or A.returned 0 hi)) in
+        let decode : Copy.fetch b tail mid j ≡ read_number little_endian 8 (M.slice b mid j) = rw load refl in
+        let da : read_number little_endian 8 (M.slice b mid j) ≡ some x = rw (← decode) fetched in
+        let offset : (a.of_static 1 + i * 8) % 18446744073709551616 ≡ Reads.address ss a i = omega in
+        let image_load : load_bytes m (pointer_into 0 (Reads.address ss a i)) 8 8 ≡
+             done (Reads.packed_word ss a i) = image (drop 1 m) i hi in
+        let l' = update l 3 (bool true) in
+        let verified = V.verified_locals l' j x (i + 1) in
+        let advance : i + 1 ≡ suc i = omega in
+        rw mem (V.iteration_budget p 25 m out v l' cycle b.a (a.of_static 1) i cursor x
+          (Reads.packed_word ss a i) (M.slice b mid j) ha hp idx hc omega omega omega
+          (Reads.returned_fits i) (rw offset image_load) load (Reads.decoded_word ss a i) da
+          (rest verified m ((rw advance refl), ha, hp, hc, refl)))
+
+    done_loop : (l : Locals) (w : Memory) → inv size l w →
+        Budget p 25 w (tree example (update l 3 (bool false)) finish_main) v out
+    done_loop l w (_, ha, _, _, mem) = rw mem (next (update l 3 (bool false)) ha)
+
+    pub verify_budget : (l : Locals) → Arena l → ImagePointer l → Cursor l →
+        Budget p 25 m (tree (each verify example) l finish_main) v out
+    verify_budget l ha hp hc =
+        L.each_budget verify example finish_main 25 v out inv omega (λ _ _ _ it. it.0)
+          step done_loop l m (refl, ha, hp, hc, refl)

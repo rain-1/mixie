@@ -1,3 +1,7 @@
+pub mod ClientRun
+pub mod SupplyRun
+pub mod VerifyRun
+pub mod Final
 -- Start the optimizer replay at the memory returned by the Linux loader.
 use Build.AnalyzerLoader as D
 use Build.AnalyzerReads as Reads

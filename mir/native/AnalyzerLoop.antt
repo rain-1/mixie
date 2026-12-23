@@ -1,0 +1,126 @@
+-- Counted loops in the native wrapper, with a caller-provided memory invariant.
+from Build.AnalyzerRuns use p
+from Build.Whole use main, each, size
+from Mixer.FrameBudget use Budget, tick
+from Mixer.StageBytes use Word
+from Mixer.Arena use num, word, imm
+from Mixer.Emit use ctx
+from Mixer.Effects use T
+use Mixer.StageScalar as U
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌<◌
+from RattleDenotation.Denotation use after_block, after_iteration, and_then, Flow, normally, returning, exiting,
+    run_body, run_statement, run_rvalue
+from RattleDenotation.Expressions use Locals, update, read, evaluate
+from RattleLanguage.Syntax use Body, Statement, Ty, assign, binary, copy, seq, skip, local_types, exit, block, loop, lt, add, wrapping
+from RattleLanguage.Value use Value, bool
+from RattleMachine.Thread use Computation
+from RattleMemory.Memory use Memory
+from RattleTrees.Proofs.Tree use bind-pure, pure-bind, bind_assoc, iterate_unfold, again, step-bind
+from RattleTrees.Tree use pure, iterate, ◌>>=◌
+from native.Bool use ltb, ltb-eq-true_iff, ltb-eq-false_iff
+from std.Bool use true, false
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Option use some
+from std.Path use subst, sym, fun_ext, ap, refl, ◌∙◌, ◌≡◌
+
+mod _ (ts : List Ty) (b r : Body) (k : Flow → Computation) where
+  abbrev pub round : Locals → T (Locals ⊎ Flow)
+  round l = run_body ctx ts b l >>= λ z. pure (after_iteration z)
+
+  abbrev pub close : Flow → Computation
+  close z = pure (after_block z) >>= and_then (run_body ctx ts r) >>= k
+
+  abbrev tree : Locals → Computation
+  tree l = iterate round l >>= close
+
+  abbrev pub cycle : Flow → Computation
+  cycle z = again round (after_iteration z) >>= close
+
+  pub unroll : (l : Locals) → tree l ≡ (run_body ctx ts b l >>= cycle)
+  unroll l = ap (λ t. t >>= close) (iterate_unfold round l)
+      ∙ bind_assoc (round l) (again round) close
+      ∙ bind_assoc (run_body ctx ts b l) (λ z. pure (after_iteration z)) _
+      ∙ ap (λ f. run_body ctx ts b l >>= f) (fun_ext λ z. pure-bind (after_iteration z) _)
+
+  pub enter-loop : (l : Locals) → (run_body ctx ts (seq (block (seq (loop b) skip)) r) l >>= k)
+      ≡ (run_body ctx ts b l >>= cycle)
+  enter-loop l = rw (idle, bind_assoc (iterate round l) (λ z. pure (after_block z))
+       (and_then (run_body ctx ts r)), bind_assoc (iterate round l) _ k) (unroll l)
+    where
+      tail : (f : Flow) → and_then (run_body ctx ts skip) f ≡ pure f
+      tail (normally _) = refl
+      tail (returning _) = refl
+      tail (exiting _ _) = refl
+      idle : (iterate round l >>= and_then (run_body ctx ts skip)) ≡ iterate round l
+      idle = ap (λ f. iterate round l >>= f) (fun_ext tail) ∙ bind-pure _
+
+abbrev pub ts : List Ty
+ts = local_types main
+
+abbrev pub test : ℕ → Body → Body
+test n b = seq (assign 3 (binary lt word (copy 5) (imm n)))
+    (seq (Statement.cond (copy 3) b (seq (exit 1) skip)) skip)
+
+check-index : (l : Locals) (i n : ℕ) → l 5 ≡ some (num i) → Word i → Word n →
+    run_statement ctx ts (assign 3 (binary lt word (copy 5) (imm n))) l ≡
+      pure (normally (update l 3 (bool (ltb i n))))
+check-index l i n ix hi hn =
+    let literal : read ctx l (imm n) ≡ some (num n) =
+          rw ((ltb-eq-true_iff n _).1 hn, U.decode n hn, U.typed n hn) refl in
+    let x = binary lt word (copy 5) (imm n) in
+    let cmp : run_rvalue ctx.declarations.target x (evaluate ctx l x) ≡ pure (bool (ltb i n)) =
+          rw (ix, literal, U.typed i hi) grind_qf in
+    rw cmp (simp pure-bind refl)
+
+mod _ (n : ℕ) (b r : Body) (k : Flow → Computation) (d : ℕ) (v : Value) (z : Memory)
+      (I : ℕ → Locals → Memory → Type 0) (hn : Word n)
+      (index : (i : ℕ) (l : Locals) (m : Memory) → I i l m → l 5 ≡ some (num i))
+      (body : (i : ℕ) (l : Locals) (m : Memory) → i < n → I i l m →
+         ((u : Locals) (w : Memory) → I (suc i) u w →
+           Budget p d w (cycle ts (test n b) r k (normally u)) v z) →
+         Budget p d m (run_body ctx ts b (update l 3 (bool true)) >>= cycle ts (test n b) r k) v z)
+      (done : (l : Locals) (m : Memory) → I n l m →
+         Budget p d m (run_body ctx ts r (update l 3 (bool false)) >>= k) v z) where
+
+  pub count : (fuel i : ℕ) (l : Locals) (m : Memory) → i + fuel ≡ n → I i l m →
+      Budget p d m (run_body ctx ts (test n b) l >>= cycle ts (test n b) r k) v z
+  count zero i l m e h =
+      let eq : i ≡ n = omega in
+      let no : ltb i n ≡ false = (ltb-eq-false_iff _ _).1 omega in
+      let x : Word i = omega in
+      let last : I n l m = subst (λ j. I j l m) eq h in
+      rw (check-index l i n (index i l m h) x hn, no) (simp pure-bind (done l m last))
+  count (suc fuel) i l m e h =
+      let small : i < n = omega in
+      let yes = (ltb-eq-true_iff i n).1 small in
+      let x : Word i = omega in
+      let u = update l 3 (bool true) in
+      let c = cycle ts (test n b) r k in
+      let f = run_body ctx ts b u in
+      let tail : (q : Flow) → and_then (run_body ctx ts skip) q ≡ pure q =
+          elim [ normally _ ↦ refl | returning _ ↦ refl | exiting _ _ ↦ refl ] in
+      let idle = ap (λ g. f >>= g) (fun_ext tail) ∙ bind-pure f in
+      rw (check-index l i n (index i l m h) x hn, yes)
+        (simp pure-bind (rw idle (body i l m small h λ a w inv.
+          rw (step-bind (iterate (round ts (test n b) r k) a) (close ts (test n b) r k),
+            unroll ts (test n b) r k a) (tick (count fuel (suc i) a w omega inv)))))
+
+mod _ (b r : Body) (k : Flow → Computation) (d : ℕ) (v : Value) (z : Memory)
+      (I : ℕ → Locals → Memory → Type 0) (hn : Word size)
+      (index : (i : ℕ) (l : Locals) (m : Memory) → I i l m → l 5 ≡ some (num i))
+      (body : (i : ℕ) (l : Locals) (m : Memory) → i < size → I i l m →
+         ((u : Locals) (w : Memory) → I (suc i) u w →
+           Budget p d w (cycle ts (test size b) r k (normally u)) v z) →
+         Budget p d m (run_body ctx ts b (update l 3 (bool true)) >>= cycle ts (test size b) r k) v z)
+      (done : (l : Locals) (m : Memory) → I size l m →
+         Budget p d m (run_body ctx ts r (update l 3 (bool false)) >>= k) v z) where
+
+  pub each_budget : (l : Locals) (m : Memory) → I 0 (update l 5 (num 0)) m →
+      Budget p d m (run_body ctx ts (each b r) l >>= k) v z
+  each_budget l m start =
+      let u = update l 5 (num 0) in
+      let rest = seq (block (seq (loop (test size b)) skip)) r in
+      let init : run_statement ctx ts (assign 5 (binary (add wrapping) word (imm 0) (imm 0))) l ≡ pure (normally u) = simp pure-bind refl in
+      rw (init, pure-bind (normally u) (and_then (run_body ctx ts rest))) (subst (λ t. Budget p d m t v z) (sym (enter-loop ts (test size b) r k u))
+         (count size b r k d v z I hn index body done size 0 u m refl start))

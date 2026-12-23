@@ -1,0 +1,143 @@
+-- Denotation of a successful iteration of the analyzer's comparison body.
+from Build.Whole use main, verify, advance, status
+from Mixer.Arena use num, word, index
+from Mixer.Emit use ctx
+from Mixer.StageBytes use Word
+use Mixer.StageScalar as U
+use Mixer.FrameBudget as B
+from RattleDenotation.Program use Program
+from RattleMemory.Result use done
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌%◌
+from RattleDenotation.Denotation use Flow, run_body, normally, or_fault, finish_with, and_then
+from RattleDenotation.Expressions use Locals, update
+from RattleDenotation.Operations use Op, Call, on_memory
+from RattleIntegers.Integer use eqb_ℤ, pos
+from std.Bool use not
+from RattleLanguage.Bytes use Bytes, read_number
+use RattleLanguage.MemoryOp as M
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use Statement, Ty, Body, assign, load, seq, local_types, copy, u64, binary, add, wrapping, ne, skip
+from RattleLanguage.Target use little_endian
+from RattleLanguage.Value use Value, int, from_bits, ptr, bool
+from RattleMachine.Thread use Computation
+from RattleMemory.Memory use Memory, pointer_into, load_bytes
+from RattleTrees.Node use op, ◌⊕◌
+from RattleTrees.Tree use Tree, node, pure, ◌>>=◌
+from RattleTrees.Proofs.Tree use pure-bind, node-bind
+from std.Bool use false
+from std.Logic use inl
+from std.List use List
+from std.Option use some
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+abbrev ts : List Ty
+ts = local_types main
+
+abbrev reply : Bytes → Tree (Op ⊕ Call) Value
+reply bs = or_fault (bind (read_number little_endian 8 bs)
+    λ n. some (int u64 (from_bits u64 n)))
+
+abbrev pub read_at : ℕ → ℕ → (Bytes → Computation) → Computation
+read_at block at k = node (op (inl (on_memory (M.load (pointer_into block at) 8 8))) k)
+
+abbrev pub iteration : Locals → (Flow → Computation) → Computation
+iteration l k = run_body ctx ts verify l >>= k
+
+pub decoded : (bs : Bytes) (x : ℕ) → Word x →
+    read_number little_endian 8 bs ≡ some x → reply bs ≡ pure (num x)
+decoded bs x w h = rw (h, U.decode x w) refl
+
+pub fetch : (l : Locals) (r : Body) (k : Flow → Computation)
+    (dst base block at src j : ℕ) →
+    l base ≡ some (ptr (pointer_into block at)) →
+    l src ≡ some (num j) →
+    (run_body ctx ts (seq (assign dst (load (index base (copy src)))) r) l >>= k)
+      ≡ read_at block ((at + j * 8) % 18446744073709551616) (λ bs.
+        ((reply bs >>= finish_with ctx ts l dst) >>= and_then (run_body ctx ts r)) >>= k)
+fetch l r k dst base block at src j hp ha = rw (ha, hp) (simp node-bind refl)
+
+abbrev pub loaded_locals : Locals → ℕ → ℕ → Locals
+loaded_locals l i c = update (update (update l 2 (num c)) 6 (num i)) 7 (num c)
+
+abbrev pub verified_locals : Locals → ℕ → ℕ → ℕ → Locals
+verified_locals l i c next = update (update (loaded_locals l i c) 3 (bool false)) 5 (num next)
+
+abbrev after_compare : Body
+after_compare = seq (assign 3 (binary ne word (copy 2) (copy 7)))
+    (seq (Statement.cond (copy 3) (status 2) skip) advance)
+
+pub checked_tail : (l : Locals) (k : Flow → Computation) (i p x : ℕ) →
+    l 5 ≡ some (num i) → Word i → Word (i + 1) → Word x →
+    (run_body ctx ts after_compare (loaded_locals l p x) >>= k)
+      ≡ k (normally (verified_locals l p x (i + 1)))
+checked_tail l k i p x hi wi wn wx =
+    let eq : not (eqb_ℤ (pos x) (pos x)) ≡ false = grind_qf (U.different x x) in
+    simp (hi, U.typed x wx, U.typed i wi, eq, pure-bind, U.truncate (i + 1) wn, U.valid (i + 1) wn) refl
+
+abbrev first_tail : Body
+first_tail = seq (assign 6 (binary (add wrapping) word (copy 5) (copy 1)))
+    (seq (assign 7 (load (index 0 (copy 6)))) after_compare)
+
+abbrev pub after_read : Locals → ℕ → Body → (Flow → Computation) → Bytes → Computation
+after_read l dst rest k bs =
+    ((reply bs >>= finish_with ctx ts l dst) >>= and_then (run_body ctx ts rest)) >>= k
+
+pub first_read : (l : Locals) (k : Flow → Computation) (image i : ℕ) →
+    l 4 ≡ some (ptr (pointer_into 0 image)) → l 5 ≡ some (num i) →
+    iteration l k ≡ read_at 0 ((image + i * 8) % 18446744073709551616)
+        (after_read l 2 first_tail k)
+first_read l k image i hp hi = fetch l first_tail k 2 4 0 image 5 i hp hi
+
+pub accepted_first : (l : Locals) (k : Flow → Computation) (arena i c x : ℕ)
+    (bs : Bytes) →
+    l 0 ≡ some (ptr (pointer_into 1 arena)) →
+    l 5 ≡ some (num i) → l 1 ≡ some (num c) →
+    Word i → Word (i + c) → Word x →
+    read_number little_endian 8 bs ≡ some x →
+    after_read l 2 first_tail k bs ≡
+      read_at 1 ((arena + (i + c) * 8) % 18446744073709551616)
+        (after_read (update (update l 2 (num x)) 6 (num (i + c))) 7 after_compare k)
+accepted_first l k arena i c x bs ha hi hc wi wp wx got =
+    let l' = update (update l 2 (num x)) 6 (num (i + c)) in
+    let eq : after_read l 2 first_tail k bs ≡
+        (run_body ctx ts (seq (assign 7 (load (index 0 (copy 6)))) after_compare) l' >>= k) =
+        simp (decoded bs x wx got, hi, hc, U.valid i wi, U.valid x wx, U.valid (i + c) wp,
+            U.truncate (i + c) wp, pure-bind) refl in
+    eq ∙ fetch l' after_compare k 7 0 1 arena 6 (i + c) ha refl
+
+pub accepted_second : (l : Locals) (k : Flow → Computation) (i p x : ℕ) (bs : Bytes) →
+    l 5 ≡ some (num i) → Word i → Word (i + 1) → Word x →
+    read_number little_endian 8 bs ≡ some x →
+    after_read (update (update l 2 (num x)) 6 (num p)) 7 after_compare k bs ≡
+      k (normally (verified_locals l p x (i + 1)))
+accepted_second l k i p x bs hi wi wn wx got =
+    let eq : after_read (update (update l 2 (num x)) 6 (num p)) 7 after_compare k bs ≡
+        (run_body ctx ts after_compare (loaded_locals l p x) >>= k) =
+        simp (decoded bs x wx got, U.valid x wx, pure-bind) refl in
+    eq ∙ checked_tail l k i p x hi wi wn wx
+
+abbrev address : ℕ → ℕ → ℕ
+address base i = (base + i * 8) % 18446744073709551616
+
+pub iteration_budget : (p : Program) (d : ℕ) (m out : Memory) (v : Value)
+    (l : Locals) (k : Flow → Computation) (arena image i c x : ℕ)
+    (bs arena_bytes : Bytes) →
+    l 0 ≡ some (ptr (pointer_into 1 arena)) →
+    l 4 ≡ some (ptr (pointer_into 0 image)) →
+    l 5 ≡ some (num i) → l 1 ≡ some (num c) →
+    Word i → Word (i + c) → Word (i + 1) → Word x →
+    load_bytes m (pointer_into 0 (address image i)) 8 8 ≡ done bs →
+    load_bytes m (pointer_into 1 (address arena (i + c))) 8 8 ≡ done arena_bytes →
+    read_number little_endian 8 bs ≡ some x →
+    read_number little_endian 8 arena_bytes ≡ some x →
+    B.Budget p d m (k (normally (verified_locals l (i + c) x (i + 1)))) v out →
+    B.Budget p d m (iteration l k) v out
+iteration_budget p d m out v l k arena image i c x bs arena_bytes ha hm hi hc wi wp wn wx lb la db da rest =
+    rw (first_read l k image i hm hi)
+      (B.access {m = m} {u = m} (M.load (pointer_into 0 (address image i)) 8 8) tt bs (after_read l 2 first_tail k)
+        (rw lb refl) (λ _. refl) refl
+        (rw (accepted_first l k arena i c x bs ha hi hc wi wp wx db)
+          (B.access {m = m} {u = m} (M.load (pointer_into 1 (address arena (i + c))) 8 8) tt arena_bytes
+            (after_read (update (update l 2 (num x)) 6 (num (i + c))) 7 after_compare k)
+            (rw la refl) (λ _. refl) refl
+            (rw (accepted_second l k i (i + c) x arena_bytes hi wi wn wx da) rest))))

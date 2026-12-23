@@ -1,0 +1,89 @@
+-- Replay the relocated client's stores, optimizer invocation and readback.
+use Build.Client as C
+use Build.AnalyzerInit as Init
+use Build.AnalyzerCompare as Check
+use Build.AnalyzerSecond as Second
+from Build.AnalyzerRuns use p
+from Build.AnalyzerCall use tree, finish_main
+from Build.Whole use example
+use RelocatedArena.Memory as M
+use RelocatedArena.Reuse as Copy
+from Mixer.FrameBudget use Budget
+from Mixer.StageBytes use Word, encode
+from Mixer.StageScalar use truncate
+from Mixer.ReflectCodec use both
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌≤◌, ◌<◌
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Bytes use Bytes, read_number
+from RattleLanguage.Syntax use u8
+from RattleLanguage.Target use little_endian
+from RattleLanguage.Value use int, from_bits
+from RattleMemory.Memory use Memory, store_bytes
+from RattleMemory.Result use done
+from native.Bool use ltb, ltb-eq-true_iff
+from native.List use length, get_elem?
+from std.Bool use Bool, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none, none-ne-some, some-injective
+from std.Path use ap, refl, subst, ◌≡◌
+
+abbrev fits : List ℕ → Bool
+fits [] = true
+fits (x ∷ xs) = ltb x 18446744073709551616 && fits xs
+
+mod _ (b : M.Base) (tail : Memory) where
+  use RelocatedAnalyzerTest b tail as T
+
+  stores : (bs : Bytes) (i : ℕ) (xs : List ℕ) → i + length xs ≤ 65536 →
+      fits xs ≡ true →
+      Init.Stores b.a xs i (M.block b tail bs) (M.block b tail (Copy.overwrite b bs i xs))
+  stores bs i [] room ok = Init.empty i (M.block b tail bs)
+  stores bs i (x ∷ xs) room ok =
+      let hi : i < 65536 = omega in
+      let wx : Word x = (ltb-eq-true_iff x _).0 (both ok).0 in
+      let next = stores (M.update b bs i (Mixer.StageMachine.wide x)) (i + 1) xs omega (both ok).1 in
+      let wrote = M.write b tail bs i (Mixer.StageMachine.wide x) hi in
+      let advance : i + 1 ≡ suc i = omega in
+      let tail_stores = subst (λ j. Init.Stores b.a xs j
+          (M.block b tail (M.update b bs i (Mixer.StageMachine.wide x)))
+          (M.block b tail (Copy.overwrite b (M.update b bs i (Mixer.StageMachine.wide x)) (i + 1) xs)))
+        advance next in
+      let write_word = subst (λ word. store_bytes (M.block b tail bs) (M.ptr b i) 8 8 (encode word) ≡
+          done (M.block b tail (M.update b bs i (Mixer.StageMachine.wide x)))) (truncate x wx) wrote in
+      Init.next {i = i} {x = x} omega wx write_word tail_stores
+
+  uncons : (a : Option ℕ) (r : Option (List ℕ)) (x : ℕ) (xs : List ℕ) →
+      Copy.cons b tail a r ≡ some (x ∷ xs) → (a ≡ some x) × (r ≡ some xs)
+  uncons none r x xs e = absurd (none-ne-some (x ∷ xs) e)
+  uncons (some a) none x xs e = absurd (none-ne-some (x ∷ xs) e)
+  uncons (some a) (some r) x xs e =
+      let h = some-injective (a ∷ r) (x ∷ xs) e in
+      (ap (λ ys. get_elem? ys 0) h,
+       ap (λ ys. elim ys [ [] ↦ none | _ ∷ rest ↦ some rest ]) h)
+
+  stream : (bs : Bytes) (i : ℕ) (xs : List ℕ) → i + length xs ≤ 65536 →
+      fits xs ≡ true → Copy.read b tail (length xs) bs i ≡ some xs →
+      Check.Stream (M.block b tail bs) b.a xs i
+  stream bs i [] room ok read = Check.empty i
+  stream bs i (x ∷ xs) room ok read =
+      let hi : i < 65536 = omega in
+      let wx : Word x = (ltb-eq-true_iff x _).0 (both ok).0 in
+      let parts = uncons (Copy.fetch b tail bs i) (Copy.read b tail (length xs) bs (i + 1)) x xs read in
+      let loaded = M.load b tail bs i hi in
+      let decoded : read_number little_endian 8 (M.slice b bs i) ≡ some x =
+          rw loaded at parts.0 in
+      let advance : i + 1 ≡ suc i = omega in
+      let rest = stream bs (i + 1) xs omega (both ok).1 parts.1 in
+      Check.step (M.slice b bs i) omega wx loaded decoded
+        (subst (Check.Stream (M.block b tail bs) b.a xs) advance rest)
+
+  pub client_run : (input : Bytes) (paths : T.Calls input) (l : Locals) →
+      l 0 ≡ some (Second.client_arena b.a) →
+      Budget p 25 (M.block b tail paths.0) (tree example l finish_main)
+        (int u8 (from_bits u8 0)) (M.block b tail paths.1.1.1.0)
+  client_run input paths l base =
+      let position : T.two-cursor ≡ Second.client_cursor = omega (T.second-position) in
+      let child = rw position at paths.1.1.1.1.0 in
+      let words = rw position at paths.1.1.1.1.1 in
+      Second.second_client b.a l base (stores paths.0 1 C.supplied omega refl) child
+        (stream paths.1.1.1.0 Second.client_cursor C.returned omega refl words)

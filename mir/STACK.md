@@ -227,7 +227,7 @@ The Linux run returned 0.
   applies the executable theorem to show that any reachable normal exit
   has status zero under that premise and Rattle's launch, host and
   start conditions. [The rechecker](native/recheck.py) requires empty
-  axiom lists for all 42 selected conclusions. Both kernels use the native
+  axiom lists for all 54 selected conclusions. Both kernels use the native
   natural, character and string extensions.
 
 The last step of `analyzer-native-verify` [compares the published file](sol/native-optimizer/verify-image.py)
@@ -239,9 +239,26 @@ not execute the file. Add `--model /path/to/x86-run --seed 23` to run a
 copy of the checked bytes in the [x86 model](sol/paths-native/README.md).
 The full target also replays the proofs.
 
-**Remaining native obligation.** Prove that the wrapper's MIR loops,
-calls and comparisons implement the checked memory sequence and
-discharge the continuation safety condition. The observed
-exit 0 is an execution test. The unconditional normal-exit results for
-the [arithmetic](NATIVE.md) and [packed](PACKED_NATIVE.md) examples
-apply only to their own binaries.
+### From the loaded arena to the checked file
+
+[Final.execution](sol/relocated-arena/loaded/src/Final.antt) constructs
+a depth-25 path from the loaded memory after the static pointer lookups.
+[SupplyRun](sol/relocated-arena/loaded/src/SupplyRun.antt) copies the
+2,743-word self-image. [VerifyRun](sol/relocated-arena/loaded/src/VerifyRun.antt)
+checks the first result against the immutable image.
+[ClientRun](sol/relocated-arena/loaded/src/ClientRun.antt) overwrites the
+input region with the 58-word client, calls the optimizer again and checks
+the 48 returned words. The proof includes readback from word 65,488 in
+the final arena and shows that no thread-local cleanup is pending.
+
+[Final.ready](sol/relocated-arena/loaded/src/Final.antt) discharges
+`WrapperReady` for every launch. The two optimizer calls each have
+a budget of 24 additional callers. The wrapper accounts for one more.
+`Final.runs_as` applies Rattle's executable refinement to the exact file.
+`Final.normal_exit` proves that every reachable ordinary exit has status
+zero given a valid launch, matching host and matching initial process.
+Stack reservation can still fail. These results do not guarantee
+termination or expose the source arena as a Linux output buffer.
+
+[Explore the proof](https://rain-1.github.io/rattle-mixie/explorer/)
+or [regenerate the page](explorer/README.md).

@@ -32,7 +32,7 @@ mod _ (ss : List Static) (a : Placement p.declarations.target) where
   abbrev pub q : Program
   q = with_statics ss p
 
-  abbrev contents : Static → Context → Layout → Option Bytes
+  abbrev pub contents : Static → Context → Layout → Option Bytes
   contents s c l = bind (value_of_constant q a s.id c s.initial) (l.encode (a.of_nans s.id))
 
   abbrev pub arena_block : Bytes → Block

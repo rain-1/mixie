@@ -18,18 +18,18 @@ abbrev pub arena : Static
 arena = record { id = 0; terms = []; type = Ty.array word 65536;
     initial = repeat_constant (Ty.array word 65536) 65536 (scalar_constant word 0); writable = true }
 
-abbrev status : ℕ → Body
+abbrev pub status : ℕ → Body
 status n = seq (return (constant (Ty.int u8) n)) skip
 
-abbrev expect : ℕ → ℕ → Body → Body
+abbrev pub expect : ℕ → ℕ → Body → Body
 expect i n k = seq (assign 3 (binary ne word (copy i) (imm n)))
     (seq (Statement.cond (copy 3) (status 1) skip) k)
 
-abbrev compare : List ℕ → ℕ → Body
+abbrev pub compare : List ℕ → ℕ → Body
 compare [] _ = status 0
 compare (x ∷ xs) i = seq (assign 2 (load (index 0 (imm i)))) (expect 2 x (compare xs (suc i)))
 
-abbrev init : List ℕ → ℕ → Body → Body
+abbrev pub init : List ℕ → ℕ → Body → Body
 init [] _ k = k
 init (x ∷ xs) i k = seq (store (index 0 (imm i)) (imm x)) (init xs (suc i) k)
 
@@ -39,35 +39,35 @@ abbrev fields : List ℕ → Constants
 fields [] = no_constants
 fields (n ∷ ns) = next_constant (scalar_constant word n) (fields ns)
 
-abbrev size : ℕ
+abbrev pub size : ℕ
 size = length returned
 
 abbrev self : Static
 self = record { id = 1; terms = []; type = Ty.array word size;
     initial = aggregate_constant (Ty.array word size) 0 (fields returned); writable = false }
 
-abbrev each : Body → Body → Body
+abbrev pub each : Body → Body → Body
 each iter k = seq (assign 5 (binary (add wrapping) word (imm 0) (imm 0)))
     (seq (block (seq (loop
        (seq (assign 3 (binary lt word (copy 5) (imm size)))
          (seq (Statement.cond (copy 3) iter (seq (exit 1) skip)) skip))) skip)) k)
 
-abbrev advance : Body
+abbrev pub advance : Body
 advance = seq (assign 5 (binary (add wrapping) word (copy 5) (imm 1))) skip
 
-abbrev supply : Body
+abbrev pub supply : Body
 supply = seq (assign 2 (load (index 4 (copy 5))))
     (seq (assign 6 (binary (add wrapping) word (copy 5) (imm 1)))
     (seq (store (index 0 (copy 6)) (copy 2)) advance))
 
-abbrev verify : Body
+abbrev pub verify : Body
 verify = seq (assign 2 (load (index 4 (copy 5))))
     (seq (assign 6 (binary (add wrapping) word (copy 5) (copy 1)))
     (seq (assign 7 (load (index 0 (copy 6))))
     (seq (assign 3 (binary ne word (copy 2) (copy 7)))
     (seq (Statement.cond (copy 3) (status 2) skip) advance))))
 
-abbrev example : Body
+abbrev pub example : Body
 example = let pos = 65536 - length Client.returned in
     init Client.supplied 1
       (seq (Statement.call 1 (function 0 []) [ copy 0, imm (length Client.supplied), imm Client.budget ])

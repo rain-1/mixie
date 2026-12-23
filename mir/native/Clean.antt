@@ -1,5 +1,5 @@
 -- Static loading has no thread-local blocks to free on return.
-from Build.Safety use Clean
+from RattleMemory.ThreadLocals use cleanup
 from Prim.Native.Nat use ℕ, zero, suc, ◌%◌
 from RattleDenotation.Context use Context, type_layout
 from RattleDenotation.Program use Program
@@ -13,14 +13,17 @@ from RattleMachine.Statics use Placement, add_static, add_statics, initial_memor
 from RattleMemory.Memory use Block, Memory, allocate, is_clear_of, pointer_into, holds_static, new_block, static
 from RattleMemory.Result use Result, assume, done, impossible, undefined, required, require, ◌>>=◌
 from RattleLanguage.Target use Target, address_space
-from native.List use length
+from native.List use length, get_elem?
 from native.Bool use eqb, ltb
 from std.Bool use Bool, false, true, not, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Option use Option, some
+from std.Option use Option, some, none
 from std.Path use refl, ◌≡◌
 
-extend : (m : Memory) (b : Block) (s : ℕ) → b.kind ≡ static s → Clean m → Clean (m ++ [ b ])
+abbrev pub Clean : Memory → Type 0
+Clean m = (id index : ℕ) → bind (get_elem? m id) (cleanup 0 index) ≡ none
+
+pub extend : (m : Memory) (b : Block) (s : ℕ) → b.kind ≡ static s → Clean m → Clean (m ++ [ b ])
 extend [] b s h _ zero _ = rw h refl
 extend [] _ _ _ _ (suc _) _ = refl
 extend (_ ∷ _) _ _ _ clean zero j = clean 0 j

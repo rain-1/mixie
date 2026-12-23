@@ -1,0 +1,123 @@
+-- Denotation of one supply iteration of the analyzer wrapper.
+from Build.Whole use main, supply, advance
+from Mixer.Arena use index, imm, word, num
+from Mixer.Emit use ctx
+from Mixer.StageMachine use wide
+from Mixer.StageBytes use Word, encode
+use Mixer.StageScalar as U
+use Mixer.FrameBudget as B
+from RattleDenotation.Program use Program
+from RattleMemory.Result use done
+from Prim.Native.Nat use ℕ, ◌<◌, ◌+◌, ◌*◌, ◌%◌
+from RattleDenotation.Denotation use Flow, and_then, finish_with, normally, or_fault,
+    run_body, run_rvalue
+from RattleDenotation.Expressions use Locals, evaluate, update
+from RattleDenotation.Operations use Call, on_world, plain
+from RattleLanguage.Bytes use Bytes, read_number
+use RattleLanguage.MemoryOp as Op
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use Body, Statement, Ty, add, assign, binary, copy, local_types,
+    seq, store, u64, wrapping
+from RattleLanguage.Target use little_endian
+from RattleLanguage.Value use Value, from_bits, ptr
+from RattleMachine.Thread use Computation
+from RattleMemory.Memory use Memory, pointer_into, load_bytes, store_bytes
+from RattleTrees.Node use op, ◌⊕◌
+from RattleTrees.Proofs.Tree use pure-bind, node-bind
+from RattleTrees.Tree use Tree, node, pure, ◌>>=◌
+from std.List use List
+from RattleIntegers.Integer use pos
+from RattleLanguage.Operators use wrap
+from std.Logic use inl
+from std.Option use some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev types : List Ty
+types = local_types main
+
+abbrev pub offset : ℕ → ℕ → ℕ
+offset base i = (base + i * 8) % 18446744073709551616
+
+pub offset_fits : (base i : ℕ) → base + i * 8 < 18446744073709551616 →
+    offset base i ≡ base + i * 8
+offset_fits base i h = U.truncate (base + i * 8) h
+
+abbrev pub written : Locals → ℕ → ℕ → Locals
+written l i x = update (update (update l 2 (num x)) 6 (num (i + 1))) 5 (num (i + 1))
+
+abbrev pub store_then : ℕ → ℕ → ℕ → Computation → Computation
+store_then arena i x t =
+    node (op (inl (on_world (plain (Op.store (pointer_into 1 (offset arena (i + 1))) 8 8 (encode x))))) λ _. t)
+
+abbrev pub load_then : ℕ → ℕ → (Bytes → Computation) → Computation
+load_then image i k =
+    node (op (inl (on_world (plain (Op.load (pointer_into 0 (offset image i)) 8 8)))) k)
+
+abbrev reply : Bytes → Tree (RattleDenotation.Operations.Op ⊕ Call) Value
+reply bs = or_fault (bind (read_number little_endian 8 bs)
+    λ x. some (Value.int u64 (from_bits u64 x)))
+
+abbrev incr : ℕ → Statement
+incr dst = assign dst (binary (add wrapping) word (copy 5) (imm 1))
+
+abbrev tail : Body
+tail = seq (incr 6) (seq (store (index 0 (copy 6)) (copy 2)) advance)
+
+increment : (l : Locals) (i : ℕ) → Word i → Word (i + 1) → l 5 ≡ some (num i) →
+    run_rvalue ctx.declarations.target (binary (add wrapping) word (copy 5) (imm 1))
+      (evaluate ctx l (binary (add wrapping) word (copy 5) (imm 1))) ≡ pure (num (i + 1))
+increment l i small next src =
+    rw (src, U.typed i small, raw) refl
+  where
+    raw : wrap u64 (pos (i + 1)) ≡ pos (i + 1)
+    raw = U.decode (wide (i + 1)) (U.bound _) ∙ ap pos (U.truncate (i + 1) next)
+
+abbrev pub after_load : Locals → (Flow → Computation) → Bytes → Computation
+after_load l k bs = reply bs >>= finish_with ctx types l 2
+    >>= and_then (run_body ctx types tail) >>= k
+
+pub iteration : (image : ℕ) (l : Locals) (i : ℕ) (k : Flow → Computation) →
+    l 4 ≡ some (ptr (pointer_into 0 image)) → l 5 ≡ some (num i) →
+    ((run_body ctx types supply l) >>= k) ≡ load_then image i (after_load l k)
+iteration image l i k base ix =
+    rw (ix, base) (simp node-bind refl)
+
+pub loaded_reply : (arena : ℕ) (l : Locals) (i x : ℕ) (bs : Bytes) (k : Flow → Computation) →
+    Word i → Word (i + 1) → Word x →
+    l 0 ≡ some (ptr (pointer_into 1 arena)) → l 5 ≡ some (num i) →
+    read_number little_endian 8 bs ≡ some x →
+    after_load l k bs ≡ store_then arena i x (k (normally (written l i x)))
+loaded_reply arena l i x bs k small next fits base ix decoded =
+    let l2 = update l 2 (num x) in
+    let l6 = update l2 6 (num (i + 1)) in
+    let a : l2 5 ≡ some (num i) = ix in
+    let b : l6 5 ≡ some (num i) = ix in
+    let c : l6 0 ≡ some (ptr (pointer_into 1 arena)) = base in
+    rw (decoded, U.decode x fits,
+        pure-bind (num x) (finish_with ctx types l 2), U.typed x fits,
+        pure-bind (normally l2) (and_then (run_body ctx types tail)),
+        increment l2 i small next a,
+        pure-bind (num (i + 1)) (finish_with ctx types l2 6), U.typed (i + 1) next,
+        pure-bind (normally l6) (and_then (run_body ctx types (seq (store (index 0 (copy 6)) (copy 2)) advance))),
+        c, U.valid x fits, U.truncate x fits)
+      (simp (pure-bind, node-bind)
+        (rw (increment l6 i small next b) (simp pure-bind (rw (U.typed (i + 1) next) (simp pure-bind refl)))))
+
+pub iteration_budget : (p : Program) (d : ℕ) (m u out : Memory) (v : Value)
+    (l : Locals) (k : Flow → Computation) (arena image i x : ℕ) (bs : Bytes) →
+    l 0 ≡ some (ptr (pointer_into 1 arena)) →
+    l 4 ≡ some (ptr (pointer_into 0 image)) →
+    l 5 ≡ some (num i) → Word i → Word (i + 1) → Word x →
+    load_bytes m (pointer_into 0 (offset image i)) 8 8 ≡ done bs →
+    store_bytes m (pointer_into 1 (offset arena (i + 1))) 8 8 (encode x) ≡ done u →
+    read_number little_endian 8 bs ≡ some x →
+    B.Budget p d u (k (normally (written l i x))) v out →
+    B.Budget p d m (run_body ctx types supply l >>= k) v out
+iteration_budget p d m u out v l k arena image i x bs ha hm hi wi wn wx loaded stored decoded rest =
+    rw (iteration image l i k hm hi)
+      (B.access {m = m} {u = m} (Op.load (pointer_into 0 (offset image i)) 8 8)
+        tt bs (after_load l k) (rw loaded refl) (λ _. refl) refl
+        (rw (loaded_reply arena l i x bs k wi wn wx ha hi decoded)
+          (B.access {m = m} {u = u}
+            (Op.store (pointer_into 1 (offset arena (i + 1))) 8 8 (encode x))
+            tt tt (λ _. k (normally (written l i x))) (rw stored refl) (λ _. refl) refl rest)))

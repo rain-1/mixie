@@ -1,0 +1,36 @@
+-- Thread safety for a wrapper budget, including stack-reservation failure.
+use Build.AnalyzerEntry as Entry
+use Build.AnalyzerLaunch as LaunchProof
+use Build.AnalyzerLoader as Loader
+use Build.AnalyzerRuns as A
+use Mixer.FrameBudget as B
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use u8
+from RattleLanguage.Value use Value, int
+from RattleLinuxInputs.Inputs use input_statics
+from RattleMachine.Statics use Placement
+from RattleMemory.Memory use Memory, pointer_into
+from RattleTrees.Proofs.Tree use root-node
+from RattleTrees.Tree use pure
+from Rattle.linux.specs.Settings use inputs_of
+from X86User.Linux.Execve.Loaded use Launch
+from std.List use [], ◌∷◌
+from std.Path use refl
+
+abbrev answer : Value
+answer = int u8 (pos 0)
+
+use Mixer.SoloSafe A.p answer (λ _. Unit) as S
+
+pub ready : (l : Launch) →
+    ((a : Placement A.p.declarations.target) (m : Memory) →
+      Loader.Loaded (input_statics (inputs_of l)) a m →
+      (z : Memory) × B.Budget A.p 25 m
+          (Entry.supply_loop (pointer_into 1 (a.of_static 0)) (pointer_into 0 (a.of_static 1)))
+          answer z × S.Clean z) →
+    LaunchProof.WrapperReady l
+ready l certified =
+    Entry.wrapper_ready l λ a m loaded h seen.
+      let proof = certified a m loaded in
+      S.follow proof.1 h seen [ pure ] λ _ _.
+        (2, simp root-node (refl, proof.2, tt))

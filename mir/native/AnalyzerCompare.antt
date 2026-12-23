@@ -1,0 +1,72 @@
+-- Replay the client's returned-word comparisons and successful status.
+from Build.AnalyzerCall use tree, finish_main
+from Build.AnalyzerVerify use read_at, after_read, decoded
+from Build.Whole use compare, expect
+from Mixer.Arena use imm, num
+from Mixer.Emit use ctx
+from Mixer.FrameBudget use Budget, access, finish
+from Mixer.StageBytes use Word
+use Mixer.StageScalar as U
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌*◌, ◌%◌
+from RattleDenotation.Expressions use Locals, update, read
+from RattleDenotation.Program use Program
+from RattleIntegers.Integer use eqb_ℤ, pos
+from RattleLanguage.Bytes use Bytes, read_number
+use RattleLanguage.MemoryOp as M
+from RattleLanguage.Syntax use u8
+from RattleLanguage.Target use little_endian
+from RattleLanguage.Value use ptr, int, from_bits, bool
+from RattleMemory.Memory use Memory, pointer_into, load_bytes
+from RattleMemory.Result use done
+from RattleTrees.Proofs.Tree use pure-bind, node-bind
+from RattleTrees.Tree use pure
+from native.Bool use ltb-eq-true_iff
+from std.Bool use false, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev pub offset : ℕ → ℕ → ℕ
+offset base i = (base + i * 8) % 18446744073709551616
+
+pub data Stream (m : Memory) (base : ℕ) : List ℕ → ℕ → Type 0 where
+  empty : (i : ℕ) → Stream m base [] i
+  step : {xs : List ℕ} {i x : ℕ} → (bs : Bytes) → Word i → Word x →
+    load_bytes m (pointer_into 1 (offset base i)) 8 8 ≡ done bs →
+    read_number little_endian 8 bs ≡ some x →
+    Stream m base xs (suc i) → Stream m base (x ∷ xs) i
+
+literal : (l : Locals) (x : ℕ) → Word x → read ctx l (imm x) ≡ some (num x)
+literal l x w = rw ((ltb-eq-true_iff x _).1 w, U.decode x w, U.typed x w) refl
+
+head_tree : (l : Locals) (base i x : ℕ) (xs : List ℕ) →
+    l 0 ≡ some (ptr (pointer_into 1 base)) → Word i →
+    tree (compare (x ∷ xs) i) l finish_main ≡
+      read_at 1 (offset base i) (after_read l 2 (expect 2 x (compare xs (suc i))) finish_main)
+head_tree l base i x xs hp wi =
+    rw (hp, literal l i wi) (simp node-bind refl)
+
+tail_tree : (l : Locals) (i x : ℕ) (xs : List ℕ) (bs : Bytes) →
+    Word x → read_number little_endian 8 bs ≡ some x →
+    after_read l 2 (expect 2 x (compare xs (suc i))) finish_main bs ≡
+      tree (compare xs (suc i)) (update (update l 2 (num x)) 3 (bool false)) finish_main
+tail_tree l i x xs bs wx got =
+    let same : eqb_ℤ (pos x) (pos x) ≡ true = grind_qf in
+    simp (decoded bs x wx got, U.typed x wx, pure-bind, literal (update l 2 (num x)) x wx, same) refl
+
+zero_tree : (l : Locals) (i : ℕ) →
+    tree (compare [] i) l finish_main ≡ pure (int u8 (from_bits u8 0))
+zero_tree l i = simp pure-bind refl
+
+pub compare_budget : (p : Program) (d : ℕ) (m : Memory) (l : Locals)
+    (base i : ℕ) (xs : List ℕ) →
+    l 0 ≡ some (ptr (pointer_into 1 base)) → Stream m base xs i →
+    Budget p d m (tree (compare xs i) l finish_main) (int u8 (from_bits u8 0)) m
+compare_budget p d m l base i [] hp (empty _) = rw (zero_tree l i) (finish m (int u8 (from_bits u8 0)))
+compare_budget p d m l base i (x ∷ xs) hp (step bs wi wx loaded got more) =
+    rw (head_tree l base i x xs hp wi)
+      (access {m = m} {u = m} (M.load (pointer_into 1 (offset base i)) 8 8) tt bs
+        (after_read l 2 (expect 2 x (compare xs (suc i))) finish_main)
+        (rw loaded refl) (λ _. refl) refl
+        (rw (tail_tree l i x xs bs wx got)
+          (compare_budget p d m (update (update l 2 (num x)) 3 (bool false)) base (suc i) xs hp more)))

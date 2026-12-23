@@ -1,0 +1,63 @@
+-- Replay the client's initializer without changing the wrapper's locals.
+from Build.AnalyzerRuns use p
+from Build.AnalyzerSupply use offset
+from Build.Whole use init, main
+from Mixer.Arena use imm, num
+from Mixer.Emit use ctx
+from Mixer.FrameBudget use Budget, access
+from Mixer.StageBytes use Word, encode
+use Mixer.StageScalar as U
+from Prim.Native.Nat use ℕ, suc
+from RattleDenotation.Denotation use Flow, run_body
+from RattleDenotation.Expressions use Locals, read
+from RattleDenotation.Operations use on_world, plain
+use RattleLanguage.MemoryOp as Op
+from RattleLanguage.Syntax use Body, local_types
+from RattleLanguage.Value use Value, ptr
+from RattleMachine.Thread use Computation
+from RattleMemory.Memory use Memory, pointer_into, store_bytes
+from RattleMemory.Result use done
+from RattleTrees.Node use op
+from RattleTrees.Proofs.Tree use pure-bind, node-bind
+from RattleTrees.Tree use node, ◌>>=◌
+from native.Bool use ltb-eq-true_iff
+from std.List use List, [], ◌∷◌
+from std.Logic use inl
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev tree : Body → Locals → (Flow → Computation) → Computation
+tree rest l exit = run_body ctx (local_types main) rest l >>= exit
+
+abbrev pub put : ℕ → ℕ → ℕ → Op.MemoryOp
+put arena i x = Op.store (pointer_into 1 (offset arena i)) 8 8 (encode x)
+
+literal : (l : Locals) (x : ℕ) → Word x → read ctx l (imm x) ≡ some (num x)
+literal l x w = rw ((ltb-eq-true_iff x _).1 w, U.decode x w, U.typed x w) refl
+
+pub init_tree : (arena i x : ℕ) (xs : List ℕ) (rest : Body)
+    (l : Locals) (exit : Flow → Computation) →
+    l 0 ≡ some (ptr (pointer_into 1 arena)) → Word i → Word x →
+    tree (init (x ∷ xs) i rest) l exit ≡
+      node (op (inl (on_world (plain (put arena i x)))) (λ _. tree (init xs (suc i) rest) l exit))
+init_tree arena i x xs rest l exit base hi hx =
+    rw (base, literal l i hi, literal l x hx, U.valid x hx, U.truncate x hx)
+      (simp (pure-bind, node-bind) refl)
+
+pub data Stores (arena : ℕ) : List ℕ → ℕ → Memory → Memory → Type 0 where
+  empty : (i : ℕ) (m : Memory) → Stores arena [] i m m
+  next : {xs : List ℕ} {i x : ℕ} {m u w : Memory} →
+      Word i → Word x →
+      store_bytes m (pointer_into 1 (offset arena i)) 8 8 (encode x) ≡ done u →
+      Stores arena xs (suc i) u w → Stores arena (x ∷ xs) i m w
+
+pub initialize : (arena : ℕ) (rest : Body) (l : Locals) (exit : Flow → Computation) →
+    l 0 ≡ some (ptr (pointer_into 1 arena)) →
+    {xs : List ℕ} {i n : ℕ} {m w z : Memory} {v : Value} →
+    Stores arena xs i m w → Budget p n w (tree rest l exit) v z →
+    Budget p n m (tree (init xs i rest) l exit) v z
+initialize arena rest l exit base (empty _ _) tail = tail
+initialize arena rest l exit base (next {xs = xs} {i = i} {x = x} hi hx wrote more) tail =
+    rw (init_tree arena i x xs rest l exit base hi hx)
+      (access (put arena i x) tt tt (λ _. tree (init xs (suc i) rest) l exit)
+        (rw wrote refl) (λ _. refl) refl (initialize arena rest l exit base more tail))

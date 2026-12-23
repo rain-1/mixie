@@ -1,0 +1,122 @@
+-- Replay the analyzer's supply loop into the relocated arena.
+use Build.Analyzer as A
+use Build.AnalyzerLoader as D
+use Build.AnalyzerReads as Reads
+use Build.AnalyzerLoop as Loop
+use Build.AnalyzerSupply as Supply
+from Build.AnalyzerRuns use p
+from Build.AnalyzerCall use first_body, finish_main
+from Build.Whole use main, supply, each, size
+use RelocatedArena.Memory as M
+use RelocatedArena.Reuse as Copy
+use RelocatedArena.Stores as Store
+from Mixer.Arena use num
+from Mixer.Emit use ctx
+from Mixer.FrameBudget use Budget
+from Mixer.StageBytes use Word, encode
+from Mixer.StageScalar use truncate
+from Mixer.StageMachine use wide
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌<◌
+from RattleDenotation.Denotation use Flow, normally, run_body
+from RattleDenotation.Expressions use Locals, update
+from RattleLanguage.Bytes use Bytes, range, read_number
+from RattleLanguage.Syntax use Static, Ty, local_types
+from RattleLanguage.Target use little_endian
+from RattleLanguage.Value use Value, bool, ptr
+from RattleMachine.Thread use Computation
+from RattleMachine.Statics use Placement
+from RattleMemory.Memory use Memory, load_bytes, new_block, pointer_into, static, store_bytes
+from RattleMemory.Result use Result, done
+from native.List use get_or, length
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from RattleTrees.Tree use ◌>>=◌
+
+mod _ (ss : List Static) (a : Placement D.p.declarations.target) where
+  abbrev pub Image : M.Base → Type 0
+  Image b = (rest : Memory) (i : ℕ) → i < size →
+      load_bytes (b.self ∷ rest) (pointer_into 0 (Reads.address ss a i)) 8 8 ≡
+          done (Reads.packed_word ss a i)
+
+  abbrev pub ArenaLocal : M.Base → Locals → Type 0
+  ArenaLocal b l = l 0 ≡ some (ptr (pointer_into 1 b.a))
+
+  abbrev pub ImageLocal : Locals → Type 0
+  ImageLocal l = l 4 ≡ some (ptr (pointer_into 0 (a.of_static 1)))
+
+  abbrev ts : List Ty
+  ts = local_types main
+
+  mod _ (b : M.Base) (tail : Memory) (bs : Bytes) (v : Value) (z : Memory) where
+    abbrev result : Memory
+    result = M.block b tail (Copy.overwrite b bs 1 A.returned)
+
+    abbrev Pending : ℕ → Locals → Memory → Type 0
+    Pending i l m =
+      (l 5 ≡ some (num i)) × ArenaLocal b l × ImageLocal l ×
+      ((xs : List ℕ) × (i + length xs ≡ size) ×
+         ((j : ℕ) → get_or xs j 0 ≡ get_or A.returned (i + j) 0) ×
+         ((now : Bytes) × (m ≡ M.block b tail now) × (Store.copy b m (i + 1) xs ≡ done result)))
+
+    index : (i : ℕ) (l : Locals) (m : Memory) → Pending i l m → l 5 ≡ some (num i)
+    index i l m h = h.0
+
+    abbrev cycle : Flow → Computation
+    cycle = Loop.cycle ts (Loop.test size supply) first_body finish_main
+
+    mod _ (read_image : Image b) (room : a.of_static 1 + 8 * size < 18446744073709551616) where
+      iteration : (i : ℕ) (l : Locals) (m : Memory) → i < size → Pending i l m →
+          ((u : Locals) (w : Memory) → Pending (suc i) u w →
+            Budget p 25 w (cycle (normally u)) v z) →
+          Budget p 25 m (run_body ctx ts supply (update l 3 (bool true)) >>= cycle) v z
+      iteration i l m hi (il, ar, im, ([], len, words, (now, mem, copy))) again = absurd omega
+      iteration i l m hi (il, ar, im, (x ∷ xs, len, words, (now, mem, copy))) again =
+          let u = update l 3 (bool true) in
+          let loaded = Supply.written u i x in
+          let word_eq : x ≡ get_or A.returned i 0 = words zero ∙ ap (λ k. get_or A.returned k 0) (let e : i + zero ≡ i = omega in e) in
+          let wx : Word x = subst Word (sym word_eq) (Reads.returned_fits i) in
+          let incremented : i + 1 ≡ suc i = omega in
+          let narrow : wide x ≡ x = truncate x wx in
+          let decoded : read_number little_endian 8 (Reads.packed_word ss a i) ≡ some x =
+              Reads.decoded_word ss a i ∙ ap some (sym word_eq) in
+          let offset_eq : Supply.offset (a.of_static 1) i ≡ Reads.address ss a i =
+              Supply.offset_fits (a.of_static 1) i (let r = room in omega) in
+          let rest = new_block (static 0) (range b.a 524288) now ∷ tail in
+          let got : load_bytes m (pointer_into 0 (Supply.offset (a.of_static 1) i)) 8 8 ≡
+              done (Reads.packed_word ss a i) = rw (mem, offset_eq) (read_image rest i hi) in
+          let next = M.block b tail (M.update b now (i + 1) x) in
+          let wrote : store_bytes m (M.ptr b (i + 1)) 8 8 (encode x) ≡ done next =
+              rw mem (M.write b tail now (i + 1) x omega) in
+          let copied : Store.copy b next (suc i + 1) xs ≡ done result =
+              let key : Store.copy b m (i + 1) (x ∷ xs) ≡ Store.copy b next (suc i + 1) xs =
+                    rw (narrow, wrote) (ap (λ j. Store.copy b next (j + 1) xs) incremented) in
+              sym key ∙ copy in
+          let rest_words : (j : ℕ) → get_or xs j 0 ≡ get_or A.returned (suc i + j) 0 =
+              λ j. words (suc j) ∙ ap (λ k. get_or A.returned k 0) (let e : i + suc j ≡ suc i + j = omega in e) in
+          Supply.iteration_budget p 25 m next z v u cycle b.a (a.of_static 1) i x
+              (Reads.packed_word ss a i) ar im il omega omega wx got wrote decoded
+              (again loaded next (ap (λ j. some (num j)) incremented, ar, im,
+                (xs, omega, rest_words, (M.update b now (i + 1) x, refl, copied))))
+
+    done_supply : ((l : Locals) → ArenaLocal b l → ImageLocal l →
+          Budget p 25 result (run_body ctx ts first_body l >>= finish_main) v z) →
+        (l : Locals) (m : Memory) → Pending size l m →
+          Budget p 25 m (run_body ctx ts first_body (update l 3 (bool false)) >>= finish_main) v z
+    done_supply finish l m (il, ar, im, ([], len, words, (now, mem, copy))) =
+        let answer : Result Memory → Memory = elim [ done x ↦ x | _ ↦ m ] in
+        rw (ap answer copy) (finish (update l 3 (bool false)) ar im)
+    done_supply finish l m (il, ar, im, (x ∷ xs, len, words, (now, mem, copy))) = absurd omega
+
+    pub supplied : (l : Locals) → ArenaLocal b l → ImageLocal l → Image b →
+        a.of_static 1 + 8 * size < 18446744073709551616 →
+        ((u : Locals) → ArenaLocal b u → ImageLocal u →
+          Budget p 25 result (run_body ctx ts first_body u >>= finish_main) v z) →
+        Budget p 25 (M.block b tail bs) (run_body ctx ts (each supply first_body) l >>= finish_main) v z
+    supplied l ar im read_image room finish =
+        Loop.each_budget supply first_body finish_main 25 v z Pending omega index
+          (iteration read_image room) (done_supply finish) l (M.block b tail bs)
+          (refl, ar, im, (A.returned, refl,
+            (λ j. ap (λ k. get_or A.returned k 0) (let e : j ≡ zero + j = omega in e)),
+            (bs, refl, Store.copied b tail bs 1 A.returned omega)))

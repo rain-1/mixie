@@ -1,0 +1,125 @@
+-- Compose the wrapper's optimizer invocation with the successful cursor test.
+from Build.AnalyzerRuns use p
+from Build.Analyzer use budget
+use Build.AnalyzerTest as Test
+use Build.Analyzer as A
+from Mixer.StageAddress use pointer
+from Mixer.StageBytes use block
+use Mixer.MIRWitness as W
+from Build.Whole use main, expect, size, each, verify, example
+from Mixer.Arena use num, imm, word
+from Mixer.Emit use ctx
+from Mixer.FrameBudget use Budget, call
+from Mixer.StageBytes use Word
+use Mixer.StageScalar as U
+from Prim.Native.Nat use ℕ, suc, ◌-◌
+from RattleDenotation.Denotation use Flow, run_body, run_statement, run_rvalue, finish_with, and_then, normally, or_fault, returned_value
+from RattleDenotation.Expressions use Locals, evaluate, read, update
+from RattleDenotation.Operations use Invocation
+from RattleDenotation.Program use enter
+from native.Bool use ltb-eq-true_iff
+from RattleLanguage.Syntax use ne, Body, Statement, function, copy, seq, local_types, assign, binary
+from RattleIntegers.Integer use eqb_ℤ, pos
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, bool
+from RattleMachine.Thread use Computation
+from RattleMemory.Memory use Memory
+from RattleTrees.Node use op
+from RattleTrees.Tree use node, pure, ◌>>=◌
+from RattleTrees.Proofs.Tree use pure-bind, node-bind
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Logic use inr
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev pub invoke : Value → ℕ → ℕ → Invocation
+invoke arena size budget = Invocation.call (record { id = 0; generic_args = [] })
+    [ arena, num size, num budget ] (scalar word)
+
+abbrev pub optimize : ℕ → ℕ → Body → Body
+optimize size budget rest = seq (Statement.call 1 (function 0 []) [ copy 0, imm size, imm budget ]) rest
+
+abbrev pub succeeded : Locals → ℕ → Locals
+succeeded l cursor = update (update l 1 (num cursor)) 3 (bool false)
+
+abbrev pub tree : Body → Locals → (Flow → Computation) → Computation
+tree rest l exit = run_body ctx (local_types main) rest l >>= exit
+
+abbrev continuation : Body → Locals → (Flow → Computation) → Value → Computation
+continuation rest l exit v =
+    (finish_with ctx (local_types main) l 1 v >>= and_then (run_body ctx (local_types main) rest))
+    >>= exit
+
+literal : (l : Locals) (x : ℕ) → Word x → read ctx l (imm x) ≡ some (num x)
+literal l x w = rw ((ltb-eq-true_iff x _).1 w, U.decode x w, U.typed x w) refl
+
+pub optimizer_tree : (rest : Body) (l : Locals) (exit : Flow → Computation)
+    (arena : Value) (size budget : ℕ) → l 0 ≡ some arena → Word size → Word budget →
+    tree (optimize size budget rest) l exit ≡
+      node (op (inr (invoke arena size budget)) (continuation rest l exit))
+optimizer_tree rest l exit arena size budget base hs hb =
+    rw (base, literal l size hs, literal l budget hb)
+      (simp (pure-bind, node-bind) refl)
+
+pub cursor_tree : (rest : Body) (l : Locals) (exit : Flow → Computation)
+    (cursor : ℕ) → Word cursor →
+    continuation (expect 1 cursor rest) l exit (num cursor) ≡ tree rest (succeeded l cursor) exit
+cursor_tree rest l exit cursor w =
+    let l' = update l 1 (num cursor) in
+    let finish : finish_with ctx (local_types main) l 1 (num cursor)
+        ≡ pure (normally l') = rw (U.typed cursor w) refl in
+    let same : eqb_ℤ (pos cursor) (pos cursor) ≡ true = grind_qf in
+    let test = binary ne word (copy 1) (imm cursor) in
+    let left : read ctx l' (copy 1) ≡ some (num cursor) = refl in
+    let test_value : run_rvalue ctx.declarations.target test (evaluate ctx l' test)
+        ≡ pure (bool false) = rw (left, literal l' cursor w, U.typed cursor w, same) refl in
+    let compare : run_statement ctx (local_types main)
+        (assign 3 test) l'
+        ≡ pure (normally (succeeded l cursor)) =
+        rw test_value (simp pure-bind refl) in
+    simp (finish, pure-bind) (simp (compare, pure-bind) refl)
+
+pub checked_call : (rest : Body) (l : Locals) (exit : Flow → Computation)
+    (arena : Value) (size budget cursor : ℕ) → l 0 ≡ some arena →
+    Word size → Word budget → Word cursor →
+    {n : ℕ} {m u z : Memory} {v : Value} →
+    Budget p n m (enter p (invoke arena size budget)) (num cursor) u →
+    Budget p (suc n) u (tree rest (succeeded l cursor) exit) v z →
+    Budget p (suc n) m (tree (optimize size budget (expect 1 cursor rest)) l exit) v z
+checked_call rest l exit arena size budget cursor base hs hb hc child tail =
+    rw (optimizer_tree (expect 1 cursor rest) l exit arena size budget base hs hb)
+      (call (invoke arena size budget) (num cursor) (continuation (expect 1 cursor rest) l exit)
+        child (rw (cursor_tree rest l exit cursor hc) tail))
+
+abbrev pub first_cursor : ℕ
+first_cursor = 65536 - size
+
+abbrev pub first_rest : Body
+first_rest = each verify example
+
+abbrev pub first_body : Body
+first_body = optimize size budget (expect 1 first_cursor first_rest)
+
+abbrev pub finish_main : Flow → Computation
+finish_main flow = or_fault (returned_value ctx main.result flow)
+
+pub first_call : (l : Locals) (arena : Value) → l 0 ≡ some arena →
+    {n : ℕ} {m u z : Memory} {v : Value} →
+    Budget p n m (enter p (invoke arena size budget)) (num first_cursor) u →
+    Budget p (suc n) u (tree first_rest (succeeded l first_cursor) finish_main) v z →
+    Budget p (suc n) m (tree first_body l finish_main) v z
+first_call l arena base =
+    checked_call first_rest l finish_main arena size budget first_cursor base omega omega omega
+
+-- The certified canonical execution supplies the first optimizer child.
+pub first_canonical : (l : Locals) → l 0 ≡ some (pointer 65536) →
+    {z : Memory} {v : Value} →
+    Budget p 25 (block Test.checked.one.out.bs)
+      (tree first_rest (succeeded l first_cursor) finish_main) v z →
+    Budget p 25 (block (W.initial (0 ∷ A.returned)).bs) (tree first_body l finish_main) v z
+first_canonical l base tail =
+    let high = Test.checked.one.spec.high in
+    let cursor : Test.checked.one.result ≡ first_cursor = omega (high) in
+    let child = rw cursor at Test.first in
+    first_call l (pointer 65536) base child tail

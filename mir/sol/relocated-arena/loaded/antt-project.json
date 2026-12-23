@@ -10,7 +10,15 @@
     "native": "../../../../../rattle/rattle/antt/lib/native",
     "std": "../../../../../rattle/rattle/antt/lib",
     "RelocatedAnalyzerTest": "../native-test",
-    "RattleMachine": "../../../../../rattle/rattle/logic/semantics/machine"
+    "RattleMachine": "../../../../../rattle/rattle/logic/semantics/machine",
+    "Rattle.link": "../../../../../rattle/rattle/build/mounts/link",
+    "Rattle.linux": "../../../../../rattle/rattle/build/mounts/linux",
+    "RattleBehavior": "../../../../../rattle/rattle/compiler/backend/refinement/behavior",
+    "RattleIntegers": "../../../../../rattle/rattle/logic/semantics/integers",
+    "RattleLinuxInputs": "../../../../../rattle/rattle/logic/linux/inputs",
+    "RattleTrees": "../../../../../rattle/rattle/logic/semantics/trees",
+    "X86": "../../../../../rattle/rattle/compiler/backend/refinement/model/source/x86",
+    "X86User": "../../../../../rattle/rattle/compiler/backend/refinement/model/source/x86-user"
   },
   "native-extensions": [
     "nat",

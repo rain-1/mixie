@@ -1,0 +1,147 @@
+-- Thread the loader's two static blocks through both optimizer calls.
+use Build.AnalyzerExit as Exit
+from Build.Checked use executable, image
+from Rattle.link.specs.Loading use file_of
+from Rattle.linux.specs.Executable use IsHost, IsStart, Process, RunsAs, linux_with, outside, snapshot
+from Rattle.linux.specs.Lemmas.Inputs use inputs_are_possible
+from RattleBehavior.Behavior use HangingCalls, exited
+from X86.Isa use x86Isa
+from X86User.Linux.Host use Host
+from X86User.Linux.Mm.Allocator use Allocator
+from X86User.Machine.Properties use Reachable
+from std.Bool use true
+use Build.AnalyzerStack as Stack
+use Build.AnalyzerLaunch as LaunchProof
+use Build.Client as ClientProgram
+from X86User.Linux.Execve.Loaded use Launch, Launch-valid
+from RattleLinuxInputs.Inputs use input_statics
+from Rattle.linux.specs.Settings use inputs_of
+from Prim.Native.Nat use ◌-◌
+from Mixer.Arena use num
+from RattleDenotation.Program use enter
+from std.Option use some
+use LoadedOptimizer.VerifyRun as V
+use LoadedOptimizer.ClientRun as Client
+use LoadedOptimizer.SupplyRun as Supply
+use RelocatedArena.Reuse as Copy
+from Build.Whole use size
+from native.List use length
+from RattleDenotation.Expressions use update
+from Prim.Native.Nat use ◌+◌, ◌*◌, ◌<◌
+use Build.AnalyzerLoader as D
+use Build.AnalyzerReads as Reads
+use Build.AnalyzerEntry as Entry
+use Build.AnalyzerCall as Call
+use Build.Analyzer as A
+use Build.Clean as C
+use RelocatedArena.Memory as M
+from Build.AnalyzerZero use arena_block_zero
+from Build.AnalyzerRuns use p
+from Mixer.FrameBudget use Budget
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Syntax use Static, u8
+from RattleLanguage.Value use int, ptr
+from RattleIntegers.Integer use pos
+from RattleMachine.Statics use Placement
+from RattleMemory.Memory use Memory, pointer_into
+from std.List use List, [], ◌∷◌
+from std.Path use refl, subst, sym, ◌≡◌
+from Prim.Native.Nat use ℕ, zero, suc
+from native.List use get_elem?
+
+mod _ (ss : List Static) (a : Placement p.declarations.target) where
+  pub initial_clean : (m : Memory) → D.Loaded ss a m → C.Clean m
+  initial_clean m r =
+      let start = [ D.self_block ss a r.1, D.arena_block ss a r.0 ] in
+      subst (C.Keeps C.Clean) r.6
+        (C.more C.Clean C.extend (D.q ss a) a (D.contents ss a) ss start
+          (elim [ zero ↦ λ _. refl | suc zero ↦ λ _. refl | suc (suc _) ↦ λ _. refl ]))
+
+pub preserved : (b : M.Base) (tail : Memory) (bs out : Bytes) →
+    C.Clean (M.block b tail bs) → C.Clean (M.block b tail out)
+preserved b tail bs out clean zero = clean 0
+preserved b tail bs out clean (suc zero) = λ _. refl
+preserved b tail bs out clean (suc (suc i)) = clean (suc (suc i))
+
+position : (i n : ℕ) → i + n ≡ 65536 → i ≡ 65536 - n
+position i n h = omega
+
+room_right : (i n : ℕ) → i + 8 * n < 18446744073709551616 → i + n * 8 < 18446744073709551616
+room_right i n h = omega
+
+mod _ (ss : List Static) (a : Placement p.declarations.target) (b : M.Base) (tail : Memory) where
+  use RelocatedAnalyzerTest b tail as T
+
+  pub wrapper : (bs : Bytes) (paths : T.Calls (Copy.overwrite b bs 1 A.returned)) →
+      Supply.Image ss a b → a.of_static 1 + 8 * size < 18446744073709551616 →
+      Budget p 25 (M.block b tail bs)
+        (Entry.supply_loop (pointer_into 1 b.a) (pointer_into 0 (a.of_static 1)))
+        (int u8 (pos 0)) (M.block b tail paths.1.1.1.0)
+  wrapper bs paths image room =
+      let arena = ptr (pointer_into 1 b.a) in
+      let l = update (update (get_elem? []) 0 arena) 4 (ptr (pointer_into 0 (a.of_static 1))) in
+      let input = Copy.overwrite b bs 1 A.returned in
+      let eq : T.one-cursor ≡ Call.first_cursor = position T.one-cursor size T.first-position in
+      let child = subst (λ i. Budget p 24 (M.block b tail input) (enter p (Call.invoke arena size A.budget)) (num i) (M.block b tail paths.0)) eq paths.1.0 in
+      let read = subst (λ i. Copy.read b tail size paths.0 i ≡ some A.returned) eq paths.1.1.0 in
+      let answer = int u8 (pos 0) in
+      let out = M.block b tail paths.1.1.1.0 in
+      Supply.supplied ss a b tail bs answer out l refl refl image room λ u ar im.
+        Call.first_call u arena ar child
+          (V.verify_budget ss a b tail paths.0 out answer image (room_right _ size room) read
+            (Client.client_run b tail input paths) (Call.succeeded u Call.first_cursor) ar im refl)
+
+mod _ (ss : List Static) (a : Placement p.declarations.target) where
+  abbrev pub Completed : Memory → Type 1
+  Completed m = (z : Memory) × Budget p 25 m
+      (Entry.supply_loop (pointer_into 1 (a.of_static 0)) (pointer_into 0 (a.of_static 1)))
+      (int u8 (pos 0)) z × C.Clean z
+
+  abbrev pub Returned : Memory → Type 0
+  Returned z = (b : M.Base) × (tail : Memory) × (bs : Bytes) × (b.a ≡ a.of_static 0) ×
+      (z ≡ M.block b tail bs) ×
+      (Copy.read b tail (length ClientProgram.returned) bs (65536 - length ClientProgram.returned)
+        ≡ some ClientProgram.returned)
+
+  pub execution : (m : Memory) → D.Loaded ss a m → (path : Completed m) × Returned path.0
+  execution m r =
+      let prefix = D.extends ss a ss [ D.self_block ss a r.1, D.arena_block ss a r.0 ] m r.6 in
+      let tail = prefix.0 in
+      let align = r.5.0 in
+      let room = r.5.1 in
+      let fits = r.4.1 in
+      let b : M.Base = record { self = D.self_block ss a r.1; a = a.of_static 0;
+          alignment = grind_qf; size = grind_qf } in
+      let bs = (D.arena_block ss a r.0).contents in
+      let paths = RelocatedAnalyzerTest.replay b tail bs (arena_block_zero ss a r.0 r.2) in
+      let budget = wrapper ss a b tail bs paths (λ rest. Reads.load_word ss a r.1 rest r.4 r.3) (grind_qf only fits) in
+      let clean = subst C.Clean prefix.1 (initial_clean ss a m r) in
+      let out = paths.1.1.1.0 in
+      let run : Completed (M.block b tail bs) =
+          (M.block b tail out, budget, preserved b tail bs out clean) in
+      let eq = position (RelocatedAnalyzerTest.two-cursor b tail) (length ClientProgram.returned)
+          (RelocatedAnalyzerTest.second-position b tail) in
+      let read = subst (λ i. Copy.read b tail (length ClientProgram.returned) out i ≡ some ClientProgram.returned)
+          eq paths.1.1.1.1.1 in
+      subst (λ mem. (path : Completed mem) × Returned path.0) (sym prefix.1)
+          (run, (b, tail, out, refl, refl, read))
+
+pub ready : (l : Launch) → LaunchProof.WrapperReady l
+ready l = Stack.ready l λ a m r. (execution (input_statics (inputs_of l)) a m r).0
+
+-- Discharge the source-safety premise for the exact certified file.
+pub runs_as : (h : Host) (l : Launch) (hang : HangingCalls) (start : Process) →
+    Launch-valid l ≡ true → IsHost (LaunchProof.source l) h l →
+    IsStart h hang (file_of image) l start → (alloc : Allocator) →
+    RunsAs (LaunchProof.source l) h.config hang start (linux_with alloc)
+runs_as h l hang start valid =
+    LaunchProof.runs-legal l h hang start
+      (inputs_are_possible (file_of image) l (executable.is_executable.loads l valid)) (ready l)
+
+pub normal_exit : (h : Host) (l : Launch) (hang : HangingCalls) (start : Process)
+    → Launch-valid l ≡ true → IsHost (LaunchProof.source l) h l
+    → IsStart h hang (file_of image) l start
+    → (alloc : Allocator) (now : Process)
+    → Reachable x86Isa h.config (linux_with alloc) (outside hang) start now
+    → (n : ℕ) → (snapshot now).status ≡ exited n → n ≡ 0
+normal_exit h l hang start valid = Exit.normal_exit h l hang start valid (ready l)
