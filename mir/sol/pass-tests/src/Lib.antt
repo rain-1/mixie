@@ -1,0 +1,93 @@
+use Mixer.DPGrid as Row
+use Mixer.DPInstall as I
+use Mixer.PassChain as C
+use Mixer.PassDP as D
+use Mixer.PassEffects as E
+use Mixer.TenInputs as T
+from Mixer.DP use call-free
+from Mixer.FrameArena use Arena
+from Mixer.MIRReuse use Runs
+from Mixer.Program use Table, install
+from Mixer.StageBytes use block
+from Mixer.StageLink use invoke
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from std.Bool use Bool, false, not, true
+from std.List use [], ◌∷◌
+from std.Option use none, some
+from std.Path use refl, subst, sym, ◌≡◌
+
+abbrev pub start : Table
+start = D.slots T.delannoy
+
+abbrev input : D.Input start
+input = (T.delannoy, T.delannoy-input, refl)
+
+abbrev pipeline : (k : I.Family) → C.Pass D.arena C.Any C.Effects →
+    C.Pass D.arena D.Input (C.Returns (D.calls k))
+pipeline k second = C.chain (C.after (D.calls k)) (D.optimize k) second (λ _ _ _. tt)
+
+abbrev dp : C.Result D.arena (C.Returns (D.calls (I.grid true))) start
+dp = D.optimize (I.grid true) start input
+
+pub dp-accepted : dp.accepted ≡ true
+dp-accepted = refl
+
+pub middle-installed : dp.table ≡ D.slots (Row.table true)
+middle-installed = refl
+
+-- Delannoy and its rolling row each occupy only slot 0.
+abbrev entry-call-free : Table → Bool
+entry-call-free fs = elim (fs 0) [ none ↦ false | some f ↦ call-free (f ∷ []) ]
+
+pub middle-call-free : entry-call-free dp.table ≡ true
+middle-call-free = subst (λ fs. entry-call-free fs ≡ true) (sym middle-installed) refl
+
+abbrev simplify : C.Pass D.arena C.Any C.Effects
+simplify = E.simplify 3 D.arena
+
+abbrev pub optimized : C.Result D.arena (C.Returns (D.calls (I.grid true))) start
+optimized = pipeline (I.grid true) simplify start input
+
+pub accepted : optimized.accepted ≡ true
+accepted = refl
+
+pub final-table : optimized.table ≡ (simplify dp.table tt).table
+final-table = refl
+
+abbrev Run : (m : Arena) → ℕ → ℕ → Table → Value → Memory → Type 1
+Run m x y fs = Runs (install D.arena fs) (invoke 0 x y) (block m.bs)
+
+pub agreement : (m : Arena) (x y : ℕ) → x + y ≤ 40 → (v : Value) (z : Memory) →
+    (Run m x y start v z → Run m x y optimized.table v z) ×
+    (Run m x y optimized.table v z → Run m x y start v z)
+agreement m x y bound =
+    optimized.sound accepted (invoke 0 x y) (block m.bs) (m, x, y, bound, refl, refl)
+
+-- Asking for Paths on the same Delannoy input fails DP's family check.
+pub first-declined : (D.optimize (I.grid false) start input).accepted ≡ false
+first-declined = refl
+
+abbrev refused-first : C.Result D.arena (C.Returns (D.calls (I.grid false))) start
+refused-first = pipeline (I.grid false) simplify start input
+
+pub first-rollback : (refused-first.accepted ≡ false) × (refused-first.table ≡ start)
+first-rollback = (refl, refl)
+
+-- This fixture runs the effect pass only if the entry is not call-free.
+-- The gate admits the original entry and refuses the successful DP result.
+abbrev guarded-simplify : C.Pass D.arena C.Any C.Effects
+guarded-simplify fs d = C.gate (not (entry-call-free fs)) (λ _. simplify fs d)
+
+pub guard-admits-source : (guarded-simplify start tt).accepted ≡ true
+guard-admits-source = refl
+
+pub last-declined : (guarded-simplify dp.table tt).accepted ≡ false
+last-declined = refl
+
+abbrev refused-last : C.Result D.arena (C.Returns (D.calls (I.grid true))) start
+refused-last = pipeline (I.grid true) guarded-simplify start input
+
+pub last-rollback : (refused-last.accepted ≡ false) × (refused-last.table ≡ start)
+last-rollback = (refl, refl)
