@@ -31,7 +31,7 @@ mod _ (p : List Function) (xs : C.Stream) (h : Front.Admitted p xs)
       (size : Import.count p ≤ 30000) (words : M.fits (Wire.encode p) ≡ true)
       (hi : length xs ≤ 16000) (image : M.fits xs ≡ true) (b : ℕ) (budget : b ≤ 16) where
   pub original : P.Pipeline Seed.table Raw.output p (Import.depth p) (suc (Code.depth d)) b xs xs
-  original = Program.pipeline Raw.output raw d p xs h fits size words hi image b budget
+  original = Program.pipeline Raw.output raw refl d p xs h fits size words hi image b budget
 
   pub generated : P.Pipeline Seed.table Analyzer.output p (Import.depth p) (suc (Code.depth d)) b xs xs
-  generated = Program.pipeline Analyzer.output optimized d p xs h fits size words hi image b budget
+  generated = Program.pipeline Analyzer.output optimized refl d p xs h fits size words hi image b budget

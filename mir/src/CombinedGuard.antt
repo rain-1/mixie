@@ -1,0 +1,45 @@
+-- An analyzer refusal must never expose an old image to the rewriter.
+use Mixer.Combined as J
+use Mixer.TransferMain as Main
+use Mixer.FrameRules as R
+use Mixer.FrameOps as O
+use Mixer.StageScalar as U
+use Mixer.PatternRead as Read
+from Mixer.TransferCode use advance
+from Mixer.StageRules use end
+from Mixer.StageBytes use Word
+from Mixer.FrameArena use Arena
+from RattleLanguage.Syntax use Function
+from Prim.Native.Nat use ℕ, ◌≤◌
+from native.Bool use ltb
+from std.List use List
+from std.Bool use Bool
+from std.Path use refl, ◌≡◌
+
+mod _ {fs : List Function} {v : Bool} (link : J.Linked fs v)
+      (m : Arena) (x b : ℕ) (wx : Word x) (wb : Word b)
+      (bad : ¬ ((x ≤ 16000) × (b ≤ 16))) where
+  abbrev reject : R.Post
+  reject z p = (z ≡ m) × (p ≡ 0)
+
+  guard : R.Entry fs 0 m 13 x b reject
+  guard =
+      R.begin {j = 13} Main.main x b link.analyzer refl refl refl refl refl wx wb
+        (R.decide 16000 x (ltb 16000 x) omega refl refl refl (U.less _ _) refl
+         (λ _. R.finish 0 omega refl (refl, refl))
+         (λ small. R.pop {k = end} {r = advance 2 Main.main.body}
+           (R.decide 16 b (ltb 16 b) omega refl refl refl (U.less _ _) refl
+            (λ _. R.finish 0 omega refl (refl, refl))
+            (λ low. absurd (bad (grind_qf, grind_qf))))))
+
+  pub refused : O.Checked fs 1 m 0 x b reject
+  refused =
+      let a = guard in
+      let w : Word a.result = rw a.spec.1 omega in
+      let t = Read.linked fs a.out a.result w reject (λ _. a.spec)
+          (λ hit. absurd (omega (hit.0, a.spec.1))) 14 link.rewrite 0 omega in
+      let u : Word t.result = rw t.spec.1 omega in
+      O.check (R.begin {j = 0} J.entry x b link.front refl refl refl refl refl wx wb
+        (R.invoke x b refl refl refl refl a w
+        (R.invoke a.result 0 refl refl refl refl t u
+        (R.finish t.result u refl t.spec))))

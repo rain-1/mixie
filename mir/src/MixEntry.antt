@@ -12,7 +12,7 @@ from Mixer.MixSpec use Stack, Start
 from Mixer.MixPlan use edge
 from Mixer.MixImage use combine
 from Mixer.RewritePatch use chain, idle, Shows, Patch
-from Mixer.TransferMain use ts, main, body, tail, cycle, Live
+from Mixer.TransferMain use At, ts, main, body, tail, cycle, Live
 from Mixer.TransferCalls use lift, fetch
 from Mixer.TransferCode use advance, left
 from Mixer.TransferImage use Intact
@@ -87,11 +87,11 @@ mod _ {fs : List Function} {v : Bool} (link : Linked fs) (trial : Loop.Linked fs
                output = combine f.output t.keep t.output })))))))
         (λ e. absurd grind_qf)
 
-  pub execute : (m : Arena) → Intact o m → (ps : Module) → fits-all ps n ≡ true → A.All fs ps →
+  pub execute : (j : ℕ) → At fs j → (m : Arena) → Intact o m → (ps : Module) → fits-all ps n ≡ true → A.All fs ps →
       Sites o ps → boundary ps ≤ 16000 → (b : ℕ) → b ≤ 16 → get o 16385 ≡ b →
       (table o ps 65536).cost ≤ 65536 →
-      O.Checked fs (suc (depth n)) m 0 (boundary ps) b (Finished o (table o ps 65536))
-  execute m tape ps ready all sites hi b budget eq cost =
+      O.Checked fs (suc (depth n)) m j (boundary ps) b (Finished o (table o ps 65536))
+  execute j entry m tape ps ready all sites hi b budget eq cost =
       let size = boundary ps in
       let wb : Word b = omega in
       let m1 = put m 16384 65536 omega in
@@ -121,8 +121,8 @@ mod _ {fs : List Function} {v : Bool} (link : Linked fs) (trial : Loop.Linked fs
               other m3 16388 0 omega 16385 (λ e. absurd omega) ∙
               other m2 16387 0 omega 16385 (λ e. absurd omega) ∙ here m1 16385 b wb ∙ sym eq } in
       let available = here m5 16390 65536 omega in
-      O.check {j = 0} {d = size} {s = b}
-       (R.begin {j = 0} main size b link.core.entry refl refl refl refl refl omega wb
+      O.check {j = j} {d = size} {s = b}
+       (R.begin {j = j} main size b entry refl refl refl refl refl omega wb
        (R.decide 16000 size (ltb 16000 size) omega refl refl refl (U.less _ _) refl
         (λ e. absurd grind_qf) (λ _. R.pop {k = end} {r = advance 2 main.body}
         (R.decide 16 b (ltb 16 b) omega refl refl refl (U.less _ _) refl

@@ -107,7 +107,7 @@ def export(lib, env):
     return "[\n  " + ",\n  ".join(records) + "\n]"
 
 
-def run(root, env, clients, fuel, *, imports=""):
+def run(root, env, clients, fuel, *, imports="", combined=False):
     projects = []
     names = ["Mixer.MIRLayout.inverse", "Mixer.MIRLayout.runs", "Mixer.MIREmit.emit",
              "Mixer.MIRRetry.decide", "Mixer.MIRRetry.exhaust", "Mixer.MIRSkip.skip-tree",
@@ -202,12 +202,21 @@ def run(root, env, clients, fuel, *, imports=""):
         for name in ("nested", "retry", "early", "mixed"):
             _, _, cases[name] = seed(name + "-seed", HERE / f"abstract/{name}.word")
         _, ops, cases["operators"] = seed("ops-seed", HERE / "abstract/operators.word")
+    if combined:
+        # Keep a copy of the raw table. Its own code is the first
+        # input to the new entry, including the recurrence matcher.
+        imports += "use Mixer.Combined as Together\n"
+        cases = {**cases, "combined": "Together.assemble " + table}
     outputs = {}
     for name, expr in cases.items():
         text, image, _ = import_table(name, expr, optimized)
         if name == "operators":
             need(image == ops, "opcode round trip changed the program")
-        fn = optimize(name, engine, text, image, fuel)
+        producer = engine
+        if combined and name == "combined":
+            producer = compile_table("combined-raw", text +
+                "abbrev returned : Codec.Stream\nreturned = supplied\n", verify=False)
+        fn = optimize(name, producer, text, image, fuel)
         lib = root / name / "src/Lib.antt"
         text = lib.read_text() + FINAL
         lib.write_text(text)

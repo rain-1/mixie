@@ -35,7 +35,10 @@ main = make 4 (produce (branch 12 (imm 16000) (copy 1) (op 11 1 (imm 0) (imm 0) 
 pub record Table (fs : List Function) : Type 1 where
   pub walk : Loop.Table fs
   pub frames : O.Verified fs
-  pub entry : get_elem? fs 0 ≡ some main
+
+-- The same helpers serve standalone and combined optimizers.
+abbrev pub At : List Function → ℕ → Type 0
+At fs j = get_elem? fs j ≡ some main
 
 abbrev pub ts : List Ty
 ts = local_types main

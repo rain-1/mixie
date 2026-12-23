@@ -239,3 +239,7 @@ bitcount:
 .PHONY: stairs
 stairs:
 	python3 -B mvp/stairs.py
+
+.PHONY: combined
+combined:
+	python3 -B mvp/combined.py

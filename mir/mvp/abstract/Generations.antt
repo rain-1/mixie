@@ -54,7 +54,7 @@ initial v z path =
 
 pub again : P.analyzer Analyzer.output 24 Analyzer.budget Analyzer.returned Analyzer.returned
 again = Mixed.derived Forks.optimized Control.generated 20 (omega, omega)
-    Analyzer.program Analyzer.returned refl refl refl omega refl Analyzer.budget omega refl
+    Analyzer.program Analyzer.returned refl refl refl omega refl Analyzer.budget omega refl refl
 
 pub exists : (n : ℕ) → Generation (suc n) Analyzer.output Analyzer.returned
 exists = G.exists Raw.output Analyzer.supplied Analyzer.budget Analyzer.output Analyzer.returned
@@ -84,12 +84,12 @@ mod _ (n : ℕ) (fs : List Function) (ys : Stream) (g : Generation (suc n) fs ys
       (b : ℕ) (bound : b ≤ 16) (cost : Mixed.enough h.program b ≡ true) where
   pub mixed : P.analyzer fs (suc (depth d)) b xs (Mixed.output h.program b)
   mixed = rw (stable n fs ys g).0
-      (Mixed.derived Forks.optimized Control.generated d stack h.program xs h.fed h.valid fit hi image b bound cost)
+      (Mixed.derived Forks.optimized Control.generated d stack h.program xs h.fed h.valid fit hi image b bound cost refl)
 
   pub verified : Import.count p ≤ 30000 → M.fits (Wire.encode p) ≡ true →
       Verified.Verified fs p (suc (depth d)) b xs (Mixed.output h.program b)
   verified size words = rw (stable n fs ys g).0
-      (Verified.pipeline Forks.optimized Control.generated d stack p xs h fit size words hi image b bound cost)
+      (Verified.pipeline Forks.optimized Control.generated d stack p xs h fit size words hi image b bound cost refl)
 
   pub installed : Import.count p ≤ 30000 → M.fits (Wire.encode p) ≡ true →
       (qs : Module) → Check.decode (Mixed.output h.program b) ≡ some qs →
@@ -98,7 +98,7 @@ mod _ (n : ℕ) (fs : List Function) (ys : Stream) (g : Generation (suc n) fs ys
       let law = Law.agrees h.program h.valid (rw (← h.fed) hi) (rw (← h.fed) image) b bound in
       let agreement = Law.checked b h.program _ law xs h.fed h.valid qs ok in
       rw (stable n fs ys g).0
-        (Mixed.pipeline Forks.optimized Control.generated d stack p xs h fit size words hi image b bound cost agreement)
+        (Mixed.pipeline Forks.optimized Control.generated d stack p xs h fit size words hi image b bound cost refl agreement)
 
 -- On arbitrary later invocations this transports a replay or a caller-
 -- bounded path in either direction, including for clients with loops.

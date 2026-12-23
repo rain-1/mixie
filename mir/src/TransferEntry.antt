@@ -9,7 +9,7 @@ use Mixer.TransferWork as Effect
 use Mixer.TransferAdmission as A
 use Mixer.TransferLinear as L
 use Mixer.TransferImage as I
-from Mixer.TransferMain use Table, Layout, Linear, Work, start, ts, main, body, tail, cycle, Live
+from Mixer.TransferMain use At, Table, Layout, Linear, Work, start, ts, main, body, tail, cycle, Live
 from Mixer.TransferLoop use Room
 from Mixer.TransferCalls use lift, fetch
 from Mixer.TransferCode use advance, left
@@ -100,9 +100,9 @@ mod _ {fs : List Function} (table : Table fs) (o : Arena) (n : ℕ) where
            (λ u regs. loop d ps blocks.1 child.out j layout.2 child.spec.1 u regs))))))
         (λ e. absurd grind_qf)
 
-  pub execute : (d : ℕ) (ps : Module) → Walks d ps → Layout o ps n →
+  pub execute : At fs 0 → (d : ℕ) (ps : Module) → Walks d ps → Layout o ps n →
       n ≤ 16000 → (b : ℕ) → b ≤ 16 → O.Checked fs (suc d) o 0 n b (Done o n)
-  execute d ps blocks layout hi b budget =
+  execute entry d ps blocks layout hi b budget =
       let wb : Word b = omega in
       let m1 = put o 16384 65536 omega in
       let m2 = put m1 16385 b wb in
@@ -129,7 +129,7 @@ mod _ {fs : List Function} (table : Table fs) (o : Arena) (n : ℕ) where
           quota = rw (here m5 16390 65536 omega) omega;
           copied = λ j a c. absurd omega } in
       O.check {j = 0} {d = n} {s = b}
-       (R.begin {j = 0} main n b table.entry refl refl refl refl refl omega wb
+       (R.begin {j = 0} main n b entry refl refl refl refl refl omega wb
        (R.decide 16000 n (ltb 16000 n) omega refl refl refl (U.less _ _) refl
         (λ e. absurd grind_qf) (λ _. R.pop {k = end} {r = advance 2 main.body}
         (R.decide 16 b (ltb 16 b) omega refl refl refl (U.less _ _) refl
@@ -144,6 +144,6 @@ mod _ {fs : List Function} (table : Table fs) (o : Arena) (n : ℕ) where
           (loop d ps blocks m6 n layout init _ (refl, refl))))))))))))))))))))
 
 
-  pub run : (ps : Module) → Linear ps → A.All fs ps → Layout o ps n →
+  pub run : At fs 0 → (ps : Module) → Linear ps → A.All fs ps → Layout o ps n →
       n ≤ 16000 → (b : ℕ) → b ≤ 16 → O.Checked fs 4 o 0 n b (Done o n)
-  run ps lin all = execute 3 ps (linear ps lin all)
+  run entry ps lin all = execute entry 3 ps (linear ps lin all)

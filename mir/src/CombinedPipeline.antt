@@ -1,0 +1,62 @@
+-- Start with admitted MIR. The proof determines both streams, including
+-- the final output size. The host reloads the importer's bytes once.
+use Mixer.Combined as J
+use Mixer.CombinedLaw as Law
+use Mixer.LawPipeline as L
+use Mixer.MIRFront as Front
+use Mixer.MIRProducer as P
+use Mixer.MIRWitness as W
+use Mixer.MIRWire as Wire
+use Mixer.ImportTable as Seed
+use Mixer.ImportTotal as Import
+use Mixer.ReflectMemory as M
+use Mixer.MixProgram as Mix
+from Mixer.MixSpec use Stack
+from Mixer.MixTable use fits-all
+from Mixer.ReflectCodec use Stream, encode
+from Prim.Native.Nat use ℕ, ◌≤◌
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from native.List use length
+from std.List use List, ◌∷◌
+from std.Option use some
+from std.Bool use Bool, true
+from std.Path use ◌≡◌
+
+pub record Verified (front engine p : List Function) (d b : ℕ) (xs : Stream) : Type 1 where
+  pub ys : Stream
+  pub wire-input : M.read (length (Wire.encode p)) (W.initial (Wire.encode p)).bs 0 ≡ some (Wire.encode p)
+  pub optimizer-input : M.read (length (0 ∷ xs)) (W.initial (0 ∷ xs)).bs 0 ≡ some (0 ∷ xs)
+  pub first : P.importer front (Import.depth p) p xs
+  pub second : P.analyzer engine d b xs ys
+  pub chain : (v : Value) (z : Memory) →
+      P.Returns front (W.initial (Wire.encode p)) (length (Wire.encode p)) 0 v z →
+      (w : Value) (u : Memory) → P.Returns engine (W.initial (0 ∷ xs)) (length xs) b w u →
+      (P.extract v z ≡ some xs) × (P.decode v z ≡ p) × (P.extract w u ≡ some ys) ×
+      Law.Preserves (P.decode v z) (L.returned w u)
+
+mod _ {fs : List Function} {v : Bool} (link : J.Linked fs v)
+      (n : ℕ) (stack : Stack 16400 n) (p : List Function) (xs : Stream) (h : Front.Admitted p xs)
+      (fits : fits-all h.program n ≡ true) (size : Import.count p ≤ 30000)
+      (words : M.fits (Wire.encode p) ≡ true) (hi : length xs ≤ 16000) (fit : M.fits xs ≡ true)
+      (b : ℕ) (bound : b ≤ 16) (cost : Mix.enough h.program b ≡ true) where
+  pub combine : (front : List Function) → P.importer front (Import.depth p) p xs →
+      Verified front fs p (J.depth n) b xs
+  combine front first =
+      let small = rw (h.fed) at hi in
+      let room = rw (h.fed) at fit in
+      let ys = encode (Law.result link n stack h.program h.valid fits small room b bound cost) in
+      let second : P.analyzer fs (J.depth n) b xs ys = rw h.fed
+          (J.total link n stack h.program h.valid fits small room b bound cost) in
+      record { ys = ys; wire-input = P.input (Wire.encode p) omega words;
+          optimizer-input = P.input (0 ∷ xs) omega fit; first = first; second = second;
+          chain = λ x z r w u s.
+              let e = P.read front _ _ _ (Import.depth p) xs first x z r in
+              let src : P.decode x z ≡ p = rw e (Front.roundtrip p xs h) in
+              let g = Law.generated link n stack h.program h.valid fits small room b bound cost
+                  w u (rw (h.fed) at s) in
+              (e, src, g.0, rw (src, ← h.exact) g.2) }
+
+  pub pipeline : Verified Seed.table fs p (J.depth n) b xs
+  pipeline = combine Seed.table (Import.total p xs h size omega words)

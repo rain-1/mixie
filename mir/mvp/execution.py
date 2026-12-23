@@ -99,7 +99,7 @@ prediction = refl
 pub optimize : P.analyzer {engine}.output {depth} {client}.budget {client}.supplied {client}.returned
 optimize = subst (P.analyzer {engine}.output {depth} {client}.budget {client}.supplied) prediction
     (Mixed.derived Forks.{fork} Control.{trial} {depth - 4} (omega, omega)
-      {client}.source {client}.supplied {client}.fed {client}.accepted refl omega refl {client}.budget omega refl)
+      {client}.source {client}.supplied {client}.fed {client}.accepted refl omega refl {client}.budget omega refl refl)
 
 pub agreement : AI.Checked {client}.budget {client}.supplied {client}.returned
 agreement = Law.checked {client}.budget {client}.source {client}.returned

@@ -48,8 +48,8 @@ reject-{name} = refl
     return checks, ["reject-" + name for name, _, _ in cases]
 
 
-def load(name):
-    fn = ctypes.CDLL(str(ROOT / name / "mixie.so")).compiled
+def load(name, root=ROOT):
+    fn = ctypes.CDLL(str(root / name / "mixie.so")).compiled
     fn.argtypes = [ctypes.POINTER(bootstrap.Word), bootstrap.Word, bootstrap.Word]
     fn.restype = bootstrap.Word
     return fn
@@ -112,14 +112,7 @@ def rewrite():
     return result
 
 
-def generate():
-    work, claims = execution.prepare(ROOT, custom=True, extra_clients={"Pattern": "pattern"})
-    lib = work / "src/StairDemo.antt"
-    with (work / "src/Lib.antt").open("a") as entry:
-        entry.write("pub mod StairDemo\n")
-    checks, negative = regressions()
-    image = "use Mixer.ReflectCodec as Codec\n" + reflect.returned(rewrite())
-    source = HEADER + (HERE / "abstract/StairDemo.antt").read_text().replace("-- IMAGE", image) + checks
+def render(lib, source):
     lib.write_text(source)
     with tempfile.TemporaryDirectory() as cache:
         env = dict(os.environ, ANTT_CACHE_DIR=cache)
@@ -129,6 +122,24 @@ def generate():
     need(len(layout) == len(trees) == 1, "expected one generated function")
     table = function_table(layout, trees)
     lib.write_text(source + table + EXPORT)
+    return layout, trees, table, rows
+
+
+def finish(root, work, claims, layout, trees, table, rows):
+    execution.recheck(work, claims, custom=True)
+    (root / "rolling.mir").write_text(table.split("output = ", 1)[1].strip() + "\n")
+    return bootstrap.native(root, layout, trees), [tuple(map(int, row)) for row in rows]
+
+
+def generate():
+    work, claims = execution.prepare(ROOT, custom=True, extra_clients={"Pattern": "pattern"})
+    lib = work / "src/StairDemo.antt"
+    with (work / "src/Lib.antt").open("a") as entry:
+        entry.write("pub mod StairDemo\n")
+    checks, negative = regressions()
+    image = "use Mixer.ReflectCodec as Codec\n" + reflect.returned(rewrite())
+    source = HEADER + (HERE / "abstract/StairDemo.antt").read_text().replace("-- IMAGE", image) + checks
+    layout, trees, table, rows = render(lib, source)
     claims.extend("Execution.StairDemo." + name for name in
                   ["fixed", "rebuilt", "self", "live", "installed", "linked", "executed", "decoded",
                    "counting", "recognized", "generated", "replay", "exported", "result", *negative])
@@ -143,9 +154,7 @@ def generate():
                    "Mixer.SoloSteps.timed", "Mixer.StairSpec.example", "Mixer.StairSpec.strict",
                    "Mixer.StairSpec.largest", "Mixer.Climbs.range",
                    "Mixer.Climbs.unique", "Mixer.Climbs.covers"])
-    execution.recheck(work, claims, custom=True)
-    (ROOT / "rolling.mir").write_text(table.split("output = ", 1)[1].strip() + "\n")
-    return bootstrap.native(ROOT, layout, trees), [tuple(map(int, row)) for row in rows]
+    return finish(ROOT, work, claims, layout, trees, table, rows)
 
 
 def count(n):
@@ -153,8 +162,8 @@ def count(n):
     return sum(math.comb(n - k, k) for k in range(n // 2 + 1))
 
 
-def execute(rolling, rows):
-    recursive = load("client")
+def execute(rolling, rows, *, root=ROOT):
+    recursive = load("client", root)
     arena = (bootstrap.Word * 65536)()
     mask = 2**64 - 1
     arena[0], arena[-1] = mask, 123

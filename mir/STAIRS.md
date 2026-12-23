@@ -8,7 +8,10 @@ height stays dynamic.
 At 45 stairs both programs return **1,836,311,903**. The verified returning
 paths take **11,017,871,416** and **49** Rattle machine transitions.
 
-## Reproduce
+For the self-applicable optimizer that runs both passes through one MIR
+entry point, see [the combined demonstration](COMBINED.md).
+
+## Reproduce the separate passes
 
 With the [pinned Rattle tools](README.md#reproduce), Python 3.10+ and GCC
 on x86-64 Linux, run this from the repository root.
@@ -99,11 +102,10 @@ the entire block. On the 92-word client it emits a different program.
 The seed values and input height are dynamic. The supported recurrence
 shape and register layout are fixed.
 
-This demonstrates a pass that can process its own representation and
-operate on another pass's output. It does not improve its own matching
-algorithm. General recurrence discovery and a single MIR entry point
-for both passes remain open. The Python driver sequences the two calls
-and the proof composes their executions at the shared memory boundary.
+In this standalone demonstration the Python driver sequences the two
+calls and the proof composes their executions at the shared memory
+boundary. [The combined optimizer](COMBINED.md) now performs that
+sequence in MIR. General recurrence discovery remains open.
 
 ## What is proved
 

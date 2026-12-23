@@ -2,14 +2,15 @@
 
 [Architecture wall chart and proof index](architecture/README.md) · [Printable PDF](architecture/architecture.pdf)
 
-**Mixie turns exponential recursion into a linear loop for LeetCode 70.**
-The recurrence optimizer itself runs as Rattle MIR on the output of
-Mixie’s self-optimized analyzer. At 45 stairs the two verified runs return 1,836,311,903 in 11,017,871,416
-and 49 Rattle machine transitions respectively.
-[See the transformation, proofs and limits](STAIRS.md).
+**One 15-function Rattle MIR optimizer runs both passes on itself.**
+It folds one branch and reaches a fixed point. The rebuilt optimizer
+then converts [Climbing Stairs](STAIRS.md) from exponential recursion
+to a linear loop. At 45 stairs both verified runs return 1,836,311,903
+in 11,017,871,416 and 49 Rattle transitions respectively.
+[See the entry point, proof map and limits](COMBINED.md).
 
 ```sh
-make -C mir stairs
+make -C mir combined
 ```
 
 **Mixie optimizes its own Rattle MIR, then specializes one bit-counting
@@ -176,6 +177,7 @@ Rust, Make and Python 3 installed.
 
 ```sh
 make -C mir tools    # build antt and antt-core if needed
+make -C mir combined # run both passes through one MIR entry, on itself and Stairs
 make -C mir bitcount # self-optimize, specialize two counters and prove their answers
 make -C mir verify   # fresh cache, both kernels, then executable tests
 make -C mir specialize    # import MIR and export with original local numbering

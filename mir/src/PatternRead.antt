@@ -13,9 +13,10 @@ from Mixer.StageRules use end
 from Mixer.Words use imm
 from Prim.Native.Nat use ℕ, ◌+◌
 from RattleDenotation.Expressions use Locals
-from RattleLanguage.Syntax use Body, le
+from RattleLanguage.Syntax use Function, Body, le
+from std.Option use some
 from native.Bool use eqb, ltb, leb, ltb-eq-true_iff
-from native.List use length
+from native.List use length, get_elem?
 from std.List use List, [], ◌∷◌, map
 from std.Bool use not, true, Bool, ◌&&◌
 from std.Path use refl, ◌≡◌
@@ -38,12 +39,12 @@ fits : (m : Arena) (xs : List Atom) → Bounds xs → Fits m xs
 fits m [] _ = tt
 fits m (x ∷ xs) h = (size m x h.0, fits m xs h.1)
 
-mod _ (m : Arena) (p : ℕ) (wp : Word p) (P : R.Post) where
+mod _ (fs : List Function) (m : Arena) (p : ℕ) (wp : Word p) (P : R.Post) where
   scan : (xs : List Atom) (i : ℕ) → i + length xs ≡ 65536 → Fits m xs →
       (l : Locals) → Live m p l → (r : Body) →
       (¬ (M.Span m.mem i (map (cell m) xs)) → P m p) →
-      (M.Span m.mem i (map (cell m) xs) → (u : Locals) → Live m p u → Goal m r u P) →
-      Goal m (compare xs i r) l P
+      (M.Span m.mem i (map (cell m) xs) → (u : Locals) → Live m p u → Goal fs m r u P) →
+      Goal fs m (compare xs i r) l P
   scan [] i _ _ l h r miss hit = hit tt l h
   scan (x ∷ xs) i e w l h r miss hit =
       let v = get m i in let a = cell m x in
@@ -58,8 +59,8 @@ mod _ (m : Arena) (p : ℕ) (wp : Word p) (P : R.Post) where
 
   check : (x : Atom) → Word (cell m x) → (l : Locals) → Live m p l → (r : Body) →
       (¬ (valid (cell m x)) → P m p) →
-      (valid (cell m x) → (u : Locals) → Live m p u → Goal m r u P) →
-      Goal m (range x r) l P
+      (valid (cell m x) → (u : Locals) → Live m p u → Goal fs m r u P) →
+      Goal fs m (range x r) l P
   check x w l h r miss hit =
       let v = cell m x in
       R.decide v 8 (ltb v 8) w refl (operand m p l h x w) refl (U.less v 8) refl
@@ -96,27 +97,27 @@ test = compare source start (write target dest)
 abbrev capture : Body
 capture = read 65519 5 (read 65520 6 (read 65500 7 (read 65501 8 match)))
 
-mod _ (m : Arena) (p : ℕ) (wp : Word p) (P : R.Post)
+mod _ (fs : List Function) (m : Arena) (p : ℕ) (wp : Word p) (P : R.Post)
     (miss : ¬ (Hit m p) → P m p)
     (hit : Hit m p → (z : Arena) (v : ℕ) → Written m m target dest z v → P z v) where
-  verify : (l : Locals) → Live m p l → p ≡ start → Goal m match l P
+  verify : (l : Locals) → Live m p l → p ≡ start → Goal fs m match l P
   verify l h len =
-      check m p wp P ah (m.ok _ omega) l h (range al (range bh (range bl test)))
+      check fs m p wp P ah (m.ok _ omega) l h (range al (range bh (range bl test)))
         (λ bad. miss (λ t. bad t.1)) (λ a l1 h1.
-      check m p wp P al (m.ok _ omega) l1 h1 (range bh (range bl test))
+      check fs m p wp P al (m.ok _ omega) l1 h1 (range bh (range bl test))
         (λ bad. miss (λ t. bad t.2)) (λ b l2 h2.
-      check m p wp P bh (m.ok _ omega) l2 h2 (range bl test)
+      check fs m p wp P bh (m.ok _ omega) l2 h2 (range bl test)
         (λ bad. miss (λ t. bad t.3)) (λ c l3 h3.
-      check m p wp P bl (m.ok _ omega) l3 h3 test
+      check fs m p wp P bl (m.ok _ omega) l3 h3 test
         (λ bad. miss (λ t. bad t.4)) (λ d l4 h4.
-      scan m p wp P source start omega (fits m source (bounds source refl)) l4 h4 (write target dest)
+      scan fs m p wp P source start omega (fits m source (bounds source refl)) l4 h4 (write target dest)
         (λ bad. miss (λ t. bad t.5)) (λ span u live.
-      R.promote (emit m p target dest omega (fits m target (bounds target refl)) m u live)
+      R.promote (emit fs m p target dest omega (fits m target (bounds target refl)) m u live)
         (hit (len, a, b, c, d, span)))))))
 
-  pub run : (y : ℕ) → Word y → R.Entry table 0 m 0 p y P
-  run y wy =
-      R.begin {j = 0} code p y refl refl refl refl refl refl wp wy
+  pub linked : (j : ℕ) → get_elem? fs j ≡ some code → (y : ℕ) → Word y → R.Entry fs 0 m j p y P
+  linked j lookup y wy =
+      R.begin {j = j} code p y lookup refl refl refl refl refl wp wy
         (R.decide p start (not (eqb p start)) wp refl refl refl (U.different _ _) refl
           (λ bad. R.finish p wp refl (miss (λ t. absurd (grind_qf t.0))))
           (λ good. R.pop {k = end} {r = capture}
@@ -125,3 +126,9 @@ mod _ (m : Arena) (p : ℕ) (wp : Word p) (P : R.Post)
           (R.mask 65500 omega refl refl (R.fetch 65500 omega refl refl refl
           (R.mask 65501 omega refl refl (R.fetch 65501 omega refl refl refl
             (verify _ (refl, refl, refl, refl, refl, refl) grind_qf)))))))))))
+
+pub run : (m : Arena) (p : ℕ) → Word p → (P : R.Post) →
+    (¬ (Hit m p) → P m p) →
+    (Hit m p → (z : Arena) (v : ℕ) → Written m m target dest z v → P z v) →
+    (y : ℕ) → Word y → R.Entry table 0 m 0 p y P
+run m p w P miss hit = linked table m p w P miss hit 0 refl

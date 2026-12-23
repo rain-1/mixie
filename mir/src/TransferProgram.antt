@@ -15,7 +15,7 @@ use Mixer.AIProgram as AI
 use Mixer.AIAnalyze as Analyze
 use Mixer.ReflectCheck as Check
 use Mixer.ReflectMemory as M
-from Mixer.TransferMain use Linear, Table, start, Work, Layout, layout
+from Mixer.TransferMain use At, Linear, Table, start, Work, Layout, layout
 from Mixer.FrameArena use Arena
 from Mixer.StageProgram use Module, accepts
 from Mixer.ReflectCodec use Stream, encode, both, domain
@@ -57,7 +57,7 @@ agrees ps ok lin budget =
     record { before = ps; after = ps; source = Check.complete ps ok; result = Check.complete ps ok;
       matches = Identity.table Analyze.reference budget ps lin accepted }
 
-mod _ (fs : List Function) (table : Table fs) where
+mod _ (fs : List Function) (table : Table fs) (entry : At fs 0) where
   pub optimize : (ps : Module) → Check.valid ps ≡ true → Linear ps →
       length (encode ps) ≤ 16000 → M.fits (encode ps) ≡ true → (budget : ℕ) → budget ≤ 16 →
       P.analyzer fs 4 budget (encode ps) (encode ps)
@@ -66,7 +66,7 @@ mod _ (fs : List Function) (table : Table fs) where
       let input = (M.loaded (0 ∷ xs) fit).1 in
       let h = layout o n ps [] (I.loaded o xs 0 n omega input) in
       let sites : Layout o ps n = rw (← h.2) h.1 in
-      let run = E.run table o n ps lin (A.admitted fs table.walk.transfer ps valid) sites hi budget bound in
+      let run = E.run table o n entry ps lin (A.admitted fs table.walk.transfer ps valid) sites hi budget bound in
       readback fs 4 xs budget fit run
 
   pub pipeline : (p : List Function) (xs : Stream) (h : F.Admitted p xs) →

@@ -5,14 +5,14 @@ use Mixer.StageScalar as U
 use Mixer.ReflectMemory as M
 from Mixer.FrameArena use Arena, put, here, other, Outside
 from Mixer.Pattern use Atom, fixed, ah, al, bh, bl, cell, dest
-from Mixer.PatternMIR use arg, table, write
+from Mixer.PatternMIR use arg, write
 from Mixer.StageBytes use Word
 from Mixer.StageRules use Reads, end
 from Mixer.StageAddress use pointer
 from Mixer.Words use imm, make
 from Prim.Native.Nat use ℕ, ◌+◌
 from RattleDenotation.Expressions use Locals
-from RattleLanguage.Syntax use Body, copy, skip, local_types, Ty
+from RattleLanguage.Syntax use Function, Body, copy, skip, local_types, Ty
 from native.Bool use ltb-eq-true_iff
 from native.List use length
 from std.List use List, [], ◌∷◌, map
@@ -22,8 +22,8 @@ from std.Path use refl, ◌≡◌, ◌∙◌
 abbrev pub ts : List Ty
 ts = local_types (make 5 skip)
 
-abbrev pub Goal : Arena → Body → Locals → R.Post → Type 1
-Goal m b l = R.Goal table 0 m ts b l end
+abbrev pub Goal : List Function → Arena → Body → Locals → R.Post → Type 1
+Goal fs m b l = R.Goal fs 0 m ts b l end
 
 abbrev pub Live : Arena → ℕ → Locals → Type 0
 Live m p l = (l 0 ≡ some (pointer 65536)) × Reads l (copy 1) p ×
@@ -50,9 +50,9 @@ pub record Written (orig m : Arena) (xs : List Atom) (i : ℕ) (z : Arena) (v : 
   pub span : M.Span z.mem i (map (cell orig) xs)
   pub keep : Outside m z i 65536
 
-mod _ (orig : Arena) (p : ℕ) where
+mod _ (fs : List Function) (orig : Arena) (p : ℕ) where
   pub emit : (xs : List Atom) (i : ℕ) → i + length xs ≡ 65536 → Fits orig xs →
-      (m : Arena) (l : Locals) → Live orig p l → Goal m (write xs i) l (Written orig m xs i)
+      (m : Arena) (l : Locals) → Live orig p l → Goal fs m (write xs i) l (Written orig m xs i)
   emit [] i _ _ m l h = R.finish dest omega refl
       record { pointer-out = refl; span = tt; keep = λ j _. refl }
   emit (x ∷ xs) i e w m l h =

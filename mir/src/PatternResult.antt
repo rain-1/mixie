@@ -10,7 +10,11 @@ use Mixer.ReflectMemory as M
 use Mixer.MIRWitness as W
 use Mixer.MIRProducer as P
 from Mixer.FrameArena use Arena, Outside
-from Mixer.PatternMIR use table
+from Mixer.PatternMIR use table, code
+from RattleLanguage.Syntax use Function
+from native.List use get_elem?
+from std.List use List
+from std.Option use some
 from Mixer.ReflectCodec use encode, domain
 from Mixer.StageBytes use Word
 from Mixer.StageProgram use Module
@@ -62,6 +66,11 @@ mod _ (ps : Module) (m : Arena) (p : ℕ) where
             let k : DP.rolling a b ≡ DP.recursive a b =
                 sym (DP.fires a b wa wb) ∙ sym (ap DP.optimize s) ∙ u ∙ s in
             let clash : 75 ≡ 92 = ap (λ q. length (encode q)) k in absurd omega
+
+    pub linked : (fs : List Function) (j : ℕ) → get_elem? fs j ≡ some code →
+        R.Entry fs 0 m j p 0 (W.Written (encode (DP.optimize ps)))
+    linked fs j h = R.weaken (Read.linked fs m p (omega input.high) Result missed hit j h 0 omega)
+        (λ z v r. r.image)
 
     pub execute : (y : ℕ) → Word y → O.Checked table 0 m 0 p y Result
     execute y w = O.check (Read.run m p (omega input.high) Result missed hit y w)

@@ -1,0 +1,76 @@
+-- Use the function table read from the first self-application. The
+-- candidate image comes from a single native entry invocation.
+use Execution.Combo as Combo
+use Execution.CombinedDemo as D
+use Execution.Client as Client
+use Execution.RunClient as Run
+use Execution.Importer as Importer
+use Mixer.CombinedPipeline as Full
+use Mixer.Combined as J
+use Mixer.MIRProducer as P
+use Mixer.MIRWitness as W
+use Mixer.ReflectCheck as Check
+use Mixer.ReflectCodec as Codec
+use Mixer.StairPass as DP
+from Mixer.StairSpec use ways, before, after
+from Mixer.StairResult use Comparison, climbing
+from Mixer.StageBytes use Word, block as memory
+from Mixer.FrameBudget use replay as witness
+from Mixer.Arena use num
+from Prim.Native.Nat use ℕ, ◌≤◌
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from native.List use length
+from std.Option use some, none
+from std.Path use subst
+
+-- IMAGE
+
+abbrev engine : List Function
+engine = P.decode (num D.first.result) (memory D.first.out.bs)
+
+pub rebuilt : engine ≡ Combo.output
+rebuilt =
+    rw (P.read Combo.original _ _ _ 15 Combo.returned D.first _ _
+        (witness D.first.exact.path)) Combo.mir-result
+
+pub client : P.analyzer Combo.output 7 3 Client.supplied returned
+client = J.run D.rebuilt 2 (omega, omega) Client.source Client.accepted refl omega refl
+    3 omega refl Client.program refl refl
+
+pub live : P.analyzer engine 7 3 Client.supplied returned
+live = subst (λ fs. P.analyzer fs 7 3 Client.supplied returned) (sym rebuilt) client
+
+abbrev program : Pipeline.Module
+program = elim (Check.decode returned) [ some ps ↦ ps | none ↦ [] ]
+
+pub decoded : (Check.decode returned ≡ some (DP.rolling 1 1)) ×
+    (Client.raw ≡ Pipeline.compiled (DP.recursive 1 1)) ×
+    (length Client.supplied ≡ 92) × (length returned ≡ 75)
+decoded = (refl, refl, refl, refl)
+
+pub generated : (v : Value) (z : Memory) →
+    P.Returns engine (W.initial (0 ∷ Client.supplied)) (length Client.supplied) 3 v z →
+    P.decode v z ≡ Pipeline.compiled program
+generated v z path = rw (P.read engine _ _ _ 7 returned live v z path) refl
+
+pub installed : P.decode (num live.result) (memory live.out.bs) ≡ Pipeline.compiled program
+installed = generated _ _ (witness live.exact.path)
+
+abbrev pub bodies : List Body
+bodies = Pipeline.bodies program
+
+abbrev pub slots : List ℕ
+slots = map (λ a. a.0) program
+
+abbrev pub rows : List (List ℕ)
+rows = map (λ n. [ n, ways n, before n, after n ]) [ 0, 1, 2, 3, 5, 10, 20, 30, 40, 45 ]
+
+pub pipeline : Full.Verified Importer.output engine Client.original 7 3 Client.supplied
+pipeline = rw rebuilt (Full.combine D.rebuilt 2 (omega, omega) Client.original Client.supplied
+    (record { program = Client.source; parsed = Client.recognized; valid = Client.accepted;
+        fed = Client.fed; exact = Client.reconstructed }) refl omega refl omega refl 3 omega refl Importer.output Run.checked.first)
+
+pub predicted : pipeline.ys ≡ returned
+predicted = P.unique engine _ _ _ 7 7 pipeline.ys returned pipeline.second live

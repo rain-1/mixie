@@ -46,4 +46,4 @@ later n = G.installed n Analyzer.output Analyzer.returned (G.exists n)
 pub closed : P.analyzer Analyzer.output 8 3 (Codec.encode Example.source) (Codec.encode Example.result)
 closed = subst (P.analyzer Analyzer.output 8 3 (Codec.encode Example.source)) Example.folded
     (M.optimize Forks.optimized Control.generated 4 (omega, omega) Example.source Example.admitted
-        refl omega refl 3 omega refl)
+        refl omega refl 3 omega refl refl)

@@ -20,7 +20,7 @@ use Mixer.MIRWitness as W
 use Mixer.ReflectCheck as Check
 use Mixer.ReflectMemory as M
 from Mixer.ForkCode use depth, Linked
-from Mixer.TransferMain use start, Layout, layout
+from Mixer.TransferMain use At, start, Layout, layout
 from Mixer.FrameArena use Arena
 from Mixer.AIState use top
 from Mixer.StageProgram use Module
@@ -32,7 +32,7 @@ from std.List use List, [], ◌∷◌
 from std.Bool use true
 from std.Path use refl, ◌≡◌
 
-mod _ (fs : List Function) (link : Linked fs) (d : ℕ) where
+mod _ (fs : List Function) (link : Linked fs) (entry : At fs 0) (d : ℕ) where
   blocks : (o : Arena) (n : ℕ) (ps : Module) → T.tables ps d ≡ true → A.All fs ps →
       E.Walks link.core o n (depth d) ps
   blocks o n [] _ _ = tt
@@ -59,7 +59,7 @@ mod _ (fs : List Function) (link : Linked fs) (d : ℕ) where
       let sites : Layout o ps n = rw (← h.2) h.1 in
       let calls = blocks o n ps ready (A.admitted fs link.core.walk.transfer ps valid) in
       Run.readback fs (suc (depth d)) xs budget fit
-        (E.execute link.core o n (depth d) ps calls sites hi budget bound)
+        (E.execute link.core o n entry (depth d) ps calls sites hi budget bound)
 
   pub agrees : (ps : Module) → Check.valid ps ≡ true → T.tables ps d ≡ true →
       (b : ℕ) → AI.Checked b (encode ps) (encode ps)

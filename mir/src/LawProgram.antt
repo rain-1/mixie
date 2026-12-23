@@ -33,6 +33,7 @@ unpack ys = elim (parse ys) [ some ps ↦ compiled ps | none ↦ [] ]
 pub record Agreement (n : ℕ) (ps : Module) (ys : Stream) : Type 0 where
   pub after : Module
   pub canonical : ys ≡ encode after
+  pub syntax : domain after ≡ true
   pub parsed : parse ys ≡ some after
   pub matches : map (AI.pass n) (compiled ps) ≡ compiled after
 
@@ -51,7 +52,7 @@ mod _ (ps : Module) (valid : C.valid ps ≡ true) (hi : length (encode ps) ≤ 1
       let z = T.rewrite n o budget (length ps) ps rules g.0 a.0 h.0 65536 (omega (h.1)) in
       let image = (M.predict ps n).image in
       let eq = read image image.low (encode z.after) 65536 z.bytes in
-      record { after = z.after; canonical = eq; parsed = ap parse eq ∙ roundtrip z.after z.syn;
+      record { after = z.after; canonical = eq; syntax = z.syn; parsed = ap parse eq ∙ roundtrip z.after z.syn;
           matches = z.matches }
 
 mod _ (n : ℕ) (ps : Module) (ys : Stream) (h : Agreement n ps ys) where

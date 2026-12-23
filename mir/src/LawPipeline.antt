@@ -11,6 +11,7 @@ use Mixer.ReflectMemory as M
 use Mixer.ImportTable as Seed
 use Mixer.ImportTotal as Import
 use Mixer.MixProgram as Mix
+from Mixer.TransferMain use At
 use Mixer.TrialCode as Trial
 use Mixer.AIProgram as AI
 from Mixer.ForkCode use depth, Linked
@@ -61,10 +62,10 @@ mod _ {fs : List Function} {v : Bool} (linkage : Linked fs) (trial : Trial.Linke
       (fits : fits-all h.program d ≡ true) (size : Import.count p ≤ 30000)
       (words : M.fits (Wire.encode p) ≡ true) (hi : length xs ≤ 16000) (fit : M.fits xs ≡ true)
       (n : ℕ) (bound : n ≤ 16) (cost : Mix.enough h.program n ≡ true) where
-  pub pipeline : Verified fs p (suc (depth d)) n xs (Mix.output h.program n)
-  pipeline =
+  pub pipeline : At fs 0 → Verified fs p (suc (depth d)) n xs (Mix.output h.program n)
+  pipeline entry =
       let first = Import.total p xs h size omega words in
-      let second = Mix.derived linkage trial d stack h.program xs h.fed h.valid fits hi fit n bound cost in
+      let second = Mix.derived linkage trial d stack h.program xs h.fed h.valid fits hi fit n bound cost entry in
       let ys = Mix.output h.program n in
       let law = Law.agrees h.program h.valid (rw (← h.fed) hi) (rw (← h.fed) fit) n bound in
       record { wire-input = P.input (Wire.encode p) omega words; optimizer-input = P.input (0 ∷ xs) omega fit;

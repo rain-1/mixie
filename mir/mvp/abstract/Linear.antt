@@ -28,21 +28,21 @@ abbrev frames : Frames.Linked Raw.output
 frames = record { clear = refl; clone = refl; merge = refl }
 
 pub raw : Main.Table Raw.output
-raw = record { entry = refl; frames = Frames.verified Raw.output frames;
+raw = record { frames = Frames.verified Raw.output frames;
     walk = record { transfer = Sites.raw-link; emit = refl; skip-tree = refl; loop-code = refl } }
 
 pub optimized : Main.Table Analyzer.output
-optimized = record { entry = refl; frames = Analyzer.frame-contracts;
+optimized = record { frames = Analyzer.frame-contracts;
     walk = record { transfer = Sites.optimized-link; emit = refl; skip-tree = refl; loop-code = refl } }
 
 mod _ (p : List Function) (xs : C.Stream) (h : Front.Admitted p xs) (lin : Main.Linear h.program)
       (size : Import.count p ≤ 30000) (words : M.fits (Wire.encode p) ≡ true)
       (hi : length xs ≤ 16000) (fits : M.fits xs ≡ true) (b : ℕ) (budget : b ≤ 16) where
   pub original : P.Pipeline Seed.table Raw.output p (Import.depth p) 4 b xs xs
-  original = Program.pipeline Raw.output raw p xs h lin size words hi fits b budget
+  original = Program.pipeline Raw.output raw refl p xs h lin size words hi fits b budget
 
   pub generated : P.Pipeline Seed.table Analyzer.output p (Import.depth p) 4 b xs xs
-  generated = Program.pipeline Analyzer.output optimized p xs h lin size words hi fits b budget
+  generated = Program.pipeline Analyzer.output optimized refl p xs h lin size words hi fits b budget
 
 -- A self-call is an instruction in the client. The optimizer must
 -- forget its result, never attempt to execute the recursive call.

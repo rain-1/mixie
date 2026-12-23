@@ -341,3 +341,7 @@ pub mod PatternWrite
 pub mod PatternRead
 pub mod PatternResult
 pub mod PatternChain
+pub mod Combined
+pub mod CombinedLaw
+pub mod CombinedGuard
+pub mod CombinedPipeline

@@ -43,7 +43,7 @@ within = C.encode (program 124)
 -- The positive boundary follows from the structural theorem. The
 -- caller and frame checks are independent of replay search.
 pub last : P.analyzer Analyzer.output 254 3 within within
-last = Program.optimize Analyzer.output Forks.optimized 250 (program 124) refl refl omega refl 3 omega
+last = Program.optimize Analyzer.output Forks.optimized refl 250 (program 124) refl refl omega refl 3 omega
 
 pub too-shallow : Tree.tables (program 124) 249 ≡ false
 too-shallow = refl

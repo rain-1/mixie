@@ -14,6 +14,7 @@ use Mixer.ReflectCheck as Check
 use Mixer.ReflectMemory as M
 use Mixer.TrialCode as Loop
 use Mixer.MixEntry as Entry
+use Mixer.FrameOps as O
 use Mixer.StageScalar as U
 from Mixer.MixSpec use Stack
 from Mixer.MixTable use table, boundary, fits-all, locate
@@ -70,8 +71,9 @@ mod _ {fs : List Function} {v : Bool} (link : Linked fs) (trial : Loop.Linked fs
       (fits : fits-all ps n ≡ true) (hi : length (encode ps) ≤ 16000) (fit : M.fits (encode ps) ≡ true)
       (b : ℕ) (bound : b ≤ 16) (cost : enough ps b ≡ true) where
 
-  pub optimize : P.analyzer fs (suc (depth n)) b (encode ps) (output ps b)
-  optimize =
+  pub analyze : (j : ℕ) → Main.At fs j →
+      O.Checked fs (suc (depth n)) (W.initial (0 ∷ encode ps)) j (length (encode ps)) b (W.Written (output ps b))
+  analyze j entry =
       let xs = encode ps in let m = W.initial (0 ∷ xs) in let o = reference ps b in
       let size = length xs in let input = (M.loaded (0 ∷ xs) fit).1 in
       let same : I.Intact m o = λ k small. other m 16385 (wide b) (U.bound b) k (λ e. absurd omega) in
@@ -80,15 +82,18 @@ mod _ {fs : List Function} {v : Bool} (link : Linked fs) (trial : Loop.Linked fs
       let layout : Main.Layout o ps size = rw (← h.2) h.1 in
       let at = locate o ps size layout in
       let budget = here m 16385 (wide b) (U.bound b) ∙ U.truncate b omega in
-      let g = Entry.execute link trial n stack o m (λ k w. sym (same k w)) ps fits
+      let g = Entry.execute link trial n stack o j entry m (λ k w. sym (same k w)) ps fits
           (A.admitted fs link.core.walk.transfer ps valid) at.1 (omega (at.0)) b bound budget
           ((leb-eq-true_iff _ _).0 cost) in
       let spec = subst (W.Written (output ps b) g.out) (sym g.spec.cursor)
           (written g.out (predict ps b).image g.spec.output) in
-      let run : P.Run fs m (boundary ps) b (suc (depth n)) (output ps b) =
+      let run : O.Checked fs (suc (depth n)) m j (boundary ps) b (W.Written (output ps b)) =
           record { out = g.out; result = g.result; spec = spec; exact = g.exact;
                    machine = g.machine; safe = g.safe; only = g.only } in
-      subst (λ u. P.Run fs m u b (suc (depth n)) (output ps b)) at.0 run
+      subst (λ u. O.Checked fs (suc (depth n)) m j u b (W.Written (output ps b))) at.0 run
+
+  pub optimize : Main.At fs 0 → P.analyzer fs (suc (depth n)) b (encode ps) (output ps b)
+  optimize = analyze 0
 
 -- Relate the predicted stream to an externally supplied packed input.
 -- The output is fixed by the theorem before checking pass agreement.
@@ -97,18 +102,18 @@ mod _ {fs : List Function} {v : Bool} (link : Linked fs) (trial : Loop.Linked fs
       (valid : Check.valid ps ≡ true) (fits : fits-all ps n ≡ true)
       (hi : length xs ≤ 16000) (fit : M.fits xs ≡ true)
       (b : ℕ) (bound : b ≤ 16) (cost : enough ps b ≡ true) where
-  pub derived : P.analyzer fs (suc (depth n)) b xs (output ps b)
-  derived = rw fed (optimize link trial n stack ps valid fits
-      (rw (← fed) hi) (rw (← fed) fit) b bound cost)
+  pub derived : Main.At fs 0 → P.analyzer fs (suc (depth n)) b xs (output ps b)
+  derived entry = rw fed (optimize link trial n stack ps valid fits
+      (rw (← fed) hi) (rw (← fed) fit) b bound cost entry)
 
 mod _ {fs : List Function} {v : Bool} (link : Linked fs) (trial : Loop.Linked fs v)
       (n : ℕ) (stack : Stack 16400 n) (p : List Function) (xs : Stream) (h : Front.Admitted p xs)
       (fits : fits-all h.program n ≡ true) (size : Import.count p ≤ 30000)
       (words : M.fits (Wire.encode p) ≡ true) (hi : length xs ≤ 16000) (fit : M.fits xs ≡ true)
       (b : ℕ) (bound : b ≤ 16) (cost : enough h.program b ≡ true) where
-  pub pipeline : AI.Checked b xs (output h.program b) →
+  pub pipeline : Main.At fs 0 → AI.Checked b xs (output h.program b) →
       P.Pipeline Seed.table fs p (Import.depth p) (suc (depth n)) b xs (output h.program b)
-  pipeline agreement =
+  pipeline entry agreement =
       Import.pipeline fs p (suc (depth n)) b xs (output h.program b) h
-        (derived link trial n stack h.program xs h.fed h.valid fits hi fit b bound cost)
+        (derived link trial n stack h.program xs h.fed h.valid fits hi fit b bound cost entry)
         agreement size words hi fit

@@ -1,0 +1,121 @@
+-- Both links are checked against the actual tables. In particular slot
+-- 11 changes on the first self-application. All other calls keep their
+-- original indices in the 15-function program.
+use Execution.Combo as Combo
+use Execution.Importer as Importer
+use Mixer.ImportTotal as Import
+use Execution.Raw as Raw
+use Execution.RunCombo as Build
+use Mixer.Combined as J
+use Mixer.CombinedGuard as Guard
+from Mixer.StageBytes use Word
+from Mixer.FrameArena use Arena
+use Mixer.CombinedLaw as Law
+use Mixer.FrameOps as F
+use Mixer.TransferMain as Main
+use Mixer.MIRProducer as P
+use Mixer.MIRReuse as R
+use Mixer.MIRWitness as W
+use Mixer.MIRGenerations as G
+use Mixer.MixProgram as M
+use Mixer.MixTable as T
+use Mixer.MixSpec as S
+use Mixer.LawProgram as Abstract
+use Mixer.LawPipeline as L
+use Mixer.ReflectCheck as C
+use Mixer.ReflectMemory as B
+use Mixer.StairPass as DP
+from Mixer.StageProgram use compiled, Module
+from Mixer.ReflectCodec use Stream, count, encode
+from Prim.Native.Nat use ℕ, suc, ◌≤◌
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from native.List use length
+from std.List use List, ◌∷◌
+from std.Bool use true, false
+from std.Path use refl, ◌≡◌
+from std.Option use some
+
+pub assembled : (Combo.original ≡ J.assemble Raw.output) × (Combo.raw ≡ Combo.original) ×
+    (Combo.installed ≡ Combo.output) × (length Combo.output ≡ 15) ×
+    (count Combo.supplied ≡ 152) × (count Combo.returned ≡ 151)
+assembled = (refl, refl, refl, refl, refl, refl)
+
+abbrev seed-core : Main.Table Combo.original
+seed-core = record {
+    frames = F.verified Combo.original (record { clear = refl; clone = refl; merge = refl });
+    walk = record {
+        transfer = record { prior = refl; read = refl; transfer = refl; compare = refl };
+        emit = refl; skip-tree = refl; loop-code = refl } }
+
+pub seed : J.Linked Combo.original false
+seed = record { front = refl; analyzer = refl; rewrite = refl;
+    fork = record { core = seed-core; code = refl };
+    loop = record { core = seed-core; exact = refl } }
+
+abbrev rebuilt-core : Main.Table Combo.output
+rebuilt-core = record {
+    frames = F.verified Combo.output (record { clear = refl; clone = refl; merge = refl });
+    walk = record {
+        transfer = record { prior = refl; read = refl; transfer = refl; compare = refl };
+        emit = refl; skip-tree = refl; loop-code = refl } }
+
+pub rebuilt : J.Linked Combo.output true
+rebuilt = record { front = refl; analyzer = refl; rewrite = refl;
+    fork = record { core = rebuilt-core; code = refl };
+    loop = record { core = rebuilt-core; exact = refl } }
+
+-- The packed input comes from the MIR importer. The proof of the first
+-- run uses the combined seed itself as the executing program.
+pub first : P.analyzer Combo.original 15 3 Combo.supplied Combo.returned
+first = J.run seed 10 (omega, omega) Combo.source Combo.accepted refl omega refl 3 omega refl
+    Combo.program refl Build.prediction
+
+pub again : P.analyzer Combo.output 15 3 Combo.returned Combo.returned
+again = J.run rebuilt 10 (omega, omega) Combo.program refl refl omega refl 3 omega refl
+    Combo.program refl refl
+
+abbrev pub Generation : ℕ → List Function → Stream → Type 1
+Generation = G.Generation Combo.original Combo.supplied 3
+
+pub exists : (n : ℕ) → Generation (suc n) Combo.output Combo.returned
+exists = G.exists Combo.original Combo.supplied 3 Combo.output Combo.returned 15 Combo.mir-result first again
+
+pub stable : (n : ℕ) (fs : List Function) (xs : Stream) → Generation (suc n) fs xs →
+    (fs ≡ Combo.output) × (xs ≡ Combo.returned)
+stable = G.stable Combo.original Combo.supplied 3 Combo.output Combo.returned 15 Combo.mir-result first again
+
+-- Each subsequent generation is itself a verified optimizer for
+-- arbitrary fitting programs. The result is taken from physical memory.
+mod _ (n : ℕ) (fs : List Function) (xs : Stream) (g : Generation (suc n) fs xs)
+      (d : ℕ) (stack : S.Stack 16400 d) (ps : Module) (admit : C.valid ps ≡ true)
+      (fits : T.fits-all ps d ≡ true) (hi : length (encode ps) ≤ 16000)
+      (fit : B.fits (encode ps) ≡ true) (b : ℕ) (bound : b ≤ 16) (cost : M.enough ps b ≡ true) where
+  pub later : P.analyzer fs (J.depth d) b (encode ps)
+      (encode (DP.optimize (Abstract.agrees ps admit hi fit b bound).after))
+  later = rw (stable n fs xs g).0 (J.total rebuilt d stack ps admit fits hi fit b bound cost)
+
+  pub correct : (v : Value) (z : Memory) →
+      P.Returns fs (W.initial (0 ∷ encode ps)) (length (encode ps)) b v z →
+      Law.Preserves (compiled ps) (L.returned v z)
+  correct v z = rw (stable n fs xs g).0
+      (λ r. (Law.generated rebuilt d stack ps admit fits hi fit b bound cost v z r).2)
+
+pub initial : (v : Value) (z : Memory) →
+    P.Returns Importer.output (W.initial Combo.wire) (length Combo.wire) 0 v z →
+    (P.extract v z ≡ some Combo.supplied) × Generation 0 (P.decode v z) Combo.supplied
+initial v z r =
+    let read = P.read Importer.output _ _ _ (Import.depth Combo.original)
+          Combo.supplied Build.checked.first v z r in
+    (read, rw read G.start)
+
+-- The recurrence pass misses this particular table. Consequently
+-- generations also inherit the stronger abstract-pass reuse law.
+pub reuse : (n : ℕ) (fs : List Function) (xs : Stream) → Generation (suc n) fs xs →
+    R.Reuse Combo.original fs
+reuse n fs xs g = rw (stable n fs xs g).0 (L.reuse 3 Combo.original Combo.output Combo.matches)
+
+pub refused : (m : Arena) (x b : ℕ) → Word x → Word b → ¬ ((x ≤ 16000) × (b ≤ 16)) →
+    F.Checked Combo.output 1 m 0 x b (λ z p. (z ≡ m) × (p ≡ 0))
+refused = Guard.refused rebuilt

@@ -1,0 +1,92 @@
+-- Keep helper slots 1..12 unchanged. The public entry at slot zero
+-- passes the analyzer's cursor and memory directly to the rewrite.
+use Mixer.FrameRules as R
+use Mixer.FrameOps as O
+use Mixer.PatternMIR as Pattern
+use Mixer.PatternResult as Rewrite
+use Mixer.StairPass as DP
+use Mixer.MIRWitness as W
+use Mixer.MIRProducer as P
+use Mixer.MixProgram as M
+use Mixer.TransferMain as Main
+use Mixer.ForkCode as Fork
+use Mixer.TrialCode as Trial
+use Mixer.LawProgram as Law
+use Mixer.ReflectCheck as C
+use Mixer.ReflectMemory as Memory
+from Mixer.MixSpec use Stack
+from Mixer.MixTable use fits-all
+from Mixer.TransferCalls use lift
+from Mixer.FrameArena use Arena
+from Mixer.StageBytes use Word
+from Mixer.StageProgram use Module
+from Mixer.ReflectCodec use Stream, domain, encode
+from Mixer.Words use make, imm
+from Prim.Native.Nat use ℕ, suc, ◌≤◌
+from RattleLanguage.Syntax use Function, seq, call, function, copy, return, skip
+from native.List use length, get_elem?
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Bool use Bool, true
+from std.Path use refl, subst, ◌≡◌
+
+abbrev pub entry : Function
+entry = make 2
+    (seq (call 5 (function 13 []) [ copy 0, copy 1, copy 2 ])
+    (seq (call 6 (function 14 []) [ copy 0, copy 5, imm 0 ])
+    (seq (return (copy 6)) skip)))
+
+abbrev attach : Function → List Function → List Function
+attach main [] = [ main, Pattern.code ]
+attach main (f ∷ fs) = f ∷ attach main fs
+
+-- Only a checked link below licenses execution of a proposed table.
+abbrev pub assemble : List Function → List Function
+assemble [] = []
+assemble (main ∷ fs) = entry ∷ attach main fs
+
+pub record Linked (fs : List Function) (v : Bool) : Type 1 where
+  pub front : get_elem? fs 0 ≡ some entry
+  pub analyzer : Main.At fs 13
+  pub rewrite : get_elem? fs 14 ≡ some Pattern.code
+  pub fork : Fork.Linked fs
+  pub loop : Trial.Linked fs v
+
+abbrev pub depth : ℕ → ℕ
+depth n = suc (suc (Fork.depth n))
+
+mod _ {fs : List Function} {v : Bool} (link : Linked fs v) where
+  pub chain : (m : Arena) (x b d : ℕ) → Word x → Word b → (ys : Stream) →
+      O.Checked fs d m 13 x b (W.Written ys) →
+      (q : Module) → domain q ≡ true → ys ≡ encode q →
+      P.Run fs m x b (suc d) (encode (DP.optimize q))
+  chain m x b d wx wb ys g q dom eq =
+      let a : R.Entry fs d m 13 x b (W.Written ys) =
+          record { out = g.out; result = g.result; spec = g.spec; proof = g.exact } in
+      let buf = subst (λ xs. W.Written xs g.out g.result) eq g.spec in
+      let t = Rewrite.linked q g.out g.result dom buf fs 14 link.rewrite in
+      let h = lift {fs = fs} {o = g.out} {p = 14} {q = g.result} {r = 0}
+          {P = W.Written (encode (DP.optimize q))} d t in
+      O.check (R.begin {j = 0} entry x b link.front refl refl refl refl refl wx wb
+        (R.invoke x b refl refl refl refl a (omega g.spec.high)
+        (R.invoke g.result 0 refl refl refl refl h (omega h.spec.high)
+        (R.finish h.result (omega h.spec.high) refl h.spec))))
+
+  mod _ (n : ℕ) (stack : Stack 16400 n) (ps : Module) (valid : C.valid ps ≡ true)
+        (fits : fits-all ps n ≡ true) (hi : length (encode ps) ≤ 16000)
+        (fit : Memory.fits (encode ps) ≡ true)
+        (b : ℕ) (bound : b ≤ 16) (cost : M.enough ps b ≡ true) where
+    pub run : (q : Module) → domain q ≡ true → M.output ps b ≡ encode q →
+        P.analyzer fs (depth n) b (encode ps) (encode (DP.optimize q))
+    run q dom eq =
+        chain (W.initial (0 ∷ encode ps)) (length (encode ps)) b (suc (Fork.depth n))
+          omega omega (M.output ps b)
+          (M.analyze link.fork link.loop n stack ps valid fits hi fit b bound cost 13 link.analyzer)
+          q dom eq
+
+    -- The intermediate module is derived from the source alone. Even
+    -- outputs that fail strict re-admission have a canonical encoding.
+    pub total : P.analyzer fs (depth n) b (encode ps)
+        (encode (DP.optimize (Law.agrees ps valid hi fit b bound).after))
+    total = let law = Law.agrees ps valid hi fit b bound in
+        run law.after law.syntax law.canonical
