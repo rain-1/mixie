@@ -31,20 +31,36 @@ uses call-depth budget `length xs` and the scan uses zero.
   to 6, marks the suffix nonempty and decrements the count. The proof
   starts with an empty suffix at the end of the slice and extends it
   one cell at a time moving left.
-- **Overflow.** `empty-word`, `one-word` and `step-word` bound each
-  result by `Word` (strictly below 2⁶⁴). `Fits` supplies the singleton
-  premise and the per-score premises throughout the recursion.
-  `one-code` and `step-code` prove the intended natural result for the
-  actual instructions. The reused checked addition and multiplication
-  rules require a word bound for each intermediate result, and checked
-  subtraction requires the subtrahend to be at most the minuend. This
-  covers evaluated losing candidates as well. Arena validity supplies
-  word bounds for loads, and the slice bound covers the address and
-  count arithmetic.
+- **Word bounds.** `empty-word`, `one-word` and `step-word` bound each
+  specified result by `Word` (strictly below 2⁶⁴). `Fits` supplies the
+  instance's `one-room` and `step-room` premises throughout the recursion.
+  Arena validity supplies word bounds for loads, and the slice bound
+  covers the address and count arithmetic.
 - **Validation.** `verify` takes equality of the complete proposal and
   the proved scan, plus `DPProof.Output` for frontend round-trip and
   call freedom. The equality covers the function declarations,
   instructions and operands.
+
+## Intermediate overflow
+
+The generic rule permits wrapping intermediates. `one-code` and
+`step-code` prove that the MIR computes the specified result, and that
+result can describe modular arithmetic. For example, a singleton tree
+can compute `x + 1` with `add wrapping`, set `one-room x` to
+`x ≡ u64::MAX`, and specify `single x = 0`. On that domain the
+instruction computes `u64::MAX + 1` as zero, which satisfies the
+singleton result bound and agrees with the specification.
+
+For a score intended to compute with non-wrapping natural arithmetic,
+the instance must supply premises sufficient to prove every evaluated
+arithmetic operation agrees with its natural-number counterpart. This
+includes intermediates used by evaluated losing candidates. The supplied
+challenge and novel instances discharge those obligations in their
+scalar proofs. Checked addition and multiplication require a `Word`
+bound for each operation's result. Checked subtraction requires the
+subtrahend to be at most the minuend. In particular, the novel instance
+specifies the singleton result `1 + x` over naturals and its
+`one-room x` requires `Word (1 + x)`, excluding `u64::MAX`.
 
 ## Instances
 
