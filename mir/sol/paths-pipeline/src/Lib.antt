@@ -1,0 +1,107 @@
+pub mod Mutation
+
+use SolPathsAdapter.Adapter as A
+use SolPathsAdapter.Execution as Source
+use SolPathsAdapter.Shape as Shape
+use SolPathsSource.Contract as Count
+use Mixer.DPInstall as I
+use Mixer.DPLaw as Law
+use Mixer.DPProof as Proof
+use Mixer.PassDP as Pass
+from Mixer.Arena use num
+from Mixer.FrameArena use Arena
+from Mixer.FrameBudget use replay
+from Mixer.MIRReuse use Runs
+from Mixer.StageBytes use block
+from Mixer.StageLink use invoke
+from Mixer.TenInputs use program
+from Mixer.Words use link
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Prim.Native.String use String
+from RattleDenotation.Platform use SystemCall
+from RattleGuarantees.Crates use CrateCode
+from RattleLanguage.Syntax use Function, Body
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from std.List use List, map
+from std.Option use Option, some, none
+from std.Bool use false
+from std.Path use refl, subst, ap, ◌∙◌, ◌≡◌
+
+abbrev pub initial : Arena → Memory
+initial m = block m.bs
+
+abbrev pub answer : ℕ → ℕ → Value
+answer x y = num (Count.route_count x y)
+
+abbrev pub TargetRun : List Function → Arena → ℕ → ℕ → Value → Memory → Type 1
+TargetRun fs m x y = Runs (link fs) (invoke 0 x y) (initial m)
+
+mod _ (system : String → Option SystemCall) (code : CrateCode) (id : ℕ) where
+  abbrev pub SourceRun : Arena → ℕ → ℕ → Value → Memory → Type 1
+  SourceRun m x y = Runs (Source.linked system code) (Source.invoke id x y) (initial m)
+
+  pub record Preserves (fs : List Function) : Type 1 where
+    pub output : Proof.Output fs
+    pub equivalent : (m : Arena) (x y : ℕ) → x + y ≤ 40 → (v : Value) (z : Memory) →
+        (SourceRun m x y v z → TargetRun fs m x y v z) ×
+        (TargetRun fs m x y v z → SourceRun m x y v z)
+    pub exists : (m : Arena) (x y : ℕ) → x + y ≤ 40 →
+        SourceRun m x y (answer x y) (initial m) × TargetRun fs m x y (answer x y) (initial m)
+    pub only : (m : Arena) (x y : ℕ) → x + y ≤ 40 → (v : Value) (z : Memory) →
+        TargetRun fs m x y v z → (v ≡ answer x y) × (z ≡ initial m)
+
+  abbrev pub residual : A.Certified system code id → List Function
+  residual h = I.optimize Shape.input h.admitted
+
+  abbrev pub compile : Option (List Function)
+  compile = elim (A.adapt system code id) [ none ↦ none | some h ↦ some (residual h) ]
+
+  mod _ (h : A.Certified system code id) where
+    pub installed : I.Installed Shape.input (residual h)
+    installed = I.checked Shape.input h.admitted refl
+
+    mod _ (m : Arena) (x y : ℕ) (size : x + y ≤ 40) where
+      verified : Law.Verified Shape.input (residual h) (x + y) m x y (Count.route_count x y)
+      verified = rw (I.selected Shape.input h.admitted refl, Count.enumerates x y) (Law.grid false m x y size)
+
+      pub agrees : (v : Value) (z : Memory) →
+          (SourceRun m x y v z → TargetRun (residual h) m x y v z) ×
+          (TargetRun (residual h) m x y v z → SourceRun m x y v z)
+      agrees v z =
+          let a = A.agreement system code id h m x y size v z in
+          let b = Pass.agree verified v z in
+          (λ r. b.0 (a.0 r), λ r. a.1 (b.1 r))
+
+      pub executes : SourceRun m x y (answer x y) (initial m) ×
+          TargetRun (residual h) m x y (answer x y) (initial m)
+      executes =
+          let r = verified.target in
+          let target : TargetRun (residual h) m x y (answer x y) (initial m) =
+              subst (λ out. TargetRun (residual h) m x y (answer x y) (initial out)) r.spec.0
+                  (rw (← r.spec.1) (replay r.exact.path)) in
+          ((agrees _ _).1 target, target)
+
+      pub unique : (v : Value) (z : Memory) → TargetRun (residual h) m x y v z →
+          (v ≡ answer x y) × (z ≡ initial m)
+      unique v z run =
+          let r = verified.target in
+          let eq = r.only v z run in
+          (eq.0 ∙ ap num r.spec.1, eq.1 ∙ ap initial r.spec.0)
+
+    pub call-free : Proof.Output (residual h)
+    call-free = rw (I.selected Shape.input h.admitted refl, Proof.grid false) (Proof.rows false)
+
+    pub proof : Preserves (residual h)
+    proof = record { output = call-free; equivalent = agrees; exists = executes; only = unique }
+
+-- Obtain text using the same installer. The export certificate compares
+-- the reconstructed Function table with the actual production residual.
+abbrev export : List Function
+export = I.optimize Shape.input Shape.admitted
+
+abbrev pub bodies : List Body
+bodies = map (λ f. f.body) export
+
+abbrev pub layouts : List ℕ
+layouts = map (λ p. p.0) (program export)

@@ -1,0 +1,15 @@
+{
+  "name": "SolPathsPipeline",
+  "mounts": {
+    "Mixer": "../..",
+    "RattleGuarantees": "../../../../rattle/rattle/logic/guarantees",
+    "RattleLanguage": "../../../../rattle/rattle/logic/semantics/language",
+    "RattleDenotation": "../../../../rattle/rattle/logic/semantics/denotation",
+    "RattleMemory": "../../../../rattle/rattle/logic/semantics/memory",
+    "SolPathsAdapter": "../paths-adapter",
+    "SolPathsSource": "../paths-source",
+    "native": "../../../../rattle/rattle/antt/lib/native",
+    "std": "../../../../rattle/rattle/antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}
