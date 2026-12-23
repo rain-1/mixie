@@ -1,0 +1,53 @@
+{
+  "alphabet": [0, 1, 4, 9],
+  "lengths": [0, 1, 2, 3, 4, 5, 6, 7],
+  "examples": [
+    {
+      "name": "sample",
+      "heights": [10, 30, 40, 20],
+      "cost": 30,
+      "optimal_paths": 1
+    },
+    {
+      "name": "nonzero-tie",
+      "heights": [0, 1, 4],
+      "cost": 4,
+      "optimal_paths": 2
+    },
+    {
+      "name": "zero-tie",
+      "heights": [4, 4, 4, 4],
+      "cost": 0,
+      "optimal_paths": 3
+    },
+    {
+      "name": "descending",
+      "heights": [9, 4, 1, 0],
+      "cost": 9,
+      "optimal_paths": 3
+    }
+  ],
+  "u64_examples": [
+    {
+      "name": "exactly-u64-max",
+      "heights": [18446744073709551615, 0],
+      "cost": 18446744073709551615,
+      "optimal_paths": 1,
+      "overflowing_paths": 0
+    },
+    {
+      "name": "one-route-overflows",
+      "heights": [0, 9223372036854775809, 2],
+      "cost": 2,
+      "optimal_paths": 1,
+      "overflowing_paths": 1
+    },
+    {
+      "name": "minimum-overflows",
+      "heights": [0, 9223372036854775808, 9223372036854775808, 0],
+      "cost": 18446744073709551616,
+      "optimal_paths": 3,
+      "overflowing_paths": 3
+    }
+  ]
+}

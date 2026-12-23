@@ -1,0 +1,38 @@
+from FrogSpec.Routes use Route, last, one, two, cost, IsMinimum
+from FrogSpec.Energy use energy
+from Mixer.TenSpec use gap
+from Prim.Native.Nat use ℕ, max, ◌+◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+abbrev sample : List ℕ
+sample = [ 10, 30, 40, 20 ]
+
+pub sample-energy : energy sample ≡ 30
+sample-energy = refl
+
+-- Visit positions 0, 1, 3. The other routes both cost 50.
+abbrev sample-route : Route sample
+sample-route = one (two last)
+
+pub sample-cost : cost sample-route ≡ 30
+sample-cost = refl
+
+-- At equal heights both first jumps yield minimum-cost routes.
+pub tied-routes : (cost {xs = [ 7, 7, 7 ]} (one (one last)) ≡ energy [ 7, 7, 7 ]) ×
+    (cost {xs = [ 7, 7, 7 ]} (two last) ≡ energy [ 7, 7, 7 ])
+tied-routes = (refl, refl)
+
+-- Deliberate mutation: choose the larger total whenever both jumps exist.
+abbrev wrong-energy : List ℕ → ℕ
+wrong-energy [] = 0
+wrong-energy (x ∷ []) = 0
+wrong-energy (x ∷ y ∷ []) = gap x y + wrong-energy [ y ]
+wrong-energy (x ∷ y ∷ z ∷ xs) =
+    max (gap x y + wrong-energy (y ∷ z ∷ xs)) (gap x z + wrong-energy (z ∷ xs))
+
+pub wrong-sample : wrong-energy sample ≡ 50
+wrong-sample = refl
+
+pub wrong-recurrence-refuted : ((xs : List ℕ) → IsMinimum xs (wrong-energy xs)) → ⊥
+wrong-recurrence-refuted h = omega ((h sample).1 sample-route)

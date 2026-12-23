@@ -1,0 +1,35 @@
+-- Empty core and dependency-free client as in mir/passes/Reference.antt.in.
+from RattleReference.Program.Crates use compile_crate
+from RattleReference.Program.Linking use no_crates, Compiled
+from RattleReference.Names.Crates use Crate
+from RattleReference.Prelude use [], ◌∷◌, Text, text, accepted, refused, Outcome, ◌>>=◌
+from RattleReference.Encoding.BuiltIn use Definition, of_code
+from RattleReference.Names.Items use Items, item
+from Prim.Native.Nat use ℕ
+from std.List use List
+from std.Option use none, some
+from std.Bool use Bool, true, false
+use Mixer.MIRFront as F
+
+abbrev source : Crate
+source = record { name = text "client"; dependencies = []; files = [ ([], text @SOURCE@) ] }
+
+abbrev build : Outcome (Compiled × Unit)
+build = (compile_crate (no_crates (record { max_type_depth = 128 })
+    (record { search_depth = 128; max_macro_depth = 128 }))
+    (record { name = text "core"; dependencies = []; files = [ ([], text "") ] })
+    >>= λ c. compile_crate c source) tt
+
+abbrev pub emitted : Outcome (List Definition)
+emitted = elim build [ accepted (c, _) ↦ accepted c.definitions | refused e ↦ refused e ]
+
+mod _ (items : Items) where
+  abbrev recovered : List Definition → List (ℕ × Text × Bool)
+  recovered [] = []
+  recovered (of_code id f ∷ ds) =
+      (id, (item items id).name, elim (F.recover [ f ]) [ some _ ↦ true | none ↦ false ])
+      ∷ recovered ds
+  recovered (_ ∷ ds) = recovered ds
+
+abbrev pub words : Outcome (List (ℕ × Text × Bool))
+words = elim build [ accepted (c, _) ↦ accepted (recovered c.items c.definitions) | refused e ↦ refused e ]

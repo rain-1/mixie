@@ -1,0 +1,59 @@
+from Mixer.TenSpec use gap
+from FrogSpec.Routes use Route, empty, last, one, two, distance, cost, Attains, IsMinimum
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use Bool, true, false, cond
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- The arena Scheme recurrence, with Mixer's natural-number gap.
+abbrev pub energy : List ℕ → ℕ
+energy [] = 0
+energy (x ∷ []) = 0
+energy (x ∷ y ∷ []) = gap x y + energy [ y ]
+energy (x ∷ y ∷ z ∷ xs) =
+    min (gap x y + energy (y ∷ z ∷ xs)) (gap x z + energy (z ∷ xs))
+
+pub scheme-gap : (x y : ℕ) → gap x y ≡ distance x y
+scheme-gap x y = compare-gap (ltb x y) refl
+  where
+    compare-gap : (b : Bool) → ltb x y ≡ b → cond b (y - x) (x - y) ≡ distance x y
+    compare-gap true e = omega (let h : x ≤ y = grind_qf in h)
+    compare-gap false e = omega (let h : y ≤ x = grind_qf in h)
+
+choose : {xs : List ℕ} (a b : ℕ) → Attains xs a → Attains xs b → Attains xs (min a b)
+choose {xs} a b left right = select (ltb a b) refl
+  where
+    select : (f : Bool) → ltb a b ≡ f → Attains xs (min a b)
+    select true e =
+        let le : a ≤ b = grind_qf in
+        let chosen : min a b ≡ a = omega in
+        rw chosen left
+    select false e =
+        let le : b ≤ a = grind_qf in
+        let chosen : min a b ≡ b = omega in
+        rw chosen right
+
+pub witness : (xs : List ℕ) → Attains xs (energy xs)
+witness [] = (empty, refl)
+witness (x ∷ []) = (last, refl)
+witness (x ∷ y ∷ []) = (one last, rw (scheme-gap x y) refl)
+witness (x ∷ y ∷ z ∷ xs) =
+    let left = witness (y ∷ z ∷ xs) in
+    let right = witness (z ∷ xs) in
+    choose (gap x y + energy (y ∷ z ∷ xs)) (gap x z + energy (z ∷ xs))
+      (one left.0, rw (scheme-gap x y, left.1) refl)
+      (two right.0, rw (scheme-gap x z, right.1) refl)
+
+pub lower-bound : {xs : List ℕ} (r : Route xs) → energy xs ≤ cost r
+lower-bound empty = omega
+lower-bound last = omega
+lower-bound (one {x} {y} {xs = []} r) =
+    rw (scheme-gap x y) (omega (lower-bound r))
+lower-bound (one {x} {y} {xs = z ∷ xs} r) =
+    rw (scheme-gap x y) (omega (lower-bound r))
+lower-bound (two {x} {y} {z} r) =
+    rw (scheme-gap x z) (omega (lower-bound r))
+
+pub optimal : (xs : List ℕ) → IsMinimum xs (energy xs)
+optimal xs = (witness xs, lower-bound)
