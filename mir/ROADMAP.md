@@ -1,5 +1,11 @@
 # Rattle Mixie development roadmap
 
+**[A verified client demonstration](BITCOUNT.md) is complete.**
+Mixie optimizes its own MIR and specializes a runtime bit selector.
+The same input program yields a population counter and a zero counter.
+Both kernels prove the mathematical answer and unchanged memory for
+every 64-bit input. Run `make -C mir bitcount`.
+
 **Research milestone A is complete.** The [self-copying inspector](REFLECT.md)
 reads its own 110-word Words module, counts three branches and produces
 a disjoint executable copy. Its universal theorem covers all fitting

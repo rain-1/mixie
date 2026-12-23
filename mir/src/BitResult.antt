@@ -1,0 +1,68 @@
+-- Transfer the source proof to code read from an optimizer replay.
+-- Includes a returning path, uniqueness on all returning replays, and
+-- exact preservation of the caller's arena.
+use Mixer.LawPipeline as L
+from Mixer.LawProgram use unpack
+use Mixer.MIRProducer as P
+use Mixer.MIRWitness as W
+use Mixer.MIRReuse as R
+use Mixer.FrameBudget as B
+from Mixer.BitCount use answer, digit, run, program, size
+from Mixer.FrameArena use Arena
+from Mixer.StageBytes use block, Word
+from Mixer.StageLink use invoke
+from Mixer.StageRules use Reads, start
+use Mixer.SoloSteps as S
+from Mixer.SoloSteps use Returned
+from Mixer.ReflectCodec use Stream
+from Mixer.Arena use num
+from Mixer.Words use imm, link
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Function, copy
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from native.List use length
+from std.List use List, ◌∷◌
+from std.Bool use Bool, true, false
+from std.Path use refl, subst, ◌≡◌
+
+pub record Computes (fs : List Function) (m : Arena) (x y value : ℕ) : Type 1 where
+  pub path : Returned (link fs) 1 (block m.bs) (invoke 0 x y) (num value) (block m.bs)
+  pub only : (v : Value) (z : Memory) → P.Returns fs m x y v z →
+      (v ≡ num value) × (z ≡ block m.bs)
+
+pub generic : (one : Bool) (m : Arena) (x : ℕ) → Word x →
+    Computes (program (copy 2)) m x (digit one) (answer one x)
+generic one m x w =
+    let h = run (copy 2) m one x (digit one) w (size one) refl in
+    record { path = rw (h.spec.0, h.spec.1) at h.machine;
+             only = λ v z path. rw (h.spec.0, h.spec.1) at (h.only v z path) }
+
+abbrev pub Counts : Bool → List Function → Type 1
+Counts one fs = (m : Arena) (x y : ℕ) → Word x → Word y → Computes fs m x y (answer one x)
+
+-- The residual ignores the old selector argument for every u64 value.
+pub specialize : (one : Bool) (fs : List Function) → R.Reuse (program (imm (digit one))) fs → Counts one fs
+specialize one fs eq m x y wx wy =
+    let mode = imm (digit one) in
+    let h = run mode m one x y wx wy (literal one) in
+    record { path = rw (h.spec.0, h.spec.1) at (S.run (invoke 0 x y) (eq.path (invoke 0 x y) h.exact.path));
+             only = λ v z path. rw (h.spec.0, h.spec.1) at
+                (h.only v z (eq.backward (invoke 0 x y) (block m.bs) v z path)) }
+  where
+    literal : (b : Bool) → Reads (start x y) (imm (digit b)) (digit b)
+    literal true = refl
+    literal false = refl
+
+mod _ (one : Bool) (engine : List Function) (d n : ℕ) (xs ys : Stream)
+      (proof : L.Verified engine (program (imm (digit one))) d n xs ys) where
+  pub from-memory : (v : Value) (z : Memory) →
+      P.Returns engine (W.initial (0 ∷ xs)) (length xs) n v z → Counts one (L.returned v z)
+  from-memory v z path = specialize one _ (L.generated proof v z path)
+
+  pub exported : (fs : List Function) → unpack ys ≡ fs → Counts one fs
+  exported fs h =
+      let r = proof.second in let path = B.replay r.exact.path in
+      let v = num r.result in let z = block r.out.bs in
+      let e : L.returned v z ≡ fs = rw (proof.result v z path).0 h in
+      subst (Counts one) e (from-memory v z path)

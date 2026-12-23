@@ -326,3 +326,5 @@ pub mod LawTable
 pub mod LawProgram
 pub mod LawExample
 pub mod LawPipeline
+pub mod BitCount
+pub mod BitResult

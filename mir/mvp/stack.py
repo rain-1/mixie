@@ -107,7 +107,7 @@ def export(lib, env):
     return "[\n  " + ",\n  ".join(records) + "\n]"
 
 
-def run(root, env, source, fuel):
+def run(root, env, clients, fuel):
     projects = []
     names = ["Mixer.MIRLayout.inverse", "Mixer.MIRLayout.runs", "Mixer.MIREmit.emit",
              "Mixer.MIRRetry.decide", "Mixer.MIRRetry.exhaust", "Mixer.MIRSkip.skip-tree",
@@ -193,8 +193,8 @@ def run(root, env, source, fuel):
     cases = {"relocated": (HERE / "abstract/relocated.mir").read_text(),
              "recursive": (HERE / "abstract/recursive.mir").read_text(),
              "linear": (HERE / "abstract/linear.mir").read_text()}
-    if source:
-        cases = {"client": source}
+    if clients:
+        cases = clients
     else:
         for producer in (importer, rebuilt, optimized):
             import_limits(producer)
@@ -237,7 +237,7 @@ def run(root, env, source, fuel):
             need("cond " not in out and "assign 5 (binary eq" in out and "(copy 6)) (copy 4)" in out,
                  "lost original layout")
     recheck(env["ANTT_CACHE_DIR"], projects, include=names, step_limit=reflect.LIMIT)
-    if not source:
+    if not clients:
         bad = (root / "relocated/src/Lib.antt").read_text()
         reject(bad, "events = [ ", "events = [ 99, ", "sent", env)
         reject(bad, "supplied = [ ", "supplied = [ 99, ", "fed", env)
@@ -260,4 +260,4 @@ if __name__ == "__main__":
         (root / name / "optimized.mir").unlink(missing_ok=True)
     with tempfile.TemporaryDirectory() as cache:
         os.environ["ANTT_CACHE_DIR"] = cache
-        run(root, os.environ, source, args.budget)
+        run(root, os.environ, {"client": source} if source else None, args.budget)

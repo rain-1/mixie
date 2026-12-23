@@ -1,0 +1,13 @@
+# The second argument chooses the bit to count. Include leading zeros.
+def main(x, y):
+    mode = y
+    count = 0
+    left = 64
+    while left != 0:
+        bit = x & 1
+        if mode == 0:
+            bit = bit ^ 1
+        count = count + bit
+        x = x >> 1
+        left = left - 1
+    return count

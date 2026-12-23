@@ -1,0 +1,156 @@
+-- Count either digit in a 64-bit word, including leading zeroes.
+-- The same loop accepts a runtime selector or a static operand.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+from Mixer.FrameOps use Checked, check
+from Mixer.FrameArena use Arena
+from Mixer.StageBytes use Word
+from Mixer.StageRules use Reads, K, start, end, more
+from Mixer.MIRPrior use minus
+from Mixer.Arena use num
+from Mixer.Words use word, imm, make
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌≤◌
+from RattleLanguage.Syntax use Function, Body, Operand, Statement, local_types, Ty, copy,
+    seq, skip, assign, operand, binary, add, sub, shr, wrapping, bit_and, bit_xor,
+    ne, eq, block, loop, exit, return
+from RattleDenotation.Expressions use Locals, update
+from native.Bits use bit_and-two-pow-sub-one
+from native.Bool use eqb
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, true, false, cond, not
+from std.Path use refl, subst, ◌≡◌
+
+-- Mathematical specification, independent of the MIR and the accumulator.
+abbrev pub ones : ℕ → ℕ → ℕ
+ones zero _ = 0
+ones (suc n) x = x % 2 + ones n (x / 2)
+
+pub bound : (n x : ℕ) → ones n x ≤ n
+bound zero x = omega
+bound (suc n) x = omega (bound n (x / 2))
+
+abbrev pub digit : Bool → ℕ
+digit true = 1
+digit false = 0
+
+pub size : (b : Bool) → Word (digit b)
+size true = omega
+size false = omega
+
+abbrev pub answer : Bool → ℕ → ℕ
+answer one x = cond one (ones 64 x) (64 - ones 64 x)
+
+abbrev flip : Body
+flip = seq (assign 8 (binary bit_xor word (copy 8) (imm 1))) skip
+
+abbrev advance : Body
+advance = seq (assign 6 (binary (add wrapping) word (copy 6) (copy 8)))
+    (seq (assign 1 (binary (shr wrapping) word (copy 1) (imm 1)))
+    (seq (assign 7 (binary (sub wrapping) word (copy 7) (imm 1))) skip))
+
+abbrev body : Body
+body = seq (assign 8 (binary bit_and word (copy 1) (imm 1)))
+    (seq (assign 3 (binary eq word (copy 5) (imm 0)))
+    (seq (Statement.cond (copy 3) flip skip) advance))
+
+abbrev test : Body
+test = seq (assign 3 (binary ne word (copy 7) (imm 0)))
+    (seq (Statement.cond (copy 3) body (seq (exit 1) skip)) skip)
+
+abbrev tail : Body
+tail = seq (return (copy 6)) skip
+
+abbrev pub counter : Operand → Function
+counter mode = make 4 (seq (assign 5 (operand mode))
+    (seq (assign 6 (operand (imm 0)))
+    (seq (assign 7 (operand (imm 64)))
+    (seq (block (seq (loop test) skip)) tail))))
+
+abbrev pub program : Operand → List Function
+program mode = [ counter mode ]
+
+abbrev ts : List Ty
+ts = local_types (counter (copy 2))
+abbrev cycle : K
+cycle = R.cycle ts test tail end
+
+low : (x : ℕ) → Word x → U.Calc bit_and x 1 (num (x % 2))
+low x w = rw (U.truncate x w, bit_and-two-pow-sub-one 1 x, U.decode (x % 2) omega) refl
+
+complement : (x : ℕ) → x ≤ 1 → U.Calc bit_xor x 1 (num (1 - x))
+complement zero _ = refl
+complement (suc zero) _ = refl
+complement (suc (suc _)) e = absurd omega
+
+abbrev pub Post : Arena → ℕ → R.Post
+Post m expected z v = (z ≡ m) × (v ≡ expected)
+
+mod _ (mode : Operand) (m : Arena) (one : Bool) where
+  abbrev total : ℕ → ℕ → ℕ → ℕ
+  total n x acc = acc + cond one (ones n x) (n - ones n x)
+
+  abbrev Live : Locals → ℕ → ℕ → ℕ → Type 0
+  Live l n x acc = Reads l (copy 7) n × Reads l (copy 1) x × Reads l (copy 6) acc × Reads l (copy 5) (digit one)
+
+  abbrev Goal : Body → Locals → ℕ → Type 1
+  Goal b l v = R.Goal (program mode) 0 m ts b l cycle (Post m v)
+
+  more-bits : (n x acc bit v : ℕ) (l : Locals) → Word x → acc + suc n ≤ 64 → bit ≤ 1 →
+      Live l (suc n) x acc → Reads l (copy 8) bit →
+      Goal test (update (update (update l 6 (num (acc + bit))) 1 (num (x / 2))) 7 (num n)) v →
+      R.Goal (program mode) 0 m ts advance l (more ts skip cycle) (Post m v)
+  more-bits n x acc bit v l w room small h b ih =
+      R.plus acc bit omega omega refl h.2 b
+        (R.calc x 1 (num (x / 2)) word w refl (U.typed (x / 2) omega) h.1 refl refl refl
+        (R.calc (suc n) 1 (num n) word omega refl (U.typed n omega) h.0 refl
+          (minus (suc n) 0 n omega omega omega) refl
+        (R.pop {k = cycle} {r = skip} (R.next {b = test} {r = tail} {k = end} ih))))
+
+  -- The loop invariant records the number of unprocessed bits and
+  -- bounds the sum, so the wrapping add and decrement are exact.
+  go : (n x acc : ℕ) (l : Locals) → Word x → acc + n ≤ 64 → Live l n x acc →
+      Goal test l (total n x acc)
+  go zero x acc l w room h =
+      R.decide 0 0 false omega refl h.0 refl refl refl
+        (λ e. absurd grind_qf) (λ _. R.stop {b = test} {r = tail} {k = end}
+          (R.finish acc omega h.2 (refl, done one)))
+    where
+      done : (b : Bool) → acc ≡ acc + cond b 0 (0 - 0)
+      done true = omega
+      done false = omega
+  go (suc n) x acc l w room h =
+      R.decide (suc n) 0 (not (eqb (suc n) 0)) omega refl h.0 refl (U.different _ _) refl
+        (λ _. R.calc x 1 (num (x % 2)) word w refl (U.typed (x % 2) omega) h.1 refl (low x w) refl
+          (R.decide (digit one) 0 (eqb (digit one) 0) (size one) refl h.3 refl (U.equal _ _) refl
+            (λ e. R.calc (x % 2) 1 (num (1 - x % 2)) word omega refl (U.typed (1 - x % 2) omega)
+              refl refl (complement (x % 2) omega) refl
+              (R.pop {k = more ts skip cycle} {r = advance}
+              (more-bits n x acc (1 - x % 2) _ _ w room omega (h.0, h.1, h.2, h.3) refl
+                (subst (Goal test _) (zeros one e)
+                  (go n (x / 2) (acc + (1 - x % 2)) _ omega omega (refl, refl, refl, h.3))))))
+            (λ e. R.pop {k = more ts skip cycle} {r = advance}
+              (more-bits n x acc (x % 2) _ _ w room omega (h.0, h.1, h.2, h.3) refl
+                (subst (Goal test _) (ones-step one e)
+                  (go n (x / 2) (acc + x % 2) _ omega omega (refl, refl, refl, h.3)))))))
+        (λ e. absurd grind_qf)
+    where
+      zeros : (b : Bool) → eqb (digit b) 0 ≡ true →
+          acc + (1 - x % 2) + cond b (ones n (x / 2)) (n - ones n (x / 2)) ≡
+          acc + cond b (ones (suc n) x) (suc n - ones (suc n) x)
+      zeros true e = absurd grind_qf
+      zeros false _ = omega (bound n (x / 2))
+      ones-step : (b : Bool) → eqb (digit b) 0 ≡ false →
+          acc + x % 2 + cond b (ones n (x / 2)) (n - ones n (x / 2)) ≡
+          acc + cond b (ones (suc n) x) (suc n - ones (suc n) x)
+      ones-step true _ = omega
+      ones-step false e = absurd grind_qf
+
+  pub run : (x y : ℕ) → Word x → Word y → Reads (start x y) mode (digit one) →
+      Checked (program mode) 0 m 0 x y (Post m (answer one x))
+  run x y wx wy read =
+      check (R.begin {j = 0} (counter mode) x y refl refl refl refl refl refl wx wy
+        (R.move (digit one) (size one) refl read
+        (R.move 0 omega refl refl (R.move 64 omega refl refl
+        (R.start-loop {b = test} {r = tail}
+          (subst (Goal test _) (let e : total 64 x 0 ≡ answer one x = omega in e)
+          (go 64 x 0 _ wx omega (refl, refl, refl, refl))))))))

@@ -162,7 +162,7 @@ corrupt = refl
 """
 
 
-def prepare(root, custom):
+def prepare(root, custom, *, bitcount=False):
     work = root / "execution"
     work.mkdir(exist_ok=True)
     lib = project(work, "MIR execution")
@@ -181,6 +181,9 @@ def prepare(root, custom):
               "Analyzer": "analyzer", "Importer": "importer",
               "Client": "client" if custom else "relocated"}
     clients = ["Client"]
+    if bitcount:
+        tables.update(Client="generic", Ones="ones", Zeros="zeros")
+        clients.extend(["Ones", "Zeros"])
     if not custom:
         tables.update(Recursive="recursive", Operators="operators", Straight="linear", Nested="nested",
                       Retry="retry", Early="early", MixedClient="mixed")
@@ -322,12 +325,19 @@ zero = P.execute Analyzer.output (W.initial (0 ∷ Operators.supplied))
     (length Operators.supplied) 0 abi-Analyzer 24000 24 omega omega Operators.supplied refl
 """, ["zero"])
         proof("Negative", ["Importer", "Analyzer"], "Client", regressions(), ["short", "shallow", "corrupt"])
+    if bitcount:
+        write("BitDemo", (MIR / "mvp/abstract/BitDemo.antt").read_text())
+        claims.extend("Execution.BitDemo." + thm for thm in
+                      ("shape", "ones-run", "zeros-run", "ones", "zeros", "specialization"))
+        claims.extend(["Mixer.BitCount.run", "Mixer.BitResult.generic", "Mixer.BitResult.from-memory",
+                       "Mixer.BitResult.exported", "Execution.Client.exported", "Execution.Ones.exported",
+                       "Execution.Zeros.exported"])
     lib.write_text("".join(f"pub mod {m}\n" for m in modules))
     return work, claims
 
 
-def verify(root, custom=False):
-    work, claims = prepare(root, custom)
+def verify(root, custom=False, *, bitcount=False):
+    work, claims = prepare(root, custom, bitcount=bitcount)
     with tempfile.TemporaryDirectory() as cache:
         env = dict(os.environ, ANTT_CACHE_DIR=cache)
         print(f"Checking recursive MIR execution in {work}", flush=True)

@@ -2,6 +2,15 @@
 
 [Architecture wall chart and proof index](architecture/README.md) · [Printable PDF](architecture/architecture.pdf)
 
+**Mixie optimizes its own Rattle MIR, then specializes one bit-counting
+loop into two programs. Both Rattle kernels prove their answers for all
+64-bit inputs.** [Run the example and inspect the proof](BITCOUNT.md).
+
+```sh
+make -C mir bitcount
+python3 -B mir/mvp/bitcount.py --run 13 0xdeadbeef
+```
+
 The project uses upstream Rattle MIR syntax and denotation. The
 [research plan](RESEARCH.md) proposes how to make the abstract interpreter
 optimize its own Rattle code. See the [roadmap](ROADMAP.md) for milestone
@@ -157,6 +166,7 @@ Rust, Make and Python 3 installed.
 
 ```sh
 make -C mir tools    # build antt and antt-core if needed
+make -C mir bitcount # self-optimize, specialize two counters and prove their answers
 make -C mir verify   # fresh cache, both kernels, then executable tests
 make -C mir specialize    # import MIR and export with original local numbering
 make -C mir stack-test    # rebuild the importer and optimize the analyzer

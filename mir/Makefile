@@ -231,3 +231,7 @@ execution-test: stack-test
 
 specialize-verify: specialize
 	python3 -B mvp/execution.py --custom
+
+.PHONY: bitcount
+bitcount:
+	python3 -B mvp/bitcount.py
