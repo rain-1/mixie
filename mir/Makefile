@@ -251,3 +251,7 @@ ten:
 .PHONY: ten-dp
 ten-dp:
 	python3 -B mvp/ten.py --dp
+
+.PHONY: audit
+audit:
+	python3 -B mvp/audit.py

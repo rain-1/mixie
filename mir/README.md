@@ -2,6 +2,8 @@
 
 [Architecture wall chart and proof index](architecture/README.md) · [Printable PDF](architecture/architecture.pdf)
 
+[Research infrastructure audit](AUDIT.md) · Build costs, proof boundaries and the next Rattle source experiment
+
 **Mixie eliminates recursion in [ten verified challenge programs](ten/README.md).**
 The [dynamic programming pass](ten/DP.md) derives eight reverse scans
 and two rolling rows from the MIR. Both kernels check each generated
