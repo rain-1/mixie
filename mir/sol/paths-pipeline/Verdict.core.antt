@@ -1,0 +1,29 @@
+-- Use the fresh production quotation and the certificate from RIV-35.
+"SolPathsPipelineVerdict.residual" : "SolPathsExport.Table"
+"SolPathsPipelineVerdict.residual" =
+    "SolPathsPipeline.residual" "RattleLinux.SystemCalls.linux_calls"
+        "Quoted-paths_source.code" (\nat 11582104213876096391) "SolPathsVerdict.certified"
+
+"SolPathsPipelineVerdict.compiled" : Path "SolPathsExport.Result"
+    ("SolPathsPipeline.compile" "RattleLinux.SystemCalls.linux_calls"
+        "Quoted-paths_source.code" (\nat 11582104213876096391))
+    "SolPathsExport.candidate"
+"SolPathsPipelineVerdict.compiled" = ⟨_⟩ "SolPathsExport.candidate"
+
+"SolPathsPipelineVerdict.exact" : Path "SolPathsExport.Table"
+    "SolPathsPipelineVerdict.residual" "SolPathsExport.table"
+"SolPathsPipelineVerdict.exact" = ⟨_⟩ "SolPathsExport.table"
+
+"SolPathsPipelineVerdict.preserves" : "SolPathsPipeline.Preserves"
+    "RattleLinux.SystemCalls.linux_calls" "Quoted-paths_source.code"
+    (\nat 11582104213876096391) "SolPathsExport.table"
+"SolPathsPipelineVerdict.preserves" =
+    "SolPathsPipeline.proof" "RattleLinux.SystemCalls.linux_calls"
+        "Quoted-paths_source.code" (\nat 11582104213876096391) "SolPathsVerdict.certified"
+
+"SolPathsPipelineVerdict.rejects-recurrence" : Path "SolPathsExport.Result"
+    ("SolPathsPipeline.compile" "RattleLinux.SystemCalls.linux_calls"
+        ("SolPathsPipeline.Mutation.recurrence" "Quoted-paths_source.code" (\nat 11582104213876096391))
+        (\nat 11582104213876096391))
+    "SolPathsExport.declined"
+"SolPathsPipelineVerdict.rejects-recurrence" = ⟨_⟩ "SolPathsExport.declined"
