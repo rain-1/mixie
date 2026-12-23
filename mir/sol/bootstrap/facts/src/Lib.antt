@@ -1,0 +1,155 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-true_iff, ltb-eq-false_iff
+from std.Bool use Bool, true, false
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+pub data Fact : Type 0 where
+    dynamic : Fact
+    known : ℕ → Fact
+
+abbrev Holds : Fact → ℕ → Type 0
+Holds dynamic x = x ≡ x
+Holds (known k) x = x ≡ k
+
+abbrev agree : Bool → ℕ → Fact
+agree true k = known k
+agree false k = dynamic
+
+abbrev join : Fact → Fact → Fact
+join dynamic b = dynamic
+join (known a) dynamic = dynamic
+join (known a) (known b) = agree (eqb a b) a
+
+keep-left : (a x : ℕ) (same : Bool) → x ≡ a → Holds (agree same a) x
+keep-left a x true e = e
+keep-left a x false e = refl
+
+keep-right : (a b x : ℕ) (same : Bool) → eqb a b ≡ same → x ≡ b → Holds (agree same a) x
+keep-right a b x true same e = rw ((eqb-eq-true_iff a b).0 same) e
+keep-right a b x false same e = refl
+
+pub join-left : (a b : Fact) (x : ℕ) → Holds a x → Holds (join a b) x
+join-left dynamic b x h = refl
+join-left (known a) dynamic x h = refl
+join-left (known a) (known b) x h = keep-left a x (eqb a b) h
+
+pub join-right : (a b : Fact) (x : ℕ) → Holds b x → Holds (join a b) x
+join-right dynamic b x h = refl
+join-right (known a) dynamic x h = refl
+join-right (known a) (known b) x h = keep-right a b x (eqb a b) refl h
+
+abbrev Row : Type 0
+Row = ℕ → Fact
+
+abbrev Covers : Option Row → (ℕ → ℕ) → Type 0
+Covers none regs = ⊥
+Covers (some row) regs = (r : ℕ) → Holds (row r) (regs r)
+
+abbrev merge : Option Row → Row → Option Row
+merge none incoming = some incoming
+merge (some old) incoming = some (λ r. join (old r) (incoming r))
+
+pub merge-incoming : (old : Option Row) (incoming : Row) (regs : ℕ → ℕ) →
+    Covers (some incoming) regs → Covers (merge old incoming) regs
+merge-incoming none incoming regs h = λ r. h r
+merge-incoming (some old) incoming regs h = λ r. join-right (old r) (incoming r) (regs r) (h r)
+
+pub merge-existing : (old : Option Row) (incoming : Row) (regs : ℕ → ℕ) →
+    Covers old regs → Covers (merge old incoming) regs
+merge-existing none incoming regs h = absurd h
+merge-existing (some old) incoming regs h = λ r. join-left (old r) (incoming r) (regs r) (h r)
+
+abbrev entry : ℕ → Row
+entry inputs r = agree (leb inputs r) 0
+
+entry-at : (inputs r x : ℕ) (test : Bool) → leb inputs r ≡ test →
+    (inputs ≤ r → x ≡ 0) → Holds (agree test 0) x
+entry-at inputs r x true test h = h ((leb-eq-true_iff inputs r).0 test)
+entry-at inputs r x false test h = refl
+
+pub entry-sound : (inputs : ℕ) (regs : ℕ → ℕ) →
+    ((r : ℕ) → inputs ≤ r → regs r ≡ 0) → Covers (some (entry inputs)) regs
+entry-sound inputs regs h r =
+    entry-at inputs r (regs r) (leb inputs r) refl (h r)
+
+abbrev replace : {A : Type 0} → (ℕ → A) → ℕ → A → ℕ → A
+replace m dst value r = elim (eqb r dst) [ true ↦ value | false ↦ m r ]
+
+write-at : (old : Fact) (x : ℕ) (new : Fact) (y : ℕ) (same : Bool) →
+    Holds old x → Holds new y →
+    Holds (elim same [ true ↦ new | false ↦ old ]) (elim same [ true ↦ y | false ↦ x ])
+write-at old x new y true hx hy = hy
+write-at old x new y false hx hy = hx
+
+pub write-sound : (row : Row) (regs : ℕ → ℕ) (dst : ℕ) (result : Fact) (value : ℕ) →
+    Covers (some row) regs → Holds result value →
+    Covers (some (replace row dst result)) (replace regs dst value)
+write-sound row regs dst result value h value-ok r =
+    write-at (row r) (regs r) result value (eqb r dst) (h r) value-ok
+
+abbrev word-limit : ℕ
+word-limit = 18446744073709551616
+
+abbrev add : Fact → Fact → Option Fact
+add dynamic b = some dynamic
+add (known a) dynamic = some dynamic
+add (known a) (known b) =
+    elim (ltb (a + b) word-limit) [ true ↦ some (known (a + b)) | false ↦ none ]
+
+abbrev Success : Option Fact → ℕ → Type 0
+Success none x = ⊥
+Success (some f) x = Holds f x
+
+add-known : (a b x y : ℕ) → x ≡ a → y ≡ b → x + y < word-limit →
+    Success (add (known a) (known b)) (x + y)
+add-known a b x y hx hy fits =
+    rw ((ltb-eq-true_iff (a + b) word-limit).1 (rw (← hx) (rw (← hy) fits))) (rw hx (rw hy refl))
+
+pub add-sound : (a b : Fact) (x y : ℕ) →
+    Holds a x → Holds b y → x + y < word-limit → Success (add a b) (x + y)
+add-sound dynamic b x y hx hy fits = refl
+add-sound (known a) dynamic x y hx hy fits = refl
+add-sound (known a) (known b) x y hx hy fits =
+    add-known a b x y hx hy fits
+
+abbrev eq-word : ℕ → ℕ → ℕ
+eq-word x y = elim (eqb x y) [ true ↦ 1 | false ↦ 0 ]
+
+abbrev equal : Fact → Fact → Fact
+equal dynamic b = dynamic
+equal (known a) dynamic = dynamic
+equal (known a) (known b) = known (eq-word a b)
+
+pub equal-sound : (a b : Fact) (x y : ℕ) →
+    Holds a x → Holds b y → Holds (equal a b) (eq-word x y)
+equal-sound dynamic b x y hx hy = refl
+equal-sound (known a) dynamic x y hx hy = refl
+equal-sound (known a) (known b) x y hx hy = rw hx (rw hy refl)
+
+abbrev branch : ℕ → Bool
+branch x = eqb x 0
+
+abbrev edge : Fact → Bool → Type 0
+edge dynamic dir = dir ≡ dir
+edge (known k) dir = dir ≡ branch k
+
+pub branch-sound : (c : Fact) (x : ℕ) → Holds c x → edge c (branch x)
+branch-sound dynamic x h = refl
+branch-sound (known k) x h = rw h refl
+
+pub overflow-stops : (x y : ℕ) → word-limit ≤ x + y →
+    add (known x) (known y) ≡ none
+overflow-stops x y over =
+    rw ((ltb-eq-false_iff (x + y) word-limit).1 over) refl
+
+pub const-sound : (k : ℕ) → Holds (known k) k
+const-sound k = refl
+
+pub dynamic-sound : (x : ℕ) → Holds dynamic x
+dynamic-sound x = refl
+
+pub static-sound : (bound : Bool) (bound-value actual : ℕ) →
+    (bound ≡ true → actual ≡ bound-value) → Holds (agree bound bound-value) actual
+static-sound true bound-value actual compatible = compatible refl
+static-sound false bound-value actual compatible = refl
