@@ -1,4 +1,7 @@
-use Mixer.DPArray as Scan
+pub mod Scan
+
+use SolNonadjacentProof.Scan as Production
+use Mixer.DPArray as ArrayScan
 use Mixer.DPInstall as Install
 use Mixer.DPLaw as Law
 use Mixer.FrameOps as Ops
@@ -15,7 +18,7 @@ from Mixer.MIRReuse use Runs
 from Mixer.Program use Table, install
 from Mixer.ReflectCodec use both
 from Mixer.ReflectMemory use Span
-from Mixer.StageBytes use block
+from Mixer.StageBytes use block, Word
 from Mixer.StageLink use invoke
 from Mixer.TenSpec use houses, Fits, solve
 from Mixer.Arena use num
@@ -26,7 +29,7 @@ from RattleLanguage.Value use Value
 from RattleMemory.Memory use Memory
 from std.Bool use Bool, true, false, ◌&&◌
 from std.List use List, [], ◌∷◌
-from std.Path use refl, ap, subst, ◌≡◌, ◌∙◌
+from std.Path use refl, ap, sym, subst, ◌≡◌, ◌∙◌
 
 abbrev source : Table
 source = Pass.slots Input.nonadjacent
@@ -39,10 +42,10 @@ optimized = Pass.optimize (Install.array houses) source input
 pub accepted : optimized.accepted ≡ true
 accepted = refl
 
-pub installed : optimized.table ≡ Pass.slots (Scan.table houses)
+pub installed : optimized.table ≡ Pass.slots (ArrayScan.table houses)
 installed = refl
 
-pub call-free-scan : call-free (Scan.table houses) ≡ true
+pub call-free-scan : call-free (ArrayScan.table houses) ≡ true
 call-free-scan = refl
 
 abbrev pub eligible : ℕ → List ℕ → Bool
@@ -53,13 +56,13 @@ Best m z xs v = (z ≡ m) × Choices.Greatest (Choices.loot xs) v
 
 mod _ (m : Arena) (i : ℕ) (xs : List ℕ) where
   pub maximal : i + length xs ≤ 65536 → Span m.mem i xs → Fits houses xs →
-      Ops.Checked (Scan.table houses) 0 m 0 i (length xs) (λ z v. Best m z xs v)
+      Ops.Checked (ArrayScan.table houses) 0 m 0 i (length xs) (λ z v. Best m z xs v)
   maximal cap span fit =
       Law.transfer (Law.array houses m i xs cap span fit) (Choices.Greatest (Choices.loot xs))
           (Source.nonadjacent m i xs cap span fit)
 
   pub checked : Span m.mem i xs → eligible i xs ≡ true →
-      Ops.Checked (Scan.table houses) 0 m 0 i (length xs) (λ z v. Best m z xs v)
+      Ops.Checked (ArrayScan.table houses) 0 m 0 i (length xs) (λ z v. Best m z xs v)
   checked span ok =
       let h = both {x = leb (i + length xs) 65536} {y = FitsCheck.check houses xs} ok in
       maximal ((leb-eq-true_iff _ _).0 h.0) span (FitsCheck.enough houses xs h.1)
@@ -82,6 +85,30 @@ mod _ (m : Arena) (i : ℕ) (xs : List ℕ) where
       let h = (Law.array houses m i xs cap span fit).target in
       subst (Run (num (solve houses xs))) (ap (λ a. block a.bs) h.spec.0)
          (subst (λ r. Run (num r) (block h.out.bs)) h.spec.1 (replay h.exact.path))
+
+-- Every slice element decodes to a u64 word on a valid arena span.
+slice-weights : (m : Arena) (i : ℕ) (xs : List ℕ) →
+    i + length xs ≤ 65536 → Span m.mem i xs → Production.Weights xs
+slice-weights m i [] _ _ = tt
+slice-weights m i (x ∷ xs) cap span =
+    (subst Word span.0 (m.ok i omega), slice-weights m (i + 1) xs omega span.1)
+
+mod _ (m : Arena) (i : ℕ) (xs : List ℕ) where
+  pub same-as-slice : Span m.mem i xs → eligible i xs ≡ true →
+      Production.Safe xs × Run m i xs (num (Production.Loop xs).0) (block m.bs) ×
+      ((v : Value) → (z : Memory) → Run m i xs v z →
+        (v ≡ num (Production.Loop xs).0) × (z ≡ block m.bs))
+  same-as-slice span ok =
+      let h = both {x = leb (i + length xs) 65536} {y = FitsCheck.check houses xs} ok in
+      let cap = (leb-eq-true_iff _ _).0 h.0 in
+      let fit = FitsCheck.enough houses xs h.1 in
+      let r = (Law.array houses m i xs cap span fit).target in
+      let score = sym (Production.invariant xs).0 in
+      let memory = ap (λ a. block a.bs) r.spec.0 in
+      (Production.safe xs (slice-weights m i xs cap span) fit,
+       subst (λ v. Run m i xs (num v) (block m.bs)) score (exact-score m i xs cap span fit),
+       λ v z run. let eq = r.only v z run in
+           (eq.0 ∙ ap num (r.spec.1 ∙ score), eq.1 ∙ memory))
 
 pub offset-rejected : eligible 65535 [ 2, 7 ] ≡ false
 offset-rejected = refl
