@@ -1,0 +1,147 @@
+-- Scalar MIR rules indexed by exact result and work. These use the
+-- same continuations as FrameRules, including nested branches and loops.
+use Mixer.Measured as M
+from Mixer.FrameRules use cycle, round, close, unroll, enter-loop
+use Mixer.StageBytes as B
+use Mixer.StageLink as L
+use Mixer.StageScalar as U
+from Mixer.Arena use num
+from Mixer.Emit use ctx
+from Mixer.StageAddress use fixed, pointer
+from Mixer.StageRules use Reads, start, K, more, end
+from Mixer.Words use word, link
+from Prim.Native.Nat use ℕ, suc, ◌+◌
+from RattleDenotation.Context use has_type, gives
+from RattleDenotation.Denotation use aborting, and_then, can_start,
+    check_result, context_of, finish_with, goes_on, normally, or_fault, returning, exiting,
+    run_body, run_function, run_rvalue
+from RattleDenotation.Expressions use Locals, update, evaluate, gives_in
+from RattleDenotation.Program use enter
+from RattleDenotation.Tables use builds_tables
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Operators use binary_mode
+from RattleLanguage.Syntax use Body, Function, Operand, Statement, Ty, BinaryOp, assign, binary,
+    operand, copy, seq, skip, local_types, return, function, type_overflow, exit, block, loop
+
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, bool
+from RattleTrees.Proofs.Tree use pure-bind, node-bind, bind_assoc, step-bind
+from RattleTrees.Tree use pure, iterate, ◌>>=◌
+from native.List use get_elem?
+from std.Bool use Bool, cond, true, false
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+pub record Goal (fs : List Function) (d : ℕ) (m : Bytes) (ts : List Ty) (b : Body)
+    (l : Locals) (k : K) (v c : ℕ) : Type 1 where
+  pub run : M.Run fs d m (run_body ctx ts b l >>= k.next) v c
+
+abbrev pub Entry : List Function → ℕ → Bytes → ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
+Entry fs d m j a b = M.Run fs d m (enter (link fs) (L.invoke j a b))
+
+mod _ {fs : List Function} {d : ℕ} {m : Bytes} {v : ℕ} where
+  pub begin : {c : ℕ} {j : ℕ} (f : Function) (x y : ℕ) →
+      get_elem? fs j ≡ some f → f.parameters ≡ [ Ty.raw_pointer, word, word ] → f.result ≡ word →
+      context_of ctx.declarations f [] ≡ some ctx → can_start ctx f ≡ true → builds_tables f ≡ false →
+      B.Word x → B.Word y → Goal fs d m (local_types f) f.body (start x y) end v c → Entry fs d m j x y v (suc c)
+  begin {j} f x y lookup params result context can tables a b g =
+      rw (lookup, tables, context, inner) (M.frame g.run)
+    where
+      args : List Value
+      args = [ pointer 65536, num x, num y ]
+      inner : L.frame (pure ctx >>= λ c.
+          cond (goes_on c f args (scalar word))
+            (or_fault (check_result c f (scalar word)) >>= λ _. run_function c f args)
+            (aborting type_overflow))
+          ≡ L.frame (run_body ctx (local_types f) f.body (start x y) >>= end.next)
+      inner = simp pure-bind (rw (can, result, params, fixed.typed, U.typed x a, U.typed y b) (simp pure-bind refl))
+
+  mod _ {ts : List Ty} {l : Locals} {k : K} {r : Body} where
+    pub pop : {c : ℕ} → Goal fs d m ts r l k v c → Goal fs d m ts skip l (more ts r k) v c
+    pop h = record { run = rw (pure-bind (normally l) (more ts r k).next) h.run }
+
+    pub finish : {a : Operand} → B.Word v → Reads l a v →
+        Goal fs d m ts (seq (return a) r) l k v 0
+    finish {a} sz src =
+        record { run = rw (src, pure-bind (returning (num v)) (and_then (run_body ctx ts r)), pure-bind (returning (num v)) k.next, k.done v sz)
+          M.finish }
+
+    pub move : {c : ℕ} {i : ℕ} {a : Operand} (x : ℕ) → B.Word x → get_elem? ts i ≡ some word → Reads l a x →
+        Goal fs d m ts r (update l i (num x)) k v c →
+        Goal fs d m ts (seq (assign i (operand a)) r) l k v c
+    move {i} {a} x sz dst src h =
+        record { run = rw (src, pure-bind (num x) (finish_with ctx ts l i), dst, U.typed x sz,
+           pure-bind (normally (update l i (num x))) (and_then (run_body ctx ts r))) h.run }
+
+    pub calc : {c : ℕ} {i : ℕ} {a b : Operand} {o : BinaryOp} (x y : ℕ) (val : Value) (ty : Ty) →
+        B.Word x → get_elem? ts i ≡ some ty → has_type ctx val ty ≡ true →
+        Reads l a x → Reads l b y → U.Calc o x y val → gives_in (binary_mode o) val ≡ gives val →
+        Goal fs d m ts r (update l i val) k v c →
+        Goal fs d m ts (seq (assign i (binary o word a b)) r) l k v c
+    calc {i} {a} {b} {o} x y val ty sz dst good ha hb e mode h =
+        let eq : run_rvalue ctx.declarations.target (binary o word a b) (evaluate ctx l (binary o word a b))
+              ≡ pure val = rw (ha, hb, U.typed x sz, e, mode) refl in
+        record { run = rw (eq, pure-bind val (finish_with ctx ts l i), dst, good,
+           pure-bind (normally (update l i val)) (and_then (run_body ctx ts r))) h.run }
+
+    pub yes : {c : ℕ} {x y : Body} → l 3 ≡ some (bool true) →
+        Goal fs d m ts x l (more ts r k) v c →
+        Goal fs d m ts (seq (Statement.cond (copy 3) x y) r) l k v c
+    yes {x} {y} b h = record { run = rw (b, pure-bind true (λ t. cond t (run_body ctx ts x l) (run_body ctx ts y l)),
+        bind_assoc (run_body ctx ts x l) (and_then (run_body ctx ts r)) k.next) h.run }
+
+    pub no : {c : ℕ} {x y : Body} → l 3 ≡ some (bool false) →
+        Goal fs d m ts y l (more ts r k) v c →
+        Goal fs d m ts (seq (Statement.cond (copy 3) x y) r) l k v c
+    no {x} {y} b h = record { run = rw (b, pure-bind false (λ t. cond t (run_body ctx ts x l) (run_body ctx ts y l)),
+        bind_assoc (run_body ctx ts y l) (and_then (run_body ctx ts r)) k.next) h.run }
+
+    mod _ {i : ℕ} where
+      abbrev after : L.Tree → L.Tree
+      after t = t >>= finish_with ctx ts l i >>= and_then (run_body ctx ts r) >>= k.next
+
+      pub invoke : {c : ℕ} {a b : Operand} {j w n : ℕ} (x y : ℕ) →
+          get_elem? ts i ≡ some word → l 0 ≡ some (pointer 65536) → Reads l a x → Reads l b y →
+          Entry fs d m j x y w n → B.Word w →
+          Goal fs (suc d) m ts r (update l i (num w)) k v c →
+          Goal fs (suc d) m ts (seq (Statement.call i (function j []) [ copy 0, a, b ]) r) l k v (suc (suc (n + c)))
+      invoke {a} {b} {j} {w} x y dst base ha hb child size h =
+          let eq : (run_body ctx ts (seq (Statement.call i (function j []) [ copy 0, a, b ]) r) l >>= k.next)
+                 ≡ L.enter-at j x y (λ z. after (pure z)) = rw (base, ha, hb, dst) (simp (pure-bind, node-bind) refl) in
+          record { run = rw eq (M.call j x y (λ z. after (pure z)) child
+              (rw (pure-bind (num w) (finish_with ctx ts l i), dst, U.typed w size,
+                  pure-bind (normally (update l i (num w))) (and_then (run_body ctx ts r))) h.run)) }
+
+mod _ {fs : List Function} {d : ℕ} {m : Bytes} {v c : ℕ}
+      {ts : List Ty} {l : Locals} {b r : Body} {k : K} where
+  pub start-loop : Goal fs d m ts b l (cycle ts b r k) v c →
+      Goal fs d m ts (seq (block (seq (loop b) skip)) r) l k v c
+  start-loop h = record { run = rw (enter-loop ts b r k l) h.run }
+
+  pub next : Goal fs d m ts b l (cycle ts b r k) v c →
+      Goal fs d m ts skip l (cycle ts b r k) v (suc c)
+  next h = record { run = rw (pure-bind (normally l) (cycle ts b r k).next,
+          step-bind (iterate (round ts b r k) l) (close ts b r k), unroll ts b r k l)
+          (M.tick h.run) }
+
+  pub stop : Goal fs d m ts r l k v c →
+      Goal fs d m ts (seq (exit 1) skip) l (more ts skip (cycle ts b r k)) v c
+  stop h = record { run = rw (pure-bind (exiting 1 l) (and_then (run_body ctx ts skip)),
+      pure-bind (exiting 1 l) (more ts skip (cycle ts b r k)).next,
+      pure-bind (exiting 1 l) (cycle ts b r k).next,
+      pure-bind (exiting 0 l) (close ts b r k),
+      pure-bind (normally l) (and_then (run_body ctx ts r))) h.run }
+
+mod _ {fs : List Function} {d : ℕ} {m : Bytes} {v c : ℕ} {ts : List Ty} {l : Locals}
+      {k : K} {r p q : Body} {a b : Operand} {o : BinaryOp} where
+  pub decide : (x y : ℕ) (f : Bool) → B.Word x → get_elem? ts 3 ≡ some Ty.bool →
+      Reads l a x → Reads l b y → U.Calc o x y (bool f) →
+      gives_in (binary_mode o) (bool f) ≡ gives (bool f) →
+      (f ≡ true → Goal fs d m ts p (update l 3 (bool true)) (more ts r k) v c) →
+      (f ≡ false → Goal fs d m ts q (update l 3 (bool false)) (more ts r k) v c) →
+      Goal fs d m ts (seq (assign 3 (binary o word a b)) (seq (Statement.cond (copy 3) p q) r)) l k v c
+  decide x y true w dst ha hb op mode left right =
+      calc x y (bool true) Ty.bool w dst refl ha hb op mode (yes refl (left refl))
+  decide x y false w dst ha hb op mode left right =
+      calc x y (bool false) Ty.bool w dst refl ha hb op mode (no refl (right refl))

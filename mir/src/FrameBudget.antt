@@ -1,7 +1,7 @@
 -- Peak additional callers. A call pushes one caller, a return restores
 -- the original allowance, and a reservation runs in the current frame.
 use Mixer.Replay as R
-from Prim.Native.Nat use ℕ, suc
+from Prim.Native.Nat use ℕ, suc, ◌+◌
 from RattleDenotation.Operations use Invocation, for_frame, on_world, plain, reserve
 from RattleDenotation.Program use Program, enter
 from RattleLanguage.MemoryOp use MemoryAnswer, MemoryOp
@@ -49,3 +49,14 @@ extra (tick e) = tick (extra e)
 extra (frame k e) = frame k (extra e)
 extra (access o c v k eq quiet e) = access o c v k eq quiet (extra e)
 extra (call i v k child rest) = call i v k (extra child) (extra rest)
+
+-- Count machine transitions inside the entry invocation. Each nested
+-- call contributes one call transition and one return transition.
+-- A call pays for BOTH subpaths, unlike a peak-depth or fuel bound.
+abbrev pub work : {p : Program} {n : ℕ} {m w : Memory} {t : Computation} {a : Value}
+    → Budget p n m t a w → ℕ
+work (finish _ _) = 0
+work (tick h) = suc (work h)
+work (frame _ h) = suc (work h)
+work (access _ _ _ _ _ _ h) = suc (work h)
+work (call _ _ _ child rest) = suc (suc (work child + work rest))

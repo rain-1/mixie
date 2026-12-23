@@ -338,6 +338,10 @@ zero = P.execute Analyzer.output (W.initial (0 ∷ Operators.supplied))
 
 def verify(root, custom=False, *, bitcount=False):
     work, claims = prepare(root, custom, bitcount=bitcount)
+    recheck(work, claims, custom)
+
+
+def recheck(work, claims, custom):
     with tempfile.TemporaryDirectory() as cache:
         env = dict(os.environ, ANTT_CACHE_DIR=cache)
         print(f"Checking recursive MIR execution in {work}", flush=True)

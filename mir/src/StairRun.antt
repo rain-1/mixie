@@ -1,0 +1,133 @@
+-- Execution of both sides in Rattle's denotation. Each call consumes a
+-- caller slot only while running. The work adds across both children.
+use Mixer.MeasuredRules as R
+use Mixer.StageScalar as U
+from Mixer.StairPass use recursive, rolling, step, second, combine
+from Mixer.StairSpec use value, fits, internal, children
+from Mixer.StageProgram use Module, compiled
+from Mixer.StageWords use produce
+from Mixer.StageMachine use wide
+from Mixer.StageRules use Reads, start, end, K
+from Mixer.FrameRules use cycle
+from Mixer.StageBytes use Word
+from Mixer.MIRPrior use minus
+from Mixer.Arena use num
+from Mixer.Words use Code, word, make, imm
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌
+from RattleDenotation.Expressions use Locals, update
+from RattleLanguage.Value use bool
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Syntax use Function, Body, Ty, Statement, local_types, copy,
+    seq, skip, assign, binary, ne, exit, return
+from native.Bool use eqb, ltb-eq-true_iff
+from std.List use List, ◌∷◌
+from std.Bool use true, false, not
+from std.Path use refl, subst, ◌≡◌
+
+literal : (l : Locals) (x : ℕ) → Word x → Reads l (imm x) x
+literal l x w = rw ((ltb-eq-true_iff x _).1 w, U.decode x w, U.typed x w) refl
+
+mod _ (a b : ℕ) (ha : Word a) (hb : Word b) (m : Bytes) (y : ℕ) (wy : Word y) where
+  abbrev first : Module → Code
+  first ((_, c) ∷ _) = c
+  first _ = step
+
+  abbrev slow : Function
+  slow = make 5 (produce (first (recursive a b)))
+
+  abbrev Result : ℕ → ℕ → Type 1
+  Result d n = R.Entry (compiled (recursive a b)) d m 0 n y (value a b n) (internal n)
+
+  pub tree : (d n : ℕ) → n ≤ d → Word n → Result d n
+  tree d zero _ w =
+      R.begin {j = 0} slow 0 y refl refl refl refl refl refl w wy
+        (R.decide 0 0 true w refl refl refl refl refl
+          (λ _. R.finish ha (literal (update (start 0 y) 3 (bool true)) a ha)) (λ e. absurd grind_qf))
+  tree d (suc zero) _ w =
+      R.begin {j = 0} slow 1 y refl refl refl refl refl refl w wy
+        (R.decide 1 0 false w refl refl refl refl refl
+          (λ e. absurd grind_qf) (λ _. R.pop {k = end} {r = produce (second b)}
+            (R.decide 1 1 true w refl refl refl refl refl
+              (λ _. R.finish hb (literal (update (update (start 1 y) 3 (bool false)) 3 (bool true)) b hb)) (λ e. absurd grind_qf))))
+  tree zero (suc (suc n)) h _ = absurd omega
+  tree (suc d) (suc (suc n)) h w =
+      let x = suc (suc n) in let p = suc n in
+      let vp = value a b p in let vn = value a b n in
+      let wp = fits a b ha hb p in let wn = fits a b ha hb n in
+      let ws = U.bound (vp + vn) in
+      rw (children n)
+      (R.begin {j = 0} slow x y refl refl refl refl refl refl w wy
+        (R.decide x 0 (eqb x 0) w refl refl refl (U.equal x 0) refl
+          (λ e. absurd grind_qf) (λ _. R.pop {k = end} {r = produce (second b)}
+          (R.decide x 1 (eqb x 1) w refl refl refl (U.equal x 1) refl
+            (λ e. absurd grind_qf) (λ _. R.pop {k = end} {r = produce combine}
+            (R.calc x 1 (num p) word w refl (U.typed p omega) refl refl (minus x 0 p w omega omega) refl
+            (R.invoke p y refl refl refl refl (tree d p omega omega) wp
+            (R.calc x 2 (num n) word w refl (U.typed n omega) refl refl (minus x 1 n w omega omega) refl
+            (R.invoke n y refl refl refl refl (tree d n omega omega) wn
+            (R.calc vp vn (num (wide (vp + vn))) word wp refl (U.typed _ ws) refl refl (U.plus vp vn) refl
+              (R.finish ws refl)))))))))))
+
+  abbrev fast : Function
+  fast = make 3 (produce (first (rolling a b)))
+
+  abbrev ts : List Ty
+  ts = local_types fast
+
+  abbrev test : Body
+  test = seq (assign 3 (binary ne word (copy 1) (imm 0)))
+      (seq (Statement.cond (copy 3) (produce step) (seq (exit 1) skip)) skip)
+
+  abbrev tail : Body
+  tail = seq (return (copy 5)) skip
+
+  abbrev again : K
+  again = cycle ts test tail end
+
+  -- i iterations finished, n remaining. The two live registers are
+  -- adjacent terms. This invariant also covers wrapping additions.
+  abbrev Live : Locals → ℕ → ℕ → Type 0
+  Live l i n = Reads l (copy 1) n × Reads l (copy 5) (value a b i) ×
+      Reads l (copy 6) (value a b (suc i))
+
+  abbrev Goal : Locals → ℕ → ℕ → Type 1
+  Goal l n v = R.Goal (compiled (rolling a b)) 0 m ts test l again v n
+
+  walk : (n i : ℕ) (l : Locals) → Word n → Live l i n → Goal l n (value a b (i + n))
+  walk zero i l w h = rw done
+      (R.decide 0 0 false w refl h.0 refl refl refl
+        (λ e. absurd grind_qf) (λ _. R.stop {b = test} {r = tail} {k = end}
+          (R.finish (fits a b ha hb i) h.1)))
+    where
+      done : i + 0 ≡ i
+      done = omega
+  walk (suc n) i l w h =
+      let u = value a b i in let v = value a b (suc i) in
+      let wv = fits a b ha hb (suc i) in let ws = U.bound (v + u) in
+      R.decide (suc n) 0 (not (eqb (suc n) 0)) w refl h.0 refl (U.different _ _) refl
+        (λ _. R.calc v u (num (wide (v + u))) word wv refl (U.typed _ ws) h.2 h.1 (U.plus v u) refl
+          (R.move v wv refl h.2
+          (R.move (wide (v + u)) ws refl refl
+          (R.calc (suc n) 1 (num n) word w refl (U.typed n omega) h.0 refl
+            (minus (suc n) 0 n w omega omega) refl
+          (R.pop {k = again} {r = skip}
+          (R.next {b = test} {r = tail} {k = end}
+            (rw shift (walk n (suc i) _ omega (refl, refl, refl)))))))))
+        (λ e. absurd grind_qf)
+    where
+      shift : i + suc n ≡ suc i + n
+      shift = omega
+
+  pub loop : (n : ℕ) → Word n →
+      R.Entry (compiled (rolling a b)) 0 m 0 n y (value a b n) (suc n)
+  loop n w =
+      let l = start n y in let u = update l 5 (num a) in
+      R.begin {j = 0} fast n y refl refl refl refl refl refl w wy
+        (R.move a ha refl (literal l a ha)
+        (R.move b hb refl (literal u b hb)
+        (R.start-loop {b = test} {r = tail} {k = end}
+          (subst (λ j. Goal (update u 6 (num b)) n (value a b j)) init
+              (walk n 0 _ w (refl, refl, refl))))))
+    where
+      init : 0 + n ≡ n
+      init = omega

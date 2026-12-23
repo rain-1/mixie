@@ -40,17 +40,43 @@ mod _ {p : Program} {cap : ℕ} where
   append (stay _) ys = ys
   append (advance h x xs) ys = advance h x (append xs ys)
 
-  go : {m : Memory} {h : History} {t : Thread} {b c : M.State}
+  abbrev pub count : {a b : M.State} → Path p cap a b → ℕ
+  count (stay _) = 0
+  count (advance _ _ rest) = suc (count rest)
+
+  appended : {a b c : M.State} (x : Path p cap a b) (y : Path p cap b c) →
+      count (append x y) ≡ count x + count y
+  unfolding append
+  appended (stay _) y = omega
+  appended (advance h e x) y = omega (appended x y)
+
+  -- Keep the length equation inside the witness so rewriting a tree
+  -- root transports both the path and its cost together.
+  record Tracked (a b : M.State) (n : ℕ) : Type 0 where
+    path : Path p cap a b
+    size : count path ≡ n
+
+  zero : {m : Memory} {h : History} {t : Thread} → depth t ≤ cap →
+      Tracked (state m h t) (state m h t) 0
+  zero sz = record { path = stay sz; size = refl }
+
+  join : {a b c : M.State} {i j : ℕ} → Tracked a b i → Tracked b c (suc j) →
+      Tracked a c (suc (i + j))
+  join x y = record { path = append x.path y.path;
+      size = omega (appended x.path y.path, x.size, y.size) }
+
+  go : {m : Memory} {h : History} {t : Thread} {b c : M.State} {n : ℕ}
       → depth t ≤ cap → M.StepBy p [ t ] (S.world m h) 0 t b
-      → Path p cap b c → Path p cap (state m h t) c
-  go sz move rest = advance sz (M.schedules _ _ 0 _ refl refl move) rest
+      → Tracked b c n → Tracked (state m h t) c (suc n)
+  go sz move rest = record { path = advance sz (M.schedules _ _ 0 _ refl refl move) rest.path;
+      size = λ i. suc (rest.size i) }
 
   follow : {n : ℕ} {m w : Memory} {t : Computation} {a : Value}
-      → Q.Budget p n m t a w → (h : History) → S.Seen h
+      → (proof : Q.Budget p n m t a w) → (h : History) → S.Seen h
       → (ks : List Caller) → length ks + n ≤ cap
-      → (j : History) × (S.Seen j × Path p cap (state m h (at_node (root t) ks))
-            (state w j (at_node (ret a) ks)))
-  follow (Q.finish m a) h ok ks sz = (h, (ok, rw (root-node (ret a)) (stay omega)))
+      → (j : History) × (S.Seen j × Tracked (state m h (at_node (root t) ks))
+            (state w j (at_node (ret a) ks)) (Q.work proof))
+  follow (Q.finish m a) h ok ks sz = (h, (ok, rw (root-node (ret a)) (zero omega)))
   follow (Q.tick rest) h ok ks sz =
       let r = follow rest h ok ks sz in
       (r.0, (r.1.0, rw (root-node _) (go omega (M.moves (chooses (fin 0) _ ks (0, omega))) r.1.1)))
@@ -66,7 +92,7 @@ mod _ {p : Program} {cap : ℕ} where
       let a = follow child h ok (k ∷ ks) omega in
       let b = follow rest a.0 a.1.0 ks sz in
       (b.0, (b.1.0, rw (root-node _) (go omega (M.moves (calls i k ks))
-          (append a.1.1 (go {m = u} {h = a.0} omega (M.moves (returns v k ks)) b.1.1)))))
+          (join a.1.1 (go {m = u} {h = a.0} omega (M.moves (returns v k ks)) b.1.1)))))
 
 abbrev pub start : Memory → Invocation → M.State
 start m i = state m empty_history (new_thread i)
@@ -81,15 +107,26 @@ pub record Returned (p : Program) (cap : ℕ) (m : Memory) (i : Invocation) (a :
   pub path : Path p cap (start m i) (ready w history a)
   pub halt : M.Step p (ready w history a) (M.halted (M.returned a) [])
 
+-- Count the initial call, the matching return and the final halt.
+abbrev pub transitions : {p : Program} {cap : ℕ} {m w : Memory} {i : Invocation} {a : Value}
+    → Returned p cap m i a w → ℕ
+transitions r = suc (count r.path)
+
+pub timed : {p : Program} {n : ℕ} {m w : Memory} (i : Invocation) {a : Value}
+    → (proof : Q.Budget p n m (enter p i) a w) →
+      (r : Returned p (suc n) m i a w) × (transitions r ≡ Q.work proof + 3)
+timed {p} {n = n} {m} {w} i {a} proof =
+    let r = follow {cap = suc n} proof empty_history S.initial [ pure ] omega in
+    let last : Tracked {p = p} {cap = suc n} (state w r.0 (at_node (ret a) [ pure ])) (ready w r.0 a) 1 =
+        go omega (M.moves (returns a pure [])) (rw (root-node _) (zero omega)) in
+    let path : Tracked {p = p} {cap = suc n} (start m i) (ready w r.0 a) (suc (suc (Q.work proof + 0))) =
+        go omega (M.moves (calls i pure [])) (join r.1.1 last) in
+    (record { history = r.0; seen = r.1.0; path = path.path;
+      halt = M.schedules _ _ 0 _ refl refl (M.halts _ _ refl) }, omega path.size)
+
 pub run : {p : Program} {n : ℕ} {m w : Memory} (i : Invocation) {a : Value}
     → Q.Budget p n m (enter p i) a w → Returned p (suc n) m i a w
-run {n = n} i {a} proof =
-    let r = follow {cap = suc n} proof empty_history S.initial [ pure ] omega in
-    record {
-      history = r.0; seen = r.1.0;
-      path = go omega (M.moves (calls i pure []))
-        (append r.1.1 (go omega (M.moves (returns a pure [])) (rw (root-node _) (stay omega))));
-      halt = M.schedules _ _ 0 _ refl refl (M.halts _ _ refl) }
+run i proof = (timed i proof).0
 
 pub outcome : {p : Program} {cap : ℕ} {m w : Memory} {i : Invocation} {a : Value}
     → Returned p cap m i a w → M.Steps p (start m i) (M.halted (M.returned a) [])

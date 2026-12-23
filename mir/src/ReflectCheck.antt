@@ -75,16 +75,16 @@ functions size ((n, c) ∷ ps) =
 abbrev pub valid : Module → Bool
 valid ps = domain ps && (accepts ps && (ltb 0 (length ps) && functions (length ps) ps))
 
-abbrev same : Stream → Stream → Bool
+abbrev pub same : Stream → Stream → Bool
 same [] [] = true
 same (x ∷ xs) (y ∷ ys) = eqb x y && same xs ys
 same _ _ = false
 
-self : (xs : Stream) → same xs xs ≡ true
+pub self : (xs : Stream) → same xs xs ≡ true
 self [] = refl
 self (x ∷ xs) = rw ((eqb-eq-true_iff x x).1 refl, self xs) refl
 
-equal : (xs ys : Stream) → same xs ys ≡ true → xs ≡ ys
+pub equal : (xs ys : Stream) → same xs ys ≡ true → xs ≡ ys
 equal [] [] _ = refl
 equal [] (_ ∷ _) h = absurd (false≢true h)
 equal (_ ∷ _) [] h = absurd (false≢true h)

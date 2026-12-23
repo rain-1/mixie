@@ -2,6 +2,15 @@
 
 [Architecture wall chart and proof index](architecture/README.md) · [Printable PDF](architecture/architecture.pdf)
 
+**Mixie turns exponential recursion into a linear loop for LeetCode 70.**
+At 45 stairs the two verified runs return 1,836,311,903 in 11,017,871,416
+and 49 Rattle machine transitions respectively.
+[See the transformation, proofs and limits](STAIRS.md).
+
+```sh
+make -C mir stairs
+```
+
 **Mixie optimizes its own Rattle MIR, then specializes one bit-counting
 loop into two programs. Both Rattle kernels prove their answers for all
 64-bit inputs.** [Run the example and inspect the proof](BITCOUNT.md).

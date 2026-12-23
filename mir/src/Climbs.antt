@@ -1,0 +1,44 @@
+-- An actual climb of height n is an ordered sequence of ones and twos
+-- with that sum. Number these sequences bijectively from 0 to ways n - 1.
+from Mixer.StairSpec use ways
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌
+from std.Path use ap, refl, ◌≡◌
+from std.Bool use Bool, true, false
+from native.Bool use ltb, ltb-eq-true_iff, ltb-eq-false_iff
+
+pub data Climb : ℕ → Type 0 where
+  empty : Climb 0
+  one : {n : ℕ} → Climb n → Climb (suc n)
+  two : {n : ℕ} → Climb n → Climb (suc (suc n))
+
+abbrev pub rank : {n : ℕ} → Climb n → ℕ
+rank empty = 0
+rank (one c) = rank c
+rank (two {n} c) = ways (suc n) + rank c
+
+pub range : {n : ℕ} (c : Climb n) → rank c < ways n
+range empty = omega
+range (one {n = zero} c) = omega (range c)
+range (one {n = suc n} c) = omega (range c)
+range (two c) = omega (range c)
+
+pub unique : {n : ℕ} (a b : Climb n) → rank a ≡ rank b → a ≡ b
+unique empty empty _ = refl
+unique (one a) (one b) h = ap one (unique a b h)
+unique (one a) (two b) h = absurd (omega (range a))
+unique (two a) (one b) h = absurd (omega (range b))
+unique (two a) (two b) h = ap two (unique a b omega)
+
+pub covers : (n j : ℕ) → j < ways n → (c : Climb n) × (rank c ≡ j)
+covers zero j w = (empty, omega)
+covers (suc zero) j w = (one empty, omega)
+covers (suc (suc n)) j w = choose (ltb j (ways (suc n))) refl (covers (suc n)) (covers n)
+  where
+    choose : (b : Bool) → ltb j (ways (suc n)) ≡ b →
+        ((k : ℕ) → k < ways (suc n) → (c : Climb (suc n)) × (rank c ≡ k)) →
+        ((k : ℕ) → k < ways n → (c : Climb n) × (rank c ≡ k)) →
+        (c : Climb (suc (suc n))) × (rank c ≡ j)
+    choose true e left _ = let x = left j ((ltb-eq-true_iff _ _).0 e) in (one x.0, x.1)
+    choose false e _ right =
+        let h = (ltb-eq-false_iff _ _).0 e in
+        let x = right (j - ways (suc n)) omega in (two x.0, omega x.1)

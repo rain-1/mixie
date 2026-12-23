@@ -36,7 +36,7 @@ mod _ (fs : List Function) where
         let n = suc (cost (link fs) r) in h.only n x w (expose (link fs) n r omega)
 
   mod _ {d v : ℕ} {bs : Bytes} where
-    pub finish : Exact d bs (pure (num v)) v bs
+    unfoldable pub finish : Exact d bs (pure (num v)) v bs
     finish = record { path = Q.finish _ _; only = check;
         flow = λ a w. F.finish fs a w }
       where
@@ -46,7 +46,7 @@ mod _ (fs : List Function) where
         check (suc _) _ _ z = let h = simp root-node at z in (sym h.0, sym h.1)
 
   mod _ {d v : ℕ} {bs out : Bytes} where
-    pub tick : (t : L.Tree) → Exact d bs t v out → Exact d bs (step t) v out
+    unfoldable pub tick : (t : L.Tree) → Exact d bs t v out → Exact d bs (step t) v out
     tick t h = record { path = Q.tick h.path; flow = λ a w. F.tick fs a w t (h.flow a w); only = check }
       where
         check : (n : ℕ) (x : Value) (w : Memory) → R.Run fs n bs (step t) x w →
@@ -54,7 +54,7 @@ mod _ (fs : List Function) where
         check zero _ _ z = absurd z
         check (suc n) x w z = h.only n x w (simp root-node at z)
 
-    pub frame : (t : L.Tree) → Exact d bs t v out → Exact d bs (L.frame t) v out
+    unfoldable pub frame : (t : L.Tree) → Exact d bs t v out → Exact d bs (L.frame t) v out
     frame t h = record { path = Q.frame (λ _. t) h.path; only = check;
         flow = λ a w. F.frame fs a w t (h.flow a w) }
       where
@@ -87,7 +87,7 @@ mod _ (fs : List Function) where
         check zero _ _ z = absurd z
         check (suc n) x w z = h.only n x w (R.written fs {n = n} {bs = bs} {v = x} {w = w} i a t hi z)
 
-    pub call : (i a b r : ℕ) (k : Value → L.Tree) (mid : Bytes) →
+    unfoldable pub call : (i a b r : ℕ) (k : Value → L.Tree) (mid : Bytes) →
         Exact d bs (enter (link fs) (L.invoke i a b)) r mid →
         Exact (suc d) mid (k (num r)) v out → Exact (suc d) bs (L.enter-at i a b k) v out
     call i a b r k mid first last = record {

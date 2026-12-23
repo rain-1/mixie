@@ -1,0 +1,69 @@
+-- Read the self-optimized analyzer's output, then run the verified
+-- recurrence pass on that exact module. The driver prints the result
+-- and supplies the printed table for a second equality check.
+use Execution.Client as Client
+use Execution.Analyzer as Analyzer
+use Execution.RunClient as Run
+use Mixer.MIRProducer as P
+use Mixer.MIRWitness as W
+use Mixer.StairPass as DP
+use Mixer.ReflectCheck as Check
+from Mixer.StairSpec use ways, before, after
+from Mixer.StairResult use Comparison, climbing
+from Mixer.Climbs use Climb, rank, unique, range, covers
+from Prim.Native.Nat use ◌<◌
+from Mixer.StageBytes use Word
+from Prim.Native.Nat use ℕ, ◌≤◌
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from native.List use length
+from std.Option use some, none
+
+abbrev program : Pipeline.Module
+program = DP.optimize Client.program
+
+abbrev pub bodies : List Body
+bodies = Pipeline.bodies program
+
+abbrev pub slots : List ℕ
+slots = map (λ a. a.0) program
+
+pub recognized : (Client.raw ≡ Pipeline.compiled (DP.recursive 1 1)) ×
+    (Client.original ≡ Client.raw) × (Client.program ≡ DP.recursive 1 1) ×
+    (DP.matches Client.program ≡ true)
+recognized = (refl, refl, refl, refl)
+
+abbrev pub from-memory : Value → Memory → List Function
+from-memory v z = elim (P.extract v z)
+    [ none ↦ [] | some xs ↦ elim (Check.decode xs)
+        [ none ↦ [] | some ps ↦ Pipeline.compiled (DP.optimize ps) ] ]
+
+pub generated : (v : Value) (z : Memory) →
+    P.Returns Analyzer.output (W.initial (0 ∷ Client.supplied))
+      (length Client.supplied) Client.budget v z →
+    from-memory v z ≡ Pipeline.compiled program
+generated v z path =
+    rw (P.read Analyzer.output (W.initial (0 ∷ Client.supplied))
+        (length Client.supplied) Client.budget 8 Client.returned Run.checked.second v z path) refl
+
+pub replay : (v : Value) (z : Memory) →
+    P.Returns Analyzer.output (W.initial (0 ∷ Client.supplied))
+      (length Client.supplied) Client.budget v z →
+    (bs : Bytes) (n y : ℕ) → n ≤ 45 → Word y →
+    Comparison Client.raw (from-memory v z) bs n y (ways n)
+replay v z path bs n y h w = rw (generated v z path) (climbing bs n y h w)
+
+-- The common result is exactly the number of ordered climbs.
+pub counting : (n : ℕ) →
+    ((c : Climb n) → rank c < ways n) ×
+    ((c d : Climb n) → rank c ≡ rank d → c ≡ d) ×
+    ((i : ℕ) → i < ways n → (c : Climb n) × (rank c ≡ i))
+counting n = (range, unique, covers n)
+
+-- Small to large examples printed directly from the proved formulas.
+abbrev pub samples : List ℕ
+samples = [ 0, 1, 2, 3, 5, 10, 20, 30, 40, 45 ]
+
+abbrev pub rows : List (List ℕ)
+rows = map (λ n. [ n, ways n, before n, after n ]) samples

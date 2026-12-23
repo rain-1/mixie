@@ -235,3 +235,7 @@ specialize-verify: specialize
 .PHONY: bitcount
 bitcount:
 	python3 -B mvp/bitcount.py
+
+.PHONY: stairs
+stairs:
+	python3 -B mvp/stairs.py

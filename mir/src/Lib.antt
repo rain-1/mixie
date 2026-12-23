@@ -328,3 +328,10 @@ pub mod LawExample
 pub mod LawPipeline
 pub mod BitCount
 pub mod BitResult
+pub mod Measured
+pub mod MeasuredRules
+pub mod StairSpec
+pub mod StairPass
+pub mod StairRun
+pub mod StairResult
+pub mod Climbs

@@ -1,0 +1,39 @@
+-- Scalar MIR. Exact supplies safety and replay uniqueness. Charge the
+-- actual successful path, leaving the input bytes completely arbitrary.
+use Mixer.ReflectEffects as E
+use Mixer.StageLink as L
+from Mixer.FrameBudget use work
+from Mixer.Arena use num
+from Mixer.Words use link
+from Prim.Native.Nat use ℕ, suc, ◌+◌
+from RattleDenotation.Program use enter
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleTrees.Tree use pure, step
+from std.List use List
+from std.Path use ap, refl, ◌≡◌
+
+pub record Run (fs : List Function) (d : ℕ) (bs : Bytes) (t : L.Tree) (v c : ℕ) : Type 1 where
+  pub exact : E.Exact fs d bs t v bs
+  pub time : work exact.path ≡ c
+
+mod _ {fs : List Function} {d v : ℕ} {bs : Bytes} where
+  pub finish : Run fs d bs (pure (num v)) v 0
+  unfolding E.finish
+  finish = record { exact = E.finish fs; time = refl }
+
+  pub frame : {c : ℕ} {t : L.Tree} → Run fs d bs t v c → Run fs d bs (L.frame t) v (suc c)
+  unfolding E.frame
+  frame h = record { exact = E.frame fs _ h.exact; time = ap suc h.time }
+
+  pub tick : {c : ℕ} {t : L.Tree} → Run fs d bs t v c → Run fs d bs (step t) v (suc c)
+  unfolding E.tick
+  tick h = record { exact = E.tick fs _ h.exact; time = ap suc h.time }
+
+  pub call : {c : ℕ} {r n : ℕ} (i a b : ℕ) (k : Value → L.Tree) →
+      Run fs d bs (enter (link fs) (L.invoke i a b)) r n →
+      Run fs (suc d) bs (k (num r)) v c → Run fs (suc d) bs (L.enter-at i a b k) v (suc (suc (n + c)))
+  unfolding E.call
+  call i a b k h g = record { exact = E.call fs i a b _ k bs h.exact g.exact;
+      time = λ j. suc (suc (h.time j + g.time j)) }

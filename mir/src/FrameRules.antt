@@ -183,10 +183,10 @@ mod _ {fs : List Function} {d : ℕ} {m : Arena} {P : Post} where
                     pure-bind (normally (update l i (num v))) (and_then (run_body ctx ts r))) h.run.proof)) } }
 
 mod _ (ts : List Ty) (b r : Body) (k : K) where
-  abbrev round : Locals → T (Locals ⊎ Flow)
+  abbrev pub round : Locals → T (Locals ⊎ Flow)
   round l = run_body ctx ts b l >>= λ z. pure (after_iteration z)
 
-  abbrev close : Flow → L.Tree
+  abbrev pub close : Flow → L.Tree
   close z = pure (after_block z) >>= and_then (run_body ctx ts r) >>= k.next
 
   abbrev tree : Locals → L.Tree
@@ -196,13 +196,13 @@ mod _ (ts : List Ty) (b r : Body) (k : K) where
   cycle = record { next = λ z. again round (after_iteration z) >>= close;
       done = λ x w. simp pure-bind (k.done x w) }
 
-  unroll : (l : Locals) → tree l ≡ (run_body ctx ts b l >>= cycle.next)
+  pub unroll : (l : Locals) → tree l ≡ (run_body ctx ts b l >>= cycle.next)
   unroll l = ap (λ t. t >>= close) (iterate_unfold round l)
       ∙ bind_assoc (round l) (again round) close
       ∙ bind_assoc (run_body ctx ts b l) (λ z. pure (after_iteration z)) _
       ∙ ap (λ f. run_body ctx ts b l >>= f) (fun_ext λ z. pure-bind (after_iteration z) _)
 
-  enter-loop : (l : Locals) → (run_body ctx ts (seq (block (seq (loop b) skip)) r) l >>= k.next)
+  pub enter-loop : (l : Locals) → (run_body ctx ts (seq (block (seq (loop b) skip)) r) l >>= k.next)
       ≡ (run_body ctx ts b l >>= cycle.next)
   enter-loop l = rw (idle, bind_assoc (iterate round l) (λ z. pure (after_block z))
        (and_then (run_body ctx ts r)), bind_assoc (iterate round l) _ k.next) (unroll l)
