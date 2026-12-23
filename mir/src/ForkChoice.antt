@@ -20,10 +20,10 @@ from std.Option use Option, some, none, none-ne-some
 from std.Bool use false≢true
 from std.Path use refl, sym, subst, ◌≡◌
 
-abbrev fork : Body → Body → Body → Body
+abbrev pub fork : Body → Body → Body → Body
 fork = P.fork (copy 3)
 
-abbrev arms : (x y p : Body) → Option (P.Run x) → Option (P.Run y) → Option (P.Run p) →
+abbrev pub arms : (x y p : Body) → Option (P.Run x) → Option (P.Run y) → Option (P.Run p) →
     Option (P.Run (fork x y p))
 arms x y p a b c =
     bind a λ u. bind b λ v. A.sequence c λ k. P.live λ xs. P.branch xs (copy 3) u v k
@@ -43,7 +43,7 @@ mod _ (solver : A.Solver) (budget : ℕ) (x p : Body) where
   Ordinary y = A.walk solver budget (fork x y p) ≡
       arms x y p (A.walk solver budget x) (A.walk solver budget y) (A.walk solver budget p)
 
-  normal : (y : Code) → Supported y → Ordinary (produce y)
+  pub normal : (y : Code) → Supported y → Ordinary (produce y)
   normal end _ = refl
   normal leave _ = refl
   normal (while _ _ _ _ _) _ = refl

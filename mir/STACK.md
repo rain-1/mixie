@@ -175,8 +175,10 @@ and pass agreement for every fitting admitted straight-line client.
 dynamic tests under [source and resource checks](BRANCHES.md).
 [Generations](mvp/abstract/Generations.antt) gives the same guarantee
 after any positive number of self-optimizations at budget 3. The [mixed
-execution proof](MIXED.md) also covers known tests and live loops for
-the whole table, with a separate pass check for each installation.
+execution proof](MIXED.md) covers known tests and live loops for
+the whole table. [LawPipeline.pipeline](src/LawPipeline.antt) proves
+universal equality with the reference pass on parsed output. The
+installer retains the strict input decoder and layout checks.
 [FrameLimit](mvp/abstract/FrameLimit.antt)
 proves that a 1,020-word admitted image can exceed the frame limit.
 

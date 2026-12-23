@@ -1,0 +1,146 @@
+-- An open arm is a one-hole continuation. Replacing the leading zero
+-- in the postfix image performs exactly Drive.append on compiled MIR.
+use Mixer.Drive as D
+use Mixer.TransferFacts as F
+from Mixer.ForkChoice use form, fork
+from Mixer.AILoop use wrap
+from Mixer.ForkSlice use append, flatten
+from Mixer.ReflectCodec use emit, supported, syntax, Stream, field, operand, both
+from Mixer.StageWords use produce
+from Mixer.Words use Code, op, branch, while, end, leave, word
+from Prim.Native.Nat use ℕ, suc, zero, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Operand, Body, seq, assign, binary
+from std.List use [], ◌∷◌
+from std.Bool use true, Bool, ◌&&◌, and-eq-true_iff
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+
+abbrev pub Open : Code → Type 0
+Open end = Unit
+Open leave = ⊥
+Open (op t _ _ _ _ k) = (t < 16) × Open k
+Open (branch t _ _ _ _ k) = (12 ≤ t) × (t < 16) × Open k
+Open (while t _ _ _ k) = (12 ≤ t) × (t < 16) × Open k
+
+abbrev pub fill : Code → Code → Code
+fill end c = c
+fill leave _ = leave
+fill (op t d a b f k) c = op t d a b f (fill k c)
+fill (branch t a b x y k) c = branch t a b x y (fill k c)
+fill (while t a b x k) c = while t a b x (fill k c)
+
+pub opened : (x c : Code) → Open x → Open c → Open (fill x c)
+opened end _ _ h = h
+opened leave _ e _ = absurd e
+opened (op _ _ _ _ _ k) c e h = (e.0, opened k c e.1 h)
+opened (branch _ _ _ _ _ k) c e h = (e.0, e.1, opened k c e.2 h)
+opened (while _ _ _ _ k) c e h = (e.0, e.1, opened k c e.2 h)
+
+pub and : {a b : Bool} → a ≡ true → b ≡ true → (a && b) ≡ true
+and x y = (and-eq-true_iff _ _).1 (x, y)
+
+pub args : (a b : Operand) (s : Bool) → (supported a && (supported b && s)) ≡ true →
+    (supported a ≡ true) × (supported b ≡ true) × (s ≡ true)
+args a b s h = ((both h).0, (both (both h).1).0, (both (both h).1).1)
+
+pub valid : (x c : Code) → syntax x ≡ true → syntax c ≡ true → syntax (fill x c) ≡ true
+valid end _ _ h = h
+valid leave _ _ _ = refl
+valid (op _ _ a b _ k) c e h =
+    let u = args a b (syntax k) e in rw (u.0, u.1, valid k c u.2 h) refl
+valid (branch _ a b x y k) c e h =
+    let u = args a b (syntax x && (syntax y && syntax k)) e in let v = both u.2 in let w = both v.1 in
+    rw (u.0, u.1, v.0, w.0, valid k c w.1 h) refl
+valid (while _ a b x k) c e h =
+    let u = args a b (syntax x && syntax k) e in let v = both u.2 in
+    rw (u.0, u.1, v.0, valid k c v.1 h) refl
+
+pub bytes : (x c : Code) (s : Stream) → Open x →
+    (r : Stream) × (emit x s ≡ 0 ∷ r) × (append (emit c []) r ≡ emit (fill x c) s)
+bytes end c s _ = (s, refl, flatten c [] s)
+bytes leave _ _ e = absurd e
+bytes (op t d a b f k) c s e = bytes k c (field t ∷ field d ∷ operand a (operand b (field f ∷ 3 ∷ s))) e.1
+bytes (branch t a b x y k) c s e = bytes k c (emit y (emit x (field t ∷ operand a (operand b (1 ∷ s))))) e.2
+bytes (while t a b x k) c s e = bytes k c (emit x (field t ∷ operand a (operand b (4 ∷ s)))) e.2
+
+abbrev pub compare : ℕ → Operand → Operand → Body → Body
+compare t a b = seq (assign 3 (binary (F.op t) word a b))
+
+abbrev pub guard : ℕ → Operand → Operand → Body → Body
+guard t a b x = compare t a b (fork x (produce leave) (produce end))
+
+mod _ (a b : Operand) (x k : Code) where
+  pub repeat : (t : ℕ) → 12 ≤ t → t < 16 →
+      produce (while t a b x k) ≡ wrap (guard t a b (produce x)) (produce k)
+  repeat zero lo hi = absurd omega
+  repeat (suc zero) lo hi = absurd omega
+  repeat (suc (suc zero)) lo hi = absurd omega
+  repeat (suc (suc (suc zero))) lo hi = absurd omega
+  repeat (suc (suc (suc (suc zero)))) lo hi = absurd omega
+  repeat (suc (suc (suc (suc (suc zero))))) lo hi = absurd omega
+  repeat (suc (suc (suc (suc (suc (suc zero)))))) lo hi = absurd omega
+  repeat (suc (suc (suc (suc (suc (suc (suc zero))))))) lo hi = absurd omega
+  repeat (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) lo hi = absurd omega
+  repeat (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) lo hi = absurd omega
+  repeat (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) lo hi = absurd omega
+  repeat (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) lo hi = absurd omega
+  repeat (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) lo hi = refl
+  repeat (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) lo hi = refl
+  repeat (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) lo hi = refl
+  repeat (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) lo hi = refl
+  repeat (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc _)))))))))))))))) lo hi = absurd omega
+
+mod _ (a b : Operand) (k : Code) where
+  pub standalone : (t : ℕ) → 12 ≤ t → t < 16 →
+      produce (op t 1 a b 0 k) ≡ compare t a b (produce k)
+  standalone zero lo hi = absurd omega
+  standalone (suc zero) lo hi = absurd omega
+  standalone (suc (suc zero)) lo hi = absurd omega
+  standalone (suc (suc (suc zero))) lo hi = absurd omega
+  standalone (suc (suc (suc (suc zero)))) lo hi = absurd omega
+  standalone (suc (suc (suc (suc (suc zero))))) lo hi = absurd omega
+  standalone (suc (suc (suc (suc (suc (suc zero)))))) lo hi = absurd omega
+  standalone (suc (suc (suc (suc (suc (suc (suc zero))))))) lo hi = absurd omega
+  standalone (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) lo hi = absurd omega
+  standalone (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) lo hi = absurd omega
+  standalone (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) lo hi = absurd omega
+  standalone (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) lo hi = absurd omega
+  standalone (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) lo hi = refl
+  standalone (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) lo hi = refl
+  standalone (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) lo hi = refl
+  standalone (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) lo hi = refl
+  standalone (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc _)))))))))))))))) lo hi = absurd omega
+
+mod _ (d : ℕ) (a b : Operand) (f : ℕ) (k c : Code)
+      (ih : produce (fill k c) ≡ D.append (produce k) (produce c)) where
+  prefix : (t : ℕ) → t < 16 →
+      produce (op t d a b f (fill k c)) ≡ D.append (produce (op t d a b f k)) (produce c)
+  prefix zero hi = rw ih refl
+  prefix (suc zero) hi = rw ih refl
+  prefix (suc (suc zero)) hi = rw ih refl
+  prefix (suc (suc (suc zero))) hi = rw ih refl
+  prefix (suc (suc (suc (suc zero)))) hi = rw ih refl
+  prefix (suc (suc (suc (suc (suc zero))))) hi = rw ih refl
+  prefix (suc (suc (suc (suc (suc (suc zero)))))) hi = rw ih refl
+  prefix (suc (suc (suc (suc (suc (suc (suc zero))))))) hi = rw ih refl
+  prefix (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) hi = rw ih refl
+  prefix (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) hi = rw ih refl
+  prefix (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) hi = rw ih refl
+  prefix (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) hi = rw ih refl
+  prefix (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) hi = rw ih refl
+  prefix (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) hi = rw ih refl
+  prefix (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) hi = rw ih refl
+  prefix (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) hi = rw ih refl
+  prefix (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc _)))))))))))))))) hi = absurd omega
+
+pub compiled : (x c : Code) → Open x → produce (fill x c) ≡ D.append (produce x) (produce c)
+compiled end _ _ = refl
+compiled leave _ e = absurd e
+compiled (op t d a b f k) c e = prefix d a b f k c (compiled k c e.1) t e.0
+compiled (branch t a b x y k) c e =
+    form a b x y (fill k c) t e.0 e.1 ∙
+      ap (λ p. compare t a b (fork (produce x) (produce y) p)) (compiled k c e.2) ∙
+      ap (λ p. D.append p (produce c)) (sym (form a b x y k t e.0 e.1))
+compiled (while t a b x k) c e =
+    repeat a b x (fill k c) t e.0 e.1 ∙
+      ap (wrap (guard t a b (produce x))) (compiled k c e.2) ∙
+      ap (λ p. D.append p (produce c)) (sym (repeat a b x k t e.0 e.1))

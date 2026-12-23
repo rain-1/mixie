@@ -8,18 +8,18 @@ from RattleLanguage.Syntax use Operand, copy, constant
 from std.List use [], ◌∷◌
 from std.Path use refl, ap, sym, subst, ◌≡◌, ◌∙◌
 
-abbrev append : Stream → Stream → Stream
+abbrev pub append : Stream → Stream → Stream
 append [] s = s
 append (x ∷ xs) s = x ∷ append xs s
 
-pair : (a b : Operand) (s t : Stream) →
+pub pair : (a b : Operand) (s t : Stream) →
     append (operand a (operand b s)) t ≡ operand a (operand b (append s t))
 pair (copy _) (copy _) _ _ = refl
 pair (copy _) (constant _ _) _ _ = refl
 pair (constant _ _) (copy _) _ _ = refl
 pair (constant _ _) (constant _ _) _ _ = refl
 
-flatten : (c : Code) (s t : Stream) → append (emit c s) t ≡ emit c (append s t)
+pub flatten : (c : Code) (s t : Stream) → append (emit c s) t ≡ emit c (append s t)
 flatten end _ _ = refl
 flatten leave _ _ = refl
 flatten (op n d a b f k) s t =

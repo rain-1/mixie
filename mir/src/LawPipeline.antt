@@ -1,0 +1,85 @@
+-- Machine-facing theorem. For every replay, parse the bytes actually
+-- returned by the linked optimizer and identify every function with
+-- the semantics-preserving reference pass.
+use Mixer.LawProgram as Law
+use Mixer.MIRFront as Front
+use Mixer.MIRReuse as R
+use Mixer.MIRProducer as P
+use Mixer.MIRWitness as W
+use Mixer.MIRWire as Wire
+use Mixer.ReflectMemory as M
+use Mixer.ImportTable as Seed
+use Mixer.ImportTotal as Import
+use Mixer.MixProgram as Mix
+use Mixer.TrialCode as Trial
+use Mixer.AIProgram as AI
+from Mixer.ForkCode use depth, Linked
+from Mixer.MixSpec use Stack
+from Mixer.MixTable use fits-all
+from Mixer.ReflectCodec use Stream
+from Mixer.Words use link, Same
+from Prim.Native.Nat use ℕ, suc, ◌≤◌
+from RattleLanguage.Syntax use Function
+from RattleDenotation.Operations use Invocation
+from RattleDenotation.Program use enter
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from RattleMachine.Machine use State, Steps
+from native.List use length
+from std.List use List, [], ◌∷◌, map
+from std.Option use some, none
+from std.Bool use Bool, true
+from std.Path use refl, sym, ◌≡◌
+
+abbrev pub returned : Value → Memory → List Function
+returned v z = elim (P.extract v z) [ none ↦ [] | some ys ↦ Law.unpack ys ]
+
+-- A residual producer may be called on arbitrary future inputs.
+pub reuse : (n : ℕ) (p q : List Function) → map (AI.pass n) p ≡ q → R.Reuse p q
+reuse n p q h =
+    let eq : (i : Invocation) → enter (link p) i ≡ enter (link q) i =
+        rw (← h) (AI.linked n p) in
+    record { forward = R.returns _ _ refl eq; backward = R.returns _ _ refl (λ i. sym (eq i));
+             path = R.bounded _ _ refl eq; reverse = R.bounded _ _ refl (λ i. sym (eq i)) }
+
+pub record Verified (engine p : List Function) (d n : ℕ) (xs ys : Stream) : Type 1 where
+  pub wire-input : M.read (length (Wire.encode p)) (W.initial (Wire.encode p)).bs 0 ≡ some (Wire.encode p)
+  pub optimizer-input : M.read (length (0 ∷ xs)) (W.initial (0 ∷ xs)).bs 0 ≡ some (0 ∷ xs)
+  pub first : P.importer Seed.table (Import.depth p) p xs
+  pub second : P.analyzer engine d n xs ys
+  pub input : (v : Value) (z : Memory) →
+      P.Returns Seed.table (W.initial (Wire.encode p)) (length (Wire.encode p)) 0 v z →
+      (P.extract v z ≡ some xs) × (P.decode v z ≡ p)
+  pub result : (v : Value) (z : Memory) →
+      P.Returns engine (W.initial (0 ∷ xs)) (length xs) n v z →
+      (P.extract v z ≡ some ys) × (map (AI.pass n) p ≡ returned v z) × Same p (returned v z) ×
+      ((a b : State) → (Steps (link p) a b → Steps (link (returned v z)) a b) ×
+                       (Steps (link (returned v z)) a b → Steps (link p) a b))
+
+mod _ {fs : List Function} {v : Bool} (linkage : Linked fs) (trial : Trial.Linked fs v)
+      (d : ℕ) (stack : Stack 16400 d) (p : List Function) (xs : Stream) (h : Front.Admitted p xs)
+      (fits : fits-all h.program d ≡ true) (size : Import.count p ≤ 30000)
+      (words : M.fits (Wire.encode p) ≡ true) (hi : length xs ≤ 16000) (fit : M.fits xs ≡ true)
+      (n : ℕ) (bound : n ≤ 16) (cost : Mix.enough h.program n ≡ true) where
+  pub pipeline : Verified fs p (suc (depth d)) n xs (Mix.output h.program n)
+  pipeline =
+      let first = Import.total p xs h size omega words in
+      let second = Mix.derived linkage trial d stack h.program xs h.fed h.valid fits hi fit n bound cost in
+      let ys = Mix.output h.program n in
+      let law = Law.agrees h.program h.valid (rw (← h.fed) hi) (rw (← h.fed) fit) n bound in
+      record { wire-input = P.input (Wire.encode p) omega words; optimizer-input = P.input (0 ∷ xs) omega fit;
+          first = first; second = second;
+          input = λ v z path.
+              let e = P.read Seed.table _ _ _ (Import.depth p) xs first v z path in
+              (e, rw e (Front.roundtrip p xs h));
+          result = λ v z path.
+              let e = P.read fs _ _ _ (suc (depth d)) ys second v z path in
+              let out : returned v z ≡ Law.unpack ys = rw e refl in
+              (e, rw (out, ← h.exact) (Law.exact n h.program ys law),
+                  rw (out, ← h.exact) (Law.correct n h.program ys law),
+                  rw (out, ← h.exact) (Law.states n h.program ys law)) }
+
+pub generated : {fs p : List Function} {d n : ℕ} {xs ys : Stream} → Verified fs p d n xs ys →
+    (v : Value) (z : Memory) → P.Returns fs (W.initial (0 ∷ xs)) (length xs) n v z →
+    R.Reuse p (returned v z)
+generated {p = p} {n = n} h v z path = reuse n p (returned v z) (h.result v z path).1

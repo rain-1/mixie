@@ -23,11 +23,11 @@ from std.Option use Option, some, none
 from std.Bool use Bool, cond, true, false
 from std.Path use refl, ◌≡◌
 
-abbrev TestFact : Option Const → Type 0
+abbrev pub TestFact : Option Const → Type 0
 TestFact (some (Const.word _)) = ⊥
 TestFact _ = Unit
 
-valid : (t : ℕ) (x y : Option Const) → TestFact (combine (op t) x y)
+pub valid : (t : ℕ) (x y : Option Const) → TestFact (combine (op t) x y)
 valid t (some (Const.word x)) (some (Const.word y)) = test (ltb x 18446744073709551616)
     (eqb t 12) (eqb t 13) (eqb t 14)
   where

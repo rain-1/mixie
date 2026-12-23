@@ -1,4 +1,4 @@
-# A structural execution proof for the complete MIR optimizer
+# Execution and correctness of the complete MIR optimizer
 
 [MixProgram.optimize](src/MixProgram.antt) constructs a successful
 execution of the 13-function [optimizer](mvp/analyze.word) on every
@@ -6,6 +6,8 @@ admitted packed program that passes the resource checks below. Its
 input can contain arbitrary mixtures of dynamic and known tests,
 loops, breaks, calls, loads and stores. The theorem predicts the
 returned stream before constructing any machine execution.
+[LawPipeline.pipeline](src/LawPipeline.antt) proves that the returned
+bytes reconstruct the reference optimizer’s exact MIR on all such inputs.
 
 For example, consider [mixed.word](mvp/abstract/mixed.word). An unknown
 test selects between two arms. The first contains a loop, a known
@@ -109,26 +111,96 @@ protects the already committed suffix throughout.
   1 the final image is unchanged even though three additional calls
   have consumed quota.
 
-## Self-application and the remaining semantic proof
+## Why the output is correct
+
+[LawProgram.agrees](src/LawProgram.antt) relates the packed planner
+to the independent [proof-producing reference pass](src/AIAnalyze.antt).
+Given an admitted module, a fitting input image and a budget from 0 to 16,
+it constructs a module `qs` and proves all three equations.
+
+```text
+ys = MixProgram.output ps b
+ys                           ≡ encode qs
+ReflectCodec.parse ys        ≡ some qs
+map (AI.pass b) (compiled ps) ≡ compiled qs
+```
+
+The last equality covers entire MIR function records. It includes every
+callee and the ABI. The proof of these equations needs neither an
+execution witness nor the stack and visit bounds. Those bounds enter
+when we prove the optimizer can *produce* the bytes.
+
+1. [LawWalk.walk](src/LawWalk.antt) inducts on the input code. Each
+   [result](src/LawBody.antt) gives the emitted words, their size bound,
+   and exact agreement on both the residual MIR body and outgoing
+   abstract state. A successful reference traversal is part of this
+   claim. The pass cannot satisfy it by falling back on a failed walk.
+2. [LawBranch.decide](src/LawBranch.antt) uses the flag written by the
+   test. Unknown flags require independent rewrites of both arms and a
+   join. For a known flag, [LawSplice](src/LawSplice.antt) proves that
+   replacing a live arm's leading zero in the postfix image performs
+   MIR append. [LawFold](src/LawFold.antt) proves the closed case too.
+   A return or break leaves no edge to the continuation.
+3. [LawSearch.agree](src/LawSearch.antt) inducts on the trial budget.
+   At every retry, intersection only removes facts. The original entry
+   therefore still satisfies the new header. This proves that testing
+   just the back edge gives the reference solver's two-edge decision.
+   [LawLoop.loop](src/LawLoop.antt) connects each trial to the recursive
+   traversal. Exhaustion restores the original body. Success keeps the
+   selected body. Both resume the suffix with unknown values.
+4. [LawTable.rewrite](src/LawTable.antt) advances the cursor across
+   functions, including the two header words each time.
+   [LawImage.read](src/LawImage.antt) identifies the resulting stream.
+   Codec round-trip then recovers exactly the constructed module.
+
+[LawPipeline.pipeline](src/LawPipeline.antt) combines these results
+with the universal importer and optimizer executions. It starts with
+an admitted canonical MIR table and the input bounds above, plus the
+importer's 30,000-word event limit and word-fit check. For every
+returning replay, the proof reads the actual value and final memory.
+The parsed optimizer result equals the reference transformation of
+the original MIR. [Correctness and simulation](src/LawProgram.antt)
+preserve outcomes and transport finite machine executions between
+identical endpoints in both directions. `LawPipeline.generated` also
+transports later returning calls and caller-bounded paths in both
+directions for arbitrary arguments and starting memory.
+
+## A correct residual can fail input admission
+
+[LawExample](src/LawExample.antt) checks this example with both kernels.
+
+```text
+input                              optimized
+if 1 == 1:                         flag = (1 == 1)
+    if x == 0: return x            if x == 0: return x
+    else:      return y            else:      return y
+return 5
+```
+
+The known outer arm always returns. Folding it removes the unreachable
+`return 5`. The [input checker](src/ReflectCheck.antt) follows the outer
+continuation looking for a final return. It rejects the residual even
+though both arms return. [MixedChecks.closed](mvp/abstract/MixedChecks.antt)
+proves that the self-optimized machine emits precisely this image.
+
+`LawProgram.unpack` uses the parser on **certified output**. The theorem
+proves canonical encoding and exact MIR equality. It gives no authority
+to load untrusted words this way. The existing installer continues to
+use the stricter decoder. [LawProgram.checked](src/LawProgram.antt)
+derives `AI.Checked` whenever that decoder succeeds, without asking for
+a separate pass comparison. Re-admission, raw-local layout restoration
+and the [native wrapper](STACK.md) remain distinct obligations.
+
+## Self-application
 
 The generated `RunAnalyzer` uses the structural theorem for the first
 self-optimization. [Generations.again](mvp/abstract/Generations.antt)
 uses it on the returned table and words. At self-budget 3 this produces
 the same image on every subsequent fresh-arena generation.
-`Generations.mixed` gives each positive generation the universal
-execution theorem for future fitting clients at any budget from 0 to 16.
-
-**Execution and semantic preservation have separate proofs.** The
-universal execution theorem identifies the output with the packed
-planner. [MixProgram.pipeline](src/MixProgram.antt) additionally takes
-`AI.Checked` for that output. The kernels discharge this condition
-for each generated installation against the [reference pass](src/AIProgram.antt).
-That gives preservation of outcomes and machine executions in both
-directions. The general derivation of this condition for every mixed
-input remains open. It needs a decoding theorem for the planner's
-spliced streams and agreement of loop candidates with the reference
-solver. The [native wrapper](STACK.md) also has independent relocation
-and launch obligations.
+`Generations.verified` gives every positive generation the full MIR
+execution and agreement theorem on future fitting clients at any budget
+from 0 to 16. `Generations.installed` additionally takes successful
+strict decoding of the returned image.
 
 ## Reproduce
 
@@ -141,7 +213,7 @@ make -C mir specialize-verify SOURCE=mvp/abstract/relocated.mir BUDGET=3
 ```
 
 Inspect `out/stack/execution/src/RunMixedClient.antt` for the
-prediction, optimizer path, pipeline and installed result.
+prediction, optimizer path, derived agreement, pipeline and installed result.
 [MixedChecks](mvp/abstract/MixedChecks.antt) checks the depth boundary,
 visit charges, an independent replay and installation after any positive
 number of self-optimizations. The [driver](mvp/execution.py) proposes

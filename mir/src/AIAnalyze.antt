@@ -31,7 +31,7 @@ mod _ {p r : Body} (body : Run p) (tail : Plan top r) (e : State) where
        (λ c ts l v. let a = (body top).law c ts l v in record { tree = a.tree; src = a.src; dst = a.src })
        (λ _ _. tt) tail.law }
 
-  abbrev attempt : (h : State) → Plan e (wrap p r) → (b : Bool) →
+  abbrev pub attempt : (h : State) → Plan e (wrap p r) → (b : Bool) →
       edges e h (body h).out ≡ b → Plan e (wrap p r)
   attempt h retry false _ = retry
   attempt h retry true ok = record { out = tail.out; code = wrap (body h).code tail.code;

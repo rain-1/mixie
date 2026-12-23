@@ -101,11 +101,17 @@ optimize = subst (P.analyzer {engine}.output {depth} {client}.budget {client}.su
     (Mixed.derived Forks.{fork} Control.{trial} {depth - 4} (omega, omega)
       {client}.source {client}.supplied {client}.fed {client}.accepted refl omega refl {client}.budget omega refl)
 
+pub agreement : AI.Checked {client}.budget {client}.supplied {client}.returned
+agreement = Law.checked {client}.budget {client}.source {client}.returned
+    (subst (Law.Agreement {client}.budget {client}.source) prediction
+      (Law.agrees {client}.source {client}.accepted omega refl {client}.budget omega))
+    {client}.supplied {client}.fed {client}.accepted {client}.program {client}.decoded
+
 pub checked : P.Pipeline {front}.output {engine}.output {client}.original (Total.depth {client}.original) {depth}
     {client}.budget {client}.supplied {client}.returned
 checked = Total.pipeline {engine}.output {client}.original {depth}
     {client}.budget {client}.supplied {client}.returned
-    {client}.admitted optimize {client}.checked omega refl omega refl
+    {client}.admitted optimize agreement omega refl omega refl
 """
 
 
@@ -211,7 +217,8 @@ def prepare(root, custom):
             proof_module, _ = methods[client]
             if proof_module == "Mixed":
                 imports += ("use Mixer.MixProgram as Mixed\nuse Execution.Forks as Forks\n"
-                            "use Execution.Control as Control\n")
+                            "use Execution.Control as Control\n"
+                            "use Mixer.LawProgram as Law\nuse Mixer.AIProgram as AI\n")
             else:
                 imports += f"use Execution.{proof_module} as {proof_module}\n"
         signatures = "".join(ready(m, 13 if m in ("Analyzer", "Raw") else 6) for m in actors)
@@ -243,7 +250,7 @@ self = refl
 """
         conclusions = ["checked", "structural"]
         if methods.get(client, (None,))[0] == "Mixed":
-            conclusions.extend(["prediction", "optimize"])
+            conclusions.extend(["prediction", "optimize", "agreement"])
         # Keep independent bounded replays as regressions, without
         # imposing their search bounds on a custom client's importer.
         if not custom:
@@ -267,7 +274,7 @@ pub reuse : (v : Value) (z : Memory) →
     P.Returns {engine}.output (W.initial (0 ∷ {client}.supplied)) (length {client}.supplied)
         {client}.budget v z → Reuse.Reuse {client}.original (P.decode v z)
 reuse = Reuse.generated {front}.output {engine}.output {client}.original (Total.depth {client}.original) 24
-    {client}.budget {client}.supplied {client}.returned checked {client}.admitted {client}.checked
+    {client}.budget {client}.supplied {client}.returned checked {client}.admitted agreement
 """
             conclusions.extend(["self", "reuse"])
         if client == "Importer":
@@ -297,10 +304,10 @@ generated =
     write("Control", (MIR / "mvp/abstract/Control.antt").read_text())
     claims.extend("Execution.Control." + thm for thm in ("original", "generated"))
     write("Generations", (MIR / "mvp/abstract/Generations.antt").read_text())
-    claims.extend("Execution.Generations." + thm for thm in ("initial", "again", "exists", "stable", "client", "mixed", "installed", "reuse"))
+    claims.extend("Execution.Generations." + thm for thm in ("initial", "again", "exists", "stable", "client", "mixed", "verified", "installed", "reuse"))
     if not custom:
         write("MixedChecks", (MIR / "mvp/abstract/MixedChecks.antt").read_text())
-        claims.extend("Execution.MixedChecks." + thm for thm in ("depth", "charges", "replay", "later"))
+        claims.extend("Execution.MixedChecks." + thm for thm in ("depth", "charges", "replay", "later", "closed"))
         write("Rollback", (MIR / "mvp/abstract/Rollback.antt").read_text())
         claims.extend("Execution.Rollback." + thm for thm in ("exhausted", "checked", "restored", "counts", "stale"))
         write("FrameLimit", (MIR / "mvp/abstract/FrameLimit.antt").read_text())
@@ -359,6 +366,14 @@ def verify(root, custom=False):
                  "Mixer.MIRReuse.machine", "Mixer.MIRReuse.only",
                  "Mixer.MIRPush.push", "Mixer.MIRPush.full", "Mixer.MIRPrior.prior",
                  "Execution.RunClient.link-Importer", "Execution.RunClient.link-Analyzer", *claims]
+        names.extend(["Mixer.LawSplice.compiled", "Mixer.LawFold.finish", "Mixer.LawBranch.decide",
+                      "Mixer.LawSearch.agree", "Mixer.LawLoop.loop", "Mixer.LawWalk.walk",
+                      "Mixer.LawTable.rewrite", "Mixer.LawProgram.agrees", "Mixer.LawProgram.exact",
+                      "Mixer.LawProgram.correct", "Mixer.LawProgram.states", "Mixer.LawProgram.checked",
+                      "Mixer.LawPipeline.pipeline", "Mixer.LawPipeline.generated"])
+        if not custom:
+            names.extend(["Mixer.LawExample.folded", "Mixer.LawExample.strict", "Mixer.LawExample.exact",
+                          "Mixer.LawExample.correct"])
         show = [flag for name in names for flag in ("--show", name)]
         command = ["antt-core", "--kernel", "both", "--allow-native-ext", "nat,char,string",
                    "--step-limit", LIMIT, "-j", "2", *show, cache]

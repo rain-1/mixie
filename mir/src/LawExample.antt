@@ -1,0 +1,39 @@
+-- Folding a closed arm removes the syntactically final return.
+-- Both reachable exits still return, as the MIR equality certifies.
+use Mixer.LawProgram as Law
+use Mixer.ReflectCheck as C
+use Mixer.MixProgram as M
+use Mixer.AIProgram as AI
+from Mixer.StageProgram use Module, compiled
+from Mixer.ReflectCodec use encode
+from Mixer.Words use Code, op, branch, end, imm, Same
+from RattleLanguage.Syntax use copy
+from std.List use map, [], ◌∷◌
+from std.Option use none
+from std.Bool use true
+from std.Path use refl, ◌≡◌
+
+abbrev inner : Code
+inner = branch 14 (copy 1) (imm 0)
+    (op 11 1 (copy 1) (imm 0) 0 end) (op 11 1 (copy 2) (imm 0) 0 end) end
+
+abbrev pub source : Module
+source = [ (0, branch 14 (imm 1) (imm 1) inner end (op 11 1 (imm 5) (imm 0) 0 end)) ]
+
+abbrev pub result : Module
+result = [ (0, op 14 1 (imm 1) (imm 1) 0 inner) ]
+
+pub admitted : C.valid source ≡ true
+admitted = refl
+
+pub folded : M.output source 3 ≡ encode result
+folded = refl
+
+pub strict : C.decode (encode result) ≡ none
+strict = refl
+
+pub exact : map (AI.pass 3) (compiled source) ≡ compiled result
+exact = Law.exact 3 source _ (Law.agrees source admitted omega refl 3 omega)
+
+pub correct : Same (compiled source) (compiled result)
+correct = Law.correct 3 source _ (Law.agrees source admitted omega refl 3 omega)

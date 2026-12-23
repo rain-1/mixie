@@ -1,0 +1,82 @@
+-- Dynamic splits emit two independently rewritten arms and join their
+-- facts. Static splits use the space saved by the unselected arm.
+use Mixer.LawChoice as C
+use Mixer.LawFold as Fold
+use Mixer.LawMatch as M
+use Mixer.AIAnalyze as A
+use Mixer.ForkFacts as V
+use Mixer.ForkChoice as F
+use Mixer.MixChoice as Choice
+from Mixer.LawBody use Works, Result, Room
+from Mixer.LawImage use add, copy-range, stamp, Has
+from Mixer.MixPlan use Body, cat, head, select, visit
+from Mixer.RewritePatch use slice
+from Mixer.TransferCompare use fact
+from Mixer.FrameArena use Arena
+from Mixer.MIRBalance use Span
+from Mixer.AIState use Env, Const, flag, join, set
+from Mixer.StageWords use produce, Supported
+from Mixer.ReflectCodec use field, operand, supported, emit
+from Mixer.Words use Code, branch
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Operand
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none, none-ne-some
+from std.Bool use true, false
+from std.Path use refl, subst, sym, ◌≡◌
+
+mod _ (n : ℕ) (o : Arena) (j r v h i : ℕ) (e : j < r) (g : r < v) (w : v < h)
+      (t : ℕ) (a b : Operand) (lo : 12 ≤ t) (hi : t < 16)
+      (sa : supported a ≡ true) (sb : supported b ≡ true)
+      (src : Span o h (field t ∷ operand a (operand b [ 1 ])) i) (limit : h < i)
+      (x y k : Code) (ok : Supported y) (l m f : Body)
+      (left : Works n x v h l) (right : Works n y r v m) (tail : Works n k j r f)
+      (p : ℕ) (room : Room j i p) (xs : Env) (valid : V.Valid (some xs)) where
+  abbrev c : Code
+  c = branch t a b x y k
+  abbrev q : ℕ
+  q = p - (i - h + 2)
+
+  pub decide : (z : Option Const) → fact xs t a b ≡ z → Choice.TestFact z →
+      Result n c j i p (some xs) (select z xs (slice o h i p) (head o h (i - 1) q) (visit l) (visit m) f)
+  decide (some (Const.word _)) _ bad = absurd bad
+  decide none eq _ =
+      let s = field t ∷ operand a (operand b [ 1 ]) in
+      let hdr = slice o h i p in let u = some (set xs 3 none) in
+      let a1 = l hdr.low u in let a2 = m a1.image.low u in
+      let h1 = left hdr.low omega u (V.flag xs valid none) in let b1 = h1.shrink in
+      let h2 = right a1.image.low omega u (V.flag xs valid none) in let b2 = h2.shrink in
+      let state = join a1.state a2.state in let a3 = f a2.image.low state in
+      let h3 = tail a2.image.low omega state (V.join a1.state a2.state h1.valid h2.valid) in
+      let one = add hdr a1.image p s (copy-range o i p h s src omega) h1.code h1.bytes in
+      let two = add (cat hdr a1.image) a2.image p (emit h1.code s) one h2.code h2.bytes in
+      let proof = C.dynamic n x y k ok t a b lo hi xs none eq refl
+          (produce h1.code) (produce h2.code) (produce h3.code) a1.state a2.state a3.state
+          h1.agrees h2.agrees h3.agrees in
+      record { code = branch t a b h1.code h2.code h3.code;
+          syn = rw (sa, sb, h1.syn, h2.syn, h3.syn) refl;
+          bytes = add (cat (cat hdr a1.image) a2.image) a3.image p (emit h2.code (emit h1.code s)) two h3.code h3.bytes;
+          shrink = omega (h3.shrink); valid = h3.valid; hole = λ ys e. (lo, hi, h3.hole ys e);
+          agrees = subst (λ u. M.Match ⊥ A.reference n (produce c) u (some xs) a3.state)
+              (sym (F.form a b h1.code h2.code h3.code t lo hi)) proof;
+          dead = λ e. absurd (none-ne-some xs (sym e)) }
+  decide (some (flag true)) eq _ =
+      let z = some (flag true) in let state = some (set xs 3 z) in
+      let a1 = l q state in let u = left q omega state (V.flag xs valid z) in
+      let small = u.shrink in let other = C.ready right q omega in
+      let hdr = head o h (i - 1) q in
+      let has : Has hdr (Fold.header t a b) p =
+          subst (Has hdr (Fold.header t a b)) (let len : q + (i - h + 2) ≡ p = omega in len) (stamp o h i q t a b src) in
+      Fold.finish n c k j r i p t a b hi lo sa sb xs hdr has f tail u.code u.syn
+          a1.image (1 + a1.cost) u.bytes omega omega omega a1.state u.valid u.hole
+          (λ body s. C.left n x y k ok t a b lo hi xs z eq refl (produce u.code) body a1.state s u.agrees other)
+  decide (some (flag false)) eq _ =
+      let z = some (flag false) in let state = some (set xs 3 z) in
+      let a1 = m q state in let u = right q omega state (V.flag xs valid z) in
+      let small = u.shrink in let other = C.ready left q omega in
+      let hdr = head o h (i - 1) q in
+      let has : Has hdr (Fold.header t a b) p =
+          subst (Has hdr (Fold.header t a b)) (let len : q + (i - h + 2) ≡ p = omega in len) (stamp o h i q t a b src) in
+      Fold.finish n c k j r i p t a b hi lo sa sb xs hdr has f tail u.code u.syn
+          a1.image (1 + a1.cost) u.bytes omega omega omega a1.state u.valid u.hole
+          (λ body s. C.right n x y k ok t a b lo hi xs z eq refl (produce u.code) body a1.state s other u.agrees)

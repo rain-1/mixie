@@ -1,0 +1,68 @@
+-- A closed selected arm consumes the whole suffix. An open one
+-- contributes every word except its leading end marker.
+use Mixer.AIAnalyze as A
+use Mixer.AIPlan as P
+use Mixer.LawMatch as M
+use Mixer.LawSplice as S
+use Mixer.MixPlan as D
+from Mixer.LawBody use Result, Works, Room
+from Mixer.LawImage use Has, merge, add
+from Mixer.RewritePatch use Image, Patch
+from Mixer.ForkFacts use Valid
+from Mixer.AIState use Env, State
+from Mixer.StageWords use produce
+from Mixer.ReflectCodec use emit, syntax, supported, Stream, field, operand
+from Mixer.Words use Code, op
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleLanguage.Syntax use Operand, Body
+from std.List use [], ◌∷◌
+from std.Option use some, none, none-ne-some
+from std.Bool use true
+from std.Path use refl, subst, sym, ap, ◌≡◌, ◌∙◌
+
+abbrev pub header : ℕ → Operand → Operand → Stream
+header t a b = field t ∷ 9 ∷ operand a (operand b [ 8, 3 ])
+
+mod _ (n : ℕ) (c k : Code) (j r i p t : ℕ) (a b : Operand) (hi : t < 16) (lo : 12 ≤ t)
+      (sa : supported a ≡ true) (sb : supported b ≡ true) (xs : Env)
+      (hdr : Image) (stamp : Has hdr (header t a b) p)
+      (f : D.Body) (tail : Works n k j r f) (arm : Code) (syn : syntax arm ≡ true)
+      (w : Image) (cost : ℕ) (bytes : Has w (emit arm []) hdr.low)
+      (room : Room j r (w.low + 1)) (low : p - (i - j) ≤ w.low)
+      (space : p - (i - j) ≤ w.low + 1 - (r - j)) where
+
+  abbrev Goal : State → Body → Type 0
+  Goal z q = M.Match ⊥ A.reference n (produce c) (S.compare t a b q) (some xs) z
+
+  pub finish : (u : State) → Valid u → ((ys : Env) → u ≡ some ys → S.Open arm) →
+      ((q : Body) (z : State) → M.Match ⊥ A.reference n (produce k) q u z →
+          Goal z (P.splice u (produce arm) q)) →
+      let x : Patch = record { state = u; image = w; cost = cost } in
+      Result n c j i p (some xs) (D.fuse u (D.folded hdr x) f)
+  finish none _ _ apply =
+      let h = tail (w.low + 1) room none tt in
+      let g = rw (h.dead refl).1 at (apply (produce h.code) _ h.agrees) in
+      record { code = op t 1 a b 0 arm; syn = rw (sa, sb, syn) refl;
+          bytes = add hdr w p (header t a b) stamp arm bytes; shrink = low; valid = tt;
+          hole = λ ys e. absurd (none-ne-some ys e);
+          agrees = subst (λ q. M.Match ⊥ A.reference n (produce c) q (some xs) none)
+              (sym (S.standalone a b arm t lo hi)) g;
+          dead = λ e. absurd (none-ne-some xs (sym e)) }
+  finish (some ys) valid hole apply =
+      let open-arm = hole ys refl in
+      let h = tail (w.low + 1) room (some ys) valid in
+      let y = f (w.low + 1) (some ys) in
+      let z = S.fill arm h.code in
+      let s = header t a b in let cut = S.bytes arm h.code s open-arm in
+      let m = D.cat hdr w in
+      let range = subst (λ v. Has m v p) cut.1 (add hdr w p s stamp arm bytes) in
+      let trimmed : Image = record { low = w.low + 1; at = m.at } in
+      let joined = merge trimmed y.image p cut.0 range.1 y.image.low (emit h.code []) h.bytes in
+      let eq = S.standalone a b z t lo hi ∙ ap (S.compare t a b) (S.compiled arm h.code open-arm) in
+      record { code = op t 1 a b 0 z; syn = rw (sa, sb, S.valid arm h.code syn h.syn) refl;
+          bytes = subst (λ v. Has (D.cat trimmed y.image) v p) cut.2 joined;
+          shrink = omega (h.shrink); valid = h.valid;
+          hole = λ vs e. (hi, S.opened arm h.code open-arm (h.hole vs e));
+          agrees = subst (λ q. M.Match ⊥ A.reference n (produce c) q (some xs) y.state)
+              (sym eq) (apply (produce h.code) _ h.agrees);
+          dead = λ e. absurd (none-ne-some xs (sym e)) }

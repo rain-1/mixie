@@ -273,6 +273,7 @@ pub mod ForkBlock
 pub mod ForkSlice
 pub mod ForkProgram
 pub mod ForkFacts
+pub mod LawMatch
 pub mod ForkMatch
 pub mod ForkChoice
 pub mod ForkDead
@@ -312,3 +313,16 @@ pub mod MixWalk
 pub mod MixTable
 pub mod MixEntry
 pub mod MixProgram
+pub mod LawImage
+pub mod LawSplice
+pub mod LawBody
+pub mod LawChoice
+pub mod LawFold
+pub mod LawBranch
+pub mod LawSearch
+pub mod LawLoop
+pub mod LawWalk
+pub mod LawTable
+pub mod LawProgram
+pub mod LawExample
+pub mod LawPipeline

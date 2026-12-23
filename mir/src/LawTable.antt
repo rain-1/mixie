@@ -1,0 +1,87 @@
+-- Thread the ABI words, as well as each body, through the proof.
+-- Neither the function count nor any function record is guessed.
+use Mixer.AIAnalyze as A
+use Mixer.AIPlan as P
+use Mixer.AIProgram as AI
+use Mixer.ReflectCheck as C
+use Mixer.StageProgram as S
+use Mixer.LawMatch as M
+from Mixer.LawImage use Has, merge, add, copy-range
+from Mixer.LawWalk use walk
+from Mixer.ForkSlice use append, flatten
+from Mixer.MixTable use table, boundary, block
+from Mixer.MixPlan use edge, plan
+from Mixer.MixSlice use part
+from Mixer.RewritePatch use slice
+from Mixer.FrameArena use Arena, get
+from Mixer.MIRBalance use Span
+from Mixer.AIState use top, State
+from Mixer.ReflectCodec use emit, both, domain, encode, pack, field, Stream
+from Mixer.StageWords use produce
+from Mixer.Words use make
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌*◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Body
+from native.Bool use leb
+from std.List use [], ◌∷◌, map
+from std.Option use Option, some, none
+from std.Bool use true, false
+from std.Path use refl, ap, subst, ◌≡◌, ◌∙◌
+
+flat : (ps : S.Module) (s t : Stream) → append (pack ps s) t ≡ pack ps (append s t)
+flat [] s t = refl
+flat ((r, c) ∷ ps) s t =
+    flat ps (emit c (field r ∷ 5 ∷ s)) t ∙ ap (pack ps) (flatten c (field r ∷ 5 ∷ s) t)
+
+mod _ (o : Arena) where
+  abbrev pub Sites : S.Module → Type 0
+  Sites [] = Unit
+  Sites ((r, c) ∷ ps) =
+      let j = boundary ps in let k = edge c j in
+      (j < k) × Span o j (emit c []) k × Span o k [ field r, 5 ] (k + 2) × Sites ps
+
+  pub locate : (i : ℕ) (ps : S.Module) (s : Stream) → Span o 0 (pack ps s) i →
+      Sites ps × Span o (boundary ps) s i
+  locate i [] s h = (tt, h)
+  locate i ((r, c) ∷ ps) s h =
+      let u = locate i ps (emit c (field r ∷ 5 ∷ s)) h in
+      let v = part o i c (field r ∷ 5 ∷ s) (boundary ps) u.1 in
+      let k = edge c (boundary ps) in
+      ((v.0, v.1, (v.2.0, (v.2.1.0, omega)), u.0),
+          rw (let e : k + 2 ≡ suc (suc k) = omega in e) v.2.1.1)
+
+mod _ (n : ℕ) where
+  optimized : (p q : Body) (z : State) → M.Match ⊥ A.reference n p q top z → A.optimize n p ≡ q
+  optimized p q z h = select (A.analyze n p) h
+    where
+      select : (f : Option (P.Run p)) → M.Good ⊥ p q top z f →
+          elim f [ none ↦ p | some g ↦ (g top).code ] ≡ q
+      select none e = absurd e
+      select (some g) proof = proof.0
+
+  mod _ (o : Arena) (budget : get o 16385 ≡ n) (size : ℕ) where
+    pub record Output (ps : S.Module) (p : ℕ) : Type 0 where
+      pub after : S.Module
+      pub syn : domain after ≡ true
+      pub bytes : Has (table o ps p).image (encode after) p
+      pub matches : map (AI.pass n) (S.compiled ps) ≡ S.compiled after
+
+    pub rewrite : (ps : S.Module) → C.functions size ps ≡ true → S.accepts ps ≡ true →
+        domain ps ≡ true → Sites o ps → (p : ℕ) → 2 * boundary ps ≤ p → Output ps p
+    rewrite [] _ _ _ _ p _ = record { after = []; syn = refl; bytes = refl; matches = refl }
+    rewrite ((r, c) ∷ ps) ok sup syn sites p room =
+        let w = both ok in let h = both w.0 in let small : leb r 59 ≡ true = (both h.0).0 in
+        let g = both sup in let u = both syn in
+        let j = boundary ps in let k = edge c j in let lo = sites.0 in
+        let hdr = slice o k (k + 2) p in let mark = hdr.low in
+        let z = walk n o budget size r grind_qf c C.parameter false h.1 u.0 (S.valid c g.0) j k sites.1
+            mark omega top (tt, refl) in
+        let a = plan o c j k mark top in let b = block o c j p in
+        let proof = optimized (produce c) (produce z.code) a.state z.agrees in
+        let tag = [ field r, 5 ] in let s = emit z.code tag in
+        let first = add hdr a.image p tag (copy-range o (k + 2) p k tag sites.2 omega) z.code z.bytes in
+        let rest = rewrite ps w.1 g.1 u.1 sites.3 b.image.low (omega (z.shrink)) in
+        let y = (table o ps b.image.low).image in
+        let joined = merge b.image y p s first y.low (encode rest.after) rest.bytes in
+        record { after = (r, z.code) ∷ rest.after; syn = rw (z.syn, rest.syn) refl;
+            bytes = subst (λ v. Has (table o ((r, c) ∷ ps) p).image v p) (flat rest.after [] s) joined;
+            matches = λ i. make r (proof i) ∷ rest.matches i }

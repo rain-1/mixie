@@ -1,0 +1,91 @@
+-- Local refinement includes the exact output state (needed by callers)
+-- and the live continuation hole (needed for a surrounding fold).
+use Mixer.AIAnalyze as A
+use Mixer.AIPlan as P
+use Mixer.ForkMatch as Weak
+use Mixer.ForkFacts as V
+use Mixer.LawMatch as M
+from Mixer.LawSplice use Open, args
+from Mixer.LawImage use Has, bound, copy-range, add
+from Mixer.ForkFacts use Valid
+from Mixer.FrameArena use Arena
+from Mixer.MIRBalance use Span
+from Mixer.MixPlan use Body, plan, edge
+from Mixer.RewritePatch use Patch, slice
+from Mixer.TransferSpec use step, Dest
+from Mixer.AIState use Env, State, top
+from Mixer.ReflectCodec use emit, syntax, Stream, field, operand
+from Mixer.StageWords use produce
+from Mixer.Words use Code, op, end
+from Prim.Native.Nat use ℕ, ◌-◌, ◌*◌, ◌≤◌, ◌<◌
+use RattleLanguage.Syntax as R
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none, none-ne-some
+from std.Bool use true
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Room : ℕ → ℕ → ℕ → Type 0
+Room j i p = 2 * (i - j) ≤ p
+
+pub record Result (n : ℕ) (c : Code) (j i p : ℕ) (u : State) (w : Patch) : Type 0 where
+  pub code : Code
+  pub syn : syntax code ≡ true
+  pub bytes : Has w.image (emit code []) p
+  pub shrink : p - (i - j) ≤ w.image.low
+  pub valid : Valid w.state
+  pub hole : (xs : Env) → w.state ≡ some xs → Open code
+  pub agrees : M.Match ⊥ A.reference n (produce c) (produce code) u w.state
+  pub dead : u ≡ none → (code ≡ c) × (w.state ≡ none)
+
+abbrev pub Works : ℕ → Code → ℕ → ℕ → Body → Type 0
+Works n c j i f = (p : ℕ) → Room j i p → (u : State) → Valid u → Result n c j i p u (f p u)
+
+abbrev pub Live : ℕ → Code → ℕ → ℕ → Body → Type 0
+Live n c j i f = (p : ℕ) → Room j i p → (xs : Env) → Valid (some xs) →
+    Result n c j i p (some xs) (f p (some xs))
+
+pub run : (b q : R.Body) (u v : State) (r : Option (P.Run b)) → M.Good ⊥ b q u v r →
+    (f : P.Run b) × (r ≡ some f)
+run _ _ _ _ none h = absurd h
+run _ _ _ _ (some f) _ = (f, refl)
+
+pub extract : (b q : R.Body) (u v : State) (r : Option (P.Run b)) (f : P.Run b) →
+    r ≡ some f → M.Good ⊥ b q u v r → ((f u).code ≡ q) × ((f u).out ≡ v)
+extract b q u v r f e h = subst (M.Good ⊥ b q u v) e h
+
+mod _ (n : ℕ) (o : Arena) (c : Code) (j i : ℕ)
+      (syn : syntax c ≡ true) (src : Span o j (emit c []) i)
+      (dead : Weak.Match A.reference n (produce c) none none)
+      (live : Live n c j i (plan o c j i)) where
+  pub total : Works n c j i (plan o c j i)
+  total p room (some xs) h = live p room xs h
+  total p room none _ =
+      let a = live p room [] (tt, refl) in
+      let g = run (produce c) (produce a.code) top _ (A.analyze n (produce c)) a.agrees in
+      record { code = c; syn = syn; bytes = copy-range o i p j (emit c []) src omega;
+          shrink = omega; valid = tt; hole = λ xs e. absurd (none-ne-some xs e);
+          agrees = rw g.1 (subst (Weak.Good (produce c) none none) g.1 dead);
+          dead = λ _. (refl, refl) }
+
+mod _ (n : ℕ) (o : Arena) (j i t d : ℕ) (a b : R.Operand) (f : ℕ) (k : Code)
+      (tag : t < 16) (dst : Dest d) (stop : t ≡ 11 → k ≡ end)
+      (syn : syntax (op t d a b f k) ≡ true) where
+  abbrev hdr : Stream
+  hdr = field t ∷ field d ∷ operand a (operand b [ field f, 3 ])
+
+  pub linear : j < edge k j → Span o (edge k j) hdr i → Works n k j (edge k j) (plan o k j (edge k j)) →
+      Live n (op t d a b f k) j i (plan o (op t d a b f k) j i)
+  linear lo s tail p room xs h =
+      let r = edge k j in let hi = bound o i p r hdr s in
+      let q = p - (i - r) in let u = step xs t d a b in
+      let w = plan o k j r q u in
+      let z = tail q omega u (V.advance xs h t d dst a b) in
+      let ends : t ≡ 11 → (z.code ≡ k) × (w.state ≡ none) =
+          λ e. z.dead (rw e refl) in
+      let v = args a b (syntax k) syn in
+      record { code = op t d a b f z.code; syn = rw (v.0, v.1, z.syn) refl;
+          bytes = add (slice o r i p) w.image p hdr (copy-range o i p r hdr s omega) z.code z.bytes;
+          shrink = omega (z.shrink); valid = z.valid; hole = λ ys e. (tag, z.hole ys e);
+          agrees = M.handler ⊥ A.reference n k z.code xs h w.state d a b f t tag
+              (λ e. (stop e, (ends e).0 ∙ stop e)) (λ e. (ends e).1) z.agrees;
+          dead = λ e. absurd (none-ne-some xs (sym e)) }

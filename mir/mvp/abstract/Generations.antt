@@ -24,7 +24,10 @@ use Execution.Control as Control
 use Mixer.MixProgram as Mixed
 use Mixer.MixTable as Table
 use Mixer.MixSpec as Spec
-use Mixer.AIProgram as AI
+use Mixer.LawProgram as Law
+use Mixer.LawPipeline as Verified
+use Mixer.ReflectCheck as Check
+from Mixer.StageProgram use Module
 from Mixer.ForkCode use depth
 from Mixer.ReflectCodec use Stream
 from Prim.Native.Nat use ℕ, suc, ◌≤◌
@@ -72,8 +75,8 @@ client n fs ys g p xs h d fit size words hi image b bound =
     rw (stable n fs ys g).0 (Forks.generated p xs h d fit size words hi image b bound)
 
 -- Every positive generation terminates on every fitting mixed client.
--- The output is computed from its input alone. An installation additionally
--- checks that the result agrees with the verified abstract interpreter.
+-- The proof identifies the returned MIR from the input alone. Strict
+-- re-admission is an additional property for the legacy installer.
 mod _ (n : ℕ) (fs : List Function) (ys : Stream) (g : Generation (suc n) fs ys)
       (p : List Function) (xs : Stream) (h : Front.Admitted p xs)
       (d : ℕ) (stack : Spec.Stack 16400 d) (fit : Table.fits-all h.program d ≡ true)
@@ -83,10 +86,17 @@ mod _ (n : ℕ) (fs : List Function) (ys : Stream) (g : Generation (suc n) fs ys
   mixed = rw (stable n fs ys g).0
       (Mixed.derived Forks.optimized Control.generated d stack h.program xs h.fed h.valid fit hi image b bound cost)
 
+  pub verified : Import.count p ≤ 30000 → M.fits (Wire.encode p) ≡ true →
+      Verified.Verified fs p (suc (depth d)) b xs (Mixed.output h.program b)
+  verified size words = rw (stable n fs ys g).0
+      (Verified.pipeline Forks.optimized Control.generated d stack p xs h fit size words hi image b bound cost)
+
   pub installed : Import.count p ≤ 30000 → M.fits (Wire.encode p) ≡ true →
-      AI.Checked b xs (Mixed.output h.program b) →
+      (qs : Module) → Check.decode (Mixed.output h.program b) ≡ some qs →
       P.Pipeline Seed.table fs p (Import.depth p) (suc (depth d)) b xs (Mixed.output h.program b)
-  installed size words agreement =
+  installed size words qs ok =
+      let law = Law.agrees h.program h.valid (rw (← h.fed) hi) (rw (← h.fed) image) b bound in
+      let agreement = Law.checked b h.program _ law xs h.fed h.valid qs ok in
       rw (stable n fs ys g).0
         (Mixed.pipeline Forks.optimized Control.generated d stack p xs h fit size words hi image b bound cost agreement)
 

@@ -1,0 +1,84 @@
+-- Read an image from its low address up to the exclusive mark.
+-- Emission runs backwards, so in cat x y the bytes of y precede x.
+from Mixer.RewritePatch use Image, slice
+from Mixer.MixPlan use cat, head
+from Mixer.MixProgram use collect
+from Mixer.ForkSlice use append, flatten
+from Mixer.FrameArena use Arena
+from Mixer.MIRBalance use Span
+from Mixer.ReflectCodec use Stream, emit, field, operand
+from Mixer.Words use Code
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌≤◌
+from RattleLanguage.Syntax use Operand, copy, constant
+from native.Bool use ltb
+from std.List use [], ◌∷◌
+from std.Bool use true, false
+from std.Path use refl, ◌≡◌
+
+abbrev pub Range : (ℕ → ℕ) → ℕ → Stream → ℕ → Type 0
+Range _ j [] p = j ≡ p
+Range f j (x ∷ xs) p = (f j ≡ x) × Range f (j + 1) xs p
+
+abbrev pub Has : Image → Stream → ℕ → Type 0
+Has a = Range a.at a.low
+
+pub cap : (f : ℕ → ℕ) (j : ℕ) (xs : Stream) (p : ℕ) → Range f j xs p → j ≤ p
+cap _ _ [] _ h = omega
+cap f j (_ ∷ xs) p h = omega (cap f (j + 1) xs p h.1)
+
+pub read : (a : Image) (j : ℕ) (xs : Stream) (p : ℕ) → Range a.at j xs p → collect a j (p - j) ≡ xs
+read a j [] p h = rw (let e : p - j ≡ 0 = omega in e) refl
+read a j (x ∷ xs) p h =
+    let e : p - j ≡ suc (p - (j + 1)) = omega (cap a.at (j + 1) xs p h.1) in
+    rw e (λ i. h.0 i ∷ read a (j + 1) xs p h.1 i)
+
+mod _ (x y : Image) (p : ℕ) where
+  right : (j : ℕ) (s : Stream) → x.low ≤ j → Range x.at j s p → Range (cat x y).at j s p
+  right _ [] _ h = h
+  right j (_ ∷ s) b h =
+      (rw (let e : ltb j x.low ≡ false = grind_qf in e) h.0, right (j + 1) s omega h.1)
+
+  pub merge : (s : Stream) → Has x s p → (j : ℕ) (t : Stream) →
+      Range y.at j t x.low → Range (cat x y).at j (append t s) p
+  merge s a j [] h = rw h (right x.low s omega a)
+  merge s a j (_ ∷ t) h =
+      let hi = cap y.at (j + 1) t x.low h.1 in
+      (rw (let e : ltb j x.low ≡ true = grind_qf in e) h.0, merge s a (j + 1) t h.1)
+
+  pub add : (s : Stream) → Has x s p → (c : Code) → Has y (emit c []) x.low →
+      Has (cat x y) (emit c s) p
+  add s a c h = rw (← flatten c [] s) (merge s a y.low (emit c []) h)
+
+mod _ (o : Arena) (i p : ℕ) where
+  pub bound : (j : ℕ) (xs : Stream) → Span o j xs i → j ≤ i
+  bound _ [] h = omega
+  bound j (_ ∷ xs) h = omega (bound (suc j) xs h.1)
+
+  pub copy-range : (j : ℕ) (s : Stream) → Span o j s i → i - j ≤ p → Has (slice o j i p) s p
+  copy-range j [] h b = omega
+  copy-range j (x ∷ xs) h b =
+      let hi = bound (suc j) xs h.1 in
+      let e : i - (p - 1 - (p - (i - j))) ≡ suc j = omega in
+      let u : p - (i - j) + 1 ≡ p - (i - suc j) = omega in
+      (rw e h.0, rw u (copy-range (suc j) xs h.1 omega))
+
+-- A folded test inserts the dummy destination and selector, preserves
+-- both operand encodings and replaces the branch tag with an op tag.
+mod _ (o : Arena) (h i q t : ℕ) where
+  abbrev w : Image
+  w = head o h (i - 1) q
+
+  pub stamp : (a b : Operand) → Span o h (field t ∷ operand a (operand b [ 1 ])) i →
+      Has w (field t ∷ 9 ∷ operand a (operand b [ 8, 3 ])) (q + (i - h + 2))
+  stamp (copy _) (copy _) s =
+      let len = s.1.1.1.1.1.1 in
+      (grind_qf (s.0), (grind_qf, (grind_qf (s.1.0), (grind_qf (s.1.1.0), (grind_qf (s.1.1.1.0), (grind_qf (s.1.1.1.1.0), (grind_qf, (grind_qf, omega))))))))
+  stamp (copy _) (constant _ _) s =
+      let len = s.1.1.1.1.1.1.1 in
+      (grind_qf (s.0), (grind_qf, (grind_qf (s.1.0), (grind_qf (s.1.1.0), (grind_qf (s.1.1.1.0), (grind_qf (s.1.1.1.1.0), (grind_qf (s.1.1.1.1.1.0), (grind_qf, (grind_qf, omega)))))))))
+  stamp (constant _ _) (copy _) s =
+      let len = s.1.1.1.1.1.1.1 in
+      (grind_qf (s.0), (grind_qf, (grind_qf (s.1.0), (grind_qf (s.1.1.0), (grind_qf (s.1.1.1.0), (grind_qf (s.1.1.1.1.0), (grind_qf (s.1.1.1.1.1.0), (grind_qf, (grind_qf, omega)))))))))
+  stamp (constant _ _) (constant _ _) s =
+      let len = s.1.1.1.1.1.1.1.1 in
+      (grind_qf (s.0), (grind_qf, (grind_qf (s.1.0), (grind_qf (s.1.1.0), (grind_qf (s.1.1.1.0), (grind_qf (s.1.1.1.1.0), (grind_qf (s.1.1.1.1.1.0), (grind_qf (s.1.1.1.1.1.1.0), (grind_qf, (grind_qf, omega))))))))))

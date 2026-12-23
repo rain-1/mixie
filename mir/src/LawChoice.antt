@@ -1,0 +1,120 @@
+use Mixer.MixPlan as Plan
+-- Factor the reference decision into a state transformer and a choice
+-- of residual body. Both arms must have a successful syntactic walk.
+use Mixer.AIAnalyze as A
+use Mixer.AIPlan as P
+use Mixer.LawMatch as M
+use Mixer.ForkChoice as F
+use Mixer.TransferFacts as T
+from Mixer.LawBody use run, extract, Works, Room
+from Mixer.TransferCompare use fact
+from Mixer.TransferFrame use hit
+from Mixer.AIState use Env, State, Const, flag, Valid, Agrees, join, set, top
+from Mixer.AITransfer use reads
+from Mixer.StageWords use produce, Supported
+from Mixer.LawSplice use compare
+from Mixer.Words use Code, branch
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Body, Operand, copy
+from RattleDenotation.Expressions use Locals, read
+from RattleDenotation.Context use Context
+from std.Option use Option, some, none
+from std.Bool use true, false
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Ready : ℕ → Body → Type 0
+Ready n p = (f : P.Run p) × (A.analyze n p ≡ some f)
+
+pub ready : {n j i : ℕ} {c : Code} {g : Plan.Body} → Works n c j i g →
+    (p : ℕ) → Room j i p → Ready n (produce c)
+ready {n} {c = c} h p space =
+    let w = h p space top (tt, refl) in run (produce c) (produce w.code) top _ (A.analyze n (produce c)) w.agrees
+
+abbrev pub route : Option Const → State → State → State
+route (some (flag true)) u _ = u
+route (some (flag false)) _ v = v
+route _ u v = join u v
+
+abbrev pub residual : Option Const → State → State → Body → Body → Body → Body
+residual (some (flag true)) u _ x _ k = P.splice u x k
+residual (some (flag false)) _ v _ y k = P.splice v y k
+residual _ _ _ x y k = F.fork x y k
+
+mod _ (x y k : Body) (xs : Env) (l : P.Run x) (r : P.Run y) (f : P.Run k) where
+  abbrev u : State
+  u = (l (some xs)).out
+  abbrev v : State
+  v = (r (some xs)).out
+
+  choose : (a : Option Const) →
+      (h : (c : Context) (m : Locals) → Valid (some xs) m → Agrees a (read c m (copy 3))) →
+      let plan = P.choose xs (copy 3) (l _) (r _) a h f in
+      let tail = f (route a u v) in
+      (plan.code ≡ residual a u v (l (some xs)).code (r (some xs)).code tail.code) × (plan.out ≡ tail.out)
+  choose none _ = (refl, refl)
+  choose (some (Const.word _)) _ = (refl, refl)
+  choose (some (flag true)) _ = (refl, refl)
+  choose (some (flag false)) _ = (refl, refl)
+
+mod _ (n : ℕ) (x y k : Code) (ok : Supported y) (t : ℕ) (a b : Operand) (lo : 12 ≤ t) (hi : t < 16)
+      (xs : Env) (z : Option Const) (eq : fact xs t a b ≡ z) where
+  abbrev input : State
+  input = some (set xs 3 z)
+
+  pub decide : (l : Ready n (produce x)) (r : Ready n (produce y)) (q : Body) (s : State) →
+      let left = l.0 input in let right = r.0 input in
+      M.Match ⊥ A.reference n (produce k) q (route z left.out right.out) s →
+      M.Match ⊥ A.reference n (produce (branch t a b x y k))
+          (compare t a b (residual z left.out right.out left.code right.code q)) (some xs) s
+  decide l r q s tail =
+      let u = (l.0 input).out in let v = (r.0 input).out in
+      let f = run (produce k) q (route z u v) s (A.analyze n (produce k)) tail in
+      let rest = extract (produce k) q (route z u v) s (A.analyze n (produce k)) f.0 f.1 tail in
+      let h = choose (produce x) (produce y) (produce k) (set xs 3 z) l.0 r.0 f.0 _
+          (λ c m. reads (set xs 3 z) c m (copy 3)) in
+      let w = F.fork (produce x) (produce y) (produce k) in
+      let target = residual z u v (l.0 input).code (r.0 input).code q in
+      let g : A.analyze n w ≡ some (P.live λ ys. P.branch ys (copy 3) l.0 r.0 f.0) =
+          F.normal A.reference n (produce x) (produce k) y ok ∙
+          (λ i. F.arms (produce x) (produce y) (produce k) (l.1 i) (r.1 i) (f.1 i)) in
+      let proof : M.Match ⊥ A.reference n w target input s =
+          subst (M.Good ⊥ w target input s) (sym g)
+             (h.0 ∙ (rw (hit 3 xs z, rest.0) refl), h.1 ∙ (rw (hit 3 xs z) rest.1)) in
+      rw (F.form a b x y k t lo hi) (M.calc ⊥ A.reference n w target xs s 3 (T.op t) a b (rw eq proof))
+
+  abbrev Matches : Code → Body → State → Type 0
+  Matches c q = M.Match ⊥ A.reference n (produce c) q input
+
+  witness : (c : Code) (q : Body) (u : State) → Matches c q u →
+      (g : Ready n (produce c)) × ((g.0 input).code ≡ q) × ((g.0 input).out ≡ u)
+  witness c q u h =
+      let g = run (produce c) q input u (A.analyze n (produce c)) h in
+      let w = extract (produce c) q input u (A.analyze n (produce c)) g.0 g.1 h in
+      (g, w.0, w.1)
+
+  pub dynamic : z ≡ none → (l r q : Body) (u v s : State) → Matches x l u → Matches y r v →
+      M.Match ⊥ A.reference n (produce k) q (join u v) s →
+      M.Match ⊥ A.reference n (produce (branch t a b x y k))
+          (compare t a b (F.fork l r q)) (some xs) s
+  dynamic e l r q u v s first second tail =
+      let g = witness x l u first in let h = witness y r v second in
+      let proof = decide g.0 h.0 q s (rw (g.2, h.2, e) tail) in
+      rw (g.1, h.1, e) at proof
+
+  pub left : z ≡ some (flag true) → (l q : Body) (u s : State) → Matches x l u → Ready n (produce y) →
+      M.Match ⊥ A.reference n (produce k) q u s →
+      M.Match ⊥ A.reference n (produce (branch t a b x y k))
+          (compare t a b (P.splice u l q)) (some xs) s
+  left e l q u s first other tail =
+      let g = witness x l u first in
+      let proof = decide g.0 other q s (rw (g.2, e) tail) in
+      rw (g.1, g.2, e) at proof
+
+  pub right : z ≡ some (flag false) → (r q : Body) (v s : State) → Ready n (produce x) → Matches y r v →
+      M.Match ⊥ A.reference n (produce k) q v s →
+      M.Match ⊥ A.reference n (produce (branch t a b x y k))
+          (compare t a b (P.splice v r q)) (some xs) s
+  right e r q v s other second tail =
+      let h = witness y r v second in
+      let proof = decide other h.0 q s (rw (h.2, e) tail) in
+      rw (h.1, h.2, e) at proof

@@ -1,0 +1,101 @@
+-- The entry edge stays covered throughout every retry. Thus the
+-- reference solver's two-edge test reduces to the packed back-edge test.
+use Mixer.AIAnalyze as A
+use Mixer.AIPlan as P
+use Mixer.TrialPlan as T
+use Mixer.FrameFacts as F
+use Mixer.ForkFacts as V
+from Mixer.LawImage use Has
+from Mixer.RewritePatch use Patch, Image
+from Mixer.AILoop use wrap
+from Mixer.AIState use Env, State, Const, join, below, top, common, same, find
+from Mixer.StageWords use produce
+from Mixer.ReflectCodec use emit, syntax, both
+from Mixer.Words use Code
+from Prim.Native.Nat use ℕ, zero, suc, ◌-◌, ◌≤◌
+from RattleLanguage.Syntax use Body
+from native.Bool use eqb-eq-true_iff
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none
+from std.Bool use Bool, cond, true, false
+from std.Path use refl, ap, sym, subst, ◌≡◌
+
+self : (x : Option Const) → F.covers x x ≡ true
+self none = refl
+self (some (Const.word v)) = (eqb-eq-true_iff v v).1 refl
+self (some (Const.flag true)) = refl
+self (some (Const.flag false)) = refl
+
+pub initial : (xs : Env) → V.Valid (some xs) → below (some xs) (some xs) ≡ true
+initial xs h = F.test xs xs h.0 (λ i a b. self (find xs i))
+
+smaller : (entry xs ys : Env) → below (some entry) (some xs) ≡ true →
+    below (some entry) (some (common xs ys)) ≡ true
+smaller _ [] _ _ = refl
+smaller entry ((i, x) ∷ xs) ys h =
+    let w = both h in
+    step (same x (find ys i)) w.0 (smaller entry xs ys w.1)
+  where
+    step : (b : Bool) → same x (find entry i) ≡ true →
+        below (some entry) (some (common xs ys)) ≡ true →
+        below (some entry) (some (cond b ((i, x) ∷ common xs ys) (common xs ys))) ≡ true
+    step false _ k = k
+    step true h k = rw (h, k) refl
+
+covered : (entry xs : Env) (v : State) → below (some entry) (some xs) ≡ true →
+    below (some entry) (some (T.grow xs v)) ≡ true
+covered _ _ none h = h
+covered entry xs (some ys) h = smaller entry xs ys h
+
+mod _ (j i p : ℕ) (guard : Body → Body) where
+  pub record ImageOf (w : Image) (body : Body) : Type 0 where
+    pub code : Code
+    pub syn : syntax code ≡ true
+    pub bytes : Has w (emit code []) p
+    pub shrink : p - (i - j) ≤ w.low
+    pub same-code : body ≡ guard (produce code)
+
+  mod _ {x k : Body} (entry : Env) (body : P.Run x) (tail : P.Plan top k) where
+    pub record Solved (w : Patch) (a : P.Plan (some entry) (wrap x k)) : Type 0 where
+      pub exit : w.state ≡ top
+      pub code : Code
+      pub syn : syntax code ≡ true
+      pub bytes : Has w.image (emit code []) p
+      pub shrink : p - (i - j) ≤ w.image.low
+      pub same-code : a.code ≡ wrap (guard (produce code)) tail.code
+      pub out : a.out ≡ tail.out
+
+    mod _ (orig : Image) (raw : ImageOf orig x) (f : Env → Patch)
+        (trial : (xs : Env) → V.Valid (some xs) →
+          let a = body (some xs) in let w = f xs in
+          ImageOf w.image a.code × (a.out ≡ w.state) × V.Valid w.state) where
+      abbrev solve : ℕ → Env → Patch
+      solve = T.solve orig f
+      abbrev search : ℕ → Env → P.Plan (some entry) (wrap x k)
+      search n xs = A.search body tail (some entry) n (some xs)
+
+      pub agree : (n : ℕ) (xs : Env) → V.Valid (some xs) → below (some entry) (some xs) ≡ true →
+          Solved (solve n xs) (search n xs)
+      agree zero xs _ _ = record { exit = refl; code = raw.code; syn = raw.syn; bytes = raw.bytes;
+          shrink = raw.shrink; same-code = ap (λ b. wrap b tail.code) raw.same-code; out = refl }
+      agree (suc n) xs h le =
+          let t = trial xs h in let w = f xs in let a = body (some xs) in
+          let more = T.grow xs w.state in
+          let ok = subst V.Valid (T.joined xs w.state) (V.join (some xs) w.state h t.2) in
+          let retry = agree n more ok (covered entry xs w.state le) in
+          let e : A.edges (some entry) (some xs) a.out ≡ below w.state (some xs) = rw (le, t.1) refl in
+          let change : join (some xs) a.out ≡ some more = rw t.1 (T.joined xs w.state) in
+          decide t.0 retry change _ refl (sym e)
+        where
+          decide : ImageOf (f xs).image (body (some xs)).code →
+              Solved (solve n (T.grow xs (f xs).state)) (search n (T.grow xs (f xs).state)) →
+              join (some xs) (body (some xs)).out ≡ some (T.grow xs (f xs).state) →
+              (b : Bool) → (ok : A.edges (some entry) (some xs) (body (some xs)).out ≡ b) →
+              below (f xs).state (some xs) ≡ b →
+              Solved (solve (suc n) xs)
+                (A.attempt body tail (some entry) (some xs)
+                  (A.search body tail (some entry) n (join (some xs) (body (some xs)).out)) b ok)
+          decide h _ _ true _ e = rw e (record { exit = refl; code = h.code; syn = h.syn;
+              bytes = h.bytes; shrink = h.shrink; same-code = ap (λ a. wrap a tail.code) h.same-code; out = refl })
+          decide _ r change false _ e = rw (e, change) (record { exit = r.exit; code = r.code; syn = r.syn;
+              bytes = r.bytes; shrink = r.shrink; same-code = r.same-code; out = r.out })

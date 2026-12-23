@@ -1,0 +1,100 @@
+-- Instantiate the search invariant with the actual guarded loop and
+-- the recursively certified trial at the same output mark each time.
+use Mixer.AIAnalyze as A
+use Mixer.AIPlan as P
+use Mixer.LawMatch as M
+use Mixer.LawSearch as S
+use Mixer.LawChoice as C
+use Mixer.ForkFacts as V
+use Mixer.TransferFacts as T
+use Mixer.TrialPlan as Trial
+use Mixer.MixPlan as D
+from Mixer.LawBody use Works, Result, Room, extract
+from Mixer.LawSplice use repeat, guard
+from Mixer.LawImage use add, copy-range
+from Mixer.RewritePatch use slice, Patch, Image
+from Mixer.TransferCompare use fact
+from Mixer.FrameArena use Arena
+from Mixer.MIRBalance use Span
+from Mixer.AILoop use wrap
+from Mixer.AIState use Env, State, join, top
+from Mixer.StageWords use produce
+from Mixer.ReflectCodec use field, operand, supported, emit, syntax
+from Mixer.Words use Code, while, word
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Operand, copy, binary, Body
+from std.List use [], ◌∷◌
+from std.Option use some, none, none-ne-some
+from std.Bool use true
+from std.Path use refl, subst, sym, ap, ◌≡◌, ◌∙◌
+
+closed : (u : State) → join u none ≡ u
+closed none = refl
+closed (some _) = refl
+
+mod _ (n t : ℕ) (a b : Operand) where
+  abbrev guarded : {p : Body} → P.Run p → P.Run (guard t a b p)
+  guarded g = P.live λ xs. P.write xs 3 (binary (T.op t) word a b) refl
+      (P.live λ ys. P.dynamic ys (copy 3) (g _) (P.leave _) (P.empty _))
+
+  recognized : (x k : Body) (u : C.Ready n x) (v : C.Ready n k) →
+      A.analyze n (wrap (guard t a b x) k) ≡
+          some (P.live λ ys. A.search (guarded u.0) (v.0 top) (some ys) n (some ys))
+  recognized x k u v = rw (u.1, v.1) refl
+
+  mod _ (o : Arena) (j r h i : ℕ) (e : j < r) (g : r < h) (w : h < i)
+      (lo : 12 ≤ t) (hi : t < 16) (sa : supported a ≡ true) (sb : supported b ≡ true)
+      (src : Span o h (field t ∷ operand a (operand b [ 4 ])) i)
+      (x k : Code) (syn : syntax x ≡ true) (l f : D.Body)
+      (child : Works n x r h l) (tail : Works n k j r f)
+      (p : ℕ) (room : Room j i p) where
+    abbrev hdr : Image
+    hdr = slice o h i p
+    abbrev q : ℕ
+    q = p - (i - h)
+    abbrev u : C.Ready n (produce x)
+    u = C.ready child q omega
+    abbrev v : C.Ready n (produce k)
+    v = C.ready tail p omega
+    abbrev trial : Env → Patch
+    trial xs = D.visit l q (D.test t a b xs)
+
+    step : (xs : Env) → V.Valid (some xs) →
+        let a1 = guarded u.0 (some xs) in let z = trial xs in
+        S.ImageOf r h q (guard t a b) z.image a1.code × (a1.out ≡ z.state) × V.Valid z.state
+    step xs valid =
+        let state = D.test t a b xs in
+        let z = child q omega state (V.flag xs valid (fact xs t a b)) in
+        let match = extract (produce x) (produce z.code) state (trial xs).state
+            (A.analyze n (produce x)) u.0 u.1 z.agrees in
+        (record { code = z.code; syn = z.syn; bytes = z.bytes; shrink = z.shrink;
+            same-code = ap (guard t a b) match.0 }, closed (u.0 state).out ∙ match.1, z.valid)
+
+    pub loop : (xs : Env) → V.Valid (some xs) → Span o r (emit x []) h →
+        let a1 = Trial.solve (slice o r h q) trial n xs in
+        Result n (while t a b x k) j i p (some xs)
+          (D.then-do (D.push (D.piece none hdr) a1) f)
+    loop xs valid raw =
+        let orig = slice o r h q in let a1 = Trial.solve orig trial n xs in
+        let z = S.agree r h q (guard t a b) xs (guarded u.0) (v.0 top) orig
+            (record { code = x; syn = syn; bytes = copy-range o h q r (emit x []) raw omega;
+                shrink = omega; same-code = refl }) trial step n xs valid (S.initial xs valid) in
+        let low = z.shrink in let cursor = a1.image.low in
+        let rest = tail cursor omega a1.state (subst V.Valid (sym z.exit) (tt, refl)) in
+        let a2 = f cursor a1.state in
+        let m = extract (produce k) (produce rest.code) a1.state a2.state
+            (A.analyze n (produce k)) v.0 v.1 rest.agrees in
+        let s = field t ∷ operand a (operand b [ 4 ]) in
+        let one = add hdr a1.image p s (copy-range o i p h s src omega) z.code z.bytes in
+        let law : M.Match ⊥ A.reference n (wrap (guard t a b (produce x)) (produce k))
+            (wrap (guard t a b (produce z.code)) (produce rest.code)) (some xs) a2.state =
+            rw (recognized (produce x) (produce k) u v)
+              (z.same-code ∙ ap (wrap (guard t a b (produce z.code)))
+                  (ap (λ s. (v.0 s).code) (sym z.exit) ∙ m.0),
+               z.out ∙ ap (λ s. (v.0 s).out) (sym z.exit) ∙ m.1) in
+        record { code = while t a b z.code rest.code; syn = rw (sa, sb, z.syn, rest.syn) refl;
+            bytes = add (D.cat hdr a1.image) a2.image p (emit z.code s) one rest.code rest.bytes;
+            shrink = omega (rest.shrink); valid = rest.valid;
+            hole = λ ys h. (lo, hi, rest.hole ys h);
+            agrees = rw (repeat a b x k t lo hi, repeat a b z.code rest.code t lo hi) law;
+            dead = λ h. absurd (none-ne-some xs (sym h)) }

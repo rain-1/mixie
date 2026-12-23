@@ -27,7 +27,7 @@ from std.Option use Option, some, none
 from std.Bool use Bool, true, false, false≢true, ◌&&◌
 from std.Path use refl, subst, ◌≡◌
 
-closed : (c : Code) → C.terminates-block c ≡ true → c ≡ end
+pub closed : (c : Code) → C.terminates-block c ≡ true → c ≡ end
 closed end _ = refl
 closed leave bad = absurd (false≢true bad)
 closed (op _ _ _ _ _ _) bad = absurd (false≢true bad)

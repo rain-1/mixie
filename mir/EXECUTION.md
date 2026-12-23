@@ -193,9 +193,11 @@ back. These two transfer lemmas allow arbitrary starting memory.
 **Proof boundary.** Successful import follows for every fitting admitted
 table. The [complete optimizer](MIXED.md) has successful execution and
 exact output for every admitted input meeting the frame, caller,
-size and visit checks. Pass agreement follows universally for
-[straight-line and eligible branching programs](BRANCHES.md). The
-kernels check it per installation for general mixed programs.
+size and visit checks. [LawPipeline.pipeline](src/LawPipeline.antt)
+proves universal agreement for the parsed result, including after
+self-optimization. The generated installer additionally checks strict
+re-admission and local layout. [An example](src/LawExample.antt)
+shows why re-admission requires its own check.
 The next native proof must transport the paths to the loaded arena and account for the wrapper's initialization,
 comparisons and exits. [AnalyzerRuns](native/AnalyzerRuns.antt) still
 requires source launch safety. An observed Linux status of zero is a

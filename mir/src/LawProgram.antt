@@ -1,0 +1,80 @@
+-- Agreement for every admitted input image, before any execution
+-- bound or client-specific evidence about the result is supplied.
+use Mixer.AIProgram as AI
+use Mixer.MixProgram as M
+use Mixer.LawTable as T
+use Mixer.ReflectCheck as C
+use Mixer.ReflectMemory as Memory
+use Mixer.TransferImage as I
+use Mixer.MIRWitness as W
+use Mixer.StageScalar as U
+use Mixer.Simulation as Sim
+from Mixer.LawImage use read
+from Mixer.FrameArena use here, other
+from Mixer.ReflectCodec use Stream, domain, encode, parse, roundtrip, both
+from Mixer.StageMachine use wide
+from Mixer.StageProgram use Module, compiled, accepts
+from Mixer.Words use Same, link
+from Prim.Native.Nat use ℕ, ◌≤◌
+from RattleLanguage.Syntax use Function
+from RattleMachine.Machine use State, Steps
+from native.List use length
+from native.Bool use ltb
+from std.List use List, [], ◌∷◌, map
+from std.Bool use true
+from std.Option use some, none, some-injective
+from std.Path use sym, ap, ◌≡◌, ◌∙◌
+
+-- Only for outputs proved to be canonical encodings of the pass.
+-- Untrusted inputs still use ReflectCheck.decode.
+abbrev pub unpack : Stream → List Function
+unpack ys = elim (parse ys) [ some ps ↦ compiled ps | none ↦ [] ]
+
+pub record Agreement (n : ℕ) (ps : Module) (ys : Stream) : Type 0 where
+  pub after : Module
+  pub canonical : ys ≡ encode after
+  pub parsed : parse ys ≡ some after
+  pub matches : map (AI.pass n) (compiled ps) ≡ compiled after
+
+mod _ (ps : Module) (valid : C.valid ps ≡ true) (hi : length (encode ps) ≤ 16000)
+      (fit : Memory.fits (encode ps) ≡ true) (n : ℕ) (bound : n ≤ 16) where
+  pub agrees : Agreement n ps (M.output ps n)
+  agrees =
+      let xs = encode ps in let m = W.initial (0 ∷ xs) in let o = M.reference ps n in
+      let size = length xs in let input = (Memory.loaded (0 ∷ xs) fit).1 in
+      let same : I.Intact m o = λ k small. other m 16385 (wide n) (U.bound n) k (λ e. absurd omega) in
+      let tape = I.reuse m o same xs 0 size hi (I.loaded m xs 0 size omega input) in
+      let h = T.locate o size ps [] tape in
+      let budget = here m 16385 (wide n) (U.bound n) ∙ U.truncate n omega in
+      let a = both {x = domain ps} valid in let g = both {x = accepts ps} a.1 in
+      let rules = (both {x = ltb 0 (length ps)} g.1).1 in
+      let z = T.rewrite n o budget (length ps) ps rules g.0 a.0 h.0 65536 (omega (h.1)) in
+      let image = (M.predict ps n).image in
+      let eq = read image image.low (encode z.after) 65536 z.bytes in
+      record { after = z.after; canonical = eq; parsed = ap parse eq ∙ roundtrip z.after z.syn;
+          matches = z.matches }
+
+mod _ (n : ℕ) (ps : Module) (ys : Stream) (h : Agreement n ps ys) where
+  pub exact : map (AI.pass n) (compiled ps) ≡ unpack ys
+  exact = rw h.parsed h.matches
+
+  pub correct : Same (compiled ps) (unpack ys)
+  correct = rw (← exact) (AI.correct n (compiled ps))
+
+  pub states : (a b : State) →
+      (Steps (link (compiled ps)) a b → Steps (link (unpack ys)) a b) ×
+      (Steps (link (unpack ys)) a b → Steps (link (compiled ps)) a b)
+  states a b =
+      let p = link (compiled ps) in let q = link (map (AI.pass n) (compiled ps)) in
+      let e = AI.linked n (compiled ps) in
+      rw (← exact) (Sim.steps p p.functions q.functions e, Sim.steps p q.functions p.functions (λ i. sym (e i)))
+
+  -- Bridge to the stricter re-importable installation API. The only
+  -- observation about the result required here is successful admission.
+  pub checked : (xs : Stream) → xs ≡ encode ps → C.valid ps ≡ true →
+      (qs : Module) → C.decode ys ≡ some qs → AI.Checked n xs ys
+  checked xs fed valid qs result =
+      let a = C.sound ys qs result in
+      let eq = some-injective h.after qs (sym h.parsed ∙ ap parse a.1 ∙ roundtrip qs (both a.0).0) in
+      record { before = ps; after = qs; source = ap C.decode fed ∙ C.complete ps valid;
+          result = result; matches = h.matches ∙ ap compiled eq }

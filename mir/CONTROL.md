@@ -121,8 +121,9 @@ contracts by induction over the full tree. It proves continuation
 splicing and skipping at the machine level, carries the variable-length
 result through function 0 and checks resource bounds from the input.
 The retry example uses this structural proof at budget 3, with separate
-bounded replays for the counter and rollback regressions. Deriving
-reference pass agreement for every mixed input is the next proof.
+bounded replays for the counter and rollback regressions.
+[LawSearch.agree](src/LawSearch.antt) proves agreement with the
+two-edge reference solver through every retry and exhaustion.
 
 ## Reproduce
 

@@ -6,6 +6,10 @@ use Execution.Analyzer as Analyzer
 use Execution.RunMixedClient as Run
 use Execution.Generations as G
 use Mixer.MixProgram as M
+use Mixer.LawExample as Example
+use Mixer.ReflectCodec as Codec
+use Execution.Forks as Forks
+use Execution.Control as Control
 use Mixer.MixTable as T
 use Mixer.MIRProducer as P
 use Mixer.MIRWitness as W
@@ -14,7 +18,7 @@ use Mixer.ImportTotal as Import
 from Prim.Native.Nat use ℕ
 from native.List use length
 from std.List use ◌∷◌
-from std.Path use refl, ◌≡◌
+from std.Path use refl, subst, ◌≡◌
 from std.Bool use true, false
 
 pub depth : (T.fits-all Client.source 10 ≡ true) × (T.fits-all Client.source 9 ≡ false)
@@ -36,4 +40,10 @@ pub later : (n : ℕ) → P.Pipeline Seed.table Analyzer.output Client.original
 later n = G.installed n Analyzer.output Analyzer.returned (G.exists n)
     Client.original Client.supplied (record { program = Client.source; parsed = Client.recognized;
       valid = Client.accepted; fed = Client.fed; exact = Client.reconstructed })
-    10 (omega, omega) refl omega refl Client.budget omega refl omega refl Client.checked
+    10 (omega, omega) refl omega refl Client.budget omega refl omega refl Client.program Client.decoded
+
+-- Even a residual rejected for re-import is what the linked machine emits.
+pub closed : P.analyzer Analyzer.output 8 3 (Codec.encode Example.source) (Codec.encode Example.result)
+closed = subst (P.analyzer Analyzer.output 8 3 (Codec.encode Example.source)) Example.folded
+    (M.optimize Forks.optimized Control.generated 4 (omega, omega) Example.source Example.admitted
+        refl omega refl 3 omega refl)

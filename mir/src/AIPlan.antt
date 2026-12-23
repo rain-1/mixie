@@ -74,7 +74,7 @@ finish a s = record { out = none; code = seq (return a) skip;
 -- A selected arm that returns or breaks has no edge to the suffix.
 -- In that case the discarded continuation need not even typecheck as
 -- part of the rebuilt block (a return must be the final instruction).
-abbrev splice : State → Body → Body → Body
+abbrev pub splice : State → Body → Body → Body
 splice none p _ = p
 splice (some _) p q = D.append p q
 

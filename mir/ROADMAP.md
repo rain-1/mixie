@@ -67,17 +67,23 @@ of the linked 13-function table. Both self-optimization calls and the
 optimization of the importer use this theorem. Every positive generation
 inherits it at self-budget 3. Run `make -C mir execution-test`.
 
+**[Universal pass agreement](MIXED.md#why-the-output-is-correct) is proved.**
+[LawPipeline.pipeline](src/LawPipeline.antt) identifies the parsed
+bytes of every returning optimizer replay with the reference MIR pass.
+The proof covers every fitting admitted mixed input. It preserves
+outcomes and finite machine executions in both directions.
+`Generations.verified` lifts this result through repeated self-optimization.
+
 **Next proofs for the [optimizer](mvp/analyze.word) and native wrapper**
 
-1. Connect the packed planner to the reference traversal. Prove that
-   splicing a folded arm or skipping a dead continuation implements the
-   corresponding rewrite, and that dynamic arms preserve the join.
-2. Prove agreement of each loop candidate and back edge. Use
-   [TrialAgreement](src/TrialAgreement.antt) to lift this through retries.
-3. Derive `AI.Checked` for every fitting admitted mixed input. Today
-   the kernels check this condition per installation. Preserve the
-   existing raw-local layout checks when composing the pipeline.
-4. Relocate the arena, account for statics and prove the wrapper's
+1. Close the gap between certified output and strict re-admission.
+   [A checked counterexample](src/LawExample.antt) shows that the
+   current outermost final-return check rejects a correct result.
+   Track reachable fallthrough through both arms and prove that the
+   resulting admission rules preserve the import and execution contracts.
+2. Prove restoration of the original local layout for arbitrary admitted
+   clients. Today the pipeline checks the layout equations per client.
+3. Relocate the arena, account for statics and prove the wrapper's
    initialization, comparisons, launch safety and normal exit.
 
 **Milestones 1 through 3 are complete.** The [upstream proofs](UPSTREAM.md)

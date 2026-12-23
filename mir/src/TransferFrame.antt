@@ -42,7 +42,7 @@ mod _ (i : ℕ) where
   well xs h _ _ none = clean xs h
   well xs h a b (some _) = (a, (b, (erased xs, clean xs h)))
 
-  hit : (xs : Env) (x : Option Const) → find (set xs i x) i ≡ x
+  pub hit : (xs : Env) (x : Option Const) → find (set xs i x) i ≡ x
   hit xs none = erased xs
   hit xs (some _) = rw ((eqb-eq-true_iff i i).1 refl) refl
 

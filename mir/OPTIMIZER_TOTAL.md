@@ -21,8 +21,9 @@ dynamic tests and every positive self-optimization generation at budget 3.
 The [mixed execution theorem](MIXED.md) derives the full run and its
 output for every fitting admitted table, including combinations of
 known tests, dynamic tests, loops and breaks. The more general theorem
-uses a packed planner. Agreement with the semantic pass for that
-fragment is currently checked per installation.
+uses a packed planner. [LawProgram.agrees](src/LawProgram.antt)
+proves that the planner's words reconstruct the reference pass's
+exact MIR for every such input.
 
 An admitted image of just **1,020 words**
 makes the current optimizer return zero. The [counterexample](#where-size-stops-being-enough)

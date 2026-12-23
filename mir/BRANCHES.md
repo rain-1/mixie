@@ -149,7 +149,8 @@ two executions [Generations](mvp/abstract/Generations.antt) proves
 * `client` proves the pipeline for each such table and any eligible
   client, including clients supplied later at any budget from 0 to 16.
 * `mixed` derives [complete optimizer execution](MIXED.md) on later
-  mixed clients. `installed` adds the pipeline given pass agreement.
+  mixed clients. `verified` proves agreement and semantic preservation.
+  `installed` also requires the result to pass strict input admission.
 * `reuse` transports returning executions and caller-bounded paths in
   both directions between the original and every positive generation.
   This covers arbitrary later invocations, including loops, with the

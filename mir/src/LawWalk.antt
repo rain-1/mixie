@@ -1,0 +1,86 @@
+-- One structural proof for all nesting patterns. Only the loop
+-- solver's separate induction spends fuel. No execution witness,
+-- stack-depth estimate or candidate output is needed here.
+use Mixer.AIAnalyze as A
+use Mixer.ReflectCheck as C
+use Mixer.LawBranch as Branch
+use Mixer.LawLoop as Loop
+use Mixer.MixChoice as Choice
+use Mixer.ForkDead as Dead
+from Mixer.ForkIdentity use closed
+from Mixer.LawBody use Works, total, linear
+from Mixer.LawSplice use args
+from Mixer.LawImage use copy-range
+from Mixer.TransferAdmission use dest
+from Mixer.ImportAdmission use operands
+from Mixer.TransferCompare use fact
+from Mixer.AITransfer use known
+from Mixer.MixPlan use plan, edge
+from Mixer.MixSlice use part, header
+from Mixer.FrameArena use Arena, get
+from Mixer.MIRBalance use Span
+from Mixer.StageWords use Supported
+from Mixer.ReflectCodec use field, operand, syntax, emit, both
+from Mixer.Words use Code, op, branch, while, end, leave
+from Prim.Native.Nat use ℕ, ◌≤◌
+from RattleLanguage.Syntax use Operand
+from std.List use [], ◌∷◌
+from std.Option use none-ne-some
+from std.Bool use Bool, true, ◌&&◌
+from std.Path use refl, subst, sym, ◌≡◌
+
+mod _ (n : ℕ) (o : Arena) (budget : get o 16385 ≡ n) (size r : ℕ) (small : r ≤ 59) where
+  last : (k : Code) (d f : ℕ) (a b : Operand) (l : C.Live) (inside : Bool) →
+      C.check size r (op 11 d a b f k) l inside ≡ true → k ≡ end
+  last k d f a b l inside ok = closed k (both ok).1
+
+  pub walk : (c : Code) (l : C.Live) (inside : Bool) → C.check size r c l inside ≡ true →
+      syntax c ≡ true → Supported c → (j i : ℕ) → Span o j (emit c []) i → Works n c j i (plan o c j i)
+  walk end _ _ _ syn _ j i src = total n o end j i syn src (refl, refl)
+      (λ p room xs valid. record { code = end; syn = refl; bytes = copy-range o i p j [ 0 ] src omega;
+          shrink = omega; valid = valid; hole = λ _ _. tt; agrees = (refl, refl);
+          dead = λ e. absurd (none-ne-some xs (sym e)) })
+  walk leave _ _ _ syn _ j i src = total n o leave j i syn src (refl, refl)
+      (λ p room xs valid. record { code = leave; syn = refl; bytes = copy-range o i p j [ 2 ] src omega;
+          shrink = omega; valid = tt; hole = λ ys e. absurd (none-ne-some ys e); agrees = (refl, refl);
+          dead = λ e. absurd (none-ne-some xs (sym e)) })
+  walk (op t d a b f k) l inside ok syn sup j i src =
+      let w = operands size r t d f a b k l inside ok in let legal = w.0 in
+      let stop : t ≡ 11 → k ≡ end = λ e. last k d f a b l inside
+          (subst (λ tag. C.check size r (op tag d a b f k) l inside ≡ true) e ok) in
+      let u = part o i k (field t ∷ field d ∷ operand a (operand b [ field f, 3 ])) j src in
+      let tail = walk k (C.updated l t d) inside w.5 (args a b (syntax k) syn).2 sup.1 j (edge k j) u.1 in
+      total n o (op t d a b f k) j i syn src (Dead.instruction A.reference n k d a b f t grind_qf stop)
+        (linear n o j i t d a b f k grind_qf (dest r d small w.1) stop syn u.0 u.2 tail)
+  walk (branch t a b x y k) l inside ok syn sup j i src =
+      let rules = both (both ok).0 in
+      let test : C.test t ≡ true = (both (both (both rules.0).0).0).0 in
+      let s = args a b (syntax x && (syntax y && syntax k)) syn in
+      let rest = both s.2 in let pair = both rest.1 in
+      let tag = field t ∷ operand a (operand b [ 1 ]) in
+      let m = edge k j in let v = edge y m in let h = edge x v in
+      let kr = part o i k (emit y (emit x tag)) j src in
+      let yr = part o i y (emit x tag) m kr.2 in
+      let xr = part o i x tag v yr.2 in
+      let hd = header o i h t a b 1 xr.2 in
+      let left = walk x l inside (both rules.0).1 rest.0 sup.1.0 v h xr.1 in
+      let right = walk y l inside rules.1 pair.0 sup.1.1.0 m v yr.1 in
+      let tail = walk k (λ d. C.after x l d && C.after y l d) inside (both ok).1 pair.1 sup.1.1.1 j m kr.1 in
+      total n o (branch t a b x y k) j i syn src (Dead.fork A.reference n x y k a b t grind_qf grind_qf)
+        (λ p room xs valid. Branch.decide n o j m v h i kr.0 yr.0 xr.0 t a b grind_qf grind_qf s.0 s.1
+            xr.2 (omega (hd.1, hd.2)) x y k sup.1.1.0 (plan o x v h) (plan o y m v) (plan o k j m)
+            left right tail p room xs valid (fact xs t a b) refl (Choice.valid t (known xs a) (known xs b)))
+  walk (while t a b x k) l inside ok syn sup j i src =
+      let rules = both (both ok).0 in
+      let test : C.test t ≡ true = (both (both rules.0).0).0 in
+      let s = args a b (syntax x && syntax k) syn in let rest = both s.2 in
+      let tag = field t ∷ operand a (operand b [ 4 ]) in
+      let m = edge k j in let h = edge x m in
+      let kr = part o i k (emit x tag) j src in let xr = part o i x tag m kr.2 in
+      let hd = header o i h t a b 4 xr.2 in
+      let child = walk x l true rules.1 rest.0 sup.1.0 m h xr.1 in
+      let tail = walk k l inside (both ok).1 rest.1 sup.1.1 j m kr.1 in
+      total n o (while t a b x k) j i syn src (Dead.loop-dead A.reference n x k a b t grind_qf grind_qf)
+        (λ p room xs valid. rw budget (Loop.loop n t a b o j m h i kr.0 xr.0 (omega (hd.1, hd.2))
+            grind_qf grind_qf s.0 s.1 xr.2 x k rest.0 (plan o x m h) (plan o k j m)
+            child tail p room xs valid xr.1))

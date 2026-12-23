@@ -1,133 +1,32 @@
--- Even known comparisons in an operation-only program are kept. Prove
--- that the reference pass leaves the entire function table unchanged.
-from Mixer.TransferCode use advance
+-- Specialize the shared prefix rules to identity on successful walks.
+use Mixer.LawMatch as L
 use Mixer.AIAnalyze as A
 use Mixer.AIPlan as P
-use Mixer.TransferReference as Ref
 from Mixer.TransferSpec use step
 from Mixer.ForkFacts use Valid
-from Mixer.AIState use State, Env, set, join
+from Mixer.AIState use State, Env, set
 from Mixer.StageWords use produce
-from Mixer.Words use Code, op, end, word, imm, mask
-from Prim.Native.Nat use ℕ, suc, zero, ◌<◌
-from RattleLanguage.Syntax use Body, Statement, Operand, BinaryOp, Place, copy, assign, operand,
-    seq, skip, binary, load, store, call, function, eq, bit_and, rem, strict, further, deref, lt, le, ne, add, sub, mul, bit_xor, shr, wrapping
-from Mixer.AITransfer use predict, known
-from std.List use [], ◌∷◌
-from std.Option use Option, some, none, some-injective
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Mixer.Words use Code, op, end, word
+from Prim.Native.Nat use ℕ, ◌<◌
+from RattleLanguage.Syntax use Body, Operand, BinaryOp, assign, seq, binary
+from Mixer.AITransfer use predict
+from std.Option use Option, some, none
+from std.Path use ◌≡◌
 
 abbrev pub Good : (p : Body) → State → State → Option (P.Run p) → Type 0
-Good p u v none = Unit
-Good p u v (some f) = ((f u).code ≡ p) × ((f u).out ≡ v)
-
-prefix : (p : Body) (s : Statement) (x : Option (P.Run p)) (xs : Env) (y z : State) →
-    Good p y z x → (f : P.Run p → P.Run (seq s p)) →
-    ((k : P.Run p) → (f k (some xs)).code ≡ seq s (k y).code) →
-    ((k : P.Run p) → (f k (some xs)).out ≡ (k y).out) →
-    Good (seq s p) (some xs) z (A.sequence x f)
-prefix p s none xs y z h f a b = tt
-prefix p s (some k) xs y z h f a b = (a k ∙ ap (seq s) h.0, b k ∙ h.1)
+Good p = L.Good Unit p p
 
 mod _ (solver : A.Solver) (budget : ℕ) where
   abbrev pub Match : Body → State → State → Type 0
-  Match p u v = Good p u v (A.walk solver budget p)
+  Match p = L.Match Unit solver budget p p
 
   pub calc : (p : Body) (xs : Env) (z : State) (d : ℕ) (o : BinaryOp) (a b : Operand) →
       Match p (some (set xs d (predict xs (binary o word a b)))) z →
       Match (seq (assign d (binary o word a b)) p) (some xs) z
-  calc p xs z d o a b h =
-      prefix p (assign d (binary o word a b)) (A.walk solver budget p) xs _ z h
-        (λ k. P.live λ ys. P.write ys d (binary o word a b) refl k) (λ _. refl) (λ _. refl)
-
-  move : (p : Body) (xs : Env) (z : State) (d : ℕ) (a : Operand) →
-      Match p (some (set xs d (known xs a))) z →
-      Match (seq (assign d (operand a)) p) (some xs) z
-  move p xs z d a h =
-      prefix p (assign d (operand a)) (A.walk solver budget p) xs _ z h
-        (λ k. P.live λ ys. P.write ys d (operand a) refl k) (λ _. refl) (λ _. refl)
-
-  read : (p : Body) (xs : Env) (z : State) (d : ℕ) (a : Place) →
-      Match p (some (set xs d none)) z → Match (seq (assign d (load a)) p) (some xs) z
-  read p xs z d a h =
-      prefix p (assign d (load a)) (A.walk solver budget p) xs _ z h
-        (λ k. P.live λ ys. P.write ys d (load a) refl k) (λ _. refl) (λ _. refl)
-
-  write : (p : Body) (xs : Env) (z : State) (a : Place) (b : Operand) →
-      Match p (some xs) z → Match (seq (store a b) p) (some xs) z
-  write p xs z a b h =
-      prefix p (store a b) (A.walk solver budget p) xs _ z h
-        (λ k. P.live λ ys. P.memory ys a b k) (λ _. refl) (λ _. refl)
-
-  invoke : (p : Body) (xs : Env) (z : State) (d f : ℕ) (a b : Operand) →
-      Match p (some (set xs d none)) z →
-      Match (seq (call d (function f []) [ copy 0, a, b ]) p) (some xs) z
-  invoke p xs z d f a b h =
-      prefix p (call d (function f []) [ copy 0, a, b ]) (A.walk solver budget p) xs _ z h
-        (λ k. P.live λ ys. P.invoke ys d (function f []) [ copy 0, a, b ] refl k)
-        (λ _. refl) (λ _. refl)
-
-  modulo : (p : Body) (xs : Env) (z : State) (d : ℕ) (a b : Operand) →
-      Match p (join (some (set xs d (known xs (imm 0))))
-          (some (set xs d (predict xs (binary (rem strict) word a b))))) z →
-      Match (seq (Statement.cond (copy 3) (seq (assign d (operand (imm 0))) skip)
-        (seq (assign d (binary (rem strict) word a b)) skip)) p) (some xs) z
-  modulo p xs z d a b h =
-      let s = Statement.cond (copy 3) (seq (assign d (operand (imm 0))) skip)
-          (seq (assign d (binary (rem strict) word a b)) skip) in
-      prefix p s (A.walk solver budget p) xs _ z h
-        (λ k. P.live λ ys. P.dynamic ys (copy 3) (P.write ys d (operand (imm 0)) refl P.empty)
-          (P.write ys d (binary (rem strict) word a b) refl P.empty) (k _))
-        (λ _. refl) (λ _. refl)
+  calc p = L.calc Unit solver budget p p
 
   mod _ (k : Code) (xs : Env) (valid : Valid (some xs)) (z : State) (d : ℕ) (a b : Operand) (f : ℕ) where
     pub handler : (t : ℕ) → t < 16 →
         (t ≡ 11 → k ≡ end) → (t ≡ 11 → z ≡ none) →
         Match (produce k) (step xs t d a b) z → Match (produce (op t d a b f k)) (some xs) z
-    handler zero tag _ _ h =
-        let law = Ref.agrees solver budget xs valid.0 valid.1 d a b f 0 tag in
-        move (produce k) xs z d a (subst (λ u. Match (produce k) u z) (sym (some-injective _ _ law)) h)
-    handler (suc zero) tag _ _ h =
-        let law = Ref.agrees solver budget xs valid.0 valid.1 d a b f 1 tag in
-        calc (produce k) xs z d (add wrapping) a b (subst (λ u. Match (produce k) u z) (sym (some-injective _ _ law)) h)
-    handler (suc (suc zero)) tag _ _ h =
-        let law = Ref.agrees solver budget xs valid.0 valid.1 d a b f 2 tag in
-        calc (produce k) xs z d (sub wrapping) a b (subst (λ u. Match (produce k) u z) (sym (some-injective _ _ law)) h)
-    handler (suc (suc (suc zero))) tag _ _ h =
-        let law = Ref.agrees solver budget xs valid.0 valid.1 d a b f 3 tag in
-        calc (produce k) xs z d (mul wrapping) a b (subst (λ u. Match (produce k) u z) (sym (some-injective _ _ law)) h)
-    handler (suc (suc (suc (suc zero)))) tag _ _ h =
-        let law = Ref.agrees solver budget xs valid.0 valid.1 d a b f 4 tag in
-        calc (advance 1 (produce (op 4 d a b f k))) xs z 3 eq b (imm 0) (modulo (produce k) _ z d a b (subst (λ u. Match (produce k) u z) (sym (some-injective _ _ law)) h))
-    handler (suc (suc (suc (suc (suc zero))))) tag _ _ h =
-        let law = Ref.agrees solver budget xs valid.0 valid.1 d a b f 5 tag in
-        calc (produce k) xs z d bit_and a b (subst (λ u. Match (produce k) u z) (sym (some-injective _ _ law)) h)
-    handler (suc (suc (suc (suc (suc (suc zero)))))) tag _ _ h =
-        let law = Ref.agrees solver budget xs valid.0 valid.1 d a b f 6 tag in
-        calc (produce k) xs z d bit_xor a b (subst (λ u. Match (produce k) u z) (sym (some-injective _ _ law)) h)
-    handler (suc (suc (suc (suc (suc (suc (suc zero))))))) tag _ _ h =
-        let law = Ref.agrees solver budget xs valid.0 valid.1 d a b f 7 tag in
-        calc (produce k) xs z d (shr wrapping) a b (subst (λ u. Match (produce k) u z) (sym (some-injective _ _ law)) h)
-    handler (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) tag _ _ h =
-        let law = Ref.agrees solver budget xs valid.0 valid.1 d a b f 8 tag in
-        calc (advance 1 (produce (op 8 d a b f k))) xs z 4 bit_and a (mask f) (read (produce k) _ z d (further (deref (copy 0) word) (copy 4)) (subst (λ u. Match (produce k) u z) (sym (some-injective _ _ law)) h))
-    handler (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) tag _ _ h =
-        let law = Ref.agrees solver budget xs valid.0 valid.1 d a b f 9 tag in
-        calc (advance 1 (produce (op 9 d a b f k))) xs z 4 bit_and a (mask f) (write (produce k) _ z (further (deref (copy 0) word) (copy 4)) b (subst (λ u. Match (produce k) u z) (sym (some-injective _ _ law)) h))
-    handler (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) tag _ _ h =
-        let law = Ref.agrees solver budget xs valid.0 valid.1 d a b f 10 tag in
-        invoke (produce k) xs z d f a b (subst (λ u. Match (produce k) u z) (sym (some-injective _ _ law)) h)
-    handler (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) _ stop dead _ = rw (stop refl, dead refl) (refl, refl)
-    handler (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) tag _ _ h =
-        let law = Ref.agrees solver budget xs valid.0 valid.1 d a b f 12 tag in
-        calc (produce k) xs z 3 lt a b (subst (λ u. Match (produce k) u z) (sym (some-injective _ _ law)) h)
-    handler (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) tag _ _ h =
-        let law = Ref.agrees solver budget xs valid.0 valid.1 d a b f 13 tag in
-        calc (produce k) xs z 3 le a b (subst (λ u. Match (produce k) u z) (sym (some-injective _ _ law)) h)
-    handler (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) tag _ _ h =
-        let law = Ref.agrees solver budget xs valid.0 valid.1 d a b f 14 tag in
-        calc (produce k) xs z 3 eq a b (subst (λ u. Match (produce k) u z) (sym (some-injective _ _ law)) h)
-    handler (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) tag _ _ h =
-        let law = Ref.agrees solver budget xs valid.0 valid.1 d a b f 15 tag in
-        calc (produce k) xs z 3 ne a b (subst (λ u. Match (produce k) u z) (sym (some-injective _ _ law)) h)
-    handler (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc _)))))))))))))))) bad _ _ _ = absurd omega
+    handler t tag stop = L.handler Unit solver budget k k xs valid z d a b f t tag (λ e. (stop e, stop e))

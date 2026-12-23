@@ -9,8 +9,10 @@ status and the [original plan](PLAN.md) for earlier acceptance tests.
 
 * [Complete optimizer execution](MIXED.md) derives the returned bytes
   for fitting admitted tables with mixed branches, loops and breaks.
-  Both self-optimization calls now use the structural theorem. Semantic
-  agreement for general mixed inputs is checked per installation.
+  [Universal agreement](src/LawPipeline.antt) proves that parsing
+  those bytes yields the reference optimizer's exact MIR, including
+  after self-optimization. [Strict re-admission](MIXED.md#a-correct-residual-can-fail-input-admission)
+  can reject a correct residual.
 * [Known branches, loop retries and rollback](CONTROL.md) proves
   execution of functions 10 and 11 in both optimizer tables for
   eligible recursive children, including recovery after failed trials.
