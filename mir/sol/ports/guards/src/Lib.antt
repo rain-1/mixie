@@ -1,0 +1,71 @@
+from Mixer.StageBytes use Word
+from Mixer.TenSpec use room, digits
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌
+from native.Bool use leb
+from std.Bool use Bool, true, false, ◌&&◌
+from Mixer.ReflectCodec use both
+from std.Path use refl, ◌≡◌
+
+abbrev pub max-word : ℕ
+max-word = 18446744073709551615
+
+abbrev pub times-ten-ok : ℕ → Bool
+times-ten-ok x = leb x 1844674407370955161
+
+abbrev pub add-ok : ℕ → ℕ → Bool
+add-ok left right = leb right (max-word - left)
+
+abbrev pub pair-ok : ℕ → ℕ → Bool
+pair-ok x y = times-ten-ok x && add-ok (x * 10) y
+
+pub times-ten-safe : (x : ℕ) → times-ten-ok x ≡ true → Word (10 * x)
+times-ten-safe x h = grind_qf
+
+pub times-ten-complete : (x : ℕ) → Word (10 * x) → times-ten-ok x ≡ true
+times-ten-complete x h = grind_qf
+
+pub add-safe : (left right : ℕ) → Word left → add-ok left right ≡ true → Word (left + right)
+add-safe left right fit h = grind_qf
+
+pub add-complete : (left right : ℕ) → Word left → Word (left + right) → add-ok left right ≡ true
+add-complete left right fit h = grind_qf
+
+product-order : (x : ℕ) → x * 10 ≡ 10 * x
+product-order x = grind_qf
+
+pub pair-safe : (x y : ℕ) → pair-ok x y ≡ true → Word (10 * x) × Word (10 * x + y)
+pair-safe x y h =
+  let flags = both {x = times-ten-ok x} {y = add-ok (x * 10) y} h in
+  let ten = times-ten-safe x flags.0 in
+  let product = product-order x in
+  let left : Word (x * 10) = rw product ten in
+  (ten, rw (← product) (add-safe (x * 10) y left flags.1))
+
+pub pair-complete : (x y : ℕ) → Word (10 * x + y) → pair-ok x y ≡ true
+pair-complete x y fit =
+  let ten : Word (10 * x) = grind_qf in
+  let product = product-order x in
+  let left : Word (x * 10) = rw product ten in
+  let sum : Word (x * 10 + y) = rw product fit in
+  rw (times-ten-complete x ten, add-complete (x * 10) y left sum) refl
+
+pub room-safe : (x y a b : ℕ) → Word a → pair-ok x y ≡ true → add-ok a b ≡ true → room digits x y a b
+room-safe x y a b wa pair count =
+  let formed = pair-safe x y pair in
+  (formed.0, formed.1, add-safe a b wa count)
+
+pub room-complete : (x y a b : ℕ) → Word a → room digits x y a b → (pair-ok x y ≡ true) × (add-ok a b ≡ true)
+room-complete x y a b wa fit =
+  (pair-complete x y fit.1, add-complete a b wa fit.2)
+
+pub multiplication-example : times-ten-ok max-word ≡ false
+multiplication-example = refl
+
+pub addition-example : (times-ten-ok 1 ≡ true) × (add-ok 10 max-word ≡ false)
+addition-example = (refl, refl)
+
+pub pair-examples : (pair-ok max-word 0 ≡ false) × (pair-ok 1 max-word ≡ false)
+pair-examples = (refl, refl)
+
+pub boundary-example : pair-ok 1844674407370955161 5 ≡ true
+boundary-example = refl
