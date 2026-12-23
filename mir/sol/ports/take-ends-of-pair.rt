@@ -1,0 +1,8 @@
+pub fn take_ends_of_pair(values: &[u64]) -> u64 {
+    if values.len() < 2 {
+        return 0;
+    }
+    let skip = take_ends_of_pair(&values[1..]);
+    let take_pair = values[0] * values[1] + take_ends_of_pair(&values[2..]);
+    if skip > take_pair { skip } else { take_pair }
+}

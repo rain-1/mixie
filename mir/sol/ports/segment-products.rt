@@ -1,0 +1,12 @@
+pub fn segment_products(values: &[u64]) -> u64 {
+    if values.len() == 0 {
+        return 1;
+    }
+    let first = values[0];
+    if values.len() == 1 {
+        return first;
+    }
+    let single = first * segment_products(&values[1..]);
+    let pair = (first + values[1]) * segment_products(&values[2..]);
+    if single > pair { single } else { pair }
+}
