@@ -1,0 +1,236 @@
+-- Erase control layout to a forward, single-assignment event tape.
+-- A name identifies a producer, independent of the value it will produce.
+use MIRAnalysis.Analysis as A
+use MIRAnalysis.Legacy as L
+use MIRAnalysis.Result as P
+use MIRAnalysis.Reference as R
+use MIRAnalysis.Simulation as S
+use MIRAnalysis.Machine as M
+use Mixer.MIRFront as Front
+from Mixer.ReflectCodec use Stream
+from Mixer.StageMachine use wide
+use Mixer.StageScalar as U
+from native.Bool use ltb, ltb-eq-true_iff
+from Mixer.Words use Code, op, branch, while, end, leave
+from Mixer.Arena use num
+from Mixer.Emit use ctx
+from Mixer.StageLink use frame
+from Mixer.Words use link
+from RattleDenotation.Program use enter
+from Prim.Native.Nat use ℕ, zero, suc, min, ◌+◌, ◌<◌
+from RattleDenotation.Denotation use run_function
+from RattleTrees.Proofs.Tree use pure-bind
+from RattleTrees.Tree use pure, ◌>>=◌
+from RattleLanguage.Syntax use Function, Operand, copy, constant
+from native.Bool use eqb
+from native.List use length, get_or
+from native.Nat use add-zero, add_assoc
+from std.Bool use cond, true
+from std.List use List, [], ◌∷◌, reverse
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+abbrev pub Row : Type 0
+Row = A.Row ℕ
+
+abbrev pub event : ℕ → ℕ → ℕ → ℕ → Row
+event tag x y value = record { op = tag; lhs = x; rhs = y; literal = value }
+
+abbrev marker : ℕ → Row
+marker tag = event tag 0 0 0
+
+pub record Tape : Type 0 where
+  pub next : ℕ
+  pub reversed : List Row
+
+abbrev pub empty : Tape
+empty = record { next = 3; reversed = [] }
+
+abbrev pub add : Tape → Row → Tape
+add tape r = record { next = suc tape.next; reversed = r ∷ tape.reversed }
+
+abbrev pub Env : Type 0
+Env = ℕ → ℕ
+
+abbrev pub initial : Env
+initial i = cond (eqb i 1) 1 (cond (eqb i 2) 2 0)
+
+abbrev set : Env → ℕ → ℕ → Env
+set env i n j = cond (eqb i j) n (env j)
+
+-- Saturation preserves the fact that the literal exceeded the analysis
+-- limit, even if a caller supplies a too-wide natural in a quoted table.
+abbrev operand : Operand → Env → Tape → Tape × ℕ
+operand (copy i) env t = (t, env i)
+operand (constant _ n) env t = (add t (event 1 0 0 (min n 4294967296)), t.next)
+
+abbrev walk : Code → Env → Tape → Tape
+walk end env t = t
+walk leave env t = add t (marker 9)
+walk (while cmp a b x k) env t = add t (marker 8)
+walk (branch cmp a b l r k) env t =
+  let arms = walk r env (walk l env t) in
+  walk k (λ _. arms.next) (add arms (marker 6))
+walk (op zero dst a b target k) env t =
+  let x = operand a env t in
+  walk k (set env dst x.0.next) (add x.0 (event 2 x.1 0 0))
+walk (op (suc zero) dst a b target k) env t =
+  let x = operand a env t in let y = operand b env x.0 in
+  walk k (set env dst y.0.next) (add y.0 (event 3 x.1 y.1 0))
+walk (op (suc (suc zero)) dst a b target k) env t =
+  let x = operand a env t in let y = operand b env x.0 in
+  walk k (set env dst y.0.next) (add y.0 (event 4 x.1 y.1 0))
+walk (op (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) dst a b target k) env t = add t (marker 7)
+walk (op (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) dst a b zero k) env t =
+  let x = operand a env t in let y = operand b env x.0 in
+  walk k (set env dst y.0.next) (add y.0 (event 5 x.1 y.1 0))
+walk (op (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) dst a b (suc target) k) env t = add t (marker 10)
+walk (op n dst a b target k) env t =
+  walk k (set env dst 0) t
+
+abbrev pub encode : Code → List Row
+encode p = reverse (walk p initial empty).reversed
+
+abbrev pub table : List Function → Option (List Row)
+table fs = elim (Front.recover fs) [ some [ (_, p) ] ↦ some (encode p) | _ ↦ none ]
+
+pub admitted : (fs : List Function) (stream : Stream) (h : Front.Admitted fs stream)
+    (locals : ℕ) (body : Code) → h.program ≡ [ (locals, body) ] →
+    table fs ≡ some (encode body)
+admitted fs stream h locals body singleton = rw (h.parsed, singleton) refl
+
+abbrev word : ℕ → M.W
+word n = (wide n, omega)
+
+abbrev pack-rows : ℕ → List Row → List ℕ
+pack-rows zero _ = []
+pack-rows (suc n) [] = 0 ∷ 0 ∷ 0 ∷ 0 ∷ pack-rows n []
+pack-rows (suc n) (r ∷ rs) = r.op ∷ r.lhs ∷ r.rhs ∷ r.literal ∷ pack-rows n rs
+
+abbrev pub packet : ℕ → List Row → List ℕ
+packet n rs = min (suc n) (length rs) ∷ pack-rows n rs
+
+abbrev pub at : ℕ → List Row → ℕ → ℕ
+at n rs i = wide (get_or (packet n rs) i 0)
+
+abbrev fill : ℕ → List ℕ → List M.W
+fill zero _ = []
+fill (suc n) [] = word 0 ∷ fill n []
+fill (suc n) (x ∷ xs) = word x ∷ fill n xs
+
+pub fill-length : (n : ℕ) (xs : List ℕ) → length (fill n xs) ≡ n
+fill-length zero _ = refl
+fill-length (suc n) [] = rw (fill-length n []) refl
+fill-length (suc n) (x ∷ xs) = rw (fill-length n xs) refl
+
+fill-read : (n : ℕ) (xs : List ℕ) (i : ℕ) → i < n →
+    (M.from-input (fill n xs) i).0 ≡ wide (get_or xs i 0)
+fill-read zero xs i h = absurd omega
+fill-read (suc n) [] zero _ = refl
+fill-read (suc n) [] (suc i) h = fill-read n [] i omega
+fill-read (suc n) (_ ∷ _) zero _ = refl
+fill-read (suc n) (_ ∷ xs) (suc i) h = fill-read n xs i omega
+
+abbrev pub args : ℕ → List Row → List M.W
+args n rs = fill (A.width n) (packet n rs)
+
+pub args-length : (n : ℕ) (rs : List Row) → length (args n rs) ≡ A.width n
+args-length n rs = fill-length (A.width n) (packet n rs)
+
+abbrev pub reference : ℕ → Code → ℕ
+reference n p = R.plan n (at n (encode p))
+
+pub tape-agreement : (n : ℕ) (rs : List Row) →
+  run_function ctx (A.analyzer n) (M.input (args n rs)) ≡ pure (num (R.plan n (at n rs)))
+tape-agreement n rs =
+  let src : ℕ → ℕ = λ i. (M.from-input (args n rs) i).0 in
+  let q = A.first-temp n in
+  let fits = A.inputs-fit n in
+  let read : (i : ℕ) → i < q → src i ≡ at n rs i = λ i hi. fill-read (A.width n) (packet n rs) i omega in
+  S.universal n (args n rs) (args-length n rs) ∙
+    rw (R.same-input n n 1 3 q src (at n rs) (A.seeds A.numbers) (A.start A.numbers)
+      omega omega read) refl
+
+pub function-agreement : (n locals : ℕ) (p : Code) (fs : List Function)
+    (stream : Stream) (h : Front.Admitted fs stream) →
+    h.program ≡ [ (locals, p) ] →
+    elim (table fs) [ none ↦ pure (num 4) | some rs ↦ run_function ctx (A.analyzer n) (M.input (args n rs)) ]
+      ≡ pure (num (reference n p))
+function-agreement n locals p fs stream h hp =
+  rw (admitted fs stream h locals p hp) (tape-agreement n (encode p))
+
+pub over-budget : (n : ℕ) (rs : List Row) → suc n < 18446744073709551616 → n < length rs →
+    run_function ctx (A.analyzer n) (M.input (args n rs)) ≡ pure (num 5)
+over-budget n rs nw exceeds =
+  let h : min (suc n) (length rs) ≡ suc n = grind_qf in
+  let used : at n rs 0 ≡ suc n = rw (h, U.truncate (suc n) nw) refl in
+  let fit : wide n ≡ n = U.truncate n omega in
+  let big : ltb (wide n) (at n rs 0) ≡ true = rw (fit, used) ((ltb-eq-true_iff n (suc n)).1 omega) in
+  tape-agreement n rs ∙ rw (R.excess n n 1 3 (at n rs) (A.seeds A.numbers) (A.start A.numbers) big) refl
+
+pub entry-agreement : (n : ℕ) (rs : List Row) →
+  enter (link [ A.analyzer n ]) (M.invocation (args n rs)) ≡ frame (pure (num (R.plan n (at n rs))))
+entry-agreement n rs =
+  M.entry (A.width n) (A.code n) (A.output n) (args n rs) ∙
+    rw (tape-agreement n rs) refl
+
+skip-four : (a b c d : ℕ) (xs : List ℕ) (k : ℕ) →
+    get_or (a ∷ b ∷ c ∷ d ∷ xs) (4 + k) 0 ≡ get_or xs k 0
+skip-four a b c d xs k =
+    let four : 4 + k ≡ suc (suc (suc (suc k))) = grind_qf in rw four refl
+
+zero-pad : (n k : ℕ) → get_or (pack-rows n []) k 0 ≡ 0
+zero-pad zero zero = refl
+zero-pad zero (suc _) = refl
+zero-pad (suc n) zero = refl
+zero-pad (suc n) (suc zero) = refl
+zero-pad (suc n) (suc (suc zero)) = refl
+zero-pad (suc n) (suc (suc (suc zero))) = refl
+zero-pad (suc n) (suc (suc (suc (suc k)))) = zero-pad n k
+
+layout : (n i : ℕ) (rs : List Row) (at : ℕ → ℕ) →
+    ((k : ℕ) → at (i + k) ≡ wide (get_or (pack-rows n rs) k 0)) → R.Layout n i at rs
+layout zero i rs at h = tt
+layout (suc n) i [] at h = λ k _. rw (h k, zero-pad (suc n) k) refl
+layout (suc n) i (r ∷ rs) at h =
+  let read0 : at i ≡ wide r.op = rw (add-zero i) at (h 0) in
+  let rest : (k : ℕ) → at (i + 4 + k) ≡ wide (get_or (pack-rows n rs) k 0) =
+    λ k. rw (add_assoc i 4 k, ← skip-four r.op r.lhs r.rhs r.literal (pack-rows n rs) k) (h (4 + k)) in
+  (read0, (h 1, (h 2, (h 3, layout n (i + 4) rs at rest))))
+
+abbrev pub used : ℕ → List Row → ℕ
+used n rs = wide (min (suc n) (length rs))
+
+pub from-events : (n : ℕ) (rs : List Row) → R.plan n (at n rs) ≡ R.events n (used n rs) rs
+from-events n rs =
+  let packet-read : (k : ℕ) → at n rs (1 + k) ≡ wide (get_or (pack-rows n rs) k 0) =
+      λ k. let first : 1 + k ≡ suc k = grind_qf in rw first refl in
+  R.packed n n 1 (used n rs) (at n rs) rs R.start refl (layout n 1 rs (at n rs) packet-read)
+
+pub event-agreement : (n : ℕ) (rs : List Row) →
+  enter (link [ A.analyzer n ]) (M.invocation (args n rs)) ≡
+      frame (pure (num (R.events n (used n rs) rs)))
+event-agreement n rs = entry-agreement n rs ∙ rw (from-events n rs) refl
+
+pub reference-agreement : (n : ℕ) (rs : List Row) →
+  enter (link [ A.analyzer n ]) (M.invocation (args n rs)) ≡
+      frame (pure (num (L.reference n (used n rs) rs)))
+reference-agreement n rs = event-agreement n rs ∙ rw (L.agrees n (used n rs) rs) refl
+
+pub admitted-agreement : (n locals : ℕ) (p : Code) (fs : List Function)
+    (stream : Stream) (h : Front.Admitted fs stream) →
+    h.program ≡ [ (locals, p) ] →
+    elim (table fs) [
+        none ↦ pure (num 4)
+      | some rs ↦ enter (link [ A.analyzer n ]) (M.invocation (args n rs))
+    ] ≡ frame (pure (num (L.reference n (used n (encode p)) (encode p))))
+admitted-agreement n locals p fs stream h hp =
+    rw (admitted fs stream h locals p hp) (reference-agreement n (encode p))
+
+pub decoded-agreement : (n : ℕ) (rs : List Row) →
+  (run_function ctx (A.analyzer n) (M.input (args n rs)) >>= λ v. pure (P.decode v)) ≡
+      pure (P.read (L.reference n (used n rs) rs))
+decoded-agreement n rs =
+  let result = L.reference n (used n rs) rs in
+  rw (tape-agreement n rs, from-events n rs, L.agrees n (used n rs) rs,
+      pure-bind (num result) (λ v. pure (P.decode v))) refl

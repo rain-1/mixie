@@ -1,0 +1,229 @@
+-- The tape is a syntax-only SSA encoding. All facts, transfer decisions,
+-- edge classes, barrier status and budget checks are computed by this MIR.
+use MIRAnalysis.Circuit as C
+use MIRAnalysis.Machine as M
+from Mixer.Arena use num
+from Mixer.Emit use ctx
+from Mixer.StageMachine use wide
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌≤◌
+from RattleDenotation.Denotation use run_function
+from RattleLanguage.Syntax use Function
+from RattleTrees.Tree use pure
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, cond, true, false
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+pub record Row (A : Type 0) : Type 0 where
+  pub op : A
+  pub lhs : A
+  pub rhs : A
+  pub literal : A
+
+pub record Fact (A : Type 0) : Type 0 where
+  pub tag : A
+  pub up : A
+  pub down : A
+
+pub record Progress (A : Type 0) : Type 0 where
+  pub edges : A
+  pub blocked : A
+  pub overflow : A
+
+pub record Ops (A : Type 0) : Type 0 where
+  pub lit : ℕ → A
+  pub plus : A → A → A
+  pub select : Bool → A → A → A → A → A
+
+abbrev pub terms : Ops C.Term
+terms = record { lit = λ n. C.constant (wide n, omega); plus = C.add; select = C.select }
+
+abbrev pub numbers : Ops ℕ
+numbers = record { lit = wide; plus = λ a b. wide (a + b);
+  select = λ lt? a b. cond (cond lt? ltb eqb a b) }
+
+mod _ {A : Type 0} (o : Ops A) where
+  abbrev pub eq : A → A → A → A → A
+  eq = o.select false
+
+  abbrev pub lt : A → A → A → A → A
+  lt = o.select true
+
+  abbrev pub test : A → ℕ → A → A → A
+  test x n = eq x (o.lit n)
+
+  abbrev pub choose : A → A → A → A
+  choose x y n = test x 1 y n
+
+  abbrev pub unknown : Fact A
+  unknown = record { tag = o.lit 0; up = o.lit 0; down = o.lit 0 }
+
+  abbrev pub axis : ℕ → Fact A
+  axis n = record (unknown) { tag = o.lit n }
+
+  abbrev pub start : Progress A
+  start = record { edges = o.lit 0; blocked = o.lit 0; overflow = o.lit 0 }
+
+  -- Indices 0, 1 and 2 start as unknown, input 1 and input 2.
+  abbrev pub seeds : List (ℕ × Fact A)
+  seeds = [ (0, unknown), (1, axis 2), (2, axis 3) ]
+
+  abbrev pub mux : A → ℕ → Fact A → Fact A → Fact A
+  mux ref id y n = record { tag = test ref id y.tag n.tag;
+    up = test ref id y.up n.up; down = test ref id y.down n.down }
+
+  abbrev pub lookup : A → List (ℕ × Fact A) → Fact A
+  lookup ref [] = unknown
+  lookup ref ((i, x) ∷ xs) = mux ref i x (lookup ref xs)
+
+  abbrev pub limit : A
+  limit = o.lit 4294967296
+
+  abbrev pub shifted : Fact A → Fact A → A
+  shifted x y = lt x.tag (o.lit 2) (o.lit 0) (test y.tag 1 (o.lit 1) (o.lit 0))
+
+  abbrev pick-update : A → ℕ → A → A → A
+  pick-update op when x y = test op 2 x (test op when y (o.lit 0))
+
+  abbrev pub transfer : A → A → Fact A → A → A → A → A → Fact A
+  transfer op literal x shift plus minus bad =
+    let affine = choose shift (choose bad (o.lit 0) x.tag) (o.lit 0) in
+    let valid = choose bad (o.lit 0) shift in
+    record {
+      tag = test op 1 (choose bad (o.lit 0) (o.lit 1))
+        (test op 2 x.tag (test op 3 affine (test op 4 affine (o.lit 0))));
+      up = test op 1 (choose bad (o.lit 0) literal)
+        (test op 4 (choose valid x.up (o.lit 0))
+          (pick-update op 3 x.up (choose valid plus (o.lit 0))));
+      down = test op 3 (choose valid x.down (o.lit 0))
+        (pick-update op 4 x.down (choose valid minus (o.lit 0)))
+    }
+
+  -- Compute the ordered classifier's digit for one recursive call.
+  abbrev pub edge : Fact A → Fact A → A
+  edge x y =
+    test x.tag 2 (test y.tag 3
+      (eq x.up x.down
+        (eq (o.plus y.up (o.lit 1)) y.down (o.lit 4) (o.lit 6))
+        (eq (o.plus x.up (o.lit 1)) x.down
+          (eq y.up y.down (o.lit 3)
+             (eq (o.plus y.up (o.lit 1)) y.down (o.lit 5) (o.lit 6)))
+          (eq x.up (o.plus x.down (o.lit 1))
+            (eq (o.plus y.up (o.lit 1)) y.down (o.lit 1) (o.lit 6))
+            (eq x.up (o.plus x.down (o.lit 2))
+              (eq (o.plus y.up (o.lit 2)) y.down (o.lit 2) (o.lit 6)) (o.lit 6)))))
+      (o.lit 6)) (o.lit 6)
+
+  -- At most three call digits can match a schedule. Saturate at the
+  -- fourth call, retaining that state for arbitrarily many subsequent calls.
+  abbrev pub progress : A → A → A → A → Progress A → Progress A
+  progress op edge-digit times-eight exceeded p = record {
+    edges = test op 5 (lt p.edges (o.lit 64) (o.plus times-eight edge-digit) (o.lit 512)) p.edges;
+    blocked = lt op (o.lit 7) p.blocked (o.lit 1);
+    overflow = choose exceeded (o.lit 1) p.overflow
+  }
+
+  abbrev pub plan : A → A → Progress A → A
+  plan used capacity p =
+    lt capacity used (o.lit 5) (choose p.overflow (o.lit 5)
+      (choose p.blocked (o.lit 4)
+        (test p.edges 10 (o.lit 1)
+          (test p.edges 28 (o.lit 2) (test p.edges 229 (o.lit 3) (o.lit 0))))))
+
+abbrev pub row : ℕ → Row C.Term
+row i = record { op = C.reg i; lhs = C.reg (i + 1);
+  rhs = C.reg (i + 2); literal = C.reg (i + 3) }
+
+abbrev pub bind-fact : Fact C.Term → (Fact C.Term → C.Script) → C.Script
+bind-fact f k =
+  C.let-word f.tag λ a. C.let-word f.up λ b. C.let-word f.down λ c.
+    k (record { tag = a; up = b; down = c })
+
+abbrev pub bind-progress : Progress C.Term → (Progress C.Term → C.Script) → C.Script
+bind-progress p k =
+  C.let-word p.edges λ a. C.let-word p.blocked λ b. C.let-word p.overflow λ c.
+    k (record { edges = a; blocked = b; overflow = c })
+
+mod _ {A : Type 0} (o : Ops A) (r : Row A) (x y : Fact A) where
+  abbrev plus : A
+  plus = o.plus x.up y.up
+
+  abbrev minus : A
+  minus = o.plus x.down y.up
+
+  abbrev shift : A
+  shift = shifted o x y
+
+  abbrev pub too-large : A
+  too-large =
+    let over = o.lit 1 in let within = o.lit 0 in
+    test o r.op 1 (lt o r.literal (limit o) within over)
+      (test o r.op 3 (choose o shift (lt o plus (limit o) within over) within)
+        (test o r.op 4 (choose o shift (lt o minus (limit o) within over) within) within))
+
+  abbrev pub result-fact : Fact A
+  result-fact = transfer o r.op r.literal x shift plus minus too-large
+
+  abbrev pub result-progress : Progress A → Progress A
+  result-progress p =
+    let twice = o.plus p.edges p.edges in let four = o.plus twice twice in
+    progress o r.op (edge o x y) (o.plus four four) too-large p
+
+abbrev pub process : Row C.Term → List (ℕ × Fact C.Term) → Progress C.Term →
+    (Fact C.Term → Progress C.Term → C.Script) → C.Script
+process r history p k =
+  bind-fact (lookup terms r.lhs history) λ x.
+  bind-fact (lookup terms r.rhs history) λ y.
+  bind-fact (result-fact terms r x y) λ out.
+  bind-progress (result-progress terms r x y p) λ next.
+  k out next
+
+abbrev pub walk : ℕ → ℕ → ℕ → ℕ → List (ℕ × Fact C.Term) → Progress C.Term → C.Script
+walk capacity zero input id history p = C.done (plan terms (C.reg 0) (terms.lit capacity) p)
+walk capacity (suc left) input id history p =
+  process (row input) history p λ out next.
+    walk capacity left (input + 4) (suc id) ((id, out) ∷ history) next
+
+abbrev pub script : ℕ → C.Script
+script n = walk n n 1 3 (seeds terms) (start terms)
+
+abbrev pub first-temp : ℕ → ℕ
+first-temp n = 1 + 4 * n
+
+abbrev pub scratch : ℕ → ℕ
+scratch n = C.ceiling (first-temp n) (script n)
+
+abbrev pub code : ℕ → M.Code
+code n = C.assemble (scratch n) (first-temp n) (script n)
+
+abbrev pub output : ℕ → M.Arg
+output n = M.slot (scratch n)
+
+abbrev pub width : ℕ → ℕ
+width n = M.width (code n) (output n)
+
+abbrev pub analyzer : ℕ → Function
+analyzer n = M.function (width n) (code n) (output n)
+
+abbrev pub reference : ℕ → M.Store → ℕ
+reference n = C.eval (first-temp n) (script n)
+
+-- Scope checking has no program input. The output assertion refers to
+-- Rattle's denotation of the complete emitted function, including return.
+pub actual-agreement : (n : ℕ) (xs : List M.W) →
+  length xs ≡ width n → C.checked (first-temp n) (script n) ≡ true →
+  run_function ctx (analyzer n) (M.input xs) ≡
+      pure (num (reference n (M.from-input xs)))
+actual-agreement n xs len safe =
+  let ok = M.well-formed (code n) (output n) (width n) omega in
+  let source = M.from-input xs in
+  let actual = rw (← len) at ok in
+  rw (← len)
+    (M.executes (code n) (output n) xs actual.0 actual.1 ∙
+      rw (C.agrees (scratch n) (first-temp n) (script n) source omega safe) refl)
+
+pub inputs-fit : (n : ℕ) → first-temp n ≤ width n
+inputs-fit n =
+  let lower = C.enough (first-temp n) (script n) in
+  let upper = M.result-slot (code n) (scratch n) in omega

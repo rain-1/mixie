@@ -1,0 +1,26 @@
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Context use as_number
+from RattleLanguage.Syntax use u64
+from RattleLanguage.Value use Value
+from std.Option use some, none
+from native.Bool use eqb
+from std.Bool use Bool, cond, true, false
+
+pub data Reason : Type 0 where
+  unmatched barrier exhausted invalid : Reason
+
+pub data Plan : Type 0 where
+  suffix : Plan
+  grid : Bool → Plan
+  unknown : Reason → Plan
+
+abbrev pub read : ℕ → Plan
+read n = cond (eqb n 1) suffix
+  (cond (eqb n 2) (grid false)
+    (cond (eqb n 3) (grid true)
+      (cond (eqb n 0) (unknown unmatched)
+        (cond (eqb n 4) (unknown barrier)
+          (cond (eqb n 5) (unknown exhausted) (unknown invalid))))))
+
+abbrev pub decode : Value → Plan
+decode v = elim (as_number u64 v) [ some n ↦ read n | none ↦ unknown invalid ]

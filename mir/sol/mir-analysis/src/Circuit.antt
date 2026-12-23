@@ -1,0 +1,249 @@
+-- Word expressions and a lowering that assigns fresh temporary slots.
+use MIRAnalysis.Machine as M
+from Mixer.StageBytes use Word
+from Mixer.StageMachine use wide
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, ltb, ltb-eq-true_iff, ltb-eq-false_iff, eqb-eq-true_iff, eqb-eq-false_iff
+from std.Bool use Bool, cond, true, false, ◌&&◌
+from std.List use [], ◌∷◌, ◌++◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+pub data Term : Type 0 where
+  atom : M.Arg → Term
+  add : Term → Term → Term
+  select : Bool → Term → Term → Term → Term → Term
+
+abbrev pub reg : ℕ → Term
+reg i = atom (M.slot i)
+
+abbrev pub constant : M.W → Term
+constant x = atom (M.lit x)
+
+abbrev pub val : M.Store → Term → ℕ
+val s (atom a) = (M.at s a).0
+val s (add a b) = wide (val s a + val s b)
+val s (select lt? a b y n) =
+  cond (cond lt? ltb eqb (val s a) (val s b)) (val s y) (val s n)
+
+abbrev pub Safe : ℕ → Term → Type 0
+Safe q (atom (M.slot i)) = i < q
+Safe _ (atom (M.lit _)) = Unit
+Safe q (add a b) = Safe q a × Safe q b
+Safe q (select _ a b y n) = Safe q a × (Safe q b × (Safe q y × Safe q n))
+
+abbrev pub Below : ℕ → M.Store → M.Store → Type 0
+Below q s t = (i : ℕ) → i < q → (s i).0 ≡ (t i).0
+
+pub stable : (q : ℕ) (s t : M.Store) (e : Term) → Safe q e → Below q s t → val s e ≡ val t e
+stable q s t (atom (M.slot i)) h same = same i h
+stable q s t (atom (M.lit _)) h same = refl
+stable q s t (add a b) h same = rw (stable q s t a h.0 same, stable q s t b h.1 same) refl
+stable q s t (select lt? a b y n) h same =
+  rw (stable q s t a h.0 same, stable q s t b h.1.0 same,
+      stable q s t y h.1.1.0 same, stable q s t n h.1.1.1 same) refl
+
+-- Every subtree gets at least one slot. Sibling scratch regions are disjoint.
+abbrev pub size : Term → ℕ
+size (atom _) = 1
+size (add a b) = suc (size a + size b)
+size (select _ a b y n) = suc (size a + size b + size y + size n)
+
+pub positive : (t : Term) → 0 < size t
+positive (atom _) = omega
+positive (add _ _) = omega
+positive (select _ _ _ _ _) = omega
+
+abbrev pub code : Term → ℕ → M.Code
+code (atom a) q = [ (q, M.arg a) ]
+code (add a b) q =
+  let i = suc q in let j = i + size a in
+  code a i ++ (code b j ++ [ (q, M.sum (M.slot i) (M.slot j)) ])
+code (select lt? a b y n) q =
+  let i = suc q in let j = i + size a in
+  let k = j + size b in let m = k + size y in
+  code a i ++ (code b j ++ (code y k ++ (code n m ++
+    [ (q, M.pick lt? (M.slot i) (M.slot j) (M.slot k) (M.slot m)) ])))
+
+pub append-run : (p q : M.Code) (s : M.Store) → M.run (p ++ q) s ≡ M.run q (M.run p s)
+append-run [] q s = refl
+append-run ((i, x) ∷ xs) q s = append-run xs q (M.put s i (M.value s x))
+
+pub written : (s : M.Store) (q : ℕ) (x : M.W) → (M.put s q x q).0 ≡ x.0
+written s q x = rw ((eqb-eq-true_iff q q).1 refl) refl
+
+pub kept : (s : M.Store) (q : ℕ) (x : M.W) → Below q (M.put s q x) s
+kept s q x i h = rw ((eqb-eq-false_iff i q).1 (λ e. let bad : ⊥ = grind_qf in bad)) refl
+
+abbrev pub Runs : Term → ℕ → M.Store → Type 0
+Runs t q s =
+  let r = M.run (code t q) s in ((r q).0 ≡ val s t) × Below q r s
+
+pub weaken : (q r : ℕ) (t : Term) → Safe q t → q < r → Safe r t
+weaken q r (atom (M.slot i)) h lt = omega
+weaken q r (atom (M.lit _)) h lt = tt
+weaken q r (add a b) h lt = (weaken q r a h.0 lt, weaken q r b h.1 lt)
+weaken q r (select _ a b y n) h lt =
+  (weaken q r a h.0 lt, (weaken q r b h.1.0 lt, (weaken q r y h.1.1.0 lt, weaken q r n h.1.1.1 lt)))
+
+pub lowered : (t : Term) (q : ℕ) (s : M.Store) → Safe q t → Runs t q s
+lowered (atom a) q s h = (written s q (M.at s a), kept s q (M.at s a))
+lowered (add a b) q s h =
+  let i = suc q in let j = i + size a in
+  let u = M.run (code a i) s in let v = M.run (code b j) u in
+  let aa = lowered a i s (weaken q i a h.0 omega) in
+  let bb = lowered b j u (weaken q j b h.1 omega) in
+  let keep : Below i v s = λ x hx. bb.1 x omega ∙ aa.1 x hx in
+  let vi : (v i).0 ≡ val s a = bb.1 i (let p = positive a in omega) ∙ aa.0 in
+  let vj : (v j).0 ≡ val s b = bb.0 ∙ stable q u s b h.1 (λ x hx. aa.1 x omega) in
+  let e = M.sum (M.slot i) (M.slot j) in
+  rw (append-run (code a i) _ s, append-run (code b j) _ u)
+    (written v q (M.value v e) ∙ rw (vi, vj) refl,
+     λ x hx. kept v q (M.value v e) x hx ∙ keep x omega)
+lowered (select lt? a b y n) q s h =
+  let i = suc q in let j = i + size a in let k = j + size b in let m = k + size y in
+  let u = M.run (code a i) s in let v = M.run (code b j) u in
+  let w = M.run (code y k) v in let z = M.run (code n m) w in
+  let aa = lowered a i s (weaken q i a h.0 omega) in
+  let bb = lowered b j u (weaken q j b h.1.0 omega) in
+  let yy = lowered y k v (weaken q k y h.1.1.0 omega) in
+  let nn = lowered n m w (weaken q m n h.1.1.1 omega) in
+  let pab = positive a in let pby = positive b in let pyn = positive y in
+  let keep-b : Below j w u = λ x hx. yy.1 x omega ∙ bb.1 x hx in
+  let keep-y : Below k z v = λ x hx. nn.1 x omega ∙ yy.1 x hx in
+  let keep-n : Below i z s = λ x hx. keep-y x omega ∙ bb.1 x omega ∙ aa.1 x hx in
+  let zi : (z i).0 ≡ val s a = keep-y i omega ∙ bb.1 i omega ∙ aa.0 in
+  let zj : (z j).0 ≡ val s b = keep-y j omega ∙ bb.0 ∙ stable q u s b h.1.0 (λ x hx. aa.1 x omega) in
+  let zk : (z k).0 ≡ val s y = nn.1 k omega ∙ yy.0 ∙ stable q v s y h.1.1.0
+      (λ x hx. bb.1 x omega ∙ aa.1 x omega) in
+  let zm : (z m).0 ≡ val s n = nn.0 ∙ stable q w s n h.1.1.1
+      (λ x hx. keep-b x omega ∙ aa.1 x omega) in
+  let e = M.pick lt? (M.slot i) (M.slot j) (M.slot k) (M.slot m) in
+  rw (append-run (code a i) _ s, append-run (code b j) _ u,
+      append-run (code y k) _ v, append-run (code n m) _ w)
+    (written z q (M.value z e) ∙ selected lt? (z i).0 (z j).0 (z k) (z m)
+         (val s a) (val s b) (val s y) (val s n) zi zj zk zm,
+     λ x hx. kept z q (M.value z e) x hx ∙ keep-n x omega)
+  where
+  selected : (lt? : Bool) (a b : ℕ) (y n : M.W) (a' b' y' n' : ℕ) →
+    a ≡ a' → b ≡ b' → y.0 ≡ y' → n.0 ≡ n' →
+    (cond (cond lt? ltb eqb a b) y n).0 ≡ cond (cond lt? ltb eqb a' b') y' n'
+  selected lt? a b y n a' b' y' n' aa bb yy nn =
+    rw (aa, bb) (pick (cond lt? ltb eqb a' b'))
+    where
+    pick : (z : Bool) → (cond z y n).0 ≡ cond z y' n'
+    pick true = yy
+    pick false = nn
+
+-- The unbounded reference evaluator has symbolic names and no scratch
+-- space. Each binding computes one word and makes it visible by name.
+pub data Script : Type 0 where
+  done : Term → Script
+  bind : Term → (ℕ → Script) → Script
+
+abbrev pub let-word : Term → (Term → Script) → Script
+let-word e k = bind e (λ i. k (reg i))
+
+-- Permanent bindings are consecutive. The same scratch region is
+-- reused above them for every expression.
+abbrev pub ceiling : ℕ → Script → ℕ
+ceiling q (done _) = q
+ceiling q (bind e k) = ceiling (suc q) (k q)
+
+abbrev stash : ℕ → ℕ → Term → M.Code
+stash base q t = code t base ++ [ (q, M.arg (M.slot base)) ]
+
+abbrev pub assemble : ℕ → ℕ → Script → M.Code
+assemble base q (done t) = code t base
+assemble base q (bind e k) = stash base q e ++ assemble base (suc q) (k q)
+
+abbrev pub safe : ℕ → Term → Bool
+safe q (atom a) = M.ok-arg q a
+safe q (add a b) = safe q a && safe q b
+safe q (select _ a b y n) = safe q a && (safe q b && (safe q y && safe q n))
+
+abbrev pub checked : ℕ → Script → Bool
+checked q (done t) = safe q t
+checked q (bind e k) = safe q e && checked (suc q) (k q)
+
+check : (q : ℕ) (t : Term) → safe q t ≡ true → Safe q t
+check q (atom (M.slot i)) h = (ltb-eq-true_iff i q).0 h
+check q (atom (M.lit _)) h = tt
+check q (add a b) h =
+  let p = M.both _ _ h in (check q a p.0, check q b p.1)
+check q (select _ a b y n) h =
+  let p = M.both _ _ h in let r = M.both _ _ p.1 in let u = M.both _ _ r.1 in
+  (check q a p.0, (check q b r.0, (check q y u.0, check q n u.1)))
+
+pub val-word : (t : Term) (s : M.Store) → Word (val s t)
+val-word (atom a) s = (M.at s a).1
+val-word (add a b) s = omega
+val-word (select lt? a b y n) s =
+  choose (cond lt? ltb eqb (val s a) (val s b)) (val-word y s) (val-word n s)
+  where
+  choose : (z : Bool) → Word (val s y) → Word (val s n) → Word (cond z (val s y) (val s n))
+  choose true hy _ = hy
+  choose false _ hn = hn
+
+abbrev pub evaluated : Term → M.Store → M.W
+evaluated t s = (val s t, val-word t s)
+
+abbrev pub eval : ℕ → Script → M.Store → ℕ
+eval q (done t) s = val s t
+eval q (bind e k) s = eval (suc q) (k q) (M.put s q (evaluated e s))
+
+put-rel : (q : ℕ) (s t : M.Store) (v w : M.W) → Below q s t → v.0 ≡ w.0 →
+    Below (suc q) (M.put s q v) (M.put t q w)
+put-rel q s t v w old new i hi = split (ltb i q) refl
+  where
+  split : (b : Bool) → ltb i q ≡ b → (M.put s q v i).0 ≡ (M.put t q w i).0
+  split true h =
+    let lt = (ltb-eq-true_iff i q).0 h in kept s q v i lt ∙ old i lt ∙ sym (kept t q w i lt)
+  split false h =
+    let nq = (ltb-eq-false_iff i q).0 h in
+    let at-q : i ≡ q = grind_qf in
+    rw at-q (written s q v ∙ new ∙ sym (written t q w))
+
+pub compare-eval : (q : ℕ) (p : Script) (s t : M.Store) → checked q p ≡ true →
+    Below q s t → eval q p s ≡ eval q p t
+compare-eval q (done e) s t h same = stable q s t e (check q e h) same
+compare-eval q (bind e k) s t h same =
+  let a = M.both _ _ h in
+  compare-eval (suc q) (k q) _ _ a.1
+    (put-rel q s t (evaluated e s) (evaluated e t) same (stable q s t e (check q e a.0) same))
+
+pub enough : (q : ℕ) (p : Script) → q ≤ ceiling q p
+enough q (done _) = omega
+enough q (bind e k) = let bound = enough (suc q) (k q) in omega
+
+admit-scratch : (q base : ℕ) (t : Term) → Safe q t → q ≤ base → Safe base t
+admit-scratch q base (atom (M.slot i)) h le = omega
+admit-scratch q base (atom (M.lit _)) h le = tt
+admit-scratch q base (add a b) h le =
+  (admit-scratch q base a h.0 le, admit-scratch q base b h.1 le)
+admit-scratch q base (select _ a b y n) h le =
+  (admit-scratch q base a h.0 le, (admit-scratch q base b h.1.0 le,
+    (admit-scratch q base y h.1.1.0 le, admit-scratch q base n h.1.1.1 le)))
+
+pub agrees : (base q : ℕ) (p : Script) (s : M.Store) →
+  ceiling q p ≤ base → checked q p ≡ true →
+  (M.run (assemble base q p) s base).0 ≡ eval q p s
+agrees base q (done t) s hb h = (lowered t base s (admit-scratch q base t (check q t h) hb)).0
+agrees base q (bind e k) s hb h =
+  let a = M.both _ _ h in
+  let enough = enough (suc q) (k q) in
+  let r = M.run (code e base) s in
+  let readback = lowered e base s (admit-scratch q base e (check q e a.0) omega) in
+  let m = M.put r q (r base) in
+  let n = M.put s q (evaluated e s) in
+  let same : Below (suc q) m n =
+      put-rel q r s (r base) (evaluated e s) (λ i hi. readback.1 i omega) readback.0 in
+  rw (append-run (stash base q e) (assemble base (suc q) (k q)) s,
+      append-run (code e base) [ (q, M.arg (M.slot base)) ] s)
+    (agrees base (suc q) (k q) m hb a.1 ∙ compare-eval (suc q) (k q) m n a.1 same)
+
+pub safe-ok : (q : ℕ) (e : Term) → Safe q e → safe q e ≡ true
+safe-ok q (atom (M.slot i)) h = (ltb-eq-true_iff i q).1 h
+safe-ok q (atom (M.lit _)) h = refl
+safe-ok q (add a b) h = rw (safe-ok q a h.0, safe-ok q b h.1) refl
+safe-ok q (select _ a b y n) h =
+    rw (safe-ok q a h.0, safe-ok q b h.1.0, safe-ok q y h.1.1.0, safe-ok q n h.1.1.1) refl

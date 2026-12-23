@@ -1,0 +1,221 @@
+use MIRAnalysis.Analysis as A
+use MIRAnalysis.Codec as E
+use MIRAnalysis.Legacy as L
+use MIRAnalysis.Machine as M
+use MIRAnalysis.Reference as R
+use Mixer.DP as D
+use Mixer.MIRFront as F
+use Mixer.TenGrid as G
+use Mixer.TenInputs as T
+from Mixer.Arena use num
+from Mixer.Emit use ctx
+from Mixer.StageWords use produce
+from Mixer.Words use Code, op, branch, while, leave, end, imm, make
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Context use as_bits
+from RattleDenotation.Denotation use run_function
+from RattleLanguage.Syntax use Body, Function, copy
+from RattleTrees.Node use ret
+from RattleTrees.Tree use pure, root
+from native.List use length
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌, map
+from std.Option use Option, some, none
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+abbrev pub capacity : ℕ
+capacity = 12
+
+abbrev pub executable : List Body
+executable = [ (A.analyzer capacity).body ]
+
+abbrev pub words : ℕ
+words = A.width capacity
+
+abbrev tape : List Function → List E.Row
+tape fs = elim (E.table fs) [ some p ↦ p | none ↦ [] ]
+
+abbrev pub paths : List E.Row
+paths = tape (G.table false)
+
+abbrev pub delannoy : List E.Row
+delannoy = tape (G.table true)
+
+abbrev pub suffix-code : Code
+suffix-code =
+  op 1 5 (copy 1) (imm 1) 0
+  (op 2 6 (copy 2) (imm 1) 0
+  (op 10 7 (copy 5) (copy 6) 0
+  (op 1 5 (copy 1) (imm 2) 0
+  (op 2 6 (copy 2) (imm 2) 0
+  (op 10 8 (copy 5) (copy 6) 0 (op 11 1 (copy 8) (imm 0) 0 end))))))
+
+abbrev pub lost-code : Code
+lost-code =
+  op 2 5 (copy 1) (imm 1) 0
+  (branch 14 (copy 1) (imm 0) end end
+    (op 10 7 (copy 5) (copy 2) 0
+    (op 2 6 (copy 2) (imm 1) 0
+    (op 10 8 (copy 1) (copy 6) 0 (op 11 1 (copy 8) (imm 0) 0 end)))))
+
+abbrev pub loop-code : Code
+loop-code = while 12 (copy 1) (imm 1)
+  (op 10 5 (copy 1) (copy 2) 0 leave) (op 11 1 (copy 1) (imm 0) 0 end)
+
+abbrev pub store-code : Code
+store-code =
+  op 2 5 (copy 1) (imm 1) 0
+  (op 2 6 (copy 2) (imm 1) 0
+  (op 10 7 (copy 5) (copy 2) 0
+  (op 10 8 (copy 1) (copy 6) 0
+  (op 9 1 (imm 0) (copy 8) 1 (op 11 1 (copy 8) (imm 0) 0 end)))))
+
+abbrev pub load-code : Code
+load-code = op 8 5 (copy 1) (imm 0) 1
+  (op 10 7 (copy 5) (copy 2) 0 (op 11 1 (copy 7) (imm 0) 0 end))
+
+abbrev pub foreign-code : Code
+foreign-code = op 10 7 (copy 1) (copy 2) 1
+  (op 11 1 (copy 7) (imm 0) 0 end)
+
+abbrev pub offset-code : Code
+offset-code = op 1 5 (copy 1) (imm 4294967295) 0
+  (op 1 6 (copy 5) (imm 1) 0 (op 11 1 (copy 6) (imm 0) 0 end))
+
+abbrev pub largest-offset-code : Code
+largest-offset-code = op 1 5 (copy 1) (imm 4294967295) 0
+  (op 11 1 (copy 5) (imm 0) 0 end)
+
+abbrev pub large-literal-code : Code
+large-literal-code = op 0 5 (imm 18446744073709551615) (imm 0) 0
+  (op 11 1 (copy 5) (imm 0) 0 end)
+
+abbrev pub quoted : Code → List Function
+quoted p = [ make 7 (produce p) ]
+
+abbrev pub suites : List (List E.Row)
+suites = [ paths, delannoy, tape (quoted suffix-code), tape (quoted lost-code),
+    tape (quoted loop-code), tape (quoted store-code), tape (quoted load-code),
+    tape (quoted foreign-code), tape (quoted offset-code), tape (quoted largest-offset-code),
+    tape (quoted large-literal-code), [] ]
+
+abbrev packet-list : ℕ → List (List E.Row) → List (List ℕ)
+packet-list capacity = map (E.packet capacity)
+
+abbrev pub packets : List (List ℕ)
+packets = packet-list capacity suites
+
+abbrev pub Expected : List E.Row → ℕ → Type 0
+Expected rs n = run_function ctx (A.analyzer capacity) (M.input (E.args capacity rs)) ≡ pure (num n)
+
+check : (rs : List E.Row) (n : ℕ) → R.plan capacity (E.at capacity rs) ≡ n → Expected rs n
+check rs n h = E.tape-agreement capacity rs ∙ rw h refl
+
+pub paths-plan : Expected paths 2
+paths-plan = check paths 2 refl
+
+pub delannoy-plan : Expected delannoy 3
+delannoy-plan = check delannoy 3 refl
+
+pub suffix-plan : Expected (tape (quoted suffix-code)) 1
+suffix-plan = check (tape (quoted suffix-code)) 1 refl
+
+pub dropped-at-join : Expected (tape (quoted lost-code)) 0
+dropped-at-join = check (tape (quoted lost-code)) 0 refl
+
+pub loop-barrier : Expected (tape (quoted loop-code)) 4
+loop-barrier = check (tape (quoted loop-code)) 4 refl
+
+pub store-barrier : Expected (tape (quoted store-code)) 4
+store-barrier = check (tape (quoted store-code)) 4 refl
+
+pub load-unknown : Expected (tape (quoted load-code)) 0
+load-unknown = check (tape (quoted load-code)) 0 refl
+
+pub foreign-barrier : Expected (tape (quoted foreign-code)) 4
+foreign-barrier = check (tape (quoted foreign-code)) 4 refl
+
+pub offset-excess : Expected (tape (quoted offset-code)) 5
+offset-excess = check (tape (quoted offset-code)) 5 refl
+
+pub largest-offset : Expected (tape (quoted largest-offset-code)) 0
+largest-offset = check (tape (quoted largest-offset-code)) 0 refl
+
+pub literal-excess : Expected (tape (quoted large-literal-code)) 5
+literal-excess = check (tape (quoted large-literal-code)) 5 refl
+
+pub exact-capacity : run_function ctx (A.analyzer 9) (M.input (E.args 9 paths)) ≡ pure (num 2)
+exact-capacity = E.tape-agreement 9 paths
+
+pub one-over : run_function ctx (A.analyzer 8) (M.input (E.args 8 paths)) ≡ pure (num 5)
+one-over = E.over-budget 8 paths omega omega
+
+pub legacy-paths : elim (F.recover (G.table false)) [ some [ (_, p) ] ↦ D.analyze p | _ ↦ D.decline ]
+    ≡ D.grid false
+legacy-paths = refl
+
+pub legacy-delannoy : elim (F.recover (G.table true)) [ some [ (_, p) ] ↦ D.analyze p | _ ↦ D.decline ]
+    ≡ D.grid true
+legacy-delannoy = refl
+
+pub legacy-suffix : D.analyze suffix-code ≡ D.suffix
+legacy-suffix = refl
+
+pub legacy-join : D.analyze lost-code ≡ D.decline
+legacy-join = refl
+
+pub legacy-loop : D.analyze loop-code ≡ D.decline
+legacy-loop = refl
+
+pub legacy-store : D.analyze store-code ≡ D.decline
+legacy-store = refl
+
+abbrev corpus : List (List Function)
+corpus = [ T.nonadjacent, T.stair-cost, T.take-ends-of-pair, T.segment-products, T.pair-or-pay,
+    T.bandwidth-blocks, T.broken-bridge, T.tilings-with-holes, T.decode-digits, T.paths, T.delannoy ]
+
+abbrev legacy-code : D.Plan → ℕ
+legacy-code D.decline = 0
+legacy-code D.suffix = 1
+legacy-code (D.grid false) = 2
+legacy-code (D.grid true) = 3
+
+abbrev pub corpus-budgets : List ℕ
+corpus-budgets = map (λ f. length (tape f)) corpus
+
+abbrev pub corpus-reference : List ℕ
+corpus-reference = map (λ f. let rs = tape f in L.reference 24 (E.used 24 rs) rs) corpus
+
+abbrev pub corpus-legacy : List ℕ
+corpus-legacy = map (λ f. elim (F.recover f) [
+    some [ (_, p) ] ↦ legacy-code (D.analyze p) | _ ↦ 0 ]) corpus
+
+pub corpus-exact : corpus-reference ≡ corpus-legacy
+corpus-exact = refl
+
+abbrev pub corpus-executable : List Body
+corpus-executable = [ (A.analyzer 24).body ]
+
+abbrev pub corpus-words : ℕ
+corpus-words = A.width 24
+
+abbrev pub corpus-packets : List (List ℕ)
+corpus-packets = packet-list 24 (map tape corpus)
+
+abbrev observed : ℕ → List E.Row → Option ℕ
+observed n rs =
+  elim (root (run_function ctx (A.analyzer n) (M.input (E.args n rs)))) [
+    ret v ↦ as_bits v
+  | _ ↦ none ]
+
+-- Direct reductions of the upstream MIR interpreter, separate from the
+-- general proof and from the native test renderer.
+abbrev pub direct-observations : List (Option ℕ)
+direct-observations = [
+    observed 1 [ E.event 5 1 2 0 ],
+    observed 1 (tape (quoted loop-code)),
+    observed 1 (tape (quoted (op 9 1 (imm 0) (copy 1) 1 end))),
+    observed 0 paths,
+    observed 9 paths,
+    observed 11 delannoy
+  ]

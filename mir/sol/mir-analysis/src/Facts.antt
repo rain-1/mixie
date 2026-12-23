@@ -1,0 +1,237 @@
+-- Agreement of the wire facts with the legacy natural-number domain.
+use MIRAnalysis.Analysis as A
+use MIRAnalysis.Policy as P
+use Mixer.DP as D
+use Mixer.StageScalar as U
+from Mixer.StageMachine use wide
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌<◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, true, false, ◌&&◌
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+abbrev pub encode : D.Fact → A.Fact ℕ
+encode D.unknown = A.unknown A.numbers
+encode (D.literal n) = record { tag = 1; up = n; down = 0 }
+encode (D.shift i p m) = record { tag = suc i; up = p; down = m }
+
+abbrev pub Fits : D.Fact → Type 0
+Fits D.unknown = Unit
+Fits (D.literal n) = n < 4294967296
+Fits (D.shift i p m) = (0 < i) × ((p < 4294967296) × (m < 4294967296))
+
+abbrev pub transfer : ℕ → D.Fact → D.Fact → D.Fact
+transfer zero x _ = x
+transfer (suc zero) (D.shift i p m) (D.literal n) = D.shift i (p + n) m
+transfer (suc (suc zero)) (D.shift i p m) (D.literal n) = D.shift i p (m + n)
+transfer _ _ _ = D.unknown
+
+abbrev pub row : ℕ → ℕ → A.Row ℕ
+row tag literal = record { op = tag; lhs = 0; rhs = 0; literal = literal }
+
+pub literal : (n : ℕ) → A.too-large A.numbers (row 1 n) (A.unknown A.numbers) (A.unknown A.numbers) ≡ 0 →
+    Fits (D.literal n) × (A.result-fact A.numbers (row 1 n) (A.unknown A.numbers) (A.unknown A.numbers) ≡ encode (D.literal n))
+literal n h = (grind_qf, rw h refl)
+
+pub move : (x y : D.Fact) →
+    A.result-fact A.numbers (row 2 0) (encode x) (encode y) ≡ encode x
+move x y = refl
+
+pub plus : (x y : D.Fact) → Fits x → Fits y →
+    A.too-large A.numbers (row 3 0) (encode x) (encode y) ≡ 0 →
+    Fits (transfer 1 x y) × (A.result-fact A.numbers (row 3 0) (encode x) (encode y) ≡ encode (transfer 1 x y))
+plus D.unknown _ _ _ h = (tt, refl)
+plus (D.literal n) _ _ _ h = (tt, refl)
+plus (D.shift i p m) D.unknown hx _ h =
+  let key : ltb (suc i) 2 ≡ false = grind_qf in (tt, rw key refl)
+plus (D.shift i p m) (D.shift j q n) hx hy h =
+  let key : ltb (suc i) 2 ≡ false = grind_qf in
+  let ne : eqb (suc j) 1 ≡ false = grind_qf in (tt, rw (key, ne) refl)
+plus (D.shift i p m) (D.literal n) hx hy h =
+  let key : ltb (suc i) 2 ≡ false = grind_qf in
+  let sum = U.truncate (p + n) omega in
+  let fits : p + n < 4294967296 = grind_qf in
+  ((hx.0, (fits, hx.1.1)), rw (h, key, sum) refl)
+
+pub minus : (x y : D.Fact) → Fits x → Fits y →
+    A.too-large A.numbers (row 4 0) (encode x) (encode y) ≡ 0 →
+    Fits (transfer 2 x y) × (A.result-fact A.numbers (row 4 0) (encode x) (encode y) ≡ encode (transfer 2 x y))
+minus D.unknown _ _ _ h = (tt, refl)
+minus (D.literal n) _ _ _ h = (tt, refl)
+minus (D.shift i p m) D.unknown hx _ h =
+  let key : ltb (suc i) 2 ≡ false = grind_qf in (tt, rw key refl)
+minus (D.shift i p m) (D.shift j q n) hx hy h =
+  let key : ltb (suc i) 2 ≡ false = grind_qf in
+  let ne : eqb (suc j) 1 ≡ false = grind_qf in (tt, rw (key, ne) refl)
+minus (D.shift i p m) (D.literal n) hx hy h =
+  let key : ltb (suc i) 2 ≡ false = grind_qf in
+  let sum = U.truncate (m + n) omega in
+  let fits : m + n < 4294967296 = grind_qf in
+  ((hx.0, (hx.1.0, fits)), rw (h, key, sum) refl)
+
+-- The exact record for the legacy pair of tested offsets. A false result
+-- includes any non-affine operand and any disagreement in its input axis.
+abbrev pub edge : D.Fact × D.Fact → ℕ → ℕ → ℕ → ℕ → Bool
+edge (D.shift i p m, D.shift j q n) a b c d =
+    eqb i 1 && eqb j 2 && eqb (p + b) (m + a) && eqb (q + d) (n + c)
+edge _ _ _ _ _ = false
+
+abbrev pub class : D.Fact × D.Fact → P.Edge
+class pair =
+  cond (edge pair 1 0 0 1) P.next
+   (cond (edge pair 2 0 0 2) P.next-two
+    (cond (edge pair 0 1 0 0) P.left
+     (cond (edge pair 0 0 0 1) P.above
+      (cond (edge pair 0 1 0 1) P.diagonal P.unknown))))
+
+false-right : (b : Bool) → b && false ≡ false
+false-right true = refl
+false-right false = refl
+
+pub class-law : (x y : D.Fact) →
+    P.dependency (encode x) (encode y) ≡ class (x, y)
+class-law D.unknown y = refl
+class-law (D.literal n) y = refl
+class-law (D.shift i p m) D.unknown = rw (false-right (eqb (suc i) 2)) refl
+class-law (D.shift i p m) (D.literal n) = rw (false-right (eqb (suc i) 2)) refl
+class-law (D.shift i p m) (D.shift j q n) =
+    let ei : eqb (suc i) 2 ≡ eqb i 1 = grind_qf in
+    let ej : eqb (suc j) 3 ≡ eqb j 2 = grind_qf in
+    let pp : p + 0 ≡ p = grind_qf in let mm : m + 0 ≡ m = grind_qf in
+    let qq : q + 0 ≡ q = grind_qf in let nn : n + 0 ≡ n = grind_qf in
+    rw (ei, ej, pp, mm, qq, nn) (split (eqb i 1) (eqb j 2))
+  where
+  split : (a b : Bool) →
+    cond (a && b)
+      (cond (eqb p (m + 1) && eqb (q + 1) n) P.next
+        (cond (eqb p (m + 2) && eqb (q + 2) n) P.next-two
+          (cond (eqb (p + 1) m && eqb q n) P.left
+            (cond (eqb p m && eqb (q + 1) n) P.above
+              (cond (eqb (p + 1) m && eqb (q + 1) n) P.diagonal P.unknown))))) P.unknown ≡
+      cond (a && b && eqb p (m + 1) && eqb (q + 1) n) P.next
+        (cond (a && b && eqb p (m + 2) && eqb (q + 2) n) P.next-two
+          (cond (a && b && eqb (p + 1) m && eqb q n) P.left
+            (cond (a && b && eqb p m && eqb (q + 1) n) P.above
+              (cond (a && b && eqb (p + 1) m && eqb (q + 1) n) P.diagonal P.unknown))))
+  split false b = refl
+  split true false = refl
+  split true true = refl
+
+abbrev pub fitting : D.Fact → Bool
+fitting D.unknown = true
+fitting (D.literal n) = ltb n 4294967296
+fitting (D.shift i p m) = ltb 0 i && (ltb p 4294967296 && ltb m 4294967296)
+
+pub fit : (x : D.Fact) → Fits x → fitting x ≡ true
+fit D.unknown _ = refl
+fit (D.literal n) h = grind_qf
+fit (D.shift i p m) h = grind_qf
+
+abbrev opcode : ℕ → ℕ
+opcode n = cond (eqb n 2) 0 (cond (eqb n 3) 1 (cond (eqb n 4) 2 3))
+
+abbrev pub result : (r : A.Row ℕ) → D.Fact → D.Fact → D.Fact
+result r x y = cond (eqb r.op 1) (D.literal r.literal) (transfer (opcode r.op) x y)
+
+abbrev pub status : (r : A.Row ℕ) → D.Fact → D.Fact → ℕ
+status r x y = cond (fitting (result r x y)) 0 1
+
+abbrev pub bit : Bool → ℕ
+bit b = cond b 1 0
+
+pub on-overflow : (r : A.Row ℕ) (x y : D.Fact) → Fits x → Fits y →
+    A.too-large A.numbers r (encode x) (encode y) ≡ status r x y
+on-overflow r x y hx hy = check1 (eqb r.op 1) refl
+  where
+  check4 : (b : Bool) → eqb r.op 4 ≡ b → eqb r.op 1 ≡ false → eqb r.op 2 ≡ false → eqb r.op 3 ≡ false →
+      A.too-large A.numbers r (encode x) (encode y) ≡ status r x y
+  check4 false e a b c =
+      rw (a, c, e, b) refl
+  check4 true e a b c = rw (a, c, e, b) (test x y hx hy)
+    where
+    test : (x y : D.Fact) → Fits x → Fits y →
+      A.choose A.numbers (A.shifted A.numbers (encode x) (encode y))
+        (cond (ltb (wide ((encode x).down + (encode y).up)) 4294967296) 0 1) 0
+      ≡ cond (fitting (transfer 2 x y)) 0 1
+    test D.unknown _ _ _ = refl
+    test (D.literal _) _ _ _ = refl
+    test (D.shift i p m) D.unknown hx _ =
+      let k : ltb (suc i) 2 ≡ false = grind_qf in rw k refl
+    test (D.shift i p m) (D.shift j q n) hx hy =
+      let k : ltb (suc i) 2 ≡ false = grind_qf in
+      let no : eqb (suc j) 1 ≡ false = grind_qf in rw (k, no) refl
+    test (D.shift i p m) (D.literal n) hx hy =
+      let k : ltb (suc i) 2 ≡ false = grind_qf in
+      let i' : ltb 0 i ≡ true = grind_qf in let p' : ltb p 4294967296 ≡ true = grind_qf in
+      rw (k, U.truncate (m + n) omega, i', p') refl
+
+  check3 : (b : Bool) → eqb r.op 3 ≡ b → eqb r.op 1 ≡ false → eqb r.op 2 ≡ false →
+      A.too-large A.numbers r (encode x) (encode y) ≡ status r x y
+  check3 false e a b = check4 (eqb r.op 4) refl a b e
+  check3 true e a b = rw (a, e, b) (test x y hx hy)
+    where
+    test : (x y : D.Fact) → Fits x → Fits y →
+      A.choose A.numbers (A.shifted A.numbers (encode x) (encode y))
+        (cond (ltb (wide ((encode x).up + (encode y).up)) 4294967296) 0 1) 0
+      ≡ cond (fitting (transfer 1 x y)) 0 1
+    test D.unknown _ _ _ = refl
+    test (D.literal _) _ _ _ = refl
+    test (D.shift i p m) D.unknown hx _ =
+      let k : ltb (suc i) 2 ≡ false = grind_qf in rw k refl
+    test (D.shift i p m) (D.shift j q n) hx hy =
+      let k : ltb (suc i) 2 ≡ false = grind_qf in
+      let no : eqb (suc j) 1 ≡ false = grind_qf in rw (k, no) refl
+    test (D.shift i p m) (D.literal n) hx hy =
+      let k : ltb (suc i) 2 ≡ false = grind_qf in
+      let i' : ltb 0 i ≡ true = grind_qf in let m' : ltb m 4294967296 ≡ true = grind_qf in
+      rw (k, U.truncate (p + n) omega, i', m') grind_qf
+
+  check2 : (b : Bool) → eqb r.op 2 ≡ b → eqb r.op 1 ≡ false →
+      A.too-large A.numbers r (encode x) (encode y) ≡ status r x y
+  check2 false e a = check3 (eqb r.op 3) refl a e
+  check2 true e a =
+      let r2 : r.op ≡ 2 = grind_qf in rw r2 (rw (fit x hx) refl)
+
+  check1 : (b : Bool) → eqb r.op 1 ≡ b → A.too-large A.numbers r (encode x) (encode y) ≡ status r x y
+  check1 false e = check2 (eqb r.op 2) refl e
+  check1 true e = rw e refl
+
+pub fitting-fits : (f : D.Fact) → fitting f ≡ true → Fits f
+fitting-fits D.unknown e = tt
+fitting-fits (D.literal n) e = grind_qf
+fitting-fits (D.shift i p m) e = (grind_qf, (grind_qf, grind_qf))
+
+pub on-result : (r : A.Row ℕ) (x y : D.Fact) → Fits x → Fits y →
+    fitting (result r x y) ≡ true →
+    A.result-fact A.numbers r (encode x) (encode y) ≡ encode (result r x y)
+on-result r x y hx hy e =
+    let good = on-overflow r x y hx hy ∙ rw e refl in
+    first (eqb r.op 1) refl good
+  where
+  fourth : (b : Bool) → eqb r.op 4 ≡ b → eqb r.op 1 ≡ false → eqb r.op 2 ≡ false →
+      eqb r.op 3 ≡ false → A.too-large A.numbers r (encode x) (encode y) ≡ 0 →
+      A.result-fact A.numbers r (encode x) (encode y) ≡ encode (result r x y)
+  fourth false e a b c good = rw (a, b, e, c) refl
+  fourth true e a b c good =
+    let eq : r.op ≡ 4 = grind_qf in
+    rw eq (minus x y hx hy (rw eq at good)).1
+
+  third : (b : Bool) → eqb r.op 3 ≡ b → eqb r.op 1 ≡ false → eqb r.op 2 ≡ false →
+      A.too-large A.numbers r (encode x) (encode y) ≡ 0 →
+      A.result-fact A.numbers r (encode x) (encode y) ≡ encode (result r x y)
+  third false e a b good = fourth (eqb r.op 4) refl a b e good
+  third true e a b good =
+    let eq : r.op ≡ 3 = grind_qf in
+    rw eq (plus x y hx hy (rw eq at good)).1
+
+  second : (b : Bool) → eqb r.op 2 ≡ b → eqb r.op 1 ≡ false →
+      A.too-large A.numbers r (encode x) (encode y) ≡ 0 →
+      A.result-fact A.numbers r (encode x) (encode y) ≡ encode (result r x y)
+  second false e a good = third (eqb r.op 3) refl a e good
+  second true e a good =
+      let eq : r.op ≡ 2 = grind_qf in rw eq (move x y)
+
+  first : (b : Bool) → eqb r.op 1 ≡ b → A.too-large A.numbers r (encode x) (encode y) ≡ 0 →
+      A.result-fact A.numbers r (encode x) (encode y) ≡ encode (result r x y)
+  first false e good = second (eqb r.op 2) refl e good
+  first true e good =
+    let eq : r.op ≡ 1 = grind_qf in rw eq (literal r.literal (rw eq at good)).1
