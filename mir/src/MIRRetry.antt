@@ -36,7 +36,7 @@ from std.List use List, [], ◌∷◌
 from std.Option use some, none
 from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
 
-abbrev rewind : Body
+abbrev pub rewind : Body
 rewind = seq cursor (seq (store (index 0 (copy 4)) (copy 9)) (seq (dec 10) skip))
 
 abbrev accept : Body

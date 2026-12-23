@@ -1,0 +1,40 @@
+-- If each local candidate represents its reference body, so does the
+-- output chosen by the executable controller, through any retry chain.
+use Mixer.MIRSearch as S
+from Mixer.TrialPlan use solve, grow, joined
+from Mixer.RewritePatch use Image, Patch
+from Mixer.AIState use Env, State, join, below, top
+from Mixer.AIPlan use Run, Plan
+from Mixer.AILoop use wrap
+from RattleLanguage.Syntax use Body
+from Prim.Native.Nat use ℕ, zero, suc
+from std.Option use some
+from std.Bool use Bool, cond, true, false
+from std.Path use refl, subst, ◌≡◌
+
+yes : (b : Bool) → cond {A = ℕ} b 0 1 ≡ 0 → b ≡ true
+yes true _ = refl
+yes false e = absurd omega
+
+no : (b : Bool) → ¬ (cond {A = ℕ} b 0 1 ≡ 0) → b ≡ false
+no true e = absurd (e refl)
+no false _ = refl
+
+mod _ (p r : Body) (body : Run p) (tail : Plan top r) (entry : State)
+      (orig : Image) (plan : Env → Patch) (rep : Image → Body → Type 0)
+      (source : rep orig (wrap p tail.code))
+      (back : (xs : Env) → (body (some xs)).out ≡ (plan xs).state)
+      (candidate : (xs : Env) → rep (plan xs).image (wrap (body (some xs)).code tail.code)) where
+  pub agrees : (n : ℕ) (xs : Env) (out : Body) → S.Trace p r body tail entry n (some xs) out →
+      rep (solve orig plan n xs).image out
+  agrees zero xs _ (S.exhausted _) = source
+  agrees (suc n) xs _ (S.accepted _ _ _ stable) =
+      let exact = yes (below (body (some xs)).out (some xs)) stable in
+      let hit : below (plan xs).state (some xs) ≡ true = rw (← back xs) exact in
+      rw hit (candidate xs)
+  agrees (suc n) xs out (S.retry _ _ _ lost trace) =
+      let miss : below (plan xs).state (some xs) ≡ false = rw (← back xs)
+          (no (below (body (some xs)).out (some xs)) lost) in
+      let next = grow xs (plan xs).state in
+      let eq : join (some xs) (body (some xs)).out ≡ some next = rw (back xs) (joined xs (plan xs).state) in
+      rw miss (agrees n next out (subst (λ h. S.Trace p r body tail entry n h out) eq trace))

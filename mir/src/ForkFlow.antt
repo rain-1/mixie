@@ -15,6 +15,7 @@ from std.Path use ap, refl, ◌∙◌, ◌≡◌
 pub record Flow (o z : Arena) (s j i p cost : ℕ) : Type 0 where
   pub cursor : get z 16384 ≡ p - (i - j)
   pub error : get z 16387 ≡ 0
+  pub budget : get z 16385 ≡ get o 16385
   pub quota : get o 16390 ≤ get z 16390 + cost
   pub tape : (k : ℕ) → k ≤ 16000 → get z k ≡ get o k
   pub lower : (k : ℕ) → 16400 ≤ k → k < s → get z k ≡ get o k
@@ -35,6 +36,7 @@ mod _ {o m z : Arena} {s j i p cost : ℕ} where
   step (lo, hi) room h =
       let b = room.space in
       record { cursor = h.cursor; error = h.error;
+        budget = h.outside 16385 (λ e. absurd omega) (λ e. absurd omega) (λ a c. absurd omega) (λ a c. absurd omega);
         quota = omega (h.outside 16390 (λ e. absurd omega) (λ e. absurd omega) (λ a c. absurd omega) (λ a c. absurd omega));
         tape = λ k small. h.outside k (λ e. absurd omega) (λ e. absurd omega) (λ a c. absurd omega) (λ a c. absurd omega);
         lower = λ k a c. h.outside k (λ e. absurd omega) (λ e. absurd omega) (λ x y. absurd omega) (λ x y. absurd omega);
@@ -46,6 +48,7 @@ mod _ {o m z : Arena} {s j i p cost : ℕ} where
       let b = room.space in
       record { cursor = same _ (λ x y. absurd omega) ∙ h.cursor;
         error = same _ (λ x y. absurd omega) ∙ h.error;
+        budget = same _ (λ x y. absurd omega) ∙ h.budget;
         quota = rw (same 16390 (λ x y. absurd omega)) h.quota;
         tape = λ k small. same k (λ x y. absurd omega) ∙ h.tape k small;
         lower = λ k a c. same k (λ x y. absurd omega) ∙ h.lower k a c;
@@ -57,6 +60,7 @@ mod _ {o m z : Arena} {s j i p cost : ℕ} where
       Flow o z s j i p cost
   combine {k} room low mid depth first last bound =
       record { cursor = last.cursor ∙ omega; error = last.error;
+        budget = last.budget ∙ first.budget;
         quota = omega (first.quota, last.quota);
         tape = λ u h. last.tape u h ∙ first.tape u h;
         lower = λ u a b. last.lower u a omega ∙ first.lower u a b;

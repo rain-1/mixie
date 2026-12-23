@@ -1,0 +1,57 @@
+-- A trial pays for its recursive walk even if its output is discarded.
+-- Each candidate includes a variable-length image at the same mark.
+from Mixer.RewritePatch use Patch, Image, Child, Keep
+from Mixer.AIState use Env, State, join, common, below, top, set
+from Mixer.TransferReference use Clean
+from Mixer.TransferCompare use fact
+from Mixer.FrameRep use Rep
+from Mixer.FrameArena use Arena, get
+from Mixer.StageRules use Reads
+from Mixer.StageAddress use pointer
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌
+from RattleLanguage.Syntax use Function, Operand, copy
+from RattleDenotation.Expressions use Locals
+from std.List use List
+from std.Bool use cond
+from std.Option use some, none
+from std.Path use refl, ◌≡◌
+
+abbrev pub grow : Env → State → Env
+grow xs none = xs
+grow xs (some ys) = common xs ys
+
+pub joined : (xs : Env) (y : State) → join (some xs) y ≡ some (grow xs y)
+joined xs none = refl
+joined xs (some _) = refl
+
+abbrev pub charge : ℕ → Patch → Patch
+charge n a = record { state = a.state; image = a.image; cost = n + a.cost }
+
+abbrev pub accept : Patch → Patch
+accept a = record { state = top; image = a.image; cost = a.cost }
+
+abbrev pub solve : Image → (Env → Patch) → ℕ → Env → Patch
+solve orig body zero _ = record { state = top; image = orig; cost = 0 }
+solve orig body (suc n) xs =
+    let a = body xs in cond (below a.state (some xs)) (accept a)
+        (charge a.cost (solve orig body n (grow xs a.state)))
+
+abbrev pub Walks : List Function → ℕ → Arena → ℕ → ℕ → ℕ → ℕ → ℕ → Operand → Operand → (Env → Patch) → Type 1
+Walks fs d o s j h p t a b body = (xs : Env) → Clean (some xs) →
+    Child fs d o (s + 128) j h p (some (set xs 3 (fact xs t a b))) (body xs)
+
+pub record Ready (o m : Arena) (s p cost : ℕ) (xs : Env) : Type 0 where
+  pub keep : Keep o m s 65536 cost
+  pub cursor : get m 16384 ≡ p
+  pub rep : Rep m s (some xs)
+  pub clean : Clean (some xs)
+
+pub record Reg (l : Locals) (s h i p n : ℕ) : Type 0 where
+  pub ptr : l 0 ≡ some (pointer 65536)
+  pub frame : Reads l (copy 2) s
+  pub test : Reads l (copy 5) i
+  pub first : Reads l (copy 8) h
+  pub mark : Reads l (copy 9) p
+  pub limit : Reads l (copy 10) n
+  pub child : Reads l (copy 11) (s + 128)
+  pub metrics : Reads l (copy 12) 1

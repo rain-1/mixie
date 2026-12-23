@@ -133,8 +133,9 @@ def prepare(root, custom):
               "Client": "client" if custom else "relocated"}
     clients = ["Client"]
     if not custom:
-        tables.update(Recursive="recursive", Operators="operators", Straight="linear", Nested="nested")
-        clients.extend(["Recursive", "Operators", "Straight", "Nested"])
+        tables.update(Recursive="recursive", Operators="operators", Straight="linear", Nested="nested",
+                      Retry="retry", Early="early")
+        clients.extend(["Recursive", "Operators", "Straight", "Nested", "Retry", "Early"])
     # A dead loop can need Forks with zero extra splits, giving
     # the same caller bound as Linear. Keep the witness kind explicit.
     methods = {}
@@ -234,9 +235,13 @@ generated =
                   ("raw", "optimized", "original", "generated", "complete", "replay"))
     write("Forks", (MIR / "mvp/abstract/Forks.antt").read_text())
     claims.extend("Execution.Forks." + thm for thm in ("raw", "optimized", "original", "generated"))
+    write("Control", (MIR / "mvp/abstract/Control.antt").read_text())
+    claims.extend("Execution.Control." + thm for thm in ("original", "generated"))
     write("Generations", (MIR / "mvp/abstract/Generations.antt").read_text())
     claims.extend("Execution.Generations." + thm for thm in ("initial", "again", "exists", "stable", "client", "reuse"))
     if not custom:
+        write("Rollback", (MIR / "mvp/abstract/Rollback.antt").read_text())
+        claims.extend("Execution.Rollback." + thm for thm in ("exhausted", "checked", "restored", "counts", "stale"))
         write("FrameLimit", (MIR / "mvp/abstract/FrameLimit.antt").read_text())
         claims.extend("Execution.FrameLimit." + thm for thm in
                       ("last", "too-shallow", "too-deep", "admitted", "size", "fits",
@@ -278,6 +283,11 @@ def verify(root, custom=False):
                  "Mixer.MIRGenerations.exists", "Mixer.MIRGenerations.stable",
                  "Mixer.ForkIdentity.matches", "Mixer.ForkProgram.agrees",
                  "Mixer.ForkProgram.optimize", "Mixer.ForkProgram.pipeline",
+                 "Mixer.FoldHeader.run", "Mixer.FoldFinish.run", "Mixer.FoldArm.run", "Mixer.FoldEntry.run",
+                 "Mixer.RewriteChild.walk", "Mixer.RewriteChild.trials", "Mixer.TrialEnd.run",
+                 "Mixer.TrialDecision.decide", "Mixer.TrialStep.run", "Mixer.TrialLoop.run",
+                 "Mixer.TrialEntry.run", "Mixer.TrialAgreement.agrees",
+                 "Mixer.ControlStructural.fold", "Mixer.ControlStructural.repeat",
                  "Mixer.MIRProducer.execute", "Mixer.MIRWitness.machine",
                  "Mixer.MIRReuse.machine", "Mixer.MIRReuse.only",
                  "Mixer.MIRPush.push", "Mixer.MIRPush.full", "Mixer.MIRPrior.prior",

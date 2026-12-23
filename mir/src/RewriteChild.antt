@@ -1,0 +1,56 @@
+-- Discharge the recursive call with the existing structural walk.
+use Mixer.ForkBegin as Begin
+use Mixer.ForkBlock as Block
+use Mixer.ForkTree as T
+from Mixer.ForkCode use Linked, depth
+from Mixer.RewritePatch use Child, Patch, slice
+from Mixer.TrialPlan use Walks
+from Mixer.TransferCompare use fact
+from Mixer.TransferAdmission use Body
+from Mixer.TransferFrame use Base
+from Mixer.TransferReference use Clean, change
+from Mixer.FrameArena use Arena, get
+from Mixer.MIRBalance use Span
+from Mixer.ReflectCodec use emit
+from Mixer.AIState use State, Env, set
+from Mixer.Words use Code
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleLanguage.Syntax use Function, Operand
+from std.List use List, []
+from std.Bool use true
+from std.Option use some
+from std.Path use ap, sym, ◌≡◌, ◌∙◌
+use Mixer.FrameRules as R
+
+abbrev pub patch : Arena → ℕ → ℕ → ℕ → Code → State → Patch
+patch o j i p c u = record { state = T.output c u; image = slice o j i p; cost = i - j }
+
+mod _ {fs : List Function} (link : Linked fs) (d : ℕ) (o : Arena) (s j i p : ℕ)
+      (base : Base s) (lo : j < i) (hi : i ≤ 16000) (space : 32768 + (i - j) ≤ p) (cap : p ≤ 65536)
+      (c : Code) (span : Span o j (emit c []) i) (all : Body fs c) where
+  pub walk : (u : State) → Clean u → T.fits c u s d ≡ true →
+      Child fs (depth d) o s j i p u (patch o j i p c u)
+  walk u clean fit m tape _ ok cursor quota rep =
+      let loop = Block.loop link c s d u base fit all clean in
+      let g = Begin.child link.core.walk s base d c u (T.output c u) loop o j i span m p tape
+          (record { low = lo; high = hi; space = space; cap = cap; cursor = cursor; clean = ok }) quota rep in
+      R.weaken g λ z v h.
+        let f = h.flow in
+        record { index = h.index; state = h.state; clean = h.clean;
+           keep = record { tape = f.tape; lower = f.lower; budget = f.budget; suffix = f.saved;
+             quota = f.quota; error = f.error ∙ sym ok };
+           output = record { room = omega; cap = omega; cursor = f.cursor;
+             content = λ k a b. ap (get z) (let e : k ≡ p - 1 - (p - 1 - k) = omega in e) ∙
+               f.copied (p - 1 - k) omega ∙ tape _ omega } }
+
+abbrev pub tested : ℕ → Operand → Operand → Env → State
+tested t a b xs = some (set xs 3 (fact xs t a b))
+
+pub trials : {fs : List Function} (link : Linked fs) (d : ℕ) (o : Arena) (s j i p : ℕ) →
+    Base (s + 128) → j < i → i ≤ 16000 → 32768 + (i - j) ≤ p → p ≤ 65536 →
+    (c : Code) → Span o j (emit c []) i → Body fs c → (t : ℕ) (a b : Operand) →
+    ((xs : Env) → Clean (some xs) → T.fits c (tested t a b xs) (s + 128) d ≡ true) →
+    Walks fs (depth d) o s j i p t a b (λ xs. patch o j i p c (tested t a b xs))
+trials link d o s j i p base lo hi space cap c span all t a b fit xs clean =
+    walk link d o (s + 128) j i p base lo hi space cap c span all (tested t a b xs)
+      (change xs clean 3 (λ e. absurd omega) _) (fit xs clean)

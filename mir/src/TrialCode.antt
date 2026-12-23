@@ -1,0 +1,64 @@
+-- The profiling branch is present in the seed and folded in its child.
+from Mixer.MIRRetry use decision, exhausted
+from Mixer.FrameCopy use load-at
+from Mixer.Arena use index
+from Mixer.Words use make, word, imm
+from Mixer.TransferMain use Table
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Function, Body, Statement, Ty, seq, assign, block, loop, copy, binary,
+    store, return, skip, function, eq, ne, lt, sub, add, wrapping, bit_and, exit, operand, local_types
+from native.List use get_elem?
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub ts : List Ty
+ts = local_types (make 14 skip)
+
+abbrev pub addr : ℕ → Statement
+addr i = assign 4 (binary bit_and word (imm i) (imm 65535))
+
+abbrev pub bump : ℕ → ℕ → Body → Body
+bump i d k = seq (addr i) (seq (load-at d)
+    (seq (assign d (binary (add wrapping) word (copy d) (imm 1)))
+     (seq (addr i) (seq (store (index 0 (copy 4)) (copy d)) k))))
+
+abbrev pub tail : Body
+tail = bump 16389 18 exhausted
+
+abbrev pub failed : Body
+failed = seq (assign 3 (binary ne word (copy 16) (imm 0)))
+    (seq (Statement.cond (copy 3) (seq (return (imm 0)) skip) skip) decision)
+
+abbrev pub attempt : Body
+attempt = seq (Statement.call 14 (function 4 []) [ copy 0, copy 11, copy 2 ])
+    (seq (Statement.call 14 (function 9 []) [ copy 0, copy 5, copy 11 ])
+     (seq (Statement.call 15 (function 12 []) [ copy 0, copy 8, copy 11 ])
+      (seq (addr 16387) (seq (load-at 16) failed))))
+
+abbrev pub count : Bool → Body
+count true = bump 16388 13 attempt
+count false = seq (Statement.cond (copy 3) (bump 16388 13 skip) skip) attempt
+
+abbrev pub body : Bool → Body
+body f = seq (assign 3 (binary lt word (imm 0) (copy 10)))
+    (seq (Statement.cond (copy 3)
+      (seq (assign 3 (binary eq word (copy 12) (imm 1))) (count f))
+      (seq (exit 1) skip)) skip)
+
+abbrev pub code : Bool → Function
+code f = make 14
+    (seq (assign 5 (binary (sub wrapping) word (copy 1) (imm 1)))
+    (seq (Statement.call 6 (function 6 []) [ copy 0, copy 5, imm 0 ])
+    (seq (Statement.call 7 (function 6 []) [ copy 0, copy 6, imm 0 ])
+    (seq (assign 8 (binary (sub wrapping) word (copy 7) (imm 1)))
+    (seq (Statement.call 9 (function 1 []) [ copy 0, copy 1, copy 8 ])
+    (seq (addr 16385) (seq (load-at 10)
+    (seq (assign 11 (binary (add wrapping) word (copy 2) (imm 128)))
+    (seq (assign 12 (operand (imm 1)))
+    (seq (block (seq (loop (body f)) skip)) tail))))))))))
+
+pub record Linked (fs : List Function) (f : Bool) : Type 1 where
+  pub core : Table fs
+  pub exact : get_elem? fs 11 ≡ some (code f)

@@ -50,6 +50,8 @@ dynamic tests the driver proposes a source and resource check for
 callers. [The proof guide](BRANCHES.md) explains the exact conditions.
 For other clients, including live loops and foldable predicates, the
 driver uses `ImportTotal.pipeline` with bounded optimizer search.
+[Functions 10 and 11](CONTROL.md) also have direct entry proofs for
+eligible children. Composing them through the whole table is still open.
 
 ### Proof-producing search
 
@@ -128,6 +130,9 @@ by the export step.
 | Linear | Both entry points satisfy the [straight-line theorem](OPTIMIZER_TOTAL.md). A two-function instance also succeeds by independent replay. |
 | Forks | The split body in both tables satisfies the [recursive branch theorem](BRANCHES.md). |
 | RunNested, RunRecursive | The nested join regression and recursive client use the structural theorem through installation. |
+| Control | The two linked implementations of function 11 match the retry proof, including the profiling rewrite. |
+| RunEarly, RunRetry | A folded return skips a store. A loop loses a fact on retry and keeps exactly one of two tests. Both proofs reach installation. |
+| Rollback | Budget 1 restores the exact original loop. Budget 2 takes two trials with no fallback and rejects that original image. |
 | Generations | Actual self-application reaches the same table and packed words at every positive generation. Each inherits the branch theorem. |
 | FrameLimit | The structural proof covers 125 levels with 254 additional callers. At 126 the optimizer returns zero despite fitting both input buffers. |
 | Deep | A 14-level conditional succeeds structurally and by replay with 40 additional callers. Search with 24 refuses. |
@@ -185,8 +190,8 @@ back. These two transfer lemmas allow arbitrary starting memory.
 **Proof boundary.** Successful import follows for every fitting admitted
 table. The optimizer has [universal transfer](OPTIMIZER_TOTAL.md) and
 complete execution for [straight-line and eligible branching programs](BRANCHES.md).
-Live loops and known branches still need general proofs of resource
-sufficiency and agreement. The next native proof must transport
+For [folds and loops](CONTROL.md), the remaining work is to derive
+resource sufficiency and pass agreement across arbitrary nesting. The next native proof must transport
 the paths to the loaded arena and account for the wrapper's initialization,
 comparisons and exits. [AnalyzerRuns](native/AnalyzerRuns.antt) still
 requires source launch safety. An observed Linux status of zero is a

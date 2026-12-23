@@ -141,10 +141,11 @@ bound and output. The 50,000-step search setting and 270 additional
 callers construct the example only.
 
 [The branch invariant](BRANCHES.md) now bounds simultaneous frames,
-output, visits and callers for nested unknown tests. A known test
-requires a variable-length output proof for arm selection and
-continuation fusion. For function 11, account for speculative writes
-and every body walk before applying the [retry and exhaustion proofs](src/MIRRetry.antt).
+output, visits and callers for nested unknown tests. The [control
+proofs](CONTROL.md) extend the output invariant to variable lengths
+and charge every attempted body walk. The enclosing traversal must
+still compose the continuation signal and derive the resource bounds
+for arbitrary mixtures of folds and loops.
 The optimizer and importer themselves contain control flow. Their
 initial self-application runs use [bounded execution proofs](EXECUTION.md).
 Native relocation, wrapper initialization and launch safety are separate.

@@ -64,6 +64,7 @@ mod _ {fs : List Function} (table : Table fs) (s : ℕ) (base : Base s) (n : ℕ
               (λ z v r. record { index = r.index; state = r.state; clean = r.clean;
                 flow = record { cursor = r.flow.cursor; error = r.flow.error;
                   quota = omega (r.flow.quota, here o 16390 (q - 1) wq);
+                  budget = r.flow.budget ∙ keep 16385 (λ e. absurd omega);
                   tape = λ k b. r.flow.tape k b ∙ keep k (λ e. absurd omega);
                   lower = λ k a b. r.flow.lower k a b ∙ keep k (λ e. absurd omega);
                   saved = λ k a. r.flow.saved k a ∙ keep k (λ e. absurd omega);

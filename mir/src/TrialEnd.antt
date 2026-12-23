@@ -1,0 +1,77 @@
+-- The exhausted trial copies the whole original interval, regardless
+-- of what a discarded child wrote below the rollback mark.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.FrameOps as O
+use Mixer.TransferCalls as Call
+use Mixer.MIRSkip as Skip
+use Mixer.MIREmit as Emit
+from Mixer.TrialCode use ts, tail
+from Mixer.TrialPlan use solve, Reg, Ready
+from Mixer.RewritePatch use Patch, Done, Keep, slice
+from Mixer.TransferMain use Table
+from Mixer.TransferFrame use Base
+from Mixer.TransferImage use reuse
+from Mixer.FrameArena use Arena, put, get, other
+from Mixer.MIRBalance use Span
+from Mixer.ReflectCodec use emit
+from Mixer.Words use Code, word, imm
+from Mixer.StageMachine use wide
+from Mixer.StageRules use Reads, K, end
+from Mixer.StageAddress use pointer
+from Mixer.Arena use num
+from Mixer.AIState use Env
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, Body, Operand, copy, seq, Statement, function, Ty
+from RattleDenotation.Expressions use Locals, update
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ap, ◌≡◌, ◌∙◌
+
+mod _ {fs : List Function} (tab : Table fs) where
+  pub skip : {d : ℕ} {m : Arena} {types : List Ty} {l : Locals} {k : K} {P : R.Post}
+      {a : Operand} {dst : ℕ} {r : Body} (c : Code) (j i : ℕ) → j ≤ i → i ≤ 16000 →
+      Span m j (emit c []) i → get_elem? types dst ≡ some word → l 0 ≡ some (pointer 65536) →
+      Reads l a i → R.Goal fs (suc d) m types r (update l dst (num j)) k P →
+      R.Goal fs (suc d) m types (seq (Statement.call dst (function 2 []) [ copy 0, a, imm 1 ]) r) l k P
+  skip {d} {m} c j i lo hi span dst ptr src cont =
+      let child = Call.lift {p = 2} {q = i} {r = 1} d
+          (Skip.skip-tree fs m j tab.walk.skip-tree c i hi span) in
+      R.invoke i 1 dst ptr src refl child (rw child.spec.1 omega)
+        (rw (child.spec.0, child.spec.1) cont)
+
+  pub run : (d : ℕ) (o m : Arena) (s j h i p cost : ℕ) (c : Code) (body : Env → Patch) (xs : Env) →
+      Base s → j < h → h ≤ 16000 → 32768 + (h - j) ≤ p → p ≤ 65536 →
+      Span o j (emit c []) h → Ready o m s p cost xs → (l : Locals) → Reg l s h i p 0 →
+      R.Goal fs (suc d) m ts tail l end (Done m s j p (solve (slice o j h p) body 0 xs))
+  run d o m s j h i p cost c body xs (lo, hi) low high room cap span inv l reg =
+      let v = get m 16389 in let x = wide (v + 1) in let w = U.bound (v + 1) in
+      let z = put m 16389 x w in let same = other m 16389 x w in
+      let cursor = same 16384 (λ e. absurd omega) ∙ inv.cursor in
+      let tape = λ (k : ℕ) (u : k ≤ 16000). same k (λ e. absurd omega) ∙ inv.keep.tape k u in
+      let a = Call.lift {p = 1} {q = h} {r = j} d
+          (Emit.emit fs j tab.walk.emit z h omega high (rw cursor room) (rw cursor cap)) in
+      let wr : Emit.Written z h p (h - j) a.out a.result = rw (← cursor) a.spec in
+      let b = tab.frames.clear a.out s 0 omega omega in
+      let g : R.Entry fs d a.out 3 s 0 (O.Empty s a.out) = Call.lift {p = 3} {q = s} {r = 0} d
+          (record { out = b.out; result = b.result; spec = b.spec; proof = b.exact }) in
+      let keep : Keep m g.out s p 0 = record {
+        tape = λ k u. g.spec.outside k (λ a b. absurd omega) ∙ wr.outside k (λ e. absurd omega) (λ a b. absurd omega) ∙ same k (λ e. absurd omega);
+        lower = λ k u t. g.spec.outside k (λ a b. absurd omega) ∙ wr.outside k (λ e. absurd omega) (λ a b. absurd omega) ∙ same k (λ e. absurd omega);
+        suffix = λ k u. g.spec.outside k (λ a b. absurd omega) ∙ wr.outside k (λ e. absurd omega) (λ a b. absurd omega) ∙ same k (λ e. absurd omega);
+        budget = g.spec.outside _ (λ a b. absurd omega) ∙ wr.outside _ (λ e. absurd omega) (λ a b. absurd omega) ∙ same _ (λ e. absurd omega);
+        error = g.spec.outside _ (λ a b. absurd omega) ∙ wr.outside _ (λ e. absurd omega) (λ a b. absurd omega) ∙ same _ (λ e. absurd omega);
+        quota = omega (g.spec.outside 16390 (λ a b. absurd omega), wr.outside 16390 (λ e. absurd omega) (λ a b. absurd omega), same 16390 (λ e. absurd omega)) } in
+      R.mask 16389 omega refl refl (R.fetch 16389 omega refl reg.ptr refl
+      (R.calc v 1 (num x) word (m.ok _ omega) refl (U.typed x w) refl refl (U.plus v 1) refl
+      (R.mask 16389 omega refl refl (R.write 16389 x w omega reg.ptr refl refl
+      (skip {m = z} c j h omega high (reuse o z tape (emit c []) j h high span) refl reg.ptr reg.first
+      (R.invoke h j refl reg.ptr reg.first refl a (rw wr.result omega)
+      (R.invoke s 0 refl reg.ptr reg.frame refl g (rw g.spec.result omega)
+      (R.finish j omega refl record { index = refl; state = g.spec.state; clean = refl; keep = keep;
+        output = record { room = omega; cap = omega;
+          cursor = g.spec.outside 16384 (λ a b. absurd omega) ∙ wr.position ∙ wr.result;
+          content = λ k u t. g.spec.outside k (λ a b. absurd omega) ∙
+            ap (get a.out) (let e : k ≡ p - 1 - (p - 1 - k) = omega in e) ∙
+            wr.copied (p - 1 - k) omega ∙ tape _ omega } }))))))))

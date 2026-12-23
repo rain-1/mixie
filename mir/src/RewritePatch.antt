@@ -1,0 +1,76 @@
+-- Variable-length output. Only [low,mark) is observable. A failed
+-- trial is allowed to leave different data below the new low address.
+use Mixer.FrameRules as R
+from Mixer.FrameArena use Arena, get
+from Mixer.TransferImage use Intact
+from Mixer.FrameRep use Rep
+from Mixer.TransferReference use Clean
+from Mixer.TransferFrame use Base
+from Mixer.AIState use State
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function
+from std.List use List
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+pub record Image : Type 0 where
+  pub low : ℕ
+  pub at : ℕ → ℕ
+
+abbrev pub slice : Arena → ℕ → ℕ → ℕ → Image
+slice o j i p = record { low = p - (i - j); at = λ a. get o (i - (p - 1 - a)) }
+
+pub record Shows (z : Arena) (p : ℕ) (w : Image) : Type 0 where
+  pub room : 32768 ≤ w.low
+  pub cap : w.low ≤ p
+  pub cursor : get z 16384 ≡ w.low
+  pub content : (a : ℕ) → w.low ≤ a → a < p → get z a ≡ w.at a
+
+pub record Keep (o z : Arena) (s p cost : ℕ) : Type 0 where
+  pub tape : Intact o z
+  pub lower : (i : ℕ) → 16400 ≤ i → i < s → get z i ≡ get o i
+  pub suffix : (i : ℕ) → p ≤ i → get z i ≡ get o i
+  pub budget : get z 16385 ≡ get o 16385
+  pub error : get z 16387 ≡ get o 16387
+  pub quota : get o 16390 ≤ get z 16390 + cost
+
+pub record Patch : Type 0 where
+  pub state : State
+  pub image : Image
+  pub cost : ℕ
+
+pub record Done (o : Arena) (s j p : ℕ) (a : Patch) (z : Arena) (v : ℕ) : Type 0 where
+  pub index : v ≡ j
+  pub state : Rep z s a.state
+  pub clean : Clean a.state
+  pub keep : Keep o z s p a.cost
+  pub output : Shows z p a.image
+
+abbrev pub Child : List Function → ℕ → Arena → ℕ → ℕ → ℕ → ℕ → State → Patch → Type 1
+Child fs d o s j i p x a =
+    (m : Arena) → Intact o m → get m 16385 ≡ get o 16385 → get m 16387 ≡ 0 →
+    get m 16384 ≡ p → a.cost ≤ get m 16390 → Rep m s x →
+    R.Entry fs d m 12 i s (Done m s j p a)
+
+mod _ {o m z : Arena} {s p c : ℕ} where
+  pub chain : {t q b n : ℕ} → s ≤ t → q ≤ p → c + b ≤ n →
+      Keep o m s p c → Keep m z t q b → Keep o z s p n
+  chain lo hi cost h k = record { tape = λ i a. k.tape i a ∙ h.tape i a;
+      lower = λ i a b. k.lower i a omega ∙ h.lower i a b;
+      suffix = λ i a. k.suffix i omega ∙ h.suffix i a;
+      budget = k.budget ∙ h.budget; error = k.error ∙ h.error;
+      quota = omega (h.quota, k.quota) }
+
+  pub after : Base s → 32768 ≤ p → Keep o m s p c →
+      ((i : ℕ) → ¬ (i ≡ 16384) → ¬ (i ≡ 16386) → ¬ (i ≡ 16388) → ¬ (i ≡ 16389) →
+        (s ≤ i → i < 32768 → ⊥) → get z i ≡ get m i) → Keep o z s p c
+  after (lo, hi) space h f = record {
+      tape = λ i a. f i (λ e. absurd omega) (λ e. absurd omega) (λ e. absurd omega) (λ e. absurd omega) (λ u v. absurd omega) ∙ h.tape i a;
+      lower = λ i a b. f i (λ e. absurd omega) (λ e. absurd omega) (λ e. absurd omega) (λ e. absurd omega) (λ u v. absurd omega) ∙ h.lower i a b;
+      suffix = λ i a. f i (λ e. absurd omega) (λ e. absurd omega) (λ e. absurd omega) (λ e. absurd omega) (λ u v. absurd omega) ∙ h.suffix i a;
+      budget = f 16385 (λ e. absurd omega) (λ e. absurd omega) (λ e. absurd omega) (λ e. absurd omega) (λ u v. absurd omega) ∙ h.budget;
+      error = f 16387 (λ e. absurd omega) (λ e. absurd omega) (λ e. absurd omega) (λ e. absurd omega) (λ u v. absurd omega) ∙ h.error;
+      quota = omega (h.quota, f 16390 (λ e. absurd omega) (λ e. absurd omega) (λ e. absurd omega) (λ e. absurd omega) (λ u v. absurd omega)) }
+
+pub idle : (o : Arena) (s p : ℕ) → Keep o o s p 0
+idle o s p = record { tape = λ _ _. refl; lower = λ _ _ _. refl; suffix = λ _ _. refl;
+    budget = refl; error = refl; quota = omega }

@@ -55,16 +55,23 @@ generation of the counting optimizer at budget 3 has the same packed
 image and can process any eligible client.
 Run `make -C mir specialize-verify SOURCE=mvp/abstract/recursive.mir BUDGET=3`.
 
+**[Known branches and loop retries](CONTROL.md) have entry proofs.**
+For both tables the kernels check variable-length output, arm selection,
+the continuation signal, repeated trials, cursor rollback and fallback.
+The structural theorems supply recursive calls for eligible arms and
+loop bodies. The mixed retry regression checks the entire pipeline by
+bounded execution.
+
 **Next proofs for the [optimizer](mvp/analyze.word) and native wrapper**
 
-1. Generalize the output invariant to variable-length streams. Prove
-   the known branch emits a comparison, skips the unused arm and
-   fuses the live continuation or drops a dead one.
-2. Bound simultaneous frames, caller depth, peak output space and
-   visits during loop trials. Include temporary writes before rollback.
-3. Compose loop trials, retry and exhaustion with recursive traversal.
-   Derive agreement with the reference solver and successful execution
-   for both optimizer tables under the resource bound.
+1. Generalize function 12 to mixed nesting. Compose folded arms with
+   live continuations, skip dead continuations and prove the resulting
+   packed image agrees with the pass, including each loop candidate.
+2. Derive simultaneous frame, caller, peak space and visit bounds from
+   the program and budget. Include writes and visits on rejected trials.
+3. Carry the variable-length output through function 0 and installation.
+   Prove success and pass agreement for both tables on every admitted
+   input satisfying the resulting resource check.
 4. Relocate the arena, account for statics and prove the wrapper's
    initialization, comparisons, launch safety and normal exit.
 

@@ -117,7 +117,7 @@ def run(root, env, source, fuel):
         dest = root / name
         fn = ai.build(dest, text, env, **kwargs)
         projects.append(dest)
-        if name not in ("import", "analyze", "ops-seed", "nested-seed"):
+        if name not in ("import", "analyze") and not name.endswith("-seed"):
             names.extend(bootstrap.proof_names(dest, ["sent", "fed", "imported", "restored"]))
         return fn
 
@@ -196,7 +196,8 @@ def run(root, env, source, fuel):
         for producer in (importer, rebuilt, optimized):
             import_limits(producer)
         print("All three importers passed both capacity and overflow tests.", flush=True)
-        _, _, cases["nested"] = seed("nested-seed", HERE / "abstract/nested.word")
+        for name in ("nested", "retry", "early"):
+            _, _, cases[name] = seed(name + "-seed", HERE / f"abstract/{name}.word")
         _, ops, cases["operators"] = seed("ops-seed", HERE / "abstract/operators.word")
     outputs = {}
     for name, expr in cases.items():
@@ -214,6 +215,15 @@ def run(root, env, source, fuel):
         reflect.check(lib, env)
         outputs[name] = out
         names.extend(bootstrap.proof_names(root / name, ["exported", "correct-layout", "runs-layout"]))
+        if name == "retry":
+            for x, expected in [(0, 2), (1, 5), (3, 29)]:
+                need(fn((bootstrap.Word * 65536)(), x, 2) == expected, "stale speculative branch")
+            need(ai.optimize(engine, image, 1) == (image, 1, 1), "one-trial rollback failed")
+            stable, trials, misses = ai.optimize(engine, image, 2)
+            need((trials, misses) == (2, 0) and stable.count(1) == 1, "wrong retry result")
+        if name == "early":
+            mem = (bootstrap.Word * 65536)()
+            need(fn(mem, 7, 9) == 7 and mem[0] == 0, "dead suffix was executed")
         if name == "relocated":
             mem = (bootstrap.Word * 65536)()
             need(fn(mem, 263, 41) == 42 and mem[7] == 42, "wrong canonical execution")
@@ -239,7 +249,7 @@ if __name__ == "__main__":
         need(source.strip(), "empty client")
     root = ROOT / "custom" if args.source else ROOT
     root.mkdir(exist_ok=True, parents=True)
-    for name in (["client"] if args.source else ["recursive", "relocated", "operators", "linear", "nested"]):
+    for name in (["client"] if args.source else ["recursive", "relocated", "operators", "linear", "nested", "retry", "early"]):
         (root / name / "optimized.mir").unlink(missing_ok=True)
     with tempfile.TemporaryDirectory() as cache:
         os.environ["ANTT_CACHE_DIR"] = cache

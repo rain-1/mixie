@@ -1,0 +1,111 @@
+-- Full entry theorem for the known case of function 10.
+use Mixer.FrameRules as R
+use Mixer.FrameOps as O
+use Mixer.StageScalar as U
+use Mixer.TransferCalls as Call
+use Mixer.TransferCompare as C
+use Mixer.TransferTotal as T
+use Mixer.FoldArm as Arm
+use Mixer.FoldFinish as End
+use Mixer.FoldHeader as H
+from Mixer.RewritePatch use Child, Patch, Keep, Shows, chain
+from Mixer.TransferReference use Clean
+from Mixer.TransferArg use Input
+from Mixer.ForkCode use Linked, split, tail
+from Mixer.StageRules use end
+from Mixer.FrameArena use Arena, get
+from Mixer.FrameRep use Rep, transport
+from Mixer.MIRBalance use Span
+from Mixer.MIRPrior use minus
+from Mixer.ReflectCodec use emit, operand
+from Mixer.Arena use num
+from Mixer.Words use word, Code
+from Mixer.AIState use Env, set, flag, State
+from Mixer.TransferFacts use answer
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, Operand
+from native.Bool use eqb
+from std.List use List, []
+from std.Bool use Bool, cond, true, false
+from std.Option use some
+from std.Path use refl, subst, ◌≡◌, ◌∙◌
+
+abbrev pub tested : Env → Bool → State
+tested xs b = some (set xs 3 (some (flag b)))
+
+nonzero : (b : Bool) → 1 ≤ Arm.choice b
+nonzero true = omega
+nonzero false = omega
+
+bound : (b : Bool) → Arm.choice b ≤ 2
+bound true = omega
+bound false = omega
+
+value : (b : Bool) → answer (some (flag b)) ≡ Arm.choice b
+value true = refl
+value false = refl
+
+pub record Result (o : Arena) (s j h i p : ℕ) (a : Patch) (z : Arena) (v : ℕ) : Type 0 where
+  pub index : v ≡ End.token j a.state
+  pub state : Rep z s a.state
+  pub clean : Clean a.state
+  pub output : Shows z p (End.trim a.state a.image)
+  pub keep : Keep o z s (H.top (suc h) i p) a.cost
+  pub header : H.Header o z (suc h) i p
+
+mod _ {fs : List Function} (link : Linked fs) (d : ℕ) (o : Arena) (s j k h i p : ℕ)
+      (xs : Env) (input : Input o s xs) (clean : Clean (some xs))
+      (lo : j < k) (mid : k < h) (hi : suc i ≤ 16000) (space : 32768 ≤ p)
+      (cap : H.top (suc h) i p ≤ 65536) (pos : get o 16384 ≡ H.top (suc h) i p)
+      (ok : get o 16387 ≡ 0) (x y : Code) (first : Span o k (emit x []) h) (second : Span o j (emit y []) k)
+      (t : ℕ) (a b : Operand) (test : T.Test fs t a b) (span : Span o h (T.predicate t a b) i) where
+  pub run : (take : Bool) → C.fact xs t a b ≡ some (flag take) →
+      (out : Patch) → End.Ends out.state out.image p → out.cost ≤ get o 16390 →
+      Child fs (suc d) o s (cond take k j) (cond take h k) p (tested xs take) out →
+      O.Checked fs (suc (suc d)) o 10 (suc i) s (Result o s j h i p out)
+  run take known out ends quota walk =
+      let core = link.core.walk in let low = input.base.0 in let limit = input.base.1 in
+      let ha = T.split {o = o} {j = suc h} {i = i} a (operand b []) span.1 in
+      let hb = T.split {o = o} {j = ha.0} {i = i} b [] ha.3 in
+      let left = ha.1 in let right = hb.1 in let len = hb.3 in
+      let act = test o s h i xs input clean omega span in
+      let cmp : R.Entry fs (suc d) o 9 i s (C.Compared o s xs (some (flag take))) =
+          Call.one d (record { out = act.0.out; result = act.0.result;
+              spec = subst (λ v. C.Compared o s xs v act.0.out act.0.result) known act.0.spec; proof = act.0.exact }) in
+      let valid = cmp.spec.0 ∙ value take in let nz = nonzero take in let small = bound take in
+      let q = H.top (suc h) i p in
+      let cursor = cmp.spec.1.1 16384 (λ e. absurd omega) (λ aa bb. absurd omega) ∙ pos in
+      O.check {j = 10} {d = suc i} {s = s}
+      (R.begin {j = 10} split (suc i) s link.code refl refl refl refl refl omega omega
+       (R.calc (suc i) 1 (num i) word omega refl (U.typed i omega) refl refl (minus (suc i) 0 i omega omega omega) refl
+        (Call.offset core.transfer b ha.0 i omega omega (rw (← len) hb.2) refl refl refl
+         (Call.offset core.transfer a (suc h) ha.0 left omega ha.2 refl refl refl
+          (R.calc (suc h) 1 (num h) word omega refl (U.typed h omega) refl refl (minus (suc h) 0 h omega omega omega) refl
+           (R.invoke i s refl refl refl refl cmp omega
+            (R.decide (Arm.choice take) 0 (eqb (Arm.choice take) 0) omega refl (rw valid refl) refl (U.equal _ _) refl
+             (λ e. absurd grind_qf) (λ _. R.pop {k = end} {r = tail}
+              (H.run link.core (suc d) cmp.out s (suc h) i p h (Arm.choice take) omega omega space cap cursor _
+               (record { ptr = refl; frame = refl; start = refl; flag = rw valid refl }) refl refl
+               (λ z header at away l r.
+                 let f = λ (u : ℕ) (ne : ¬ (u ≡ 16384)) (ne2 : ¬ (u ≡ 16386))
+                     (off : s ≤ u → u < s + 128 → ⊥) (far : p ≤ u → u < q → ⊥).
+                     away u ne far ∙ cmp.spec.1.1 u ne2 off in
+                 let pre : Keep o z s q 0 = record {
+                   tape = λ u a. f u (λ e. absurd omega) (λ e. absurd omega) (λ aa bb. absurd omega) (λ aa bb. absurd omega);
+                   lower = λ u a b. f u (λ e. absurd omega) (λ e. absurd omega) (λ aa bb. absurd omega) (λ aa bb. absurd omega);
+                   suffix = λ u a. f u (λ e. absurd omega) (λ e. absurd omega) (λ aa bb. absurd omega) (λ aa bb. absurd omega);
+                   budget = f _ (λ e. absurd omega) (λ e. absurd omega) (λ aa bb. absurd omega) (λ aa bb. absurd omega);
+                   error = f _ (λ e. absurd omega) (λ e. absurd omega) (λ aa bb. absurd omega) (λ aa bb. absurd omega);
+                   quota = omega (f 16390 (λ e. absurd omega) (λ e. absurd omega) (λ aa bb. absurd omega) (λ aa bb. absurd omega)) } in
+                 let rep = transport cmp.out z s s (tested xs take) (λ u a. away _ (λ e. absurd omega) (λ aa bb. absurd omega)) cmp.spec.1.0 in
+                 R.promote {Q = Arm.result z s j p out}
+                   (Arm.run link.core (suc d) o z s j k h p input.base lo mid omega omega x y first second
+                    (tested xs take) out ends pre.tape pre.budget (pre.error ∙ ok) at (omega (pre.quota)) rep
+                     l r.ptr r.frame r.start take r.flag walk)
+                   (λ m v g. record { index = g.index; state = g.state; clean = g.clean; output = g.output;
+                     keep = chain omega omega omega pre g.keep;
+                     header = record {
+                       opcode = g.keep.suffix _ omega ∙ header.opcode ∙ cmp.spec.1.1 _ (λ e. absurd omega) (λ aa bb. absurd omega);
+                       dummy = g.keep.suffix _ omega ∙ header.dummy;
+                       operands = λ u a. g.keep.suffix _ omega ∙ header.operands u a ∙ cmp.spec.1.1 _ (λ e. absurd omega) (λ aa bb. absurd omega);
+                       field = g.keep.suffix _ omega ∙ header.field; tag = g.keep.suffix _ omega ∙ header.tag } })))))))))))

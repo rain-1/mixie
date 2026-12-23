@@ -1,0 +1,95 @@
+-- The real merge bit selects a visible image. On rejection the
+-- continuation gets the joined frame and the actual dirty memory.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.FrameOps as O
+use Mixer.TransferCalls as Call
+use Mixer.FrameJoin as J
+use Mixer.TransferReference as Ref
+from Mixer.TrialCode use ts
+from Mixer.TrialPlan use charge, accept, grow, joined, Reg
+from Mixer.RewritePatch use Patch, Keep, Done, after, chain
+from Mixer.TransferFrame use Base
+from Mixer.FrameArena use Arena, get, put, here, other, forward
+from Mixer.FrameRep use Rep, transport
+from Mixer.MIRRetry use decision, rewind
+from Mixer.MIREmit use minus
+from Mixer.StageBytes use Word
+from Mixer.StageRules use Reads, K
+from Mixer.Arena use num
+from Mixer.AIState use Env, below
+from Mixer.Words use word
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌≤◌
+from RattleLanguage.Syntax use Function, copy, skip
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Value use bool
+from native.Bool use eqb
+from std.List use List
+from std.Bool use Bool, cond, true, false
+from std.Option use some
+from std.Path use refl, ap, sym, subst, ◌≡◌, ◌∙◌
+
+bit : (b : Bool) → cond b 0 1 ≤ 1
+bit true = omega
+bit false = omega
+
+test : (b : Bool) → eqb (cond b 0 1) 0 ≡ b
+test true = refl
+test false = refl
+
+mod _ {fs : List Function} (ops : O.Verified fs) (d s j h i p n : ℕ)
+      (base : Base s) (space : 32768 ≤ p) (cap : p ≤ 65536) (small : j ≤ 16000) (wn : Word (suc n))
+      (xs : Env) (a next : Patch) (m z : Arena)
+      (frame : Rep z s (some xs)) (clean : Ref.Clean (some xs))
+      (done : Done m (s + 128) j p a z j) (k : K) where
+  abbrev result : Bool → R.Post
+  result b = Done m s j p (cond b (accept a) (charge a.cost next))
+
+  pub decide : (l : Locals) → Reg l s h i p (suc n) → Reads l (copy 15) j →
+      ((z : Arena) → below a.state (some xs) ≡ false → Keep m z s p a.cost → get z 16384 ≡ p →
+        Rep z s (some (grow xs a.state)) → Ref.Clean (some (grow xs a.state)) →
+        (u : Locals) → Reg u s h i p n → R.Goal fs (suc (suc d)) z ts skip u k (Done z s j p next)) →
+      R.Goal fs (suc (suc d)) z ts decision l k (result (below a.state (some xs)))
+  decide l r last retry =
+      let lo = base.0 in let hi = base.1 in
+      let g = ops.merge z s (s + 128) omega omega (forward _ _ omega) (some xs) a.state frame done.state in
+      let merge : R.Entry fs (suc d) z 5 s (s + 128) (J.Joined s (s + 128) z (some xs) a.state) =
+          Call.one d (record { out = g.out; result = g.result; spec = g.spec; proof = g.exact }) in
+      let low = done.output.room in let upper = done.output.cap in
+      let c = ops.clear merge.out s 0 omega omega in
+      let clear : R.Entry fs (suc d) merge.out 3 s 0 (O.Empty s merge.out) =
+          Call.lift {p = 3} {q = s} {r = 0} (suc d)
+           (record { out = c.out; result = c.result; spec = c.spec; proof = c.exact }) in
+      let x = below a.state (some xs) in
+      let w : Word merge.result = omega (merge.spec.result, bit x) in
+      let kept : Keep m z s p a.cost = record { tape = done.keep.tape;
+          lower = λ i u v. done.keep.lower i u omega; suffix = done.keep.suffix;
+          error = done.keep.error; budget = done.keep.budget; quota = done.keep.quota } in
+      let h : Keep m merge.out s p a.cost = after base space kept
+            (λ i _ _ _ _ f. merge.spec.outside i (λ a b. f a omega)) in
+      let back = put merge.out 16384 p omega in
+      let rewind-ok : Keep m back s p a.cost = after base space h
+          (λ i ne _ _ _ _. other merge.out 16384 p omega i (λ e. ne (sym e))) in
+      let rep = transport merge.out back s s (some (grow xs a.state)) (λ i b. other merge.out 16384 p omega _ (λ e. absurd omega))
+          (subst (Rep merge.out s) (joined xs a.state) merge.spec.state) in
+      let keep = subst Ref.Clean (joined xs a.state) (Ref.join (some xs) a.state clean done.clean) in
+      R.invoke s (s + 128) refl r.ptr r.frame r.child merge w
+       (R.decide merge.result 0 x w refl refl refl
+        (rw merge.spec.result (U.equal _ _ ∙ ap (λ b. some (bool b)) (test x))) refl
+        (λ ok. R.invoke s 0 refl r.ptr r.frame refl clear (rw clear.spec.result omega)
+          (R.finish j omega last (rw ok record { index = refl; state = clear.spec.state; clean = refl;
+            keep = after base space h (λ i _ _ _ _ f. clear.spec.outside i (λ a b. f a omega));
+            output = record { room = low; cap = upper;
+              cursor = clear.spec.outside _ (λ a b. absurd omega) ∙ merge.spec.outside _ (λ a b. absurd omega) ∙ done.output.cursor;
+              content = λ i u v. clear.spec.outside i (λ a b. absurd omega) ∙
+                merge.spec.outside i (λ a b. absurd omega) ∙ done.output.content i u v } })))
+        (λ no. R.pop {k = k} {r = rewind}
+          (R.mask 16384 omega refl refl (R.write 16384 p omega omega r.ptr refl r.mark
+          (R.calc (suc n) 1 (num n) word wn refl (U.typed n omega) r.limit refl
+            (minus _ omega wn ∙ ap (λ t. some (num t)) (let e : suc n - 1 ≡ n = omega in e)) refl
+           (R.promote {Q = Done back s j p next}
+            (retry back no rewind-ok (here merge.out 16384 p omega) rep keep _ record {
+               ptr = r.ptr; frame = r.frame; test = r.test; first = r.first; mark = r.mark;
+               limit = refl; child = r.child; metrics = r.metrics })
+            (λ u v b. rw no record { index = b.index; state = b.state; clean = b.clean;
+              output = b.output; keep = chain omega omega omega rewind-ok b.keep })))))))

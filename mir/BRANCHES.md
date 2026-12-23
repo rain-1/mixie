@@ -156,9 +156,10 @@ two executions [Generations](mvp/abstract/Generations.antt) proves
 This result fixes the seed, configuration, self-input and self-budget.
 It permits arbitrarily many finite repetitions. The two base executions
 use bounded proof-producing evaluation because the optimizer itself
-contains loops and foldable predicates. General success for those inputs
-still needs a proof of variable-length emission, speculative writes,
-retry bounds and rollback. Relocation and launch safety for the
+contains loops and foldable predicates. [The control proofs](CONTROL.md)
+cover folded arms and repeated trials with rollback at the two function
+boundaries. General success still needs an induction over mixed nesting
+and resource bounds for the entire table. Relocation and launch safety for the
 [native wrapper](STACK.md) are separate obligations.
 
 ## Reproduce

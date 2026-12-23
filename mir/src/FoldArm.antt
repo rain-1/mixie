@@ -1,0 +1,69 @@
+-- Only the selected child needs an execution theorem. The other
+-- interval is delimited by the real postfix scanner.
+use Mixer.FrameRules as R
+use Mixer.FoldFinish as End
+use Mixer.TrialEnd as Scan
+from Mixer.RewritePatch use Done, Patch, Child
+from Mixer.TransferMain use Table
+from Mixer.TransferFrame use Base
+from Mixer.TransferImage use Intact, reuse
+from Mixer.ForkCode use tail, ts
+from Mixer.TransferCode use advance, left
+from Mixer.StageRules use Reads, end, more
+from Mixer.StageAddress use pointer
+from Mixer.FrameArena use Arena, get
+from Mixer.FrameRep use Rep
+from Mixer.AIState use State
+from Mixer.MIRBalance use Span
+from Mixer.ReflectCodec use emit
+from Mixer.Words use Code
+from Prim.Native.Nat use ℕ, suc, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, copy
+from RattleDenotation.Expressions use Locals
+from native.Bool use eqb
+from std.List use List, []
+from std.Bool use Bool, cond, true, false
+from std.Option use some
+from std.Path use refl, ◌≡◌, ◌∙◌
+use Mixer.StageScalar as U
+
+abbrev pub choice : Bool → ℕ
+choice true = 1
+choice false = 2
+
+abbrev pub result : Arena → ℕ → ℕ → ℕ → Patch → R.Post
+result m s j p a = Done m s (End.token j a.state) p
+    (record { state = a.state; image = End.trim a.state a.image; cost = a.cost })
+
+mod _ {fs : List Function} (tab : Table fs) (d : ℕ) (o m : Arena) (s j k h p : ℕ)
+      (base : Base s) (lo : j < k) (mid : k < h) (hi : h ≤ 16000) (cap : p ≤ 65536)
+      (x y : Code) (first : Span o k (emit x []) h) (second : Span o j (emit y []) k)
+      (u : State) (a : Patch) (ends : End.Ends a.state a.image p)
+      (tape : Intact o m) (budget : get m 16385 ≡ get o 16385) (ok : get m 16387 ≡ 0)
+      (pos : get m 16384 ≡ p) (quota : a.cost ≤ get m 16390) (rep : Rep m s u)
+      (l : Locals) (ptr : l 0 ≡ some (pointer 65536)) (frame : Reads l (copy 2) s)
+      (start : Reads l (copy 8) h) where
+  pub run : (b : Bool) → Reads l (copy 9) (choice b) →
+      Child fs d o s (cond b k j) (cond b h k) p u a →
+      R.Goal fs (suc d) m ts (advance 21 tail) l end (result m s j p a)
+  run true flag walk =
+      let g = walk m tape budget ok pos quota rep in
+      let q = more ts (advance 23 tail) end in
+      let h1 = reuse o g.out (λ i b. g.spec.keep.tape i b ∙ tape i b) (emit y []) j k omega second in
+      R.decide 1 1 true omega refl flag refl refl refl
+       (λ _. R.invoke h s refl ptr start frame g (rw g.spec.index omega)
+         (R.decide k 0 (eqb k 0) omega refl (rw g.spec.index refl) refl (U.equal _ _) refl
+          (λ e. absurd grind_qf) (λ _. R.pop {k = q} {r = advance 3 (left (advance 22 tail))}
+           (Scan.skip tab y j k omega omega h1 refl ptr (rw g.spec.index refl)
+            (R.pop {k = end} {r = advance 23 tail}
+             (End.run (suc d) m g.out s j p a.cost base cap omega a.image g.spec.output g.spec.keep
+               _ ptr frame refl a.state g.spec.state g.spec.clean ends))))))
+       (λ e. absurd grind_qf)
+  run false flag walk =
+      let g = walk m tape budget ok pos quota rep in
+      R.decide 2 1 false omega refl flag refl refl refl (λ e. absurd grind_qf)
+       (λ _. Scan.skip tab x k h omega hi (reuse o m tape (emit x []) k h hi first) refl ptr start
+         (R.invoke k s refl ptr refl frame g (rw g.spec.index omega)
+          (R.pop {k = end} {r = advance 23 tail}
+           (End.run (suc d) m g.out s j p a.cost base cap omega a.image g.spec.output g.spec.keep
+             _ ptr frame (rw g.spec.index refl) a.state g.spec.state g.spec.clean ends))))

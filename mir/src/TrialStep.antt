@@ -1,0 +1,85 @@
+-- One successful iteration, from the saved mark through clone,
+-- compare, the recursive walk, merge and the actual decision.
+use Mixer.FrameRules as R
+use Mixer.FrameOps as O
+use Mixer.TransferCalls as Call
+use Mixer.TransferCompare as C
+use Mixer.TransferTotal as T
+use Mixer.TrialDecision as D
+from Mixer.TrialCode use ts, attempt
+from Mixer.MIRRetry use decision
+from Mixer.TrialPlan use solve, charge, accept, grow, Reg, Ready, Walks
+from Mixer.RewritePatch use Patch, Keep, Done, after, chain, idle, Image
+from Mixer.TransferMain use Table
+from Mixer.TransferFrame use Base
+from Mixer.TransferImage use reuse
+from Mixer.TransferFacts use answer-word
+from Mixer.AITransfer use known
+from Mixer.FrameArena use Arena, get, reverse
+from Mixer.FrameRep use transport
+from Mixer.MIRBalance use Span
+from Mixer.StageBytes use Word
+from Mixer.StageRules use K
+from Mixer.AIState use Env, below
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, Operand, skip
+from RattleDenotation.Expressions use Locals
+from std.List use List
+from std.Bool use Bool, cond, true, false
+from std.Option use some
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+first : (x : Bool) (a b : Patch) → a.cost ≤ (cond x (accept a) (charge a.cost b)).cost
+first true _ _ = omega
+first false _ _ = omega
+
+mod _ {fs : List Function} (tab : Table fs) (d : ℕ) (o : Arena) (s j h i p t : ℕ)
+      (base : Base s) (child : Base (s + 128)) (lo : j < h) (mid : h < i) (hi : i ≤ 16000)
+      (space : 32768 ≤ p) (cap : p ≤ 65536) (ok : get o 16387 ≡ 0)
+      (a b : Operand) (test : T.Test fs t a b) (span : Span o h (T.predicate t a b) i)
+      (body : Env → Patch) (walks : Walks fs (suc d) o s j h p t a b body) (orig : Image) where
+  pub run : (n : ℕ) → Word (suc n) → (m : Arena) (cost : ℕ) (xs : Env) → Ready o m s p cost xs →
+      (solve orig body (suc n) xs).cost ≤ get m 16390 →
+      (l : Locals) → Reg l s h i p (suc n) → (k : K) →
+      (let y = grow xs (body xs).state in
+        (z : Arena) → Ready o z s p (cost + (body xs).cost) y → (solve orig body n y).cost ≤ get z 16390 →
+        (u : Locals) → Reg u s h i p n → R.Goal fs (suc (suc d)) z ts skip u k (Done z s j p (solve orig body n y))) →
+      R.Goal fs (suc (suc d)) m ts attempt l k (Done m s j p (solve orig body (suc n) xs))
+  run n wn m cost xs inv enough l r k again =
+      let low = base.0 in let high = child.1 in let back = s + 128 in
+      let g = tab.frames.clone m back s omega omega (reverse _ _ omega) (some xs) inv.rep in
+      let copy : R.Entry fs (suc d) m 4 back s (O.Copy back s m (some xs)) =
+          Call.lift {p = 4} {q = back} {r = s} (suc d)
+           (record { out = g.out; result = g.result; spec = g.spec; proof = g.exact }) in
+      let tape = λ (u : ℕ) (v : u ≤ 16000). copy.spec.outside u (λ a b. absurd omega) ∙ inv.keep.tape u v in
+      let h1 = test copy.out back h i xs (record { base = child; rep = copy.spec.state })
+          inv.clean hi (reuse o copy.out tape (T.predicate t a b) h i hi span) in
+      let cmp : R.Entry fs (suc d) copy.out 9 i back (C.Compared copy.out back xs (C.fact xs t a b)) =
+          Call.one d (record { out = h1.0.out; result = h1.0.result; spec = h1.0.spec; proof = h1.0.exact }) in
+      let same = λ (u : ℕ) (ne : ¬ (u ≡ 16386)) (away : back ≤ u → u < back + 128 → ⊥).
+          cmp.spec.1.1 u ne away ∙ copy.spec.outside u away in
+      let pre : Keep m cmp.out back p 0 = after child space (idle m back p)
+          (λ u _ ne _ _ f. same u ne (λ a b. f a omega)) in
+      let prog = body xs in let y = grow xs prog.state in let later = solve orig body n y in
+      let bit = below prog.state (some xs) in
+      let ready : prog.cost ≤ get cmp.out 16390 = omega (first bit prog later, pre.quota) in
+      let path = walks xs inv.clean cmp.out (λ u v. pre.tape u v ∙ inv.keep.tape u v)
+          (pre.budget ∙ inv.keep.budget) (pre.error ∙ inv.keep.error ∙ ok)
+          (same _ (λ e. absurd omega) (λ a b. absurd omega) ∙ inv.cursor) ready cmp.spec.1.0 in
+      let post : Done m back j p prog path.out j = record { index = refl; state = path.spec.state;
+          clean = path.spec.clean; output = path.spec.output; keep = chain omega omega omega pre path.spec.keep } in
+      let kept = transport m path.out s s (some xs) (λ u v. post.keep.lower _ omega omega) inv.rep in
+      R.invoke back s refl r.ptr r.child r.frame copy (rw copy.spec.result omega)
+      (R.invoke i back refl r.ptr r.test r.child cmp (rw cmp.spec.0 (answer-word t (known xs a) (known xs b)))
+      (R.invoke h back refl r.ptr r.first r.child path (rw path.spec.index omega)
+      (R.mask 16387 omega refl refl (Call.fetch 16387 0 omega refl r.ptr refl (post.keep.error ∙ inv.keep.error ∙ ok)
+      (R.decide 0 0 false omega refl refl refl refl refl (λ e. absurd grind_qf)
+       (λ _. R.pop {k = k} {r = decision}
+         (D.decide tab.frames d s j h i p n base space cap omega wn xs prog later m path.out
+          kept inv.clean post k _ (record { ptr = r.ptr; frame = r.frame; test = r.test;
+             first = r.first; mark = r.mark; limit = r.limit; child = r.child; metrics = r.metrics })
+          (rw path.spec.index refl)
+          (λ z no keep pos rep clean u reg.
+            let paid : prog.cost + later.cost ≤ get m 16390 = rw no at enough in
+            again z (record { keep = chain omega omega omega inv.keep keep;
+                cursor = pos; rep = rep; clean = clean }) (omega (keep.quota)) u reg))))))))

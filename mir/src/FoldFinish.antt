@@ -1,0 +1,65 @@
+-- Only a live arm sheds its terminal zero. A closed arm keeps its
+-- return/break and signals walk to skip the whole continuation.
+use Mixer.FrameRules as R
+use Mixer.TransferCalls as Call
+from Mixer.RewritePatch use Done, Image, Keep, Shows, after
+from Mixer.TransferReference use Clean
+from Mixer.TransferFrame use Base
+from Mixer.ForkCode use tail, ts
+from Mixer.TransferCode use advance
+from Mixer.StageRules use Reads, end
+from Mixer.StageAddress use pointer
+from Mixer.FrameArena use Arena, put, here, other
+from Mixer.FrameRep use Rep, transport
+from Mixer.AIState use State
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, copy
+from RattleDenotation.Expressions use Locals
+from std.List use List
+from std.Bool use true, false
+from std.Option use some, none
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+abbrev pub token : ℕ → State → ℕ
+token j none = j + 32768
+token j (some _) = j
+
+abbrev pub trim : State → Image → Image
+trim none a = a
+trim (some _) a = record { low = a.low + 1; at = a.at }
+
+abbrev pub Ends : State → Image → ℕ → Type 0
+Ends none _ _ = Unit
+Ends (some _) a p = (a.low < p) × (a.at a.low ≡ 0)
+
+mod _ {fs : List Function} (d : ℕ) (o m : Arena) (s j p cost : ℕ) (base : Base s)
+      (cap : p ≤ 65536) (small : j ≤ 16000) (a : Image) (shown : Shows m p a)
+      (kept : Keep o m s p cost) (l : Locals) (ptr : l 0 ≡ some (pointer 65536))
+      (frame : Reads l (copy 2) s) (last : Reads l (copy 13) j) where
+  pub run : (x : State) → Rep m s x → Clean x → Ends x a p →
+      R.Goal fs d m ts (advance 23 tail) l end (Done o s (token j x) p
+        (record { state = x; image = trim x a; cost = cost }))
+  run none rep clean ends =
+      let hi = base.1 in
+      R.mask s omega refl frame (Call.fetch s 0 omega refl ptr refl rep
+      (R.decide 0 0 true omega refl refl refl refl refl
+       (λ _. R.plus j 32768 omega omega refl last refl
+         (R.finish (j + 32768) omega refl record { index = refl; state = rep; clean = clean; keep = kept; output = shown }))
+       (λ e. absurd grind_qf)))
+  run (some xs) rep clean ends =
+      let hi = base.1 in let lo = base.0 in let short = ends.0 in let low = shown.room in
+      let q = a.low in let z = put m 16384 (q + 1) omega in let same = other m 16384 (q + 1) omega in
+      R.mask s omega refl frame (Call.fetch s 1 omega refl ptr refl rep.0
+      (R.decide 1 0 false omega refl refl refl refl refl (λ e. absurd grind_qf)
+       (λ _. R.pop {k = end} {r = advance 27 tail}
+        (R.mask 16384 omega refl refl (Call.fetch 16384 q omega refl ptr refl shown.cursor
+        (R.mask q omega refl refl (Call.fetch q 0 omega refl ptr refl (shown.content q omega short ∙ ends.1)
+        (R.decide 0 0 false omega refl refl refl refl refl (λ e. absurd grind_qf)
+         (λ _. R.pop {k = end} {r = advance 33 tail}
+          (R.plus q 1 omega omega refl refl refl
+          (R.mask 16384 omega refl refl (R.write 16384 (q + 1) omega omega ptr refl refl
+          (R.finish j omega last record { index = refl;
+            state = transport m z s s (some xs) (λ i b. same _ (λ e. absurd omega)) rep;
+            clean = clean; keep = after base omega kept (λ i ne _ _ _ _. same i (λ e. absurd omega));
+            output = record { room = omega; cap = omega; cursor = here m 16384 (q + 1) omega;
+                content = λ i u v. same _ (λ e. absurd omega) ∙ shown.content i omega v } })))))))))))))

@@ -104,6 +104,8 @@ writes a postfix image backwards into the high half of the arena.
 | Recursive client | 45 | 55 | 1 → 1 |
 | [Straight-line client](mvp/abstract/linear.mir) | 36 | 49 | 0 → 0 |
 | [Nested client](mvp/abstract/nested.word) | 62 | 89 | 3 → 3 |
+| [Retry after a lost fact](mvp/abstract/retry.word) | 91 | 104 | 2 → 1 |
+| [Early return](mvp/abstract/early.word) | 35 | 50 | 1 → 0 |
 | All 16 handlers | 172 | 159 | 3 → 3 |
 
 The [driver](mvp/stack.py) builds the second importer from its returned
@@ -155,7 +157,8 @@ The executable implementation also has direct proofs for these regions.
 | [Abstract transfer](OPTIMIZER_TOTAL.md), functions 7–9 | Read operands, implement all 16 instruction transfers and evaluate control predicates on represented live frames. |
 | [Linear traversal](src/TransferBlock.antt), functions 12 and 0 | Run each straight-line body and the entire table with at most four additional callers from entry. |
 | [Dynamic branches](BRANCHES.md), functions 10, 12 and 0 | Run both arms from the same state, protect the first result through nested calls, join the answers and resume. Each nested level needs two additional callers. |
-| [Retry](src/MIRRetry.antt), function 11 | After a successful walk, accept a stable header or restore the cursor and decrement the budget. The exhaustion suffix runs skip, emit and clear on the actual returned states. It restores the original body despite dirty speculative output, given intact input, saved suffix, cursor and enough room. |
+| [Known branches](CONTROL.md), function 10 | Keep the comparison, walk only the selected arm and return the correct cursor and continuation signal for eligible children. |
+| [Loop trials](CONTROL.md), function 11 | For eligible bodies, derive each trial, retry on a changed header and restore the original body on exhaustion. Charge discarded walks against the visit quota. |
 
 The generated link equations check the actual routines and both suffixes.
 [The recursive execution theorem](EXECUTION.md) covers any successful
@@ -170,7 +173,7 @@ and pass agreement for every fitting admitted straight-line client.
 dynamic tests under [source and resource checks](BRANCHES.md).
 [Generations](mvp/abstract/Generations.antt) gives the same guarantee
 after any positive number of self-optimizations at budget 3. Known
-tests and live loops still use bounded execution. [FrameLimit](mvp/abstract/FrameLimit.antt)
+tests and live loops still use bounded execution for whole tables. [FrameLimit](mvp/abstract/FrameLimit.antt)
 proves that a 1,020-word admitted image can exceed the frame limit.
 
 ## 4. Compile the self-optimized analyzer

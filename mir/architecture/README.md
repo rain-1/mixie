@@ -49,8 +49,9 @@ transfer and complete straight-line clients. [Recursive branches](../BRANCHES.md
 extends this to nested dynamic tests and proves stability across
 optimizer generations. The chart predates the sibling frame fix.
 The current self-test has 2,743 input words and 2,715 output words
-with metrics disabled. General execution for known tests and live
-loops and native launch safety remain open.
+with metrics disabled. [Known tests and live loops](../CONTROL.md)
+have entry proofs for eligible children. Whole-table execution for
+mixed nesting and native launch safety remain open.
 [AnalyzerRuns](../native/AnalyzerRuns.antt) transfers safety from
 the original analyzer with the same Linux wrapper.
 

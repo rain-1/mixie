@@ -1,0 +1,55 @@
+-- The first trial speculatively folds two decisions. The join loses
+-- k = 7, so one trial must restore both and two must keep exactly one.
+use Execution.Retry as Client
+use Execution.Analyzer as Analyzer
+use Execution.Importer as Importer
+from Execution.RunImporter use abi-Analyzer
+use Mixer.MIRProducer as P
+use Mixer.MIRWitness as W
+use Mixer.MIRExec as E
+use Mixer.MIRTrial as T
+use Mixer.FrameRules as R
+use Mixer.ImportTotal as Total
+use Mixer.AIProgram as AI
+use Mixer.ReflectCheck as Check
+from Mixer.FrameArena use get
+from native.List use length
+from Prim.Native.Nat use ℕ
+from std.List use ◌∷◌
+from std.Bool use false
+from std.Path use refl, ◌≡◌, ap, ◌∙◌
+
+from Mixer.StageBytes use Word
+from Mixer.FrameArena use Arena
+from Mixer.ReflectCodec use Stream
+
+abbrev image : Stream
+image = Client.supplied
+abbrev m : Arena
+m = W.initial (0 ∷ image)
+abbrev size : ℕ
+size = length image
+
+abbrev trial : (n : ℕ) → Word n → T.Trial (R.Entry Analyzer.output 24 m 0 size n)
+trial n w = E.run Analyzer.output abi-Analyzer 24000 24 m 0 size n omega w
+
+pub exhausted : P.analyzer Analyzer.output 24 1 image image
+exhausted = P.execute Analyzer.output m size 1 abi-Analyzer 24000 24 omega omega image refl
+
+pub checked : AI.Checked 1 image image
+checked = record { before = Client.source; after = Client.source;
+    source = ap Check.decode Client.fed ∙ Check.complete Client.source Client.accepted;
+    result = ap Check.decode Client.fed ∙ Check.complete Client.source Client.accepted;
+    matches = refl }
+
+pub restored : P.Pipeline Importer.output Analyzer.output Client.original (Total.depth Client.original) 24 1 image image
+restored = Total.pipeline Analyzer.output Client.original 24 1 image image Client.admitted exhausted checked omega refl omega refl
+
+pub counts : (get (W.output {j = 0} {x = size} {y = 1} (trial 1 omega)) 16388 ≡ 1) ×
+    (get (W.output {j = 0} {x = size} {y = 1} (trial 1 omega)) 16389 ≡ 1) ×
+    (get (W.output {j = 0} {x = size} {y = 2} (trial 2 omega)) 16388 ≡ 2) ×
+    (get (W.output {j = 0} {x = size} {y = 2} (trial 2 omega)) 16389 ≡ 0)
+counts = (refl, refl, refl, refl)
+
+pub stale : W.confirms 0 size 2 (trial 2 omega) image ≡ false
+stale = refl

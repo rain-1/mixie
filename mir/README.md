@@ -7,6 +7,9 @@ The project uses upstream Rattle MIR syntax and denotation. The
 optimize its own Rattle code. See the [roadmap](ROADMAP.md) for milestone
 status and the [original plan](PLAN.md) for earlier acceptance tests.
 
+* [Known branches, loop retries and rollback](CONTROL.md) proves
+  execution of functions 10 and 11 in both optimizer tables for
+  eligible recursive children, including recovery after failed trials.
 * [Recursive branches and repeated self-optimization](BRANCHES.md)
   proves both optimizer tables run correctly on fitting clients with
   nested dynamic tests. At budget 3, every positive generation of the

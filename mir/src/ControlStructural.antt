@@ -1,0 +1,96 @@
+-- Close both entry theorems with recursive executions constructed
+-- from source spans, local validity and explicit resource checks.
+use Mixer.ForkTree as Tree
+use Mixer.RewriteChild as Child
+use Mixer.TrialCode as Loop
+use Mixer.TrialEntry as Trial
+use Mixer.FoldEntry as Fold
+use Mixer.FoldHeader as H
+use Mixer.FoldFinish as End
+use Mixer.TransferTotal as T
+from Mixer.RewritePatch use slice
+from Mixer.TransferReference use Clean, change
+from Mixer.TransferAdmission use Body
+from Mixer.TransferSpec use step
+from Mixer.TransferCompare use fact
+from Mixer.TransferFrame use Base
+from Mixer.TransferArg use Input
+from Mixer.TransferLinear use Linear
+from Mixer.ForkCode use Linked, depth
+from Mixer.ForkSplit use tested
+from Mixer.TrialPlan use solve
+from Mixer.FrameArena use Arena, get
+from Mixer.FrameOps use Checked
+from Mixer.MIRBalance use Span
+from Mixer.ReflectCodec use emit, field, operand, Stream
+from Mixer.AIState use Env, State, join, flag
+from Mixer.Words use Code, op, end, leave, branch, while
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, Operand
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, cond, true, false
+from std.Option use some, none
+from std.Path use refl, ap, ◌≡◌, ◌∙◌
+
+pub linear : (s d : ℕ) (c : Code) → Linear c → (u : State) → Tree.fits c u s d ≡ true
+linear _ _ end _ none = refl
+linear _ _ end _ (some _) = refl
+linear s d (op t v a b f k) lin (some xs) = linear s d k lin (step xs t v a b)
+linear _ _ (op _ _ _ _ _ _) _ none = refl
+linear _ _ leave bad _ = absurd bad
+linear _ _ (while _ _ _ _ _) bad _ = absurd bad
+linear _ _ (branch _ _ _ _ _ _) bad _ = absurd bad
+
+mod _ (o : Arena) (j i p : ℕ) (lo : j < i) (space : 32768 + (i - j) ≤ p) where
+  ends : (c : Code) (u : State) (r : Stream) → Span o j (emit c r) i →
+      End.Ends (Tree.output c u) (slice o j i p) p
+  ends end none _ _ = tt
+  ends end (some _) _ span = (omega, ap (get o) omega ∙ span.0)
+  ends leave _ _ _ = tt
+  ends (while _ _ _ _ _) _ _ _ = tt
+  ends (op _ _ _ _ _ _) none _ _ = tt
+  ends (branch _ _ _ _ _ _) none _ _ = tt
+  ends (op t v a b f k) (some xs) r span =
+      ends k (step xs t v a b) (field t ∷ field v ∷ operand a (operand b (field f ∷ 3 ∷ r))) span
+  ends (branch t a b x y k) (some xs) r span =
+      let u = tested xs in ends k (join (Tree.output x u) (Tree.output y u))
+          (emit y (emit x (field t ∷ operand a (operand b (1 ∷ r))))) span
+
+mod _ {fs : List Function} (link : Linked fs) (d : ℕ) (o : Arena) (s j k h i p : ℕ)
+      (xs : Env) (input : Input o s xs) (clean : Clean (some xs))
+      (lo : j < k) (mid : k < h) (hi : suc i ≤ 16000) (bound : h < i)
+      (cap : H.top (suc h) i p ≤ 65536) (pos : get o 16384 ≡ H.top (suc h) i p)
+      (ok : get o 16387 ≡ 0) (x y : Code) (first : Span o k (emit x []) h) (second : Span o j (emit y []) k)
+      (t : ℕ) (a b : Operand) (test : T.Test fs t a b) (span : Span o h (T.predicate t a b) i) where
+  pub fold : (v : Bool) → fact xs t a b ≡ some (flag v) →
+      let u = Fold.tested xs v in let c = cond v x y in let l = cond v k j in let r = cond v h k in
+      Body fs c → Tree.fits c u s d ≡ true → 32768 + (r - l) ≤ p → r - l ≤ get o 16390 →
+      Checked fs (suc (depth d)) o 10 (suc i) s (Fold.Result o s j h i p (Child.patch o l r p c u))
+  fold true known all fit room quota =
+      let u = Fold.tested xs true in
+      Fold.run link (suc (suc d)) o s j k h i p xs input clean lo mid hi omega cap pos ok x y first second t a b test span
+        true known (Child.patch o k h p x u) (ends o k h p mid room x u [] first) quota
+        (Child.walk link d o s k h p input.base mid omega room omega x first all u
+         (change xs clean 3 (λ e. absurd omega) (some (flag true))) fit)
+  fold false known all fit room quota =
+      let u = Fold.tested xs false in
+      Fold.run link (suc (suc d)) o s j k h i p xs input clean lo mid hi omega cap pos ok x y first second t a b test span
+        false known (Child.patch o j k p y u) (ends o j k p lo room y u [] second) quota
+        (Child.walk link d o s j k p input.base lo omega room omega y second all u
+         (change xs clean 3 (λ e. absurd omega) (some (flag false))) fit)
+
+mod _ {fs : List Function} {f : Bool} (link : Linked fs) (loop : Loop.Linked fs f) (d : ℕ)
+      (o : Arena) (s j h i p : ℕ) (xs : Env) (input : Input o s xs) (clean : Clean (some xs))
+      (child : Base (s + 128)) (lo : j < h) (mid : h < i) (hi : suc i ≤ 16000)
+      (space : 32768 + (h - j) ≤ p) (cap : p + (suc i - h) ≤ 65536) (ok : get o 16387 ≡ 0)
+      (cursor : get o 16384 ≡ p + (suc i - h))
+      (t : ℕ) (a b : Operand) (test : T.Test fs t a b) (span : Span o h (T.predicate t a b) i)
+      (c : Code) (source : Span o j (emit c []) h) (all : Body fs c) where
+  pub repeat : ((u : Env) → Clean (some u) → Tree.fits c (Child.tested t a b u) (s + 128) d ≡ true) →
+      let plan = λ (u : Env). Child.patch o j h p c (Child.tested t a b u) in
+      let z = solve (slice o j h p) plan (get o 16385) xs in
+      z.cost ≤ get o 16390 → Checked fs (suc (depth d)) o 11 (suc i) s (Trial.Result o s j h i p z)
+  repeat fit quota =
+      Trial.run loop (suc (suc d)) o s j h i p t input.base child lo mid hi space cap ok cursor
+        a b test span c source (λ u. Child.patch o j h p c (Child.tested t a b u))
+        (Child.trials link d o s j h p child lo omega space omega c source all t a b fit) xs input.rep clean quota

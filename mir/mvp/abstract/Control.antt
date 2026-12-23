@@ -1,0 +1,14 @@
+use Execution.Raw as Raw
+use Execution.Analyzer as Analyzer
+use Execution.Linear as Linear
+use Mixer.TrialCode as Loop
+pub from Mixer.ControlStructural use fold, repeat
+pub from Mixer.TrialAgreement use agrees
+from std.Bool use true, false
+from std.Path use refl
+
+pub original : Loop.Linked Raw.output false
+original = record { core = Linear.raw; exact = refl }
+
+pub generated : Loop.Linked Analyzer.output true
+generated = record { core = Linear.optimized; exact = refl }

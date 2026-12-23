@@ -1,0 +1,99 @@
+-- Induction on the remaining per-loop budget. Both profiler shapes
+-- execute the same physical increment, including wrapping at 2^64.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.TrialStep as Step
+use Mixer.TrialEnd as End
+use Mixer.TransferTotal as T
+from Mixer.TrialCode use ts, attempt, body, count, tail, Linked, bump
+from Mixer.TrialPlan use solve, Reg, Ready, Walks
+from Mixer.RewritePatch use Patch, Image, Done, after, slice
+from Mixer.TransferFrame use Base
+from Mixer.FrameArena use Arena, put, get, other
+from Mixer.FrameRep use transport
+from Mixer.MIRBalance use Span
+from Mixer.ReflectCodec use emit
+from Mixer.StageMachine use wide
+from Mixer.StageRules use end, more, K
+from Mixer.StageBytes use Word
+from Mixer.Arena use num
+from Mixer.Words use word, Code
+from Mixer.AIState use Env
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, Operand, skip, Body, Ty
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Value use bool
+from native.Bool use ltb
+from std.List use List, []
+from std.Bool use Bool, true, false
+from std.Option use some
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+mod _ {fs : List Function} {d : ℕ} {m : Arena} {l : Locals} {P : R.Post}
+      (s h i p n : ℕ) (r : Reg l s h i p n) where
+  abbrev tick : Arena
+  tick = put m 16388 (wide (get m 16388 + 1)) (U.bound _)
+
+  inc : {k : K} {b : Body} →
+      ((u : Locals) → Reg u s h i p n → R.Goal fs d tick ts b u k P) →
+      R.Goal fs d m ts (bump 16388 13 b) l k P
+  inc cont =
+      let v = get m 16388 in let x = wide (v + 1) in let w = U.bound (v + 1) in
+      R.mask 16388 omega refl refl (R.fetch 16388 omega refl r.ptr refl
+      (R.calc v 1 (num x) word (m.ok _ omega) refl (U.typed x w) refl refl (U.plus v 1) refl
+      (R.mask 16388 omega refl refl (R.write 16388 x w omega r.ptr refl refl
+      (cont _ record { ptr = r.ptr; frame = r.frame; test = r.test; first = r.first; mark = r.mark;
+          limit = r.limit; child = r.child; metrics = r.metrics })))))
+
+  profile : {k : K} (f : Bool) → l 3 ≡ some (bool true) →
+      ((u : Locals) → Reg u s h i p n → R.Goal fs d tick ts attempt u k P) →
+      R.Goal fs d m ts (count f) l k P
+  profile true _ cont = inc cont
+  profile {k} false flag cont = R.yes flag
+      (inc {k = more ts attempt k} (λ u h. R.pop {k = k} {r = attempt} (cont u h)))
+
+mod _ {fs : List Function} {f : Bool} (link : Linked fs f) (d : ℕ) (o : Arena) (s j h i p t : ℕ)
+      (base : Base s) (child : Base (s + 128)) (lo : j < h) (mid : h < i) (hi : i ≤ 16000)
+      (space : 32768 + (h - j) ≤ p) (cap : p ≤ 65536) (ok : get o 16387 ≡ 0)
+      (a b : Operand) (test : T.Test fs t a b) (span : Span o h (T.predicate t a b) i)
+      (c : Code) (code : Span o j (emit c []) h)
+      (plan : Env → Patch) (walks : Walks fs (suc d) o s j h p t a b plan) where
+  abbrev orig : Image
+  orig = slice o j h p
+  abbrev cycle : K
+  cycle = R.cycle ts (body f) tail end
+  pub run : (n : ℕ) → Word n → (m : Arena) (cost : ℕ) (xs : Env) → Ready o m s p cost xs →
+      (solve orig plan n xs).cost ≤ get m 16390 →
+      (l : Locals) → Reg l s h i p n →
+      R.Goal fs (suc (suc d)) m ts (body f) l cycle (Done m s j p (solve orig plan n xs))
+  run zero wn m cost xs inv enough l r =
+      R.decide 0 0 false omega refl refl r.limit refl refl (λ e. absurd grind_qf)
+        (λ _. R.stop {b = body f} {r = tail} {k = end}
+          (End.run link.core (suc d) o m s j h i p cost c plan xs base lo omega space cap code inv _
+            record { ptr = r.ptr; frame = r.frame; test = r.test; first = r.first; mark = r.mark;
+                     limit = r.limit; child = r.child; metrics = r.metrics }))
+  run (suc n) wn m cost xs inv enough l r =
+      let low = base.0 in let v = get m 16388 in let w = U.bound (v + 1) in
+      let z = put m 16388 (wide (v + 1)) w in let same = other m 16388 (wide (v + 1)) w in
+      let next : Ready o z s p cost xs = record {
+          keep = after base omega inv.keep (λ i _ _ ne _ _. same i (λ e. absurd omega));
+          cursor = same _ (λ e. absurd omega) ∙ inv.cursor;
+          rep = transport m z s s (some xs) (λ i b. same _ (λ e. absurd omega)) inv.rep; clean = inv.clean } in
+      R.decide 0 (suc n) (ltb 0 (suc n)) omega refl refl r.limit (U.less _ _) refl
+        (λ _. R.calc 1 1 (bool true) Ty.bool omega refl refl r.metrics refl refl refl
+            (R.promote {Q = Done z s j p (solve orig plan (suc n) xs)}
+             (profile s h i p (suc n) (record { ptr = r.ptr; frame = r.frame; test = r.test;
+               first = r.first; mark = r.mark; limit = r.limit; child = r.child; metrics = r.metrics }) f refl
+              (λ u regs. Step.run link.core d o s j h i p t base child lo mid hi omega cap ok a b test span
+               plan walks orig n wn z cost xs next (omega (same 16390 (λ e. absurd omega))) u regs _
+               (λ z1 h1 q l1 r1. R.pop {k = cycle} {r = skip}
+                (R.next {b = body f} {r = tail} {k = end}
+                 (run n omega z1 (cost + (plan xs).cost) _ h1 q l1 r1)))))
+             (λ u v h. record { index = h.index; state = h.state; clean = h.clean; output = h.output;
+               keep = record { tape = λ i b. h.keep.tape i b ∙ same i (λ e. absurd omega);
+                 lower = λ i a b. h.keep.lower i a b ∙ same i (λ e. absurd omega);
+                 suffix = λ i a. h.keep.suffix i a ∙ same i (λ e. absurd omega);
+                 budget = h.keep.budget ∙ same _ (λ e. absurd omega);
+                 error = h.keep.error ∙ same _ (λ e. absurd omega);
+                 quota = omega (h.keep.quota, same 16390 (λ e. absurd omega)) } }))
+          ) (λ e. absurd grind_qf)

@@ -1,0 +1,90 @@
+-- Emit instruction [opcode,9,operands...,8,3] backwards.
+-- The 9 is the encoded dummy destination. The comparison still writes
+-- Boolean local 3 even when the conditional itself disappears.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.TransferCalls as Call
+use Mixer.MIREmit as Emit
+from Mixer.FoldStamp use stamp, pair
+from Mixer.TransferMain use Table
+from Mixer.ForkCode use tail, ts
+from Mixer.TransferCode use advance
+from Mixer.StageRules use Reads, end
+from Mixer.StageAddress use pointer
+from Mixer.FrameArena use Arena, get, other
+from Mixer.MIRPrior use minus
+from Mixer.Arena use num
+from Mixer.StageBytes use Word
+from Mixer.Words use word
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, copy
+from RattleDenotation.Expressions use Locals
+from std.List use List
+from std.Option use some
+from std.Path use refl, subst, ◌≡◌, ◌∙◌
+
+abbrev pub args : ℕ → ℕ → ℕ → ℕ
+args n i p = p + 2 + (i - n)
+
+abbrev pub top : ℕ → ℕ → ℕ → ℕ
+top n i p = args n i p + 2
+
+pub record Header (o z : Arena) (n i p : ℕ) : Type 0 where
+  pub opcode : get z p ≡ get o n
+  pub dummy : get z (p + 1) ≡ 9
+  pub operands : (k : ℕ) → k < i - n → get z (args n i p - 1 - k) ≡ get o (i - k)
+  pub field : get z (args n i p) ≡ 8
+  pub tag : get z (args n i p + 1) ≡ 3
+
+pub record Reg (l : Locals) (s h v : ℕ) : Type 0 where
+  pub ptr : l 0 ≡ some (pointer 65536)
+  pub frame : Reads l (copy 2) s
+  pub start : Reads l (copy 8) h
+  pub flag : Reads l (copy 9) v
+
+mod _ {fs : List Function} (tab : Table fs) (d : ℕ) (o : Arena) (s n i p h v : ℕ)
+      (lo : n < i) (hi : i ≤ 16000) (space : 32768 ≤ p) (cap : top n i p ≤ 65536)
+      (pos : get o 16384 ≡ top n i p) {P : R.Post} where
+  pub run : (l : Locals) → Reg l s h v → Reads l (copy 5) i → Reads l (copy 7) n →
+      ((z : Arena) → Header o z n i p → get z 16384 ≡ p →
+        ((k : ℕ) → ¬ (k ≡ 16384) → (p ≤ k → k < top n i p → ⊥) → get z k ≡ get o k) →
+        (u : Locals) → Reg u s h v → R.Goal fs (suc d) z ts (advance 21 tail) u end P) →
+      R.Goal fs (suc d) o ts tail l end P
+  run l r b op cont =
+      let q = args n i p in
+      let wq : Word q = omega in let wp : Word p = omega in
+      let m = stamp o q omega wq 8 3 omega omega in
+      let a = pair o q omega wq 8 3 omega omega in
+      let e = Call.lift {p = 1} {q = i} {r = n} d
+          (Emit.emit fs n tab.walk.emit m i omega hi (rw a.pos omega) (rw a.pos omega)) in
+      let w : Emit.Written m i q (i - n) e.out e.result = subst (λ t. Emit.Written m i t (i - n) e.out e.result) a.pos e.spec in
+      let opcode = get o n in let wx = o.ok n omega in
+      let z = stamp e.out p space wp opcode 9 wx omega in
+      let f = pair e.out p space wp opcode 9 wx omega in
+      let header : Header o z n i p = record { opcode = f.low; dummy = f.high;
+          operands = λ k u. f.away _ (λ e. absurd omega) (λ a b. absurd omega) ∙
+             w.copied k u ∙ a.away _ (λ e. absurd omega) (λ a b. absurd omega);
+          field = f.away _ (λ e. absurd omega) (λ a b. absurd omega) ∙
+             w.outside _ (λ e. absurd omega) (λ a b. absurd omega) ∙ a.low;
+          tag = f.away _ (λ e. absurd omega) (λ a b. absurd omega) ∙
+             w.outside _ (λ e. absurd omega) (λ a b. absurd omega) ∙ a.high } in
+      let away = λ (k : ℕ) (ne : ¬ (k ≡ 16384)) (far : p ≤ k → k < top n i p → ⊥).
+          f.away k ne (λ a b. far omega omega) ∙ w.outside k ne (λ a b. far omega omega) ∙
+          a.away k ne (λ a b. far omega omega) in
+      let src = other e.out (p + 1) 9 omega n (λ e. absurd omega) ∙ w.outside n (λ e. absurd omega) (λ a b. absurd omega) ∙
+          a.away n (λ e. absurd omega) (λ a b. absurd omega) in
+      R.mask 16384 omega refl refl (Call.fetch 16384 (q + 2) omega refl r.ptr refl pos
+      (R.calc (q + 2) 1 (num (q + 1)) word omega refl (U.typed (q + 1) omega) refl refl (minus (q + 2) 0 (q + 1) omega omega omega) refl
+      (R.mask (q + 1) omega refl refl (R.write (q + 1) 3 omega omega r.ptr refl refl
+      (R.calc (q + 1) 1 (num q) word omega refl (U.typed q omega) refl refl (minus (q + 1) 0 q omega omega omega) refl
+      (R.mask q omega refl refl (R.write q 8 omega omega r.ptr refl refl
+      (R.mask 16384 omega refl refl (R.write 16384 q wq omega r.ptr refl refl
+      (R.invoke i n refl r.ptr b op e (rw w.result omega)
+      (R.calc (p + 2) 1 (num (p + 1)) word omega refl (U.typed (p + 1) omega)
+       (rw (let eq : e.result ≡ p + 2 = omega (w.result) in eq) refl) refl (minus (p + 2) 0 (p + 1) omega omega omega) refl
+      (R.mask (p + 1) omega refl refl (R.write (p + 1) 9 omega omega r.ptr refl refl
+      (R.calc (p + 1) 1 (num p) word omega refl (U.typed p omega) refl refl (minus (p + 1) 0 p omega omega omega) refl
+      (R.mask n omega refl op (Call.fetch n opcode omega refl r.ptr refl src
+      (R.mask p omega refl refl (R.write p opcode wx omega r.ptr refl refl
+      (R.mask 16384 omega refl refl (R.write 16384 p wp omega r.ptr refl refl
+      (cont z header f.pos away _ record { ptr = r.ptr; frame = r.frame; start = r.start; flag = r.flag })))))))))))))))))))))

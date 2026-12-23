@@ -1,0 +1,95 @@
+-- Full function 11. The body contract is local to a single recursive
+-- child. No trial outcome, counter history or final cursor is assumed.
+use Mixer.FrameRules as R
+use Mixer.FrameOps as O
+use Mixer.StageScalar as U
+use Mixer.TransferCalls as Call
+use Mixer.TransferTotal as T
+use Mixer.MIREmit as Emit
+use Mixer.TrialLoop as Loop
+from Mixer.TrialCode use code, body, tail, Linked
+from Mixer.TrialPlan use solve, Walks
+from Mixer.RewritePatch use Patch, Keep, Shows, Done, slice, chain
+from Mixer.TransferFrame use Base
+from Mixer.TransferReference use Clean
+from Mixer.FrameArena use Arena, get
+from Mixer.FrameRep use Rep, transport
+from Mixer.MIRBalance use Span
+from Mixer.MIRPrior use minus
+from Mixer.ReflectCodec use emit, operand
+from Mixer.Arena use num
+from Mixer.Words use word, Code
+from Mixer.AIState use Env
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, Operand
+from std.List use List, []
+from std.Bool use Bool
+from std.Option use some
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+pub record Result (o : Arena) (s j h i p : ℕ) (answer : Patch) (z : Arena) (v : ℕ) : Type 0 where
+  pub index : v ≡ j
+  pub state : Rep z s answer.state
+  pub clean-out : Clean answer.state
+  pub output : Shows z p answer.image
+  pub preserved : Keep o z s (p + (suc i - h)) answer.cost
+  pub below : answer.image.low ≤ p
+  pub header : (u : ℕ) → u < suc i - h → get z (p + (suc i - h) - 1 - u) ≡ get o (suc i - u)
+
+
+mod _ {fs : List Function} {f : Bool} (link : Linked fs f) (d : ℕ) (o : Arena) (s j h i p t : ℕ)
+      (base : Base s) (child : Base (s + 128)) (lo : j < h) (mid : h < i) (hi : suc i ≤ 16000)
+      (space : 32768 + (h - j) ≤ p) (cap : p + (suc i - h) ≤ 65536) (ok : get o 16387 ≡ 0)
+      (cursor : get o 16384 ≡ p + (suc i - h))
+      (a b : Operand) (test : T.Test fs t a b) (span : Span o h (T.predicate t a b) i)
+      (c : Code) (source : Span o j (emit c []) h)
+      (plan : Env → Patch) (walks : Walks fs (suc d) o s j h p t a b plan)
+      (xs : Env) (rep : Rep o s (some xs)) (clean : Clean (some xs)) where
+
+  abbrev answer : Patch
+  answer = solve (slice o j h p) plan (get o 16385) xs
+
+  pub run : answer.cost ≤ get o 16390 → O.Checked fs (suc (suc d)) o 11 (suc i) s (Result o s j h i p answer)
+  run quota =
+      let core = link.core.walk in let low = base.0 in let high = child.1 in
+      let n = get o 16385 in let q = p + (suc i - h) in
+      let ha = T.split {o = o} {j = suc h} {i = i} a (operand b []) span.1 in
+      let hb = T.split {o = o} {j = ha.0} {i = i} b [] ha.3 in
+      let left = ha.1 in let right = hb.1 in let len = hb.3 in
+      let write = Call.lift {p = 1} {q = suc i} {r = h} (suc d)
+          (Emit.emit fs h core.emit o (suc i) omega hi (rw cursor omega) (rw cursor cap)) in
+      let wr : Emit.Written o (suc i) q (suc i - h) write.out write.result = rw (← cursor) write.spec in
+      let eq : write.result ≡ p = omega (wr.result) in
+      let keep : Keep o write.out s q 0 = record {
+          tape = λ k u. wr.outside k (λ e. absurd omega) (λ a b. absurd omega);
+          lower = λ k u v. wr.outside k (λ e. absurd omega) (λ a b. absurd omega);
+          suffix = λ k u. wr.outside k (λ e. absurd omega) (λ a b. absurd omega);
+          budget = wr.outside _ (λ e. absurd omega) (λ a b. absurd omega);
+          error = wr.outside _ (λ e. absurd omega) (λ a b. absurd omega);
+          quota = omega (wr.outside 16390 (λ e. absurd omega) (λ a b. absurd omega)) } in
+      let input = transport o write.out s s (some xs)
+          (λ k u. wr.outside _ (λ e. absurd omega) (λ a b. absurd omega)) rep in
+      let inner : Keep o write.out s 65536 0 = record { tape = keep.tape; lower = keep.lower;
+          budget = keep.budget; error = keep.error; quota = keep.quota;
+          suffix = λ k u. keep.suffix k omega } in
+      O.check {j = 11} {d = suc i} {s = s}
+       (R.begin {j = 11} (code f) (suc i) s link.exact refl refl refl refl refl omega omega
+       (R.calc (suc i) 1 (num i) word omega refl (U.typed i omega) refl refl (minus (suc i) 0 i omega omega omega) refl
+        (Call.offset core.transfer b ha.0 i omega omega (rw (← len) hb.2) refl refl refl
+         (Call.offset core.transfer a (suc h) ha.0 left omega ha.2 refl refl refl
+          (R.calc (suc h) 1 (num h) word omega refl (U.typed h omega) refl refl (minus (suc h) 0 h omega omega omega) refl
+           (R.invoke (suc i) h refl refl refl refl write (rw eq omega)
+           (R.mask 16385 omega refl refl (Call.fetch 16385 n omega refl refl refl keep.budget
+           (R.plus s 128 omega omega refl refl refl
+           (R.move 1 omega refl refl
+           (R.start-loop {b = body f} {r = tail}
+           (R.promote {Q = Done write.out s j p answer}
+            (Loop.run link d o s j h i p t base child lo mid omega space omega ok a b test span c source
+             plan walks n (o.ok _ omega) write.out 0 xs
+             (record { keep = inner; cursor = wr.position ∙ eq; rep = input; clean = clean })
+             (omega (keep.quota)) _ (record { ptr = refl; frame = refl; test = refl; first = refl;
+                mark = rw eq refl; limit = refl; child = refl; metrics = refl }))
+            (λ z v r. record {
+              index = r.index; state = r.state; clean-out = r.clean; output = r.output;
+              preserved = chain omega omega omega keep r.keep;
+              below = r.output.cap; header = λ u a. r.keep.suffix _ omega ∙ wr.copied u a })))))))))))))

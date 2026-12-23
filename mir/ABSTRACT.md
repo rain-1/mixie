@@ -190,5 +190,6 @@ now derives the reference successor on every admitted instruction.
 For straight-line bodies and [nested dynamic branches](BRANCHES.md)
 the complete optimizer execution follows from the input checks. The
 nested regression covers an overwrite of the first arm's state in the
-old implementation. Known tests and live loops still need bounds and
-general execution proofs.
+old implementation. [Known tests and live loops](CONTROL.md) now
+have entry proofs for eligible children. General execution through
+the whole table still needs bounds and agreement for mixed nesting.

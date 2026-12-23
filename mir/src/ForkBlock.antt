@@ -43,7 +43,7 @@ mod _ {fs : List Function} (link : Linked fs) where
           let f = F.step {m = o} {cost = 0} base room r.1 in
           record { index = r.0; state = r.1.state; clean = r.1.clean;
             flow = record { cursor = f.cursor; error = f.error; quota = omega (f.quota);
-                lower = f.lower; saved = f.saved; tape = f.tape; copied = f.copied } }) }
+                budget = f.budget; lower = f.lower; saved = f.saved; tape = f.tape; copied = f.copied } }) }
 
   rest : (o : Arena) (s j k i p n a : ℕ) (x y : State) → Room o j i p → j < k → k < i →
       i - j - 1 ≤ get o 16390 → a < i - k →

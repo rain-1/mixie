@@ -1,0 +1,29 @@
+-- Two explicit word writes and the cursor commit used on each side
+-- of the variable-width operand interval in a folded comparison.
+from Mixer.FrameArena use Arena, put, get, here, other
+from Mixer.StageBytes use Word
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from std.Path use ◌≡◌, ◌∙◌
+
+pub record Pair (o m : Arena) (p x y : ℕ) : Type 0 where
+  pub pos : get m 16384 ≡ p
+  pub low : get m p ≡ x
+  pub high : get m (p + 1) ≡ y
+  pub away : (k : ℕ) → ¬ (k ≡ 16384) → (p ≤ k → k < p + 2 → ⊥) → get m k ≡ get o k
+
+mod _ (o : Arena) (p : ℕ) (lo : 32768 ≤ p) (wp : Word p) (x y : ℕ)
+      (wx : Word x) (wy : Word y) where
+  abbrev first : Arena
+  first = put o (p + 1) y wy
+  abbrev second : Arena
+  second = put first p x wx
+  abbrev pub stamp : Arena
+  stamp = put second 16384 p wp
+
+  pub pair : Pair o stamp p x y
+  pair = record { pos = here second 16384 p wp;
+      low = other second 16384 p wp p (λ e. absurd omega) ∙ here first p x wx;
+      high = other second 16384 p wp (p + 1) (λ e. absurd omega) ∙
+          other first p x wx (p + 1) (λ e. absurd omega) ∙ here o (p + 1) y wy;
+      away = λ k ne f. other second 16384 p wp k (λ e. absurd omega) ∙
+         other first p x wx k (λ e. f omega omega) ∙ other o (p + 1) y wy k (λ e. f omega omega) }
