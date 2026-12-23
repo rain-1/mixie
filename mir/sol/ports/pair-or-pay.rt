@@ -1,0 +1,14 @@
+pub fn pair_or_pay(prices: &[u64]) -> u64 {
+    if prices.len() == 0 {
+        return 0;
+    }
+    let first = prices[0];
+    if prices.len() == 1 {
+        return first;
+    }
+    let second = prices[1];
+    let gap = if first < second { second - first } else { first - second };
+    let single = first + pair_or_pay(&prices[1..]);
+    let pair = gap + pair_or_pay(&prices[2..]);
+    if single < pair { single } else { pair }
+}

@@ -1,0 +1,14 @@
+pub fn nonadjacent(weights: &[u64]) -> u64 {
+    let mut next = 0u64;
+    let mut after_next = 0u64;
+    let mut index = weights.len();
+    // At the loop head, these are the optima starting at index and index + 1.
+    while index != 0 {
+        index = index - 1;
+        let take = weights[index] + after_next;
+        let best = if take > next { take } else { next };
+        after_next = next;
+        next = best;
+    }
+    next
+}

@@ -1,0 +1,18 @@
+pub fn broken_bridge(tiles: &[u64]) -> u64 {
+    crossings(tiles, 0)
+}
+
+fn crossings(tiles: &[u64], start: usize) -> u64 {
+    if start == tiles.len() {
+        return 1;
+    }
+    if tiles[start] == 1 {
+        return 0;
+    }
+    let next = start + 1;
+    if next == tiles.len() {
+        return 1;
+    }
+
+    crossings(tiles, next) + crossings(tiles, next + 1)
+}

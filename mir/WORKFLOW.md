@@ -120,3 +120,12 @@ packed evaluator. See [the native stack](STACK.md) for ELF verification.
   which claims and mutations passed, sample counts, observed work and
   remaining trust assumptions. Separate author time from checker latency.
   Link the checked-in proof files and name any manually authorized source.
+
+## Production source regressions
+
+With the production compiler and stock core available, run
+`make -C mir source-ports` for the [original ten source workloads](sol/ports/README.md).
+Run `make -C mir nonadjacent-slice` for the [interior-slice oracle](sol/nonadjacent-oracle/README.md)
+and [installed scan proof](sol/nonadjacent-proof/README.md). The oracle also
+replays the production Nonadjacent export. To check a specific Paths export
+through the bootstrap backend, follow the [native replay](sol/paths-native/README.md).

@@ -1,0 +1,12 @@
+pub fn stair_cost(fees: &[u64]) -> u64 {
+    if fees.len() == 0 {
+        return 0;
+    }
+    let fee = fees[0];
+    if fees.len() == 1 {
+        return fee;
+    }
+    let one_step = fee + stair_cost(&fees[1..]);
+    let two_steps = fee + stair_cost(&fees[2..]);
+    if one_step < two_steps { one_step } else { two_steps }
+}

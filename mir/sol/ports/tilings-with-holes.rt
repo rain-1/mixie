@@ -1,0 +1,19 @@
+pub fn tilings_with_holes(tiles: &[u64]) -> u64 {
+    coverings(tiles, 0)
+}
+
+fn coverings(tiles: &[u64], start: usize) -> u64 {
+    if start == tiles.len() {
+        return 1;
+    }
+    let next = start + 1;
+    if next == tiles.len() {
+        return 1;
+    }
+
+    let singles = coverings(tiles, next);
+    if tiles[start] == 1 || tiles[next] == 1 {
+        return singles;
+    }
+    singles + coverings(tiles, next + 1)
+}
