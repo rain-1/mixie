@@ -20,7 +20,10 @@ def main():
                  "Build.Analyzer.fixed", "Build.Analyzer.one-bit",
                  "Build.AnalyzerTest.checked", "Build.AnalyzerTest.first",
                  "Build.AnalyzerTest.second", "Build.AnalyzerTest.optimized",
-                 "Build.AnalyzerTest.original")
+                 "Build.AnalyzerTest.original", "Build.AnalyzerTest.first-return",
+                 "Build.AnalyzerTest.second-return", "Build.AnalyzerTest.first-readback",
+                 "Build.AnalyzerTest.second-readback", "Build.AnalyzerTest.first-decode",
+                 "Build.AnalyzerTest.second-decode")
     if args.packed:
         # observed depends on normal_exit, including its entire closure.
         names = ("Build.EndToEnd.kernel", "Build.EndToEnd.generated",

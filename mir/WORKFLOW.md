@@ -132,3 +132,12 @@ to check the [annotated library](sol/nonadjacent-source/README.md) against
 stock core contracts and reject a changed return expression.
 To check a specific Paths export
 through the bootstrap backend, follow the [native replay](sol/paths-native/README.md).
+
+## Expanded optimizer and checker experiments
+
+| Command | Evidence |
+| --- | --- |
+| `make -C mir dp-producers` | Physical readback and refusal proofs for [reverse scans](sol/window-producer/README.md) and [rolling rows](sol/row-producer/README.md) |
+| `make -C mir expanded-self` | [Self-application](sol/expanded/README.md), reusable optimizer and ten decoded client installations |
+| `make -C mir expanded-projections` | [Packed compiler generation](sol/expanded-projections/README.md) with a stateful Words client |
+| `make -C mir checker-trace` | [rustc MIR trace](sol/checker-trace/README.md), original kernel comparisons and [two-word agreement](sol/checker-proof/README.md) |

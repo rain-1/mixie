@@ -4,6 +4,7 @@ use Build.Analyzer as A
 use Build.Client as C
 from Build.AnalyzerRuns use p, before, installed
 use Mixer.MIRReuse as Reuse
+use Mixer.MIRProducer as P
 from RattleDenotation.Operations use Invocation
 from RattleMemory.Memory use Memory
 from RattleLanguage.Value use Value
@@ -14,12 +15,13 @@ use Mixer.MIRLink as L
 use Mixer.MIRWitness as W
 from Mixer.StageBytes use block
 from Mixer.StageLink use invoke
-from Mixer.FrameBudget use Budget
+from Mixer.FrameBudget use Budget, replay
 from Mixer.Arena use num
 from Prim.Native.Nat use ℕ
 from RattleDenotation.Program use enter
 from native.List use length
 from std.List use [], ◌∷◌
+from std.Option use some
 from std.Path use refl, sym, ◌≡◌
 
 pub ready : Table A.output
@@ -74,3 +76,27 @@ optimized = Reuse.bounded before.program p refl installed
 pub original : (i : Invocation) (m : Memory) (a : Value) (z : Memory) →
     Reuse.Runs p i m a z → Reuse.Runs before.program i m a z
 original = Reuse.returns p before.program refl (λ i. sym (installed i))
+
+
+-- Read the residual words from the return cursor in the canonical heap.
+pub first-return : Reuse.Runs p (invoke 0 self A.budget) (block (W.initial (0 ∷ A.returned)).bs)
+    (num checked.one.result) (block checked.one.out.bs)
+first-return = replay first
+
+pub second-return : Reuse.Runs p (invoke 0 client C.budget) (block (Twice.supply checked.one.out 1 C.supplied).bs)
+    (num checked.two.result) (block checked.two.out.bs)
+second-return = replay second
+
+pub first-readback : P.extract (num checked.one.result) (block checked.one.out.bs) ≡ some A.returned
+first-readback = P.read A.output _ self A.budget 24 A.returned checked.one _ _
+    (replay checked.one.exact.path)
+
+pub second-readback : P.extract (num checked.two.result) (block checked.two.out.bs) ≡ some C.returned
+second-readback = P.read A.output _ client C.budget 24 C.returned checked.two _ _
+    (replay checked.two.exact.path)
+
+pub first-decode : P.decode (num checked.one.result) (block checked.one.out.bs) ≡ A.output
+first-decode = rw first-readback A.mir-result
+
+pub second-decode : P.decode (num checked.two.result) (block checked.two.out.bs) ≡ C.output
+second-decode = rw second-readback C.mir-result

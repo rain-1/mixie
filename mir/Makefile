@@ -224,6 +224,7 @@ analyzer-native-test: stack-test
 
 analyzer-native-verify: analyzer-native-test execution-test
 	python3 -B native/recheck.py --analyzer
+	python3 -B sol/native-optimizer/verify-image.py
 
 .PHONY: execution-test specialize-verify
 execution-test: stack-test
@@ -300,3 +301,17 @@ nonadjacent-slice:
 
 nonadjacent-theorem:
 	python3 -B sol/nonadjacent-source/prove.py
+
+.PHONY: dp-producers expanded-self expanded-projections checker-trace
+dp-producers:
+	python3 -B sol/window-producer/check.py
+	python3 -B sol/row-producer/check.py
+
+expanded-self:
+	python3 -B sol/expanded/check.py
+
+expanded-projections:
+	python3 -B sol/expanded-projections/check.py
+
+checker-trace:
+	python3 -B sol/checker-proof/check.py

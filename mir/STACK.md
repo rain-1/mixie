@@ -205,12 +205,23 @@ The Linux run returned 0.
   calls and statics. `replay` transports machine steps both ways.
 * [AnalyzerTest](native/AnalyzerTest.antt) proves two direct calls in
   the backend program, retaining the first call's final memory outside
-  the new client input. The calls use the canonical arena address.
+  the new client input. The calls use the canonical arena address. For the two certified
+  returns, the readback theorems extract the words at each actual cursor
+  and decode them to the rebuilt analyzer and the client residual.
+  This asserts existence of those executions under the stated initial
+  conditions. It leaves uniqueness across arbitrary backend replays open.
 * `safe` transfers launch safety from that original program. `runs`
   applies the backend theorem under that safety premise and Rattle's
   host and start conditions. [The rechecker](native/recheck.py) requires
-  empty axiom lists for all thirteen selected conclusions. Both kernels
+  empty axiom lists for all nineteen selected conclusions. Both kernels
   use the native natural, character and string extensions.
+
+The last step of `analyzer-native-verify` [compares the published file](sol/native-optimizer/verify-image.py)
+with the normalized `Build.Checked.image`. To repeat just that check, run
+`python3 -B mir/sol/native-optimizer/verify-image.py` from the repository root.
+Use `--binary PATH` for another file or `--project DIR` for another generated
+project. This reads the file without executing it and assumes the selected
+proof project is trusted. The full target also replays the proofs.
 
 **Remaining native obligation.** Transport these calls to the loaded
 arena alongside the statics and prove the wrapper initializes and
