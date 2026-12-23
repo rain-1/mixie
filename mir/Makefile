@@ -247,3 +247,7 @@ combined:
 .PHONY: ten
 ten:
 	python3 -B mvp/ten.py
+
+.PHONY: ten-dp
+ten-dp:
+	python3 -B mvp/ten.py --dp

@@ -1,0 +1,55 @@
+-- Lower the two source return trees into assignments inside a reverse
+-- scan. Retain the source's loads, arithmetic and conditionals without
+-- specializing any values of the client's input array.
+use Mixer.TenMIR as Source
+from Mixer.TenSpec use Task, empty
+from Mixer.Arena use index
+from Mixer.Words use make, imm
+from Mixer.TenMIR use calc, done
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Function, Body, Operand, Statement, assign, operand,
+    seq, skip, copy, load, add, sub, wrapping, bit_and, eq, ne, loop, block, exit, return
+from std.List use List, [], ◌∷◌
+
+abbrev pub move : ℕ → Operand → Body → Body
+move i a = seq (assign i (operand a))
+
+abbrev pub capture : Body → Body
+capture skip = skip
+capture (seq (return a) _) = move 16 a skip
+capture (seq (Statement.cond c a b) k) =
+    seq (Statement.cond c (capture a) (capture b)) (capture k)
+capture (seq s k) = seq s (capture k)
+
+-- Shift only after the entire new score is available. The next
+-- iteration sees the current head in 6 and the old answer in 12.
+abbrev pub rotate : Body
+rotate = move 12 (copy 9) (move 9 (copy 16) (move 6 (copy 5)
+    (move 7 (imm 1) (calc 2 (sub wrapping) (copy 2) (imm 1) skip))))
+
+abbrev pub step : Body → Body → Body
+step one many =
+    calc 1 (sub wrapping) (copy 1) (imm 1)
+    (calc 4 bit_and (copy 1) (imm 65535)
+    (seq (assign 5 (load (index 0 (copy 4))))
+    (calc 3 eq (copy 7) (imm 0)
+    (seq (Statement.cond (copy 3) (capture one) (capture many)) rotate))))
+
+abbrev pub test : Body → Body → Body
+test one many = calc 3 ne (copy 2) (imm 0)
+    (seq (Statement.cond (copy 3) (step one many) (seq (exit 1) skip)) skip)
+
+abbrev pub tail : Body
+tail = done (copy 9)
+
+abbrev pub build : Operand → Body → Body → Function
+build seed one many = make 12
+    (calc 1 (add wrapping) (copy 1) (copy 2)
+    (move 9 seed (move 12 seed (move 6 (imm 0) (move 7 (imm 0)
+    (seq (block (seq (loop (test one many)) skip)) tail))))))
+
+abbrev pub emit : Operand → Body → Body → List Function
+emit seed one many = [ build seed one many ]
+
+abbrev pub table : Task → List Function
+table j = emit (imm (empty j)) (Source.last j) (Source.score j)

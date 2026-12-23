@@ -12,7 +12,7 @@ from std.Bool use true, false
 from std.Option use some, none
 from std.Path use refl
 
-abbrev program : List Function → Module
+abbrev pub program : List Function → Module
 program fs = elim (F.recover fs) [ some ps ↦ ps | none ↦ [] ]
 
 abbrev pub Ready : List Function → Type 0

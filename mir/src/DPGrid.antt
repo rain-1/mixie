@@ -1,0 +1,70 @@
+-- One rolling row in MIR locals. The admitted width is at most 40.
+-- Stop at the live frontier, so no out-of-domain cell is evaluated.
+use Mixer.TenGrid as G
+from Mixer.TenMIR use calc, choose, done
+from Mixer.DPArray use move
+from Mixer.Words use make, imm
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌
+from RattleLanguage.Syntax use Function, Body, Operand, add, sub, wrapping,
+    copy, seq, skip, lt, ne, loop, block, exit
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, cond
+from std.Path use refl, ◌≡◌
+
+abbrev pub reg : ℕ → ℕ
+reg j = 10 + j
+
+abbrev pub extra : Bool → Operand
+extra b = cond b (copy 6) (imm 0)
+
+abbrev pub cell : Bool → ℕ → Body → Body
+cell b j r = move 7 (copy (reg j))
+    (calc 8 (add wrapping) (copy 7) (copy 5)
+    (calc 5 (add wrapping) (copy 8) (extra b)
+    (move (reg j) (copy 5) (move 6 (copy 7) r))))
+
+abbrev pub sweep : Bool → ℕ → ℕ → Body
+sweep _ zero _ = skip
+sweep b (suc k) j = choose lt (imm j) (copy 2) (cell b j (sweep b k (suc j))) skip
+
+abbrev pub test : Bool → Body
+test b = choose ne (copy 1) (imm 0)
+    (calc 1 (sub wrapping) (copy 1) (imm 1)
+      (move 5 (imm 1) (move 6 (imm 1) (sweep b 40 0))))
+    (seq (exit 1) skip)
+
+abbrev pub tail : Body
+tail = done (copy 5)
+
+abbrev pub init : ℕ → Body → Body
+init zero r = r
+init (suc k) r = move (reg k) (imm 1) (init k r)
+
+abbrev pub main : Bool → Function
+main b = make 45 (init 40 (move 5 (imm 1) (seq (block (seq (loop (test b)) skip)) tail)))
+
+abbrev pub table : Bool → List Function
+table b = [ main b ]
+
+-- Remove the source evaluator's fuel from the cell invariant.
+abbrev pub C : Bool → ℕ → ℕ → ℕ
+C b i j = G.count b (i + j) i j
+
+mod _ (b : Bool) where
+  stable : (i j d e : ℕ) → i + j ≤ d → i + j ≤ e → G.count b d i j ≡ G.count b e i j
+  stable zero _ _ _ _ _ = refl
+  stable (suc _) zero _ _ _ _ = refl
+  stable (suc _) (suc _) zero _ h _ = absurd omega
+  stable (suc _) (suc _) (suc _) zero _ h = absurd omega
+  stable (suc i) (suc j) (suc d) (suc e) a t =
+      rw (stable i (suc j) d e omega omega, stable (suc i) j d e omega omega,
+          stable i j d e omega omega) refl
+
+  pub border : (i : ℕ) → C b i 0 ≡ 1
+  border zero = refl
+  border (suc _) = refl
+
+  pub law : (i j : ℕ) → C b (suc i) (suc j) ≡ G.total b (C b i (suc j)) (C b (suc i) j) (C b i j)
+  law i j = let d = i + suc j in
+      rw (stable (suc i) (suc j) (suc i + suc j) (suc d) omega omega,
+          stable (suc i) j d (suc i + j) omega omega, stable i j d (i + j) omega omega) refl

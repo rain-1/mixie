@@ -1,0 +1,78 @@
+-- Prove a scalar decision tree once. It can return from the source
+-- function or deposit its result in local 16 and resume the DP loop.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+from Mixer.TenRules use post
+from Mixer.DPArray use capture
+from Mixer.FrameArena use Arena
+from Mixer.StageBytes use Word
+from Mixer.StageRules use Reads, K, more
+from Mixer.Emit use ctx
+from Mixer.Words use word, make
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Function, Body, Operand, BinaryOp, Ty, Statement, local_types,
+    skip, return, copy, seq, assign, binary
+from RattleLanguage.Value use Value, bool
+from RattleLanguage.Operators use binary_mode
+from RattleDenotation.Context use has_type, gives
+from RattleDenotation.Expressions use Locals, update, gives_in
+from native.List use get_elem?
+from native.Bool use eqb
+from std.List use List
+from std.Bool use Bool, true, false
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev src : List Ty
+src = local_types (make 11 skip)
+
+abbrev pub ts : List Ty
+ts = local_types (make 12 skip)
+
+abbrev pub Keep : Locals → Locals → Type 0
+Keep u l = (u 0 ≡ l 0) × (u 1 ≡ l 1) × (u 2 ≡ l 2) × (u 5 ≡ l 5) × (u 9 ≡ l 9)
+
+pub record Computes (b : Body) (l : Locals) (r : ℕ) : Type 1 where
+  pub source : (fs : List Function) (d : ℕ) (m : Arena) (k : K) →
+      R.Goal fs d m src b l k (post m r)
+  pub target : (fs : List Function) (m : Arena) (k : K) (P : R.Post) →
+      ((u : Locals) → Keep u l → Reads u (copy 16) r → R.Goal fs 0 m ts skip u k P) →
+      R.Goal fs 0 m ts (capture b) l k P
+
+mod _ {l : Locals} {r : ℕ} where
+  pub finish : {a : Operand} (x : ℕ) → Word x → Reads l a x → x ≡ r →
+      Computes (seq (return a) skip) l r
+  finish x w h eq = record {
+      source = λ _ _ _ _. R.finish x w h (refl, eq);
+      target = λ _ _ _ _ next. R.move x w refl h (next _ (refl, refl, refl, refl, refl) (rw eq refl)) }
+
+  abbrev Scratch : ℕ → Ty → Type 0
+  Scratch i ty = (get_elem? src i ≡ some ty) × (get_elem? ts i ≡ some ty) ×
+      (eqb 0 i ≡ false) × (eqb 1 i ≡ false) × (eqb 2 i ≡ false) ×
+      (eqb 5 i ≡ false) × (eqb 9 i ≡ false)
+
+  pub calc : {i : ℕ} {a b : Operand} {o : BinaryOp} {s : Body}
+      (x y : ℕ) (v : Value) (ty : Ty) → Word x → Scratch i ty → has_type ctx v ty ≡ true →
+      Reads l a x → Reads l b y → U.Calc o x y v → gives_in (binary_mode o) v ≡ gives v →
+      Computes s (update l i v) r → Computes (seq (assign i (binary o word a b)) s) l r
+  calc x y v ty w h good ha hb e mode rest = record {
+      source = λ fs d m k. R.calc x y v ty w h.0 good ha hb e mode (rest.source fs d m k);
+      target = λ fs m k P next. R.calc x y v ty w h.1 good ha hb e mode
+          (rest.target fs m k P (λ u keep read. next u
+            (rw h.2 at keep.0, rw h.3 at keep.1, rw h.4 at keep.2, rw h.5 at keep.3, rw h.6 at keep.4) read)) }
+
+  pub decide : {a b : Operand} {o : BinaryOp} {p q : Body}
+      (x y : ℕ) (f : Bool) → Word x →
+      Reads l a x → Reads l b y → U.Calc o x y (bool f) →
+      gives_in (binary_mode o) (bool f) ≡ gives (bool f) →
+      (f ≡ true → Computes p (update l 3 (bool true)) r) →
+      (f ≡ false → Computes q (update l 3 (bool false)) r) →
+      Computes (seq (assign 3 (binary o word a b)) (seq (Statement.cond (copy 3) p q) skip)) l r
+  decide x y f w ha hb e mode left right = record {
+      source = λ fs d m k. R.decide x y f w refl ha hb e mode
+        (λ yes. (left yes).source fs d m _) (λ no. (right no).source fs d m _);
+      target = λ fs m k P next. R.decide x y f w refl ha hb e mode
+        (λ yes. (left yes).target fs m (more ts skip k) P
+          (λ u keep read. R.pop {k = k} {r = skip} (next u keep read)))
+        (λ no. (right no).target fs m (more ts skip k) P
+          (λ u keep read. R.pop {k = k} {r = skip} (next u keep read))) }

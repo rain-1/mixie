@@ -8,8 +8,9 @@ example, or [Decode Digits](decode-digits.mir) to see memory reads.
 I selected these problems from the [220-program Mixie scorecard](../../challenges/tiers/SCORES.md).
 The last column divides original by generated work at the shared input
 size in the [Scheme baseline](../../challenges/tiers/baseline.scm).
-These figures measure the original guest machine's work. The Rattle
-programs below are the starting point for a future optimization experiment.
+These figures measure the original guest machine's work. For the new
+MIR results and the verified transformation, see [Rolling dynamic
+programming](DP.md) and run `make -C mir ten-dp`.
 
 | Rattle MIR | Tier | Task | Proved shared answer | Scheme work ratio |
 |---|---|---|---:|---:|

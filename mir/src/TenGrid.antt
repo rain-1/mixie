@@ -37,7 +37,7 @@ walks b (suc d) (suc x) (suc y) =
     (prefix 1 (walks b d x (suc y)) ++ prefix 2 (walks b d (suc x) y)) ++
     cond b (prefix 3 (walks b d x y)) []
 
-abbrev total : Bool → ℕ → ℕ → ℕ → ℕ
+abbrev pub total : Bool → ℕ → ℕ → ℕ → ℕ
 total false a b _ = a + b
 total true a b c = a + b + c
 

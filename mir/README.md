@@ -2,9 +2,11 @@
 
 [Architecture wall chart and proof index](architecture/README.md) · [Printable PDF](architecture/architecture.pdf)
 
-[Ten verified, naïve challenge programs](ten/README.md) give Mixie a
-benchmark before specialization. Run `make -C mir ten` to check the proofs
-and compare the programs with the original Scheme functions.
+**Mixie eliminates recursion in [ten verified challenge programs](ten/README.md).**
+The [dynamic programming pass](ten/DP.md) derives eight reverse scans
+and two rolling rows from the MIR. Both kernels check each generated
+table against its original contract. Run `make -C mir ten-dp` to generate
+the tables and compare work, or `make -C mir ten` for the recursive baseline.
 
 **One 15-function Rattle MIR optimizer runs both passes on itself.**
 It folds one branch and reaches a fixed point. The rebuilt optimizer
