@@ -56,3 +56,17 @@ client result from a replay with the self-optimized shared library.
 [Inputs · RIV-67](inputs/README.md) exercises the shared libraries with
 two independent clients and checks a rejected ABI. The certified ELF
 still embeds its client and tests the residual internally.
+
+## Replay cost and algorithm discovery
+
+[AnTT profile · RIV-66](profile/README.md) reduces the checker example's
+dependency set from 3,654 to 1,513 items per kernel. The target module
+still takes 322 kernel steps. The experiment changes only temporary
+copies, and compares all 11 declaration hashes. The next test is to
+measure how many of the full optimizer's dependencies can be avoided.
+
+[Inversion counting · RIV-68](discovery/README.md) recognizes the
+repository's quadratic pair-counting recursion and proposes a merge
+sort that counts inversions in O(n log n) comparisons. The candidate
+passed 3,283 cases. Installing it as a verified pass still requires the
+merge invariant and a connection to MIR.

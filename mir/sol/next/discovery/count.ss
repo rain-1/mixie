@@ -1,0 +1,26 @@
+;; The input is a proper list of exact integers.
+(define (discovered-count xs)
+  (let* ((values (list->vector xs))
+         (scratch (make-vector (vector-length values))))
+    (define (merge lo mid hi)
+      (let loop ((left lo) (right mid) (out lo) (count 0))
+        (cond
+          ((= out hi)
+           (do ((i lo (+ i 1))) ((= i hi) count)
+             (vector-set! values i (vector-ref scratch i))))
+          ((and (< right hi)
+                (or (= left mid)
+                    (< (vector-ref values right) (vector-ref values left))))
+           (vector-set! scratch out (vector-ref values right))
+           (loop left (+ right 1) (+ out 1) (+ count (- mid left))))
+          (else
+           (vector-set! scratch out (vector-ref values left))
+           (loop (+ left 1) right (+ out 1) count)))))
+    (define (sort-and-count lo hi)
+      (if (< (- hi lo) 2)
+          0
+          (let* ((mid (+ lo (quotient (- hi lo) 2)))
+                 (left-count (sort-and-count lo mid))
+                 (right-count (sort-and-count mid hi)))
+            (+ left-count right-count (merge lo mid hi)))))
+    (sort-and-count 0 (vector-length values))))
