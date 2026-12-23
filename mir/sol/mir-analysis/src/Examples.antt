@@ -1,4 +1,6 @@
 use MIRAnalysis.Analysis as A
+use MIRAnalysis.Agreement as V
+use MIRAnalysis.Result as Result
 use MIRAnalysis.Codec as E
 use MIRAnalysis.Legacy as L
 use MIRAnalysis.Machine as M
@@ -90,6 +92,27 @@ abbrev pub large-literal-code : Code
 large-literal-code = op 0 5 (imm 18446744073709551615) (imm 0) 0
   (op 11 1 (copy 5) (imm 0) 0 end)
 
+-- The left arm overwrites an input with a call result. The right arm
+-- still starts with the incoming input facts and contributes the second edge.
+abbrev pub arm-code : Code
+arm-code =
+  branch 14 (copy 1) (imm 0)
+    (op 2 5 (copy 1) (imm 1) 0 (op 10 1 (copy 5) (copy 2) 0 end))
+    (op 2 6 (copy 2) (imm 1) 0 (op 10 8 (copy 1) (copy 6) 0 end))
+    (op 11 1 (copy 1) (imm 0) 0 end)
+
+abbrev pub overwritten-code : Code
+overwritten-code =
+  op 2 5 (copy 1) (imm 1) 0
+  (op 2 6 (copy 2) (imm 1) 0
+  (op 10 1 (copy 5) (copy 2) 0
+  (op 10 8 (copy 1) (copy 6) 0 (op 11 1 (copy 8) (imm 0) 0 end))))
+
+-- A dead wide literal fits Rattle's u64 ABI but exceeds the analyzer's
+-- affine budget. DP ignores the magnitude and still sees a grid.
+abbrev pub wide-grid-code : Code
+wide-grid-code = op 0 7 (imm 4294967296) (imm 0) 0 arm-code
+
 abbrev pub quoted : Code → List Function
 quoted p = [ make 7 (produce p) ]
 
@@ -97,7 +120,8 @@ abbrev pub suites : List (List E.Row)
 suites = [ paths, delannoy, tape (quoted suffix-code), tape (quoted lost-code),
     tape (quoted loop-code), tape (quoted store-code), tape (quoted load-code),
     tape (quoted foreign-code), tape (quoted offset-code), tape (quoted largest-offset-code),
-    tape (quoted large-literal-code), [] ]
+    tape (quoted large-literal-code), [], tape (quoted arm-code),
+    tape (quoted overwritten-code), tape (quoted wide-grid-code) ]
 
 abbrev packet-list : ℕ → List (List E.Row) → List (List ℕ)
 packet-list capacity = map (E.packet capacity)
@@ -170,15 +194,42 @@ legacy-loop = refl
 pub legacy-store : D.analyze store-code ≡ D.decline
 legacy-store = refl
 
+pub arm-admitted : T.Ready (quoted arm-code)
+arm-admitted = record { program = [ (7, arm-code) ]; parsed = refl; valid = refl; fed = refl; exact = refl }
+
+pub loop-admitted : T.Ready (quoted loop-code)
+loop-admitted = record { program = [ (7, loop-code) ]; parsed = refl; valid = refl; fed = refl; exact = refl }
+
+pub store-admitted : T.Ready (quoted store-code)
+store-admitted = record { program = [ (7, store-code) ]; parsed = refl; valid = refl; fed = refl; exact = refl }
+
+pub wide-grid-admitted : T.Ready (quoted wide-grid-code)
+wide-grid-admitted = record { program = [ (7, wide-grid-code) ]; parsed = refl; valid = refl; fed = refl; exact = refl }
+
+pub arm-plan : Expected (tape (quoted arm-code)) 2
+arm-plan = check (tape (quoted arm-code)) 2 refl
+
+pub overwritten-call : Expected (tape (quoted overwritten-code)) 0
+overwritten-call = check (tape (quoted overwritten-code)) 0 refl
+
+pub wide-grid-budget : Expected (tape (quoted wide-grid-code)) 5
+wide-grid-budget = V.over-affine capacity wide-grid-code omega omega refl
+
+pub wide-grid-dp : D.analyze wide-grid-code ≡ D.grid false
+wide-grid-dp = refl
+
+pub arm-dp : Result.project (Result.read (V.result capacity arm-code)) ≡ D.grid false
+arm-dp = V.plan capacity arm-code (V.fit-witness capacity arm-code refl)
+
+pub loop-dp : Result.project (Result.read (V.result capacity loop-code)) ≡ D.decline
+loop-dp = V.plan capacity loop-code (V.fit-witness capacity loop-code refl)
+
+pub store-dp : Result.project (Result.read (V.result capacity store-code)) ≡ D.decline
+store-dp = V.plan capacity store-code (V.fit-witness capacity store-code refl)
+
 abbrev corpus : List (List Function)
 corpus = [ T.nonadjacent, T.stair-cost, T.take-ends-of-pair, T.segment-products, T.pair-or-pay,
     T.bandwidth-blocks, T.broken-bridge, T.tilings-with-holes, T.decode-digits, T.paths, T.delannoy ]
-
-abbrev legacy-code : D.Plan → ℕ
-legacy-code D.decline = 0
-legacy-code D.suffix = 1
-legacy-code (D.grid false) = 2
-legacy-code (D.grid true) = 3
 
 abbrev pub corpus-budgets : List ℕ
 corpus-budgets = map (λ f. length (tape f)) corpus
@@ -188,7 +239,7 @@ corpus-reference = map (λ f. let rs = tape f in L.reference 24 (E.used 24 rs) r
 
 abbrev pub corpus-legacy : List ℕ
 corpus-legacy = map (λ f. elim (F.recover f) [
-    some [ (_, p) ] ↦ legacy-code (D.analyze p) | _ ↦ 0 ]) corpus
+    some [ (_, p) ] ↦ Result.code (D.analyze p) | _ ↦ 0 ]) corpus
 
 pub corpus-exact : corpus-reference ≡ corpus-legacy
 corpus-exact = refl

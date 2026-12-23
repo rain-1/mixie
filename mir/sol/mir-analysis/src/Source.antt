@@ -1,0 +1,267 @@
+-- Simulation from the actual DP collector to the encoded source tape.
+use MIRAnalysis.Codec as E
+use MIRAnalysis.Facts as F
+use MIRAnalysis.Legacy as L
+use MIRAnalysis.Policy as P
+use MIRAnalysis.Reference as R
+use MIRAnalysis.TapeProof as T
+use Mixer.DP as D
+use Mixer.StageScalar as U
+from Mixer.Words use Code, op, branch, while, end, leave
+from Prim.Native.Nat use ℕ, zero, suc, min, ◌<◌
+from RattleLanguage.Syntax use Operand, copy, constant
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, true, false
+from std.List use List, [], ◌∷◌, ◌++◌, map, append-nil, append_assoc, map-append
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+abbrev Bound : E.Tape → ℕ → D.Fact → Type 0
+Bound t i f = (i < t.next) × (L.lookup i (T.view t).state.facts ≡ f)
+
+abbrev Env : E.Tape → E.Env → D.Env → Type 0
+Env t e l = (i : ℕ) → Bound t (e i) (l i)
+
+abbrev put : D.Env → ℕ → D.Fact → D.Env
+put l d f i = cond (eqb d i) f (l i)
+
+keep : {t u : E.Tape} {i : ℕ} {f : D.Fact} →
+  T.Grows t u → T.Well u → Bound t i f → Bound u i f
+keep grows good bound =
+  let p = T.keeps grows _ bound.0 good in (p.0, p.1 ∙ bound.1)
+
+seed-unknown : (t : E.Tape) → T.Grows E.empty t → T.Well t → Bound t 0 D.unknown
+seed-unknown t grows good = keep grows good (omega, refl)
+
+update : {t : E.Tape} (e : E.Env) (l : D.Env) (d j : ℕ) (f : D.Fact) →
+  Env t e l → Bound t j f → Env t (E.set e d j) (put l d f)
+update {t} e l d j f env bound i = choose (eqb d i)
+  where
+  choose : (b : Bool) → Bound t (cond b j (e i)) (cond b f (l i))
+  choose true = bound
+  choose false = env i
+
+row-words : (tag x y k : ℕ) → tag < 18446744073709551616 →
+  x < 18446744073709551616 → y < 18446744073709551616 → k < 18446744073709551616 →
+  R.words (E.event tag x y k) ≡ E.event tag x y k
+row-words tag x y k a b c d = rw (U.truncate tag a, U.truncate x b, U.truncate y c, U.truncate k d) refl
+
+abbrev Order : E.Tape → List P.Edge
+Order t = (T.view t).ordered
+
+abbrev Classified : D.Edges → List P.Edge
+Classified es = map F.class es
+
+operand-law : (a : Operand) (e : E.Env) (l : D.Env) (t : E.Tape) →
+  Env t e l → T.Well (E.operand a e t).0 →
+  Bound (E.operand a e t).0 (E.operand a e t).1 (D.lookup l a) ×
+  (Order (E.operand a e t).0 ≡ Order t)
+operand-law (copy i) e l t env good = (env i, refl)
+operand-law (constant _ n) e l t env good =
+  let k = min n 4294967296 in let r = E.event 1 0 0 k in
+  let sized = U.truncate k omega in
+  let fit : ltb k 4294967296 ≡ true = rw sized at (T.row-fits t r good) in
+  let exact : k ≡ n = grind_qf in
+  ((omega, T.fresh-read t r good ∙ ap D.literal (sized ∙ exact)), refl)
+
+abbrev value : E.Action → D.Fact → D.Fact → D.Fact
+value E.move x y = x
+value E.plus x y = D.transfer 1 x y
+value E.minus x y = D.transfer 2 x y
+value _ x y = D.unknown
+
+abbrev local : E.Action → ℕ → D.Fact → D.Fact → D.Env → D.Env
+local E.store d x y l = l
+local E.foreign d x y l = l
+local act d x y l = put l d (value act x y)
+
+abbrev inserted : E.Action → D.Fact → D.Fact → D.Edges
+inserted E.store _ _ = D.bad
+inserted E.foreign _ _ = D.bad
+inserted E.self x y = [ (x, y) ]
+inserted _ _ _ = []
+
+unary-law : (d : ℕ) (a : Operand) (e : E.Env) (l : D.Env) (t : E.Tape) →
+  Env t e l → T.Well (E.unary 2 d a e t).0 →
+  Env (E.unary 2 d a e t).0 (E.unary 2 d a e t).1 (put l d (D.lookup l a)) ×
+  (Order (E.unary 2 d a e t).0 ≡ Order t)
+unary-law d a e l t env good =
+  let x = E.operand a e t in let r = E.event 2 x.1 0 0 in
+  let prior = T.before-add x.0 r good in
+  let p = operand-law a e l t env prior in
+  let growth = T.pushed x.0 r (T.operand-growth a e t) in
+  let fact : L.lookup x.0.next (T.view (E.add x.0 r)).state.facts ≡ D.lookup l a =
+    T.fresh-read x.0 r good ∙ rw (U.truncate x.1 omega) p.0.1 in
+  (update {t = E.add x.0 r} e l d x.0.next (D.lookup l a) (λ i. keep growth good (env i)) (omega, fact),
+    p.1)
+
+-- Addition, subtraction and self-calls read both old producers. Only
+-- the call emits an edge, and its result is immediately unknown.
+data Binary : Type 0 where
+  add sub call : Binary
+
+abbrev tag : Binary → ℕ
+tag add = 3
+tag sub = 4
+tag call = 5
+
+abbrev binary-value : Binary → D.Fact → D.Fact → D.Fact
+binary-value add x y = D.transfer 1 x y
+binary-value sub x y = D.transfer 2 x y
+binary-value call x y = D.unknown
+
+abbrev binary-edges : Binary → D.Fact → D.Fact → D.Edges
+binary-edges call x y = [ (x, y) ]
+binary-edges _ _ _ = []
+
+transfer-law : (b : Binary) (x y : D.Fact) →
+    F.result (F.row (tag b) 0) x y ≡ binary-value b x y
+transfer-law add x y = refl
+transfer-law sub x y = refl
+transfer-law call x y = refl
+
+binary-order : (b : Binary) (t : E.Tape) (i j : ℕ) (x y : D.Fact) →
+  L.lookup i (T.view t).state.facts ≡ x → L.lookup j (T.view t).state.facts ≡ y →
+  i < 18446744073709551616 → j < 18446744073709551616 →
+  Order (E.add t (E.event (tag b) i j 0)) ≡ Order t ++ Classified (binary-edges b x y)
+binary-order add t i j x y p q hi hj = sym (append-nil (Order t))
+binary-order sub t i j x y p q hi hj = sym (append-nil (Order t))
+binary-order call t i j x y p q hi hj = rw (U.truncate i hi, U.truncate j hj, p, q) refl
+
+binary-law : (b : Binary) (d : ℕ) (a c : Operand) (e : E.Env) (l : D.Env) (t : E.Tape) →
+  Env t e l → T.Well (E.binary (tag b) d a c e t).0 →
+  Env (E.binary (tag b) d a c e t).0 (E.binary (tag b) d a c e t).1
+      (put l d (binary-value b (D.lookup l a) (D.lookup l c))) ×
+  (Order (E.binary (tag b) d a c e t).0 ≡
+      Order t ++ Classified (binary-edges b (D.lookup l a) (D.lookup l c)))
+binary-law b d a c e l t env good =
+  let x = E.operand a e t in let y = E.operand c e x.0 in
+  let r = E.event (tag b) x.1 y.1 0 in
+  let gx = T.operand-growth a e t in let gy = T.operand-growth c e x.0 in
+  let prior = T.before-add y.0 r good in
+  let ax = operand-law a e l t env (T.before gy prior) in
+  let ay = operand-law c e l x.0 (λ i. keep gx (T.before gy prior) (env i)) prior in
+  let vx = keep gy prior ax.0 in
+  let small : tag b < 18446744073709551616 = tag-bound b in
+  let wire = row-words (tag b) x.1 y.1 0 small omega omega omega in
+  let lx = D.lookup l a in let ly = D.lookup l c in
+  let out = binary-value b lx ly in
+  let fact : L.lookup y.0.next (T.view (E.add y.0 r)).state.facts ≡ out =
+    T.fresh-read y.0 r good ∙ ap (L.result (T.view y.0).state) wire ∙
+      rw (vx.1, ay.0.1) (transfer-law b lx ly) in
+  let growth = T.pushed y.0 r (T.trans gx gy) in
+  (update {t = E.add y.0 r} e l d y.0.next out (λ i. keep growth good (env i)) (omega, fact),
+    binary-order b y.0 x.1 y.1 lx ly vx.1 ay.0.1 omega omega ∙
+      ap (λ xs. xs ++ Classified (binary-edges b lx ly)) (ay.1 ∙ ax.1))
+  where
+  tag-bound : (b : Binary) → tag b < 18446744073709551616
+  tag-bound add = omega
+  tag-bound sub = omega
+  tag-bound call = omega
+
+instruction-law : (act : E.Action) (d : ℕ) (a b : Operand) (e : E.Env) (l : D.Env) (t : E.Tape) →
+  T.Grows E.empty t → Env t e l → T.Well (E.instruction act d a b e t).0 →
+  Env (E.instruction act d a b e t).0 (E.instruction act d a b e t).1
+      (local act d (D.lookup l a) (D.lookup l b) l) ×
+  (Order (E.instruction act d a b e t).0 ≡ Order t ++ Classified (inserted act (D.lookup l a) (D.lookup l b)))
+instruction-law E.move d a b e l t g env good =
+  let h = unary-law d a e l t env good in (h.0, h.1 ∙ sym (append-nil (Order t)))
+instruction-law E.plus d a b e l t g env good = binary-law add d a b e l t env good
+instruction-law E.minus d a b e l t g env good = binary-law sub d a b e l t env good
+instruction-law E.self d a b e l t g env good = binary-law call d a b e l t env good
+instruction-law E.store d a b e l t g env good = ((λ i. keep (T.push t (E.marker 7)) good (env i)), refl)
+instruction-law E.foreign d a b e l t g env good = ((λ i. keep (T.push t (E.marker 10)) good (env i)), refl)
+instruction-law E.forget d a b e l t g env good =
+  (update {t = t} e l d 0 D.unknown env (seed-unknown t g good), sym (append-nil (Order t)))
+
+-- Expose the op equation of DP.collect in the encoder's case split.
+collect-op : (n d f : ℕ) (a b : Operand) (k : Code) (l : D.Env) →
+  let act = E.action n f in let x = D.lookup l a in let y = D.lookup l b in
+  D.collect (op n d a b f k) l ≡
+    inserted act x y ++ cond (E.stops act) [] (D.collect k (local act d x y l))
+collect-op zero d f a b k l = refl
+collect-op (suc zero) d f a b k l = refl
+collect-op (suc (suc zero)) d f a b k l = refl
+collect-op (suc (suc (suc zero))) d f a b k l = refl
+collect-op (suc (suc (suc (suc zero)))) d f a b k l = refl
+collect-op (suc (suc (suc (suc (suc zero))))) d f a b k l = refl
+collect-op (suc (suc (suc (suc (suc (suc zero)))))) d f a b k l = refl
+collect-op (suc (suc (suc (suc (suc (suc (suc zero))))))) d f a b k l = refl
+collect-op (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) d f a b k l = refl
+collect-op (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) d f a b k l = refl
+collect-op (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) d zero a b k l = refl
+collect-op (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) d (suc f) a b k l =
+  let other : eqb (suc f) 0 ≡ false = grind_qf in rw other refl
+collect-op (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc n))))))))))) d f a b k l =
+  let big = suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc n)))))))))) in
+  let a0 : eqb big 0 ≡ false = grind_qf in
+  let a1 : eqb big 1 ≡ false = grind_qf in
+  let a2 : eqb big 2 ≡ false = grind_qf in
+  let a9 : eqb big 9 ≡ false = grind_qf in
+  let a10 : eqb big 10 ≡ false = grind_qf in
+  rw (a0, a1, a2, a9, a10) refl
+
+join-env : (t : E.Tape) → T.Well (E.add t (E.marker 6)) →
+  Env (E.add t (E.marker 6)) (λ _. t.next) (λ _. D.unknown)
+join-env t good i = (omega, T.fresh-read t (E.marker 6) good)
+
+compose-order : (t u v : E.Tape) (xs ys : D.Edges) →
+  Order u ≡ Order t ++ Classified xs →
+  Order v ≡ Order u ++ Classified ys →
+  Order v ≡ Order t ++ Classified (xs ++ ys)
+compose-order t u v xs ys a b =
+  b ∙ rw (a, map-append F.class xs ys) (append_assoc (Order t) (Classified xs) (Classified ys))
+
+pub collection : (p : Code) (e : E.Env) (l : D.Env) (t : E.Tape) →
+  T.Grows E.empty t → Env t e l → T.Well (E.walk p e t) →
+  Order (E.walk p e t) ≡ Order t ++ Classified (D.collect p l)
+collection end e l t g env h = sym (append-nil (Order t))
+collection leave e l t g env h = refl
+collection (while _ _ _ _ _) e l t g env h = refl
+collection (branch _ _ _ x y k) e l t g env h =
+  let u = E.walk x e t in let v = E.walk y e u in
+  let joined = E.add v (E.marker 6) in let cleared : D.Env = λ _. D.unknown in
+  let gx = T.growth x e t in let gy = T.growth y e u in
+  let hj = T.before (T.growth k (λ _. v.next) joined) h in
+  let hv = T.before-add v (E.marker 6) hj in let hu = T.before gy hv in
+  let left = collection x e l t g env hu in
+  let right = collection y e l u (T.trans g gx) (λ i. keep gx hu (env i)) hv in
+  let tail = collection k (λ _. v.next) cleared joined
+        (T.pushed v (E.marker 6) (T.trans (T.trans g gx) gy)) (join-env v hj) h in
+  let xs = D.collect x l in let ys = D.collect y l in let zs = D.collect k cleared in
+  let arms = compose-order t u v xs ys left right in
+  tail ∙ ap (λ rs. rs ++ Classified zs) arms ∙
+    append_assoc (Order t) (Classified (xs ++ ys)) (Classified zs) ∙
+    ap (λ rs. Order t ++ rs) (sym (map-append F.class (xs ++ ys) zs))
+collection (op n d a b f k) e l t g env h =
+  let act = E.action n f in let s = E.instruction act d a b e t in
+  let x = D.lookup l a in let y = D.lookup l b in
+  rw (collect-op n d f a b k l)
+    (choose (E.stops act) s (inserted act x y) (local act d x y l)
+      (instruction-law act d a b e l t g env)
+      (λ env' good. collection k s.1 (local act d x y l) s.0
+        (T.trans g (T.instruction-growth act d a b e t)) env' good) h)
+  where
+  choose : (stop : Bool) (s : E.Tape × E.Env) (head : D.Edges) (l' : D.Env) →
+    (T.Well s.0 → Env s.0 s.1 l' × (Order s.0 ≡ Order t ++ Classified head)) →
+    (Env s.0 s.1 l' → T.Well (E.walk k s.1 s.0) →
+      Order (E.walk k s.1 s.0) ≡ Order s.0 ++ Classified (D.collect k l')) →
+    T.Well (cond stop s.0 (E.walk k s.1 s.0)) →
+    Order (cond stop s.0 (E.walk k s.1 s.0)) ≡ Order t ++ Classified (head ++ cond stop [] (D.collect k l'))
+  choose true s head l' go rec good = rw (append-nil head) (go good).1
+  choose false s head l' go rec good =
+    let step = go (T.before (T.growth k s.1 s.0) good) in
+    compose-order t s.0 (E.walk k s.1 s.0) head (D.collect k l') step.1
+      (rec step.0 good)
+
+initial-env : Env E.empty E.initial D.initial
+initial-env i = split (eqb i 1) (eqb i 2)
+  where
+  split : (a b : Bool) →
+    Bound E.empty (cond a 1 (cond b 2 0)) (cond a (D.shift 1 0 0) (cond b (D.shift 2 0 0) D.unknown))
+  split true _ = (omega, refl)
+  split false true = (omega, refl)
+  split false false = (omega, refl)
+
+pub collected : (p : Code) → T.Well (E.walk p E.initial E.empty) →
+    Order (E.walk p E.initial E.empty) ≡ Classified (D.collect p D.initial)
+collected p h = collection p E.initial D.initial E.empty T.unchanged initial-env h

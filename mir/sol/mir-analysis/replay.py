@@ -32,18 +32,25 @@ CLAIMS = {
     "Legacy": ["agrees"],
     "Simulation": ["reference", "universal"],
     "Codec": ["admitted", "tape-agreement", "function-agreement", "over-budget", "entry-agreement", "event-agreement", "reference-agreement",
-        "admitted-agreement", "decoded-agreement"],
+        "admitted-agreement", "return-agreement", "decoded-agreement"],
+    "TapeProof": ["growth", "keeps", "count-law", "within-capacity", "finish-order"],
+    "Source": ["collection", "collected"],
+    "Agreement": ["fit-witness", "selector", "plan-code", "plan", "result-code", "entry", "executes",
+                  "admitted-agreement", "admitted-entry", "over-events", "over-affine"],
     "Examples": [
         "paths-plan", "delannoy-plan", "suffix-plan", "dropped-at-join", "loop-barrier",
         "store-barrier", "load-unknown", "foreign-barrier", "offset-excess", "largest-offset",
         "literal-excess", "exact-capacity", "one-over", "legacy-paths", "legacy-delannoy",
         "legacy-suffix", "legacy-join", "legacy-loop", "legacy-store", "corpus-exact",
+        "arm-admitted", "loop-admitted", "store-admitted", "wide-grid-admitted",
+        "arm-plan", "overwritten-call", "wide-grid-budget", "wide-grid-dp", "arm-dp", "loop-dp", "store-dp",
     ],
 }
 FIXTURES = {
     "paths": 2, "delannoy": 3, "suffix": 1, "join": 0, "loop": 4, "store": 4,
     "load": 0, "foreign": 4, "offset overflow": 5, "max offset": 0,
     "literal overflow": 5, "empty": 0,
+    "independent branch arms": 2, "call overwrites input": 0, "wide literal before grid": 5,
 }
 PATTERNS = {
     ((1, -1), (2, -2)): 1,
@@ -157,6 +164,7 @@ def reject(output, file, before, after, claim):
     diagnostics = path.read_text() + path.with_suffix(".log.stderr").read_text()
     require(re.search(rf"(TypeMismatch|RewriteNoOccurrence): in `{claim}`", diagnostics),
             f"Mutation did not reject at {claim}. See {path}")
+    print(f"Rejected {output.name} at {claim}", flush=True)
 
 
 def build(output, name, body, width, mutate=False):
@@ -172,9 +180,9 @@ def replay_kernel(run, env, names):
     shows = [value for name in names for value in ("--show", name)]
     core, kernel = capture(run / "core.log", [TOOLS / "antt-core", "--kernel", "both",
         "--allow-native-ext", "nat,char,string", "-j", "3", *shows, env["ANTT_CACHE_DIR"]], env)
-    deps = [line for line in core.splitlines() if line.startswith("-- it rests on ")]
-    require(len(deps) == len(names) and all(line.endswith("; axioms: none") for line in deps),
-            "Missing proof dependency report or unexpected axioms")
+    deps = re.findall(r'^"([^"]+)" : [^\n]*\n(-- it rests on [^\n]*)$', core, re.MULTILINE)
+    require([name for name, _ in deps] == names and all(report.endswith("; axioms: none") for _, report in deps),
+            "Missing named proof dependency report or unexpected axioms")
     require({"kernel: new", "kernel: proved", "passed"} <= set(core.splitlines()),
             "Missing dual-kernel pass verdict")
     return kernel
@@ -241,6 +249,8 @@ def main():
            "walk k env (add arms (marker 6))", "dropped-at-join")
     reject(run / "wrong-budget", "Analysis.antt", "lt capacity used (o.lit 5)",
            "lt used capacity (o.lit 5)", "excess")
+    reject(run / "wrong-call-event", "Codec.antt", "instruction self d a b env t = binary 5 d a b env t",
+           "instruction self d a b env t = binary 4 d a b env t", "instruction-law")
     [corpus] = decode(nf("corpus-executable"))
     corpus_packets = [[int(v) for v in packet] for packet in decode(nf("corpus-packets"))]
     corpus_expected = [int(n) for n in decode(nf("corpus-legacy"))]
@@ -251,13 +261,15 @@ def main():
         require(corpus_invoke(packet) == oracle(packet) == expected, f"Corpus case {number}")
     print("All 11 installed-input tables matched Mixer.DP.analyze", flush=True)
 
-    report = {"surface_seconds": surface, "dual_kernel_seconds": kernel, "claims": len(names),
+    report = {"status": "passed", "surface_seconds": surface, "dual_kernel_seconds": kernel, "claims": len(names),
+              "both_kernels_no_axioms": names,
               "register_words": width, "c_lines": lines, "fixtures": len(FIXTURES) + 1,
               "direct_denotation_cases": len(observations),
               "generated_tapes": comparisons, "corpus_tables": len(corpus_packets),
-              "corpus_register_words": corpus_width, "native_mutation_detected_by": rejected}
+              "corpus_register_words": corpus_width, "native_mutation_detected_by": rejected,
+              "rejected_mutations": ["wrong-lowering", "wrong-join", "wrong-budget", "wrong-call-event"]}
     (run / "report.json").write_text(json.dumps(report, indent=2) + "\n")
-    print(json.dumps(report, indent=2))
+    print(f"Replay passed. Report in {run / 'report.json'}")
 
 
 if __name__ == "__main__":

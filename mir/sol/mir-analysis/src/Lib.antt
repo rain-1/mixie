@@ -9,3 +9,6 @@ pub mod Result
 pub mod Policy
 pub mod Facts
 pub mod Legacy
+pub mod TapeProof
+pub mod Source
+pub mod Agreement

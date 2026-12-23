@@ -1,3 +1,5 @@
+use Mixer.DP
+from std.Path use refl, ◌≡◌
 from Prim.Native.Nat use ℕ
 from RattleDenotation.Context use as_number
 from RattleLanguage.Syntax use u64
@@ -24,3 +26,21 @@ read n = cond (eqb n 1) suffix
 
 abbrev pub decode : Value → Plan
 decode v = elim (as_number u64 v) [ some n ↦ read n | none ↦ unknown invalid ]
+
+-- Forget the diagnostic reason when comparing with the original API.
+abbrev pub project : Plan → Mixer.DP.Plan
+project suffix = Mixer.DP.suffix
+project (grid b) = Mixer.DP.grid b
+project (unknown _) = Mixer.DP.decline
+
+abbrev pub code : Mixer.DP.Plan → ℕ
+code Mixer.DP.decline = 0
+code Mixer.DP.suffix = 1
+code (Mixer.DP.grid false) = 2
+code (Mixer.DP.grid true) = 3
+
+pub project-code : (p : Mixer.DP.Plan) → project (read (code p)) ≡ p
+project-code Mixer.DP.decline = refl
+project-code Mixer.DP.suffix = refl
+project-code (Mixer.DP.grid false) = refl
+project-code (Mixer.DP.grid true) = refl
