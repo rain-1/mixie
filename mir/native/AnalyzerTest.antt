@@ -1,6 +1,7 @@
 -- Replay the self-image and client with the very table compiled into
 -- this ELF. These are calls in a canonical arena, before ELF relocation.
 use Build.Analyzer as A
+use Mixer.StageObserve as O
 use Build.Client as C
 from Build.AnalyzerRuns use p, before, installed
 use Mixer.MIRReuse as Reuse
@@ -15,9 +16,9 @@ use Mixer.MIRLink as L
 use Mixer.MIRWitness as W
 from Mixer.StageBytes use block
 from Mixer.StageLink use invoke
-from Mixer.FrameBudget use Budget, replay
+from Mixer.FrameBudget use Budget, replay, unique
 from Mixer.Arena use num
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, suc
 from RattleDenotation.Program use enter
 from native.List use length
 from std.List use [], ◌∷◌
@@ -100,3 +101,29 @@ first-decode = rw first-readback A.mir-result
 
 pub second-decode : P.decode (num checked.two.result) (block checked.two.out.bs) ≡ C.output
 second-decode = rw second-readback C.mir-result
+
+-- Any successful replay of either certified backend invocation has
+-- the same cursor and memory as its budget path.
+pub first-only : (v : Value) (z : Memory) →
+    Reuse.Runs p (invoke 0 self A.budget) (block (W.initial (0 ∷ A.returned)).bs) v z →
+    (v ≡ num checked.one.result) × (z ≡ block checked.one.out.bs)
+first-only v z r =
+    let n = suc (O.cost p r) in unique p n first (O.expose p n r omega)
+
+pub second-only : (v : Value) (z : Memory) →
+    Reuse.Runs p (invoke 0 client C.budget) (block (Twice.supply checked.one.out 1 C.supplied).bs) v z →
+    (v ≡ num checked.two.result) × (z ≡ block checked.two.out.bs)
+second-only v z r =
+    let n = suc (O.cost p r) in unique p n second (O.expose p n r omega)
+
+pub first-all-readback : (v : Value) (z : Memory) →
+    Reuse.Runs p (invoke 0 self A.budget) (block (W.initial (0 ∷ A.returned)).bs) v z →
+    P.extract v z ≡ some A.returned
+first-all-readback v z r =
+    let e = first-only v z r in rw (e.0, e.1) first-readback
+
+pub second-all-readback : (v : Value) (z : Memory) →
+    Reuse.Runs p (invoke 0 client C.budget) (block (Twice.supply checked.one.out 1 C.supplied).bs) v z →
+    P.extract v z ≡ some C.returned
+second-all-readback v z r =
+    let e = second-only v z r in rw (e.0, e.1) second-readback

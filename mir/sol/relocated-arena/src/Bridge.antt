@@ -1,0 +1,77 @@
+mod Bridge (b : RelocatedArena.Memory.Base) (tail : RattleMemory.Memory.Memory) where
+use RelocatedArena.Memory as M
+use RelocatedArena.Reuse as R
+use RelocatedArena.Rules b tail as Rules
+use RelocatedArena.Trial b tail as Trial
+use RelocatedArena.Effects b tail as E
+use Mixer.MIRLink as Link
+use Mixer.StageLinkAt (M.location b) as L
+from Mixer.FrameArena use Arena
+from Mixer.StageMachine use Mem
+from Mixer.MIRTwice use supply
+from Mixer.FrameBudget use Budget
+from Mixer.MIRWitness use Written
+from Mixer.Arena use num
+from Mixer.Words use link
+from Mixer.ReflectCodec use Stream
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Program use Program, enter
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Syntax use Function
+from native.List use length, get_elem?
+from std.List use List
+from std.Option use Option, some, none, none-ne-some, some-injective
+from std.Path use subst, ◌≡◌, ◌∙◌
+
+mod _ (fs : List Function) {d j x y : ℕ} {m : Arena} where
+  abbrev pub result : Trial.Trial (Rules.Entry fs d m j x y) → Option (Mem × ℕ)
+  result Trial.refused = none
+  result (Trial.ran z v _ _) = some (z.mem, v)
+
+  pub matched : (t : Trial.Trial (Rules.Entry fs d m j x y)) (z : Arena) (v : ℕ) →
+      result t ≡ some (z.mem, v) → E.Exact fs d m.mem (enter (link fs) (L.invoke j x y)) v z.mem
+  matched Trial.refused z v e = absurd (none-ne-some (z.mem, v) e)
+  matched (Trial.ran out value _ h) z v e =
+      let eq = some-injective (out.mem, value) (z.mem, v) e in
+      subst (λ r. E.Exact fs d m.mem (enter (link fs) (L.invoke j x y)) r.1 r.0) eq
+        (rw (← h.spec.0, ← h.spec.1) h.proof)
+
+mod _ (fs : List Function) (p : Program)
+  (same : p.declarations ≡ (link fs).declarations)
+  (extension : (i : ℕ) (f : Function) → get_elem? fs i ≡ some f → p.functions i ≡ some f) where
+  pub linked : {d j x y : ℕ} {m z : Arena} {v : ℕ} →
+      E.Exact fs d m.mem (enter (link fs) (L.invoke j x y)) v z.mem →
+      (start : Bytes) → M.At b m.mem start →
+      (end : Bytes) × (M.At b z.mem end ×
+        Budget p d (M.block b tail start) (enter p (L.invoke j x y)) (num v) (M.block b tail end))
+  linked {j = j} {x} {y} h start at =
+      let r = h start at in (r.0, (r.1.0, Link.linked fs p same extension (L.invoke j x y) r.1.1))
+
+pub observed : (z : Arena) (v : ℕ) (xs : Stream) → Written xs z v →
+    (bs : Bytes) → M.At b z.mem bs → R.read b tail (length xs) bs v ≡ some xs
+observed z v xs h bs at = R.observed b tail (length xs) v z bs (omega (h.high)) at ∙ h.bytes
+
+-- Both invocations see the same allocations. The second input is obtained
+-- from the first result by overwriting only the client stream in the arena.
+mod _ (p : Program) (d x y budget : ℕ) (start middle finish : Arena)
+      (first-result second-result : ℕ) (client : Stream) where
+  abbrev First : Bytes → Bytes → Type 1
+  First bs out = Budget p d (M.block b tail bs) (enter p (L.invoke 0 x budget))
+      (num first-result) (M.block b tail out)
+
+  abbrev Second : Bytes → Bytes → Type 1
+  Second bs out = Budget p d (M.block b tail bs) (enter p (L.invoke 0 y budget))
+      (num second-result) (M.block b tail out)
+
+  pub twice :
+      ((bs : Bytes) → M.At b start.mem bs → (out : Bytes) × (M.At b middle.mem out × First bs out)) →
+      ((bs : Bytes) → M.At b (supply middle 1 client).mem bs →
+          (out : Bytes) × (M.At b finish.mem out × Second bs out)) →
+      (bs : Bytes) → M.At b start.mem bs →
+      (mid : Bytes) × (First bs mid ×
+        ((out : Bytes) × (M.At b finish.mem out × Second (R.overwrite b mid 1 client) out)))
+  twice first second bs at =
+      let a = first bs at in
+      let fresh = R.overwrite b a.0 1 client in
+      let c = second fresh (R.copied b middle a.0 1 client a.1.0) in
+      (a.0, (a.1.1, c))

@@ -1,0 +1,48 @@
+-- Relate the first physical input copy to the logical initial arena.
+use RelocatedArena.Memory as M
+use RelocatedArena.Reuse as R
+use Mixer.MIRWitness as W
+from Mixer.MIRTwice use supply, outside
+from Mixer.FrameArena use Arena, get, put, here, other
+from Mixer.ReflectCodec use Stream
+from Mixer.StageMachine use wide
+from Mixer.StageScalar use bound
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌
+from RattleLanguage.Bytes use Bytes
+from native.List use get_or
+from std.List use [], ◌∷◌
+from std.Path use ap, refl, ◌≡◌, ◌∙◌
+
+abbrev zero-after : (m : Arena) (i : ℕ) → Type 0
+zero-after m i = (j : ℕ) → i ≤ j → get m j ≡ 0
+
+copied-word : (m : Arena) (i : ℕ) (xs : Stream) (n : ℕ) → zero-after m i →
+    get (supply m i xs) (i + n) ≡ wide (get_or xs n 0)
+copied-word m i [] n h = h (i + n) omega
+copied-word m i (x ∷ xs) zero h =
+    let a = put m i (wide x) (bound x) in
+    let pos : i + zero ≡ i = omega in
+    rw pos (outside a (i + 1) xs i (λ le _. absurd omega) ∙ here m i (wide x) (bound x))
+copied-word m i (x ∷ xs) (suc n) h =
+    let pos : i + suc n ≡ i + 1 + n = omega in
+    rw pos (copied-word (put m i (wide x) (bound x)) (i + 1) xs n λ j le.
+      other m i (wide x) (bound x) j (λ e. absurd omega) ∙ h j omega)
+
+abbrev empty : Arena
+empty = W.initial []
+
+initial-word : (xs : Stream) (j : ℕ) →
+    get (supply empty 1 xs) j ≡ get (W.initial (0 ∷ xs)) j
+initial-word xs zero = outside empty 1 xs zero (λ le _. absurd omega)
+initial-word xs (suc n) =
+    let pos : suc n ≡ 1 + n = omega in
+    ap (get (supply empty 1 xs)) pos ∙ copied-word empty 1 xs n (λ j le. refl)
+
+mod _ (b : M.Base) where
+  abbrev pub bytes : Stream → Bytes
+  bytes xs = R.overwrite b (M.contents b empty.mem) 1 xs
+
+  pub copied : (xs : Stream) → M.At b (W.initial (0 ∷ xs)).mem (bytes xs)
+  copied xs i j hi hj =
+    R.copied b empty (M.contents b empty.mem) 1 xs (M.initial b empty.mem) i j hi hj
+      ∙ rw (initial-word xs i) refl

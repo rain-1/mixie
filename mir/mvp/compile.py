@@ -143,7 +143,8 @@ def recheck(cache, destinations, extra=(), include=(), step_limit=None, *, axiom
              "missing proof dependency report or unexpected axiom")
         print(f"Checked {len(reports)} named conclusions without axioms.")
     noun = "certificate" if len(names) == 1 else "certificates"
-    print(f"Both kernels checked {count[1]} items including {len(names)} generated {noun}.")
+    suffix = f" including {len(names)} generated {noun}" if names else ""
+    print(f"Both kernels checked {count[1]} items{suffix}.")
     return time.perf_counter() - start
 
 

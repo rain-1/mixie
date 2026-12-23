@@ -83,7 +83,7 @@ mod _ {p : Program} {cap : ℕ} where
   follow (Q.frame k rest) h ok ks sz =
       let r = follow rest h ok ks sz in
       (r.0, (r.1.0, rw (root-node _) (go omega (M.moves (reserves for_frame k ks)) r.1.1)))
-  follow (Q.access {m = m} {u} o c v k eq silent rest) h ok ks sz =
+  follow (Q.access {m = m} {u} o c v k eq _ silent rest) h ok ks sz =
       let after = S.perform-one p.declarations.target m u o c v h ok eq silent in
       let r = follow rest after.0 after.1.0 ks sz in
       (r.0, (r.1.0, rw (root-node _) (go omega

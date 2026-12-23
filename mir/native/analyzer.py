@@ -30,11 +30,14 @@ def build(dest, folder):
     pieces = partition(folder, image)
     transparent_hints(src)
     (src / "Checked.antt").write_text(certificate(pieces))
-    for module in ("AnalyzerRuns", "AnalyzerTest"):
+    modules = ("AnalyzerRuns", "AnalyzerTest", "AnalyzerLoader", "AnalyzerSafety")
+    for module in modules:
         shutil.copy(MIR / f"native/{module}.antt", src)
     with lib.open("a") as out:
-        out.write("pub mod Checked\npub mod AnalyzerRuns\npub mod AnalyzerTest\n")
-    check(folder, "AnalyzerTest")
+        out.write("pub mod Checked\n")
+        out.writelines(f"pub mod {module}\n" for module in modules)
+    for module in modules[1:]:
+        check(folder, module)
     raw = subprocess.check_output(["antt", "nf", "--whole", "--step-limit", LIMIT,
                                    "src/Checked.antt", "image"], cwd=folder, text=True)
     fields = raw.strip().split(" ∷ ")

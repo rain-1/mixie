@@ -1,0 +1,60 @@
+mod Effects (b : RelocatedArena.Memory.Base) (tail : RattleMemory.Memory.Memory) where
+use RelocatedArena.Memory as M
+use Mixer.StageLinkAt (M.location b) as L
+use Mixer.FrameBudget as Q
+from Mixer.StageMachine use Mem, store
+from Mixer.StageBytes use encode
+from Mixer.StageNumbers use small
+from Mixer.Words use link
+from Mixer.Arena use num
+from Prim.Native.Nat use ℕ, suc
+from RattleDenotation.Program use enter
+from RattleLanguage.Bytes use Bytes
+use RattleLanguage.MemoryOp as Op
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleTrees.Tree use pure, step
+from std.List use List
+from std.Path use refl
+
+mod _ (fs : List Function) where
+  abbrev pub Exact : ℕ → Mem → L.Tree → ℕ → Mem → Type 1
+  Exact d m t v out = (bs : Bytes) → M.At b m bs → (final : Bytes) ×
+      (M.At b out final × Q.Budget (link fs) d (M.block b tail bs) t (num v) (M.block b tail final))
+
+  mod _ {d v : ℕ} where
+    abbrev pub finish : {m : Mem} → Exact d m (pure (num v)) v m
+    finish bs at = (bs, (at, Q.finish _ _))
+
+  mod _ {d v : ℕ} {m out : Mem} where
+
+    abbrev pub tick : (t : L.Tree) → Exact d m t v out → Exact d m (step t) v out
+    tick t h bs at = let r = h bs at in (r.0, (r.1.0, Q.tick r.1.1))
+
+    abbrev pub frame : (t : L.Tree) → Exact d m t v out → Exact d m (L.frame t) v out
+    frame t h bs at = let r = h bs at in (r.0, (r.1.0, Q.frame (λ _. t) r.1.1))
+
+    pub read : (i : ℕ) (k : Bytes → L.Tree) → (hi : small i) →
+        ((bs : Bytes) → M.At b m bs →
+           (final : Bytes) × (M.At b out final ×
+             Q.Budget (link fs) d (M.block b tail bs) (k (M.slice b bs i)) (num v) (M.block b tail final))) →
+        Exact d m (L.read i k) v out
+    read i k hi h bs at = let r = h bs at in (r.0, (r.1.0,
+        Q.access {m = M.block b tail bs} {u = M.block b tail bs}
+          (Op.load (M.ptr b i) 8 8) tt (M.slice b bs i) k (rw (M.load b tail bs i hi) refl) (λ _. refl) refl r.1.1))
+
+    pub write : (i a : ℕ) (t : L.Tree) → small i →
+        Exact d (store m i a) t v out → Exact d m (L.write i a t) v out
+    write i a t hi h bs at =
+        let next = M.update b bs i a in
+        let r = h next (M.change b m bs i a at) in (r.0, (r.1.0,
+          Q.access {m = M.block b tail bs} {u = M.block b tail next}
+            (Op.store (M.ptr b i) 8 8 (encode a)) tt tt (λ _. t) (rw (M.write b tail bs i a hi) refl) (λ _. refl) refl r.1.1))
+
+    abbrev pub call : (i a c r : ℕ) (k : Value → L.Tree) (mid : Mem) →
+        Exact d m (enter (link fs) (L.invoke i a c)) r mid →
+        Exact (suc d) mid (k (num r)) v out → Exact (suc d) m (L.enter-at i a c k) v out
+    call i a c r k mid first last bs at =
+        let start = first bs at in
+        let end = last start.0 start.1.0 in
+        (end.0, (end.1.0, Q.call (L.invoke i a c) (num r) k start.1.1 end.1.1))

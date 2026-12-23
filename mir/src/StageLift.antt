@@ -47,14 +47,14 @@ mod _ {fs : List Function} {tab : Table} (all : All fs tab) where
       let a = lift rest m ok at (k (B.slice bs i))
             (subst (λ z. Link (f z) (k (B.slice bs i))) (sym same) g) in
       record { mem = a.mem; ok = a.ok; at = a.at; size = a.size;
-        proof = rw eq (Q.access {m = B.block bs} {u = B.block bs} (Op.load (B.ptr i) 8 8) tt (B.slice bs i) k (rw (B.load bs i h) refl) refl a.proof) }
+        proof = rw eq (Q.access {m = B.block bs} {u = B.block bs} (Op.load (B.ptr i) 8 8) tt (B.slice bs i) k (rw (B.load bs i h) refl) (λ _. refl) refl a.proof) }
   lift (D.store-at {i = i} {x} {m = bs} {u} h size safe p rest) m ok at t (_, (_, (s, (eq, next)))) =
       let same = some-injective (B.update bs i x) u (sym (D.writes bs i x h) ∙ p) in
       let a = lift rest (store m i x) (B.updated m i x ok size)
           (subst (B.At (store m i x)) same (B.change m bs i x at)) s next in
       record { mem = a.mem; ok = a.ok; at = a.at; size = a.size;
         proof = rw eq (Q.access {m = B.block bs} {u = B.block u} (Op.store (B.ptr i) 8 8 (B.encode x)) tt tt (λ _. s)
-          (rw (← same, B.write bs i x h) refl) refl a.proof) }
+          (rw (← same, B.write bs i x h) refl) (λ _. refl) refl a.proof) }
   lift (D.enter {i = i} {x} {y} {a} child rest) m ok at t (h, (sx, (sy, (k, (eq, next))))) =
       let g = all i h x y sx sy in
       let first = lift child m ok at g.0 g.1.1 in

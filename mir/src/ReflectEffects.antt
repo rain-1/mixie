@@ -66,7 +66,7 @@ mod _ (fs : List Function) where
     pub read : (i : ℕ) (k : Bytes → L.Tree) → small i →
         Exact d bs (k (B.slice bs i)) v out → Exact d bs (L.read i k) v out
     read i k hi h = record { path = Q.access {m = B.block bs} {u = B.block bs}
-        (Op.load (B.ptr i) 8 8) tt (B.slice bs i) k (rw (B.load bs i hi) refl) refl h.path;
+        (Op.load (B.ptr i) 8 8) tt (B.slice bs i) k (rw (B.load bs i hi) refl) (λ _. refl) refl h.path;
       only = check;
         flow = λ a w. F.read fs a w i k hi (h.flow a w) }
       where
@@ -78,7 +78,7 @@ mod _ (fs : List Function) where
     pub write : (i a : ℕ) (t : L.Tree) → small i →
         Exact d (B.update bs i a) t v out → Exact d bs (L.write i a t) v out
     write i a t hi h = record { path = Q.access {m = B.block bs} {u = B.block (B.update bs i a)}
-        (Op.store (B.ptr i) 8 8 (B.encode a)) tt tt (λ _. t) (rw (B.write bs i a hi) refl) refl h.path;
+        (Op.store (B.ptr i) 8 8 (B.encode a)) tt tt (λ _. t) (rw (B.write bs i a hi) refl) (λ _. refl) refl h.path;
       only = check;
         flow = λ z w. F.write fs z w i a t hi (h.flow z w) }
       where

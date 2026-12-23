@@ -23,7 +23,12 @@ def main():
                  "Build.AnalyzerTest.original", "Build.AnalyzerTest.first-return",
                  "Build.AnalyzerTest.second-return", "Build.AnalyzerTest.first-readback",
                  "Build.AnalyzerTest.second-readback", "Build.AnalyzerTest.first-decode",
-                 "Build.AnalyzerTest.second-decode")
+                 "Build.AnalyzerTest.second-decode", "Build.AnalyzerTest.first-only",
+                 "Build.AnalyzerTest.second-only", "Build.AnalyzerTest.first-all-readback",
+                 "Build.AnalyzerTest.second-all-readback", "Build.AnalyzerLoader.loaded",
+                 "Build.AnalyzerLoader.blocks", "Build.AnalyzerLoader.image_position",
+                 "Build.AnalyzerLoader.arena_position", "Build.AnalyzerSafety.first",
+                 "Build.AnalyzerSafety.second")
     if args.packed:
         # observed depends on normal_exit, including its entire closure.
         names = ("Build.EndToEnd.kernel", "Build.EndToEnd.generated",

@@ -1,0 +1,164 @@
+-- Linux input statics extend the analyzer's initialized static prefix.
+from Build.Statics use value as ids
+from Build.Whole use value, arena
+from Build.Analyzer use returned
+from Mixer.Emit use ctx
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌%◌
+from RattleDenotation.Context use Context, type_layout
+from RattleDenotation.Program use Program
+from RattleGuarantees.Verified use with_statics
+from RattleLanguage.Bytes use Bytes, overwrite, range
+from RattleLanguage.Layout use Layout
+from RattleLanguage.Options use all, bind
+from RattleLanguage.Syntax use Static
+from RattleLanguage.Target use address_space
+from RattleLanguage.Types use Environment, instantiate
+from RattleLanguage.Value use Pointer, uninit
+from RattleMachine.Statics use Placement, add_static, add_statics, initial_memory, position_of, value_of_constant
+from RattleMemory.Memory use Block, Memory, allocate, holds_static, is_clear_of, pointer_into, new_block, static
+from RattleMemory.Result use Result, assume, done, impossible, undefined, require, required, ◌>>=◌
+from RattleMini.Program use program_of
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, false, true, not, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Path use refl, subst, ◌∙◌, ◌≡◌
+
+abbrev pub p : Program
+p = program_of value ids
+
+mod _ (ss : List Static) (a : Placement p.declarations.target) where
+  abbrev q : Program
+  q = with_statics ss p
+
+  abbrev contents : Static → Context → Layout → Option Bytes
+  contents s c l = bind (value_of_constant q a s.id c s.initial) (l.encode (a.of_nans s.id))
+
+  abbrev pub arena_block : Bytes → Block
+  arena_block bs =
+      let r = range (a.of_static 0) 524288 in
+      new_block (static 0) r (overwrite r bs λ _. uninit)
+
+  abbrev pub self_block : Bytes → Block
+  self_block bs =
+      let r = range (a.of_static 1) (8 * length returned) in
+      record (new_block (static 1) r (overwrite r bs λ _. uninit)) { writable = false }
+
+  abbrev own_image : Static
+  own_image = elim (value.statics 1) [ some s ↦ s | none ↦ arena ]
+
+  pub arena_position : position_of 0 q.statics ≡ some 1
+  arena_position = refl
+
+  pub image_position : position_of 1 q.statics ≡ some 0
+  image_position = refl
+
+  abbrev payload : Static → Option Bytes
+  payload s = bind (type_layout ctx s.type) (contents s ctx)
+
+  done-in : {A B : Type 0} (r : Result A) (f : A → Result B) (b : B)
+      → r >>= f ≡ done b → (v : A) × (r ≡ done v) × (f v ≡ done b)
+  done-in (done v) f b e = (v, refl, e)
+  done-in undefined f b e = absurd (cc only e)
+  done-in impossible f b e = absurd (cc only e)
+
+  abbrev pub Placed : Block → ℕ → Memory → Type 0
+  Placed b n m = ((ltb 0 b.addresses.start && eqb (b.addresses.start % n) 0) ≡ true)
+      × (ltb (b.addresses.start + b.addresses.size) (address_space q.declarations.target) ≡ true)
+      × (all (is_clear_of b.addresses) m ≡ true)
+
+  placed-out : (b : Block) (n : ℕ) (m out : Memory)
+      → (allocate q.declarations.target b n m >>= λ r. done r.1) ≡ done out
+      → (out ≡ m ++ [ b ]) × Placed b n m
+  placed-out b n m out e =
+      let it = done-in (allocate q.declarations.target b n m) (λ r. done r.1) out e in
+      cases (ltb 0 b.addresses.start && eqb (b.addresses.start % n) 0)
+        (ltb (b.addresses.start + b.addresses.size) (address_space q.declarations.target))
+        (all (is_clear_of b.addresses) m) refl refl refl it.0 it.1 it.2
+    where
+      cases : (x y z : Bool)
+          → (ltb 0 b.addresses.start && eqb (b.addresses.start % n) 0) ≡ x
+          → ltb (b.addresses.start + b.addresses.size) (address_space q.declarations.target) ≡ y
+          → all (is_clear_of b.addresses) m ≡ z
+          → (v : Pointer × Memory) →
+          (assume x >>= λ _. assume y >>= λ _. assume z >>= λ _.
+            done (pointer_into (length m) b.addresses.start, m ++ [ b ])) ≡ done v
+          → done v.1 ≡ done out → (out ≡ m ++ [ b ]) × Placed b n m
+      cases true true true x y z v h k = (cc only (h, k), (x, y, z))
+      cases true true false _ _ _ v h k = absurd (cc only h)
+      cases true false z _ _ _ v h k = absurd (cc only h)
+      cases false y z _ _ _ v h k = absurd (cc only h)
+
+  required-out : (o : Option Bytes) (bs : Bytes) → required o ≡ done bs → o ≡ some bs
+  required-out (some bs) _ e = cc only e
+  required-out none _ e = absurd (cc only e)
+
+  append-law : (m n k : Memory) → (m ++ n) ++ k ≡ m ++ (n ++ k)
+  append-law [] _ _ = refl
+  append-law (b ∷ m) n k = rw (append-law m n k) refl
+
+  extends : (items : List Static) (before after : Memory) →
+      add_statics q a contents items before ≡ done after →
+      (tail : Memory) × after ≡ before ++ tail
+  extends [] before after h = ([], rest h)
+    where
+      rest : done before ≡ done after → after ≡ before ++ []
+      rest e = rw (id-before before) (cc only e)
+        where
+          id-before : (m : Memory) → m ++ [] ≡ m
+          id-before [] = refl
+          id-before (b ∷ m) = rw (id-before m) refl
+  extends (s ∷ items) before after h =
+      let head = done-in (add_static q a contents s before) (add_statics q a contents items) after h in
+      let place = λ (l : Layout) (bs : Bytes).
+          let r = range (a.of_static s.id) l.size in
+          record (new_block (static s.id) r (overwrite r bs λ _. uninit)) { writable = s.writable } in
+      let fill = λ (l : Layout) (bs : Bytes).
+          allocate q.declarations.target (place l bs) l.align before >>= λ r. done r.1 in
+      let by_layout = λ (c : Context) (l : Layout). required (contents s c l) >>= fill l in
+      let by_context = λ (c : Context). required (type_layout c s.type) >>= by_layout c in
+      let context : Environment → Context = λ e. record { declarations = q.declarations; environment = e } in
+      let env : Unit → Result Memory = λ _. required (instantiate q.declarations (record { parameter_count = 0; terms = s.terms }) [])
+          >>= λ e. by_context (context e) in
+      let fresh = done-in (require (all (λ old. not (holds_static s.id old)) before)) env head.0 head.1 in
+      let e = done-in (required (instantiate q.declarations (record { parameter_count = 0; terms = s.terms }) []))
+          (λ e. by_context (context e)) head.0 fresh.2 in
+      let c = context e.0 in
+      let layout = done-in (required (type_layout c s.type)) (by_layout c) head.0 e.2 in
+      let bytes = done-in (required (contents s c layout.0)) (fill layout.0) head.0 layout.2 in
+      let b = place layout.0 bytes.0 in
+      let placed = placed-out b layout.0.align before head.0 bytes.2 in
+      let tail = extends items (before ++ [ b ]) after (subst (λ heap. add_statics q a contents items heap ≡ done after) placed.0 head.2) in
+      (b ∷ tail.0, tail.1 ∙ append-law before [ b ] tail.0)
+
+  abbrev pub Loaded : Memory → Type 0
+  Loaded m = (zeros quoted : Bytes) ×
+      (payload arena ≡ some zeros) × (payload own_image ≡ some quoted) ×
+      Placed (self_block quoted) 8 [] × Placed (arena_block zeros) 8 [ self_block quoted ] ×
+      add_statics q a contents ss [ self_block quoted, arena_block zeros ] ≡ done m
+
+  pub loaded : (m : Memory) → initial_memory q a ≡ done m → Loaded m
+  loaded m e =
+      let it = done-in (add_statics q a (λ _ _ _. some λ _. uninit) q.statics []) _
+        m e in
+      let first = done-in (add_static q a contents own_image []) (add_statics q a contents (arena ∷ ss)) m it.2 in
+      let s = done-in (required (payload own_image))
+        (λ bs. allocate q.declarations.target (self_block bs) 8 [] >>= λ r. done r.1)
+        first.0 first.1 in
+      let start = placed-out (self_block s.0) 8 [] first.0 s.2 in
+      let second = done-in (add_static q a contents arena [ self_block s.0 ]) (add_statics q a contents ss) m
+        (subst (λ heap. add_statics q a contents (arena ∷ ss) heap ≡ done m) start.0 first.2) in
+      let z = done-in (required (payload arena))
+        (λ bs. allocate q.declarations.target (arena_block bs) 8 [ self_block s.0 ] >>= λ r. done r.1)
+        second.0 second.1 in
+      let finish = placed-out (arena_block z.0) 8 [ self_block s.0 ] second.0 z.2 in
+      (z.0, s.0, required-out (payload arena) z.0 z.1, required-out (payload own_image) s.0 s.1, start.1, finish.1, subst (λ heap. add_statics q a contents ss heap ≡ done m) finish.0 second.2)
+
+
+  pub blocks : (m : Memory) → initial_memory q a ≡ done m →
+      (zeros quoted : Bytes) × (tail : Memory) × m ≡ self_block quoted ∷ arena_block zeros ∷ tail
+  blocks m h =
+      let result = loaded m h in
+      let tail = extends ss [ self_block result.1, arena_block result.0 ] m result.6 in
+      (result.0, result.1, tail.0, tail.1)

@@ -1,0 +1,39 @@
+mod Example (b : RelocatedArena.Memory.Base) (tail : RattleMemory.Memory.Memory) where
+use RelocatedArena.Memory as M
+use RelocatedArena.Bridge b tail as B
+use RelocatedArena.Exec b tail as E
+use RelocatedArena.Trial b tail as Trial
+use RelocatedArena.Rules b tail as Rules
+use RelocatedArena.Effects b tail as Effects
+use Mixer.StageLinkAt (M.location b) as L
+from Mixer.Arena use index, imm
+from Mixer.FrameArena use Arena, put
+from Mixer.MIRTrial use Table
+from Mixer.MIRWitness use initial
+from Mixer.Words use make, link
+from RattleDenotation.Program use enter
+from RattleLanguage.Syntax use Function, Statement, copy, function, return, seq, skip, store
+from std.List use List, [], ◌∷◌
+from std.Path use refl
+
+abbrev fs : List Function
+fs = [
+    make 1 (seq (Statement.call 5 (function 1 []) [ copy 0, copy 1, copy 2 ])
+      (seq (return (copy 5)) skip)),
+    make 0 (seq (store (index 0 (imm 0)) (copy 1)) (seq (return (copy 2)) skip))
+  ]
+
+ready : Table fs
+ready = ((refl, refl, refl, refl, refl), ((refl, refl, refl, refl, refl), tt))
+
+abbrev start : Arena
+start = initial []
+
+abbrev ending : Arena
+ending = put start 0 42 omega
+
+abbrev attempt : Trial.Trial (Rules.Entry fs 1 start 0 42 17)
+attempt = E.run fs ready 8 1 start 0 42 17 omega omega
+
+pub path : Effects.Exact fs 1 start.mem (enter (link fs) (L.invoke 0 42 17)) 17 ending.mem
+path = B.matched fs {d = 1} {j = 0} {x = 42} {y = 17} {m = start} attempt ending 17 refl

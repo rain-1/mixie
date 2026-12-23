@@ -1,0 +1,39 @@
+-- Continuation safety for the two calls in the canonical analyzer arena.
+use Build.Analyzer as A
+use Build.AnalyzerTest as T
+use Build.Client as C
+use Mixer.MIRTwice as Twice
+use Mixer.MIRWitness as W
+from Build.AnalyzerRuns use p
+from Mixer.Arena use num
+from Mixer.Solo use Seen, world
+from Mixer.StageBytes use block
+from Mixer.StageLink use invoke
+from RattleDenotation.Program use enter
+from RattleLanguage.Value use Value
+from RattleMachine.History use History
+from RattleMachine.Thread use Caller, at_node
+from RattleMemory.Memory use Memory
+from RattleTrees.Node use ret
+from RattleTrees.Tree use root
+from native.List use length
+from std.List use List, ◌∷◌
+
+mod _ (answer : Value) (post : Memory → Type 0) where
+  use Mixer.SoloSafe p answer post as S
+
+  pub first : (h : History) → Seen h → (ks : List Caller) →
+      ((j : History) → Seen j →
+        S.Ready (world (block T.checked.one.out.bs) j)
+          (at_node (ret (num T.checked.one.result)) ks)) →
+      S.Ready (world (block (W.initial (0 ∷ A.returned)).bs) h)
+        (at_node (root (enter p (invoke 0 (length A.returned) A.budget))) ks)
+  first = S.follow T.first
+
+  pub second : (h : History) → Seen h → (ks : List Caller) →
+      ((j : History) → Seen j →
+        S.Ready (world (block T.checked.two.out.bs) j)
+          (at_node (ret (num T.checked.two.result)) ks)) →
+      S.Ready (world (block (Twice.supply T.checked.one.out 1 C.supplied).bs) h)
+        (at_node (root (enter p (invoke 0 (length C.supplied) C.budget))) ks)
+  second = S.follow T.second

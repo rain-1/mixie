@@ -224,6 +224,7 @@ analyzer-native-test: stack-test
 
 analyzer-native-verify: analyzer-native-test execution-test
 	python3 -B native/recheck.py --analyzer
+	python3 -B sol/relocated-arena/check.py
 	python3 -B sol/native-optimizer/verify-image.py
 
 .PHONY: execution-test specialize-verify

@@ -1,5 +1,5 @@
 mod StageLinkAt (loc : Mixer.StageAddress.Location) where
-from Mixer.StageAddress use pointer
+from Mixer.StageAddress use base-pointer
 -- An open correspondence. Each path exposes the actual next node of
 -- the upstream tree, and continues for every legal reply to that node.
 from Mixer.Arena use num
@@ -31,13 +31,13 @@ Tree = T Value
 
 abbrev pub invoke : ℕ → ℕ → ℕ → Invocation
 invoke i a b = Invocation.call (record { id = i; generic_args = [] })
-    [ pointer loc.base, num a, num b ] (scalar word)
+    [ base-pointer loc, num a, num b ] (scalar word)
 
 abbrev pub read : ℕ → (Bytes → Tree) → Tree
-read i k = node (op (inl (on_world (plain (load (pointer_into 0 (loc.at i)) 8 8)))) k)
+read i k = node (op (inl (on_world (plain (load (pointer_into loc.block (loc.at i)) 8 8)))) k)
 
 abbrev pub write : ℕ → ℕ → Tree → Tree
-write i x t = node (op (inl (on_world (plain (store (pointer_into 0 (loc.at i)) 8 8 (encode x))))) λ _. t)
+write i x t = node (op (inl (on_world (plain (store (pointer_into loc.block (loc.at i)) 8 8 (encode x))))) λ _. t)
 
 abbrev pub enter-at : ℕ → ℕ → ℕ → (Value → Tree) → Tree
 enter-at i a b k = node (op (inr (invoke i a b)) k)

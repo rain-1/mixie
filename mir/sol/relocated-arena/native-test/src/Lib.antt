@@ -1,0 +1,159 @@
+mod RelocatedAnalyzerTest (b : RelocatedArena.Memory.Base) (tail : RattleMemory.Memory.Memory) where
+use Build.Analyzer as A
+use Build.Client as C
+use RelocatedArena.Memory as M
+use Mixer.MIRWitness as W
+use Mixer.MIRTwice as Twice
+from RattleMemory.Memory use Memory
+from native.List use length, get_elem?
+from std.List use [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+use RelocatedArena.Bridge b tail as B
+use RelocatedArena.Exec b tail as E
+use RelocatedArena.Trial b tail as Trial
+use RelocatedArena.Rules b tail as Rules
+
+from Mixer.FrameBudget use Budget
+from Mixer.Arena use num
+use Mixer.StageLinkAt (M.location b) as L
+from RattleDenotation.Program use Program, enter
+from RattleLanguage.Bytes use Bytes
+
+from Build.AnalyzerTest use ready
+from Prim.Native.Nat use ℕ, ◌+◌
+from Mixer.Words use link
+from RattleLanguage.Syntax use Function
+
+use RelocatedArena.Initial as Init
+use RelocatedArena.Reuse as Copy
+from Build.AnalyzerRuns use p as backend
+from Build.Whole use main
+from Mixer.MIRLink use appended
+
+
+from Mixer.FrameArena use Arena, get
+from Mixer.ReflectCodec use Stream, both as split
+use Mixer.ReflectMemory as RM
+from native.Bool use eqb, leb, eqb-eq-true_iff, leb-eq-true_iff
+from std.Bool use Bool, true, false, false≢true, ◌&&◌
+
+abbrev matches : Arena → ℕ → Stream → Bool
+matches z i [] = eqb i 65536
+matches z i (x ∷ xs) = eqb (get z i) x && matches z (i + 1) xs
+
+cover : (z : Arena) (i : ℕ) (xs : Stream) → matches z i xs ≡ true →
+    (i + length xs ≡ 65536) × RM.Span z.mem i xs
+cover z i [] h = (omega ((eqb-eq-true_iff _ _).0 h), tt)
+cover z i (x ∷ xs) h =
+    let w = cover z (i + 1) xs (split h).1 in
+    (omega (w.0), ((eqb-eq-true_iff _ _).0 (split h).0, w.1))
+
+
+mod _ {m : Arena} (x y : ℕ) where
+  abbrev Call : Type 1
+  Call = Trial.Trial (Rules.Entry A.output 24 m 0 x y)
+
+  abbrev output : Call → Arena
+  output Trial.refused = m
+  output (Trial.ran z _ _ _) = z
+
+  abbrev cursor : Call → ℕ
+  cursor Trial.refused = 0
+  cursor (Trial.ran _ v _ _) = v
+
+  abbrev confirms : Call → Stream → Bool
+  confirms Trial.refused _ = false
+  confirms (Trial.ran z v _ _) xs = leb 32768 v && matches z v xs
+
+  written : (t : Call) (xs : Stream) → confirms t xs ≡ true →
+      W.Written xs (output t) (cursor t)
+  written Trial.refused _ e = absurd (false≢true e)
+  written (Trial.ran z v w h) xs e =
+      let a = cover z v xs (split e).1 in
+      record { low = (leb-eq-true_iff _ _).0 (split e).0; high = a.0;
+        bytes = RM.readback xs v z.mem z.bs (omega (a.0)) z.ok z.at a.1 }
+
+  matched : (t : Call) (xs : Stream) → confirms t xs ≡ true →
+      B.result A.output {d = 24} {j = 0} {x = x} {y = y} {m = m} t ≡ some ((output t).mem, cursor t)
+  matched Trial.refused _ e = absurd (false≢true e)
+  matched (Trial.ran z v w h) xs e = refl
+
+abbrev first : Trial.Trial (Rules.Entry A.output 24 (W.initial (0 ∷ A.returned)) 0 (length A.returned) A.budget)
+first = E.run A.output ready 24000 24 (W.initial (0 ∷ A.returned))
+    0 (length A.returned) A.budget omega omega
+
+abbrev one : Arena
+one = output (length A.returned) A.budget first
+
+abbrev one-cursor : ℕ
+one-cursor = cursor (length A.returned) A.budget first
+
+pub one-ok : confirms (length A.returned) A.budget first A.returned ≡ true
+one-ok = refl
+
+abbrev second : Trial.Trial (Rules.Entry A.output 24 (Twice.supply one 1 C.supplied) 0 (length C.supplied) C.budget)
+second = E.run A.output ready 24000 24 (Twice.supply one 1 C.supplied)
+    0 (length C.supplied) C.budget omega omega
+
+abbrev two : Arena
+two = output (length C.supplied) C.budget second
+
+abbrev two-cursor : ℕ
+two-cursor = cursor (length C.supplied) C.budget second
+
+pub two-ok : confirms (length C.supplied) C.budget second C.returned ≡ true
+two-ok = refl
+
+pub first-match : B.result A.output {d = 24} {j = 0} {x = length A.returned} {y = A.budget}
+    {m = W.initial (0 ∷ A.returned)} first ≡ some (one.mem, one-cursor)
+first-match = matched (length A.returned) A.budget first A.returned one-ok
+
+pub second-match : B.result A.output {d = 24} {j = 0} {x = length C.supplied} {y = C.budget}
+    {m = Twice.supply one 1 C.supplied} second ≡ some (two.mem, two-cursor)
+second-match = matched (length C.supplied) C.budget second C.returned two-ok
+
+mod _ (p : Program) (same : p.declarations ≡ (link A.output).declarations)
+      (extension : (i : ℕ) (f : Function) → get_elem? A.output i ≡ some f → p.functions i ≡ some f) where
+  pub first-path : (bs : Bytes) → M.At b (W.initial (0 ∷ A.returned)).mem bs →
+      (out : Bytes) × (M.At b one.mem out ×
+        Budget p 24 (M.block b tail bs) (enter p (L.invoke 0 (length A.returned) A.budget))
+          (num one-cursor) (M.block b tail out))
+  first-path = B.linked A.output p same extension
+      {d = 24} {j = 0} {x = length A.returned} {y = A.budget} {m = W.initial (0 ∷ A.returned)}
+      {z = one} {v = one-cursor}
+      (B.matched A.output {d = 24} {j = 0} {x = length A.returned} {y = A.budget}
+        {m = W.initial (0 ∷ A.returned)} first one one-cursor first-match)
+
+  pub second-path : (bs : Bytes) → M.At b (Twice.supply one 1 C.supplied).mem bs →
+      (out : Bytes) × (M.At b two.mem out ×
+        Budget p 24 (M.block b tail bs) (enter p (L.invoke 0 (length C.supplied) C.budget))
+          (num two-cursor) (M.block b tail out))
+  second-path = B.linked A.output p same extension
+      {d = 24} {j = 0} {x = length C.supplied} {y = C.budget}
+      {m = Twice.supply one 1 C.supplied} {z = two} {v = two-cursor}
+      (B.matched A.output {d = 24} {j = 0} {x = length C.supplied} {y = C.budget}
+        {m = Twice.supply one 1 C.supplied} second two two-cursor second-match)
+
+abbrev start : Bytes
+start = Init.bytes b A.returned
+
+pub both :
+    (mid : Bytes) × (
+      Budget backend 24 (M.block b tail start) (enter backend (L.invoke 0 (length A.returned) A.budget))
+        (num one-cursor) (M.block b tail mid) ×
+      (Copy.read b tail (length A.returned) mid one-cursor ≡ some A.returned ×
+       ((out : Bytes) × (
+         Budget backend 24 (M.block b tail (Copy.overwrite b mid 1 C.supplied))
+           (enter backend (L.invoke 0 (length C.supplied) C.budget)) (num two-cursor) (M.block b tail out) ×
+         (Copy.read b tail (length C.returned) out two-cursor ≡ some C.returned)))))
+both =
+    let path1 = first-path backend refl (appended A.output [ main ]) start (Init.copied b A.returned) in
+    let fresh = Copy.overwrite b path1.0 1 C.supplied in
+    let path2 = second-path backend refl (appended A.output [ main ]) fresh
+          (Copy.copied b one path1.0 1 C.supplied path1.1.0) in
+    (path1.0, (path1.1.1,
+      (B.observed one one-cursor A.returned (written (length A.returned) A.budget first A.returned one-ok) path1.0 path1.1.0,
+       (path2.0, (path2.1.1,
+         B.observed two two-cursor C.returned (written (length C.supplied) C.budget second C.returned two-ok) path2.0 path2.1.0)))))

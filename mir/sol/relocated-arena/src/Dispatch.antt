@@ -1,0 +1,54 @@
+mod Dispatch (base-at : RelocatedArena.Memory.Base) (tail : RattleMemory.Memory.Memory) where
+-- Each recursive call uses a smaller caller budget. The tail of a
+-- call sees the child's actual arena and result, with the caller's locals.
+use RelocatedArena.Rules base-at tail as R
+use RelocatedArena.Memory as M
+from RelocatedArena.Trial base-at tail use Table, Step, Stack, cont, Base, keep, Trial, refused, ran, lift, At, enter
+from RelocatedArena.Rules base-at tail use Goal, Entry
+from Mixer.FrameArena use Arena
+from Mixer.StageBytes use Word
+from Mixer.StageRulesAt (M.location base-at) use Reads
+from RelocatedArena.Effects base-at tail use Exact
+from Mixer.StageLinkAt (M.location base-at) use invoke
+from Mixer.Arena use num, word
+from Mixer.Words use link
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleDenotation.Context use gives
+from RattleDenotation.Program use enter as entry
+from RattleDenotation.Expressions use Locals, update, gives_in
+from RattleLanguage.Syntax use Function, Ty, Statement, Operand, Mode, any_nan, Body, copy, seq, function
+from RattleLanguage.Value use Value
+from native.Bool use eqb
+from native.List use get_elem?
+from std.Bool use false
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, subst, ◌≡◌
+
+mod _ (fs : List Function) (next : Step fs) (m : Arena) (ts : List Ty) (r : Body)
+      (l : Locals) (base : Base l) (k : Stack) (i j : ℕ) (a b : Operand) (x y : ℕ)
+      (dst : get_elem? ts i ≡ some word) (nz : eqb 0 i ≡ false)
+      (ha : Reads l a x) (hb : Reads l b y) where
+  abbrev statement : Body
+  statement = seq (Statement.call i (function j []) [ copy 0, a, b ]) r
+
+  abbrev resume : (d : ℕ) → Trial (Entry fs d m j x y) →
+      Trial (Goal fs (suc d) m ts statement l (cont ts k))
+  resume _ refused = refused
+  resume d (ran z v w h) =
+      let child : Entry fs d m j x y (At z v) = record {
+        out = z; result = v; spec = (refl, refl);
+        proof = subst (λ u. Exact fs d m.mem (entry (link fs) (invoke j x y)) v u.mem) h.spec.0
+            (subst (λ n. Exact fs d m.mem (entry (link fs) (invoke j x y)) n h.out.mem) h.spec.1 h.proof) } in
+      lift (next (suc d) z ts r (update l i (num v)) (keep l i _ base nz) k)
+         (λ _ g. R.invoke {Q = At z v} x y dst base ha hb child w g)
+
+  abbrev pub call : Table fs → (d : ℕ) → Word x → Word y →
+      Trial (Goal fs d m ts statement l (cont ts k))
+  call _ zero _ _ = refused
+  call abi (suc d) u v = resume d (enter fs abi next d m j x y u v)
+
+abbrev pub ordinary : {T : R.Post → Type 1} (mode : Mode) (v : Value) →
+    (gives_in mode v ≡ gives v → Trial T) → Trial T
+ordinary any_nan _ _ = refused
+ordinary _ _ f = f refl

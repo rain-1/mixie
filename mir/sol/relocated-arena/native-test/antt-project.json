@@ -1,0 +1,14 @@
+{
+  "name": "RelocatedAnalyzerTest",
+  "mounts": {
+    "Build": "../../../../out/analyzer-native",
+    "Mixer": "../../..",
+    "RelocatedArena": "..",
+    "RattleMemory": "../../../../../rattle/rattle/logic/semantics/memory",
+    "RattleLanguage": "../../../../../rattle/rattle/logic/semantics/language",
+    "RattleDenotation": "../../../../../rattle/rattle/logic/semantics/denotation",
+    "native": "../../../../../rattle/rattle/antt/lib/native",
+    "std": "../../../../../rattle/rattle/antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}

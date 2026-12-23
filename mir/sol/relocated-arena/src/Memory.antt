@@ -1,0 +1,99 @@
+-- A relocated optimizer arena with every other memory block preserved.
+from Mixer.StageMachine use Mem, store
+from Mixer.StageAddress use Location, relocated-in, base-pointer
+from Mixer.StageBytes use encode, Words, Word, roundtrip
+from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌
+from RattleLanguage.Bytes use
+    Bytes, from_offset, in_range, is_inside, overwrite, range, read_number
+from RattleLanguage.Target use little_endian
+from RattleLanguage.Value use Pointer, Value, uninit
+from RattleMemory.Memory use Block, Memory, load_bytes, new_block, static, pointer_into, store_bytes
+from RattleMemory.Result use done
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, ◌≡◌
+
+
+pub record Base : Type 0 where
+  pub self : Block
+  pub a : ℕ
+  pub alignment : eqb (a % 8) 0 ≡ true
+  pub size : a + 524288 < 18446744073709551616
+
+abbrev pub location : Base → Location
+location b = relocated-in 1 b.a (by-size b)
+  where
+    by-size : (b : Base) → Word b.a
+    by-size b = let h = b.size in omega
+
+mod _ (b : Base) where
+  abbrev pub address : ℕ → ℕ
+  address i = b.a + i * 8
+
+  pub offset : (i : ℕ) → i < 65536 → (location b).at i ≡ address i
+  offset i h = let z = b.size in omega
+
+  abbrev pub ptr : ℕ → Pointer
+  ptr i = pointer_into 1 ((location b).at i)
+
+  abbrev pub block : Memory → Bytes → Memory
+  block tail bs = b.self ∷ new_block (static 0) (range b.a 524288) bs ∷ tail
+
+  abbrev pub At : Mem → Bytes → Type 0
+  At m bs = (i j : ℕ) → i < 65536 → j < 8 → bs (address i + j) ≡ encode (m.ram i) j
+
+  aligned : (i : ℕ) → eqb (address i % 8) 0 ≡ true
+  aligned i = grind_qf (b.alignment)
+  inside : (i : ℕ) → i < 65536 → is_inside (range (address i) 8) (range b.a 524288) ≡ true
+  inside i h = grind_qf
+
+  abbrev pub slice : Bytes → ℕ → Bytes
+  slice bs i = overwrite (range 0 8) (from_offset (address i) bs) (λ _. uninit)
+
+  abbrev pub update : Bytes → ℕ → ℕ → Bytes
+  update bs i x = overwrite (range (address i) 8) (encode x) bs
+
+  pub load : (tail : Memory) (bs : Bytes) (i : ℕ) → i < 65536
+      → load_bytes (block tail bs) (ptr i) 8 8 ≡ done (slice bs i)
+  load tail bs i h = rw (offset i h, aligned i, inside i h) refl
+
+  pub write : (tail : Memory) (bs : Bytes) (i x : ℕ) → i < 65536
+      → store_bytes (block tail bs) (ptr i) 8 8 (encode x) ≡ done (block tail (update bs i x))
+  write tail bs i x h = rw (offset i h, aligned i, inside i h) refl
+
+  covers : (i j k : ℕ) → k < 8 → in_range (range (address i) 8) (address j + k) ≡ eqb i j
+  covers i j k h = grind_qf
+
+  pub change : (m : Mem) (bs : Bytes) (i x : ℕ) → At m bs → At (store m i x) (update bs i x)
+  change m bs i x at j k a b = rw (covers i j k b) (split (eqb i j) refl)
+    where
+      offset : eqb i j ≡ true → address j + k - address i ≡ k
+      offset h = grind_qf
+      split : (flag : Bool) → eqb i j ≡ flag
+          → elim flag [ true ↦ encode x (address j + k - address i) | false ↦ bs (address j + k) ]
+            ≡ encode (cond flag x (m.ram j)) k
+      split true h = ap (encode x) (offset h)
+      split false _ = at j k a b
+
+  pub decoded : (m : Mem) (bs : Bytes) (i : ℕ) → Words m → At m bs → i < 65536 →
+      read_number little_endian 8 (slice bs i) ≡ some (m.ram i)
+  decoded m bs i ok at h =
+      rw (at i 0 h omega, at i 1 h omega, at i 2 h omega, at i 3 h omega,
+          at i 4 h omega, at i 5 h omega, at i 6 h omega, at i 7 h omega)
+        (roundtrip (m.ram i) (ok i omega))
+
+  abbrev pub contents : Mem → Bytes
+  contents m p = encode (m.ram ((p - b.a) / 8)) ((p - b.a) % 8)
+
+  pub initial : (m : Mem) → At m (contents m)
+  initial m i j hi hj = rw (word, digit) refl
+    where
+      word : (address i + j - b.a) / 8 ≡ i
+      word = omega
+      digit : (address i + j - b.a) % 8 ≡ j
+      digit = omega
+
+abbrev pub pointer : Base → Value
+pointer b = base-pointer (location b)

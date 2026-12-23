@@ -1,0 +1,58 @@
+-- Carry first-call writes into the second input copy and observe returned
+-- streams in the physical block. All memory proofs quantify over its tail.
+use RelocatedArena.Memory as M
+use Mixer.StageTrace as T
+use Mixer.ReflectMemory as R
+from Mixer.ReflectCodec use Stream
+from Mixer.FrameArena use Arena, put
+from Mixer.MIRTwice use supply
+from Mixer.StageMachine use wide
+from Mixer.StageScalar use bound
+from Mixer.StageNumbers use small
+from Mixer.Emit use ctx
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌
+from RattleLanguage.Bytes use Bytes, read_number
+from RattleLanguage.MemoryOp use load
+from RattleLanguage.Target use little_endian
+from RattleMemory.Memory use Memory, perform_memory
+from RattleMemory.Result use done
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+mod _ (b : M.Base) where
+  abbrev pub overwrite : Bytes → ℕ → Stream → Bytes
+  overwrite bs i [] = bs
+  overwrite bs i (x ∷ xs) = overwrite (M.update b bs i (wide x)) (i + 1) xs
+
+  pub copied : (m : Arena) (bs : Bytes) (i : ℕ) (xs : Stream) →
+      M.At b m.mem bs → M.At b (supply m i xs).mem (overwrite bs i xs)
+  copied m bs i [] at = at
+  copied m bs i (x ∷ xs) at = copied (put m i (wide x) (bound x))
+      (M.update b bs i (wide x)) (i + 1) xs (M.change b m.mem bs i (wide x) at)
+
+  mod _ (tail : Memory) where
+    abbrev pub fetch : Bytes → ℕ → Option ℕ
+    fetch bs i = elim (perform_memory ctx.declarations.target
+        (load (M.ptr b i) 8 8) tt (M.block b tail bs))
+      [ done r ↦ read_number little_endian 8 r.0 | _ ↦ none ]
+
+    pub same-word : (m : Arena) (bs : Bytes) (i : ℕ) → M.At b m.mem bs → small i →
+        fetch bs i ≡ T.fetch m.bs i
+    same-word m bs i at h =
+        rw (M.load b tail bs i h, M.decoded b m.mem bs i m.ok at h,
+            T.reads m.mem m.bs i m.ok m.at h) refl
+
+    abbrev cons : Option ℕ → Option Stream → Option Stream
+    cons (some x) (some xs) = some (x ∷ xs)
+    cons _ _ = none
+
+    abbrev pub read : ℕ → Bytes → ℕ → Option Stream
+    read zero _ _ = some []
+    read (suc n) bs i = cons (fetch bs i) (read n bs (i + 1))
+
+    pub observed : (n i : ℕ) (m : Arena) (bs : Bytes) → i + n ≤ 65536 →
+        M.At b m.mem bs → read n bs i ≡ R.read n m.bs i
+    observed zero i m bs room at = refl
+    observed (suc n) i m bs room at =
+        rw (same-word m bs i at omega, observed n (i + 1) m bs omega at) refl

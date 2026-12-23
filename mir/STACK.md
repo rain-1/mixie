@@ -208,24 +208,32 @@ The Linux run returned 0.
   the new client input. The calls use the canonical arena address. For the two certified
   returns, the readback theorems extract the words at each actual cursor
   and decode them to the rebuilt analyzer and the client residual.
-  This asserts existence of those executions under the stated initial
-  conditions. It leaves uniqueness across arbitrary backend replays open.
+  Every successful replay of either call from its stated initial memory
+  returns the same value and memory. [AnalyzerSafety](native/AnalyzerSafety.antt)
+  proves safety given a safe continuation at each certified return.
+* [AnalyzerLoader](native/AnalyzerLoader.antt) proves that successful
+  initialization places the self-image at block 0 and the arena at
+  block 1 before the Linux input statics. The [relocated replay](sol/relocated-arena/README.md)
+  checks both calls and their readbacks at an arbitrary valid arena
+  base with the leading block and trailing statics preserved.
 * `safe` transfers launch safety from that original program. `runs`
   applies the backend theorem under that safety premise and Rattle's
   host and start conditions. [The rechecker](native/recheck.py) requires
-  empty axiom lists for all nineteen selected conclusions. Both kernels
+  empty axiom lists for all 29 selected conclusions. Both kernels
   use the native natural, character and string extensions.
 
 The last step of `analyzer-native-verify` [compares the published file](sol/native-optimizer/verify-image.py)
 with the normalized `Build.Checked.image`. To repeat just that check, run
 `python3 -B mir/sol/native-optimizer/verify-image.py` from the repository root.
 Use `--binary PATH` for another file or `--project DIR` for another generated
-project. This reads the file without executing it and assumes the selected
-proof project is trusted. The full target also replays the proofs.
+project. By default the comparison assumes a trusted project and does
+not execute the file. Add `--model /path/to/x86-run --seed 23` to run a
+copy of the checked bytes in the [x86 model](sol/paths-native/README.md).
+The full target also replays the proofs.
 
-**Remaining native obligation.** Transport these calls to the loaded
-arena alongside the statics and prove the wrapper initializes and
-checks the right bytes. Prove launch safety and the allowed
+**Remaining native obligation.** Identify the loader payloads word by word
+and prove the wrapper implements the initial copy, the client overwrite
+and the checks on the returned bytes. Prove launch safety and the allowed
 exit statuses of the original analyzer with this wrapper. The observed
 exit 0 is an execution test. The unconditional normal-exit results for
 the [arithmetic](NATIVE.md) and [packed](PACKED_NATIVE.md) examples

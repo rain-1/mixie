@@ -1,7 +1,8 @@
 -- Peak additional callers. A call pushes one caller, a return restores
 -- the original allowance, and a reservation runs in the current frame.
 use Mixer.Replay as R
-from Prim.Native.Nat use ℕ, suc, ◌+◌
+use Mixer.StageObserve as O
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
 from RattleDenotation.Operations use Invocation, for_frame, on_world, plain, reserve
 from RattleDenotation.Program use Program, enter
 from RattleLanguage.MemoryOp use MemoryAnswer, MemoryOp
@@ -9,12 +10,13 @@ from RattleLanguage.Value use Value
 from RattleMachine.Thread use Computation
 from RattleMachine.World use refusals
 from RattleMemory.Memory use Memory, MemoryChoice, perform_memory
-from RattleMemory.Result use done
+from RattleMemory.Result use Result, done
+from RattleTrees.Proofs.Tree use root-node
 from RattleTrees.Node use op
 from RattleTrees.Tree use node, pure, step
 from std.List use []
 from std.Logic use inl, inr
-from std.Path use ◌≡◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 pub data Budget (p : Program) : ℕ → Memory → Computation → Value → Memory → Type 1 where
   finish : {n : ℕ} (m : Memory) (a : Value) → Budget p n m (pure a) a m
@@ -25,6 +27,7 @@ pub data Budget (p : Program) : ℕ → Memory → Computation → Value → Mem
   access : {n : ℕ} {m u w : Memory} (o : MemoryOp) (c : MemoryChoice o) (v : MemoryAnswer o)
       (k : MemoryAnswer o → Computation) {a : Value}
       → perform_memory p.declarations.target o c m ≡ done (v, u)
+      → ((other : MemoryChoice o) → c ≡ other)
       → refusals o v [] ≡ []
       → Budget p n u (k v) a w
       → Budget p n m (node (op (inl (on_world (plain o))) k)) a w
@@ -38,7 +41,7 @@ pub replay : {p : Program} {n : ℕ} {m w : Memory} {t : Computation} {a : Value
 replay (finish m a) = R.finish m a
 replay (tick e) = R.tick (replay e)
 replay (frame k e) = R.frame for_frame k (replay e)
-replay (access o c v k eq _ e) = R.access o c v k eq (replay e)
+replay (access o c v k eq _ _ e) = R.access o c v k eq (replay e)
 replay (call i v k child rest) = R.call i v k (replay child) (replay rest)
 
 -- A caller may reserve more room than a leaf needs.
@@ -47,7 +50,7 @@ pub extra : {p : Program} {n : ℕ} {m w : Memory} {t : Computation} {a : Value}
 extra (finish m a) = finish m a
 extra (tick e) = tick (extra e)
 extra (frame k e) = frame k (extra e)
-extra (access o c v k eq quiet e) = access o c v k eq quiet (extra e)
+extra (access o c v k eq fixed quiet e) = access o c v k eq fixed quiet (extra e)
 extra (call i v k child rest) = call i v k (extra child) (extra rest)
 
 -- Count machine transitions inside the entry invocation. Each nested
@@ -58,5 +61,33 @@ abbrev pub work : {p : Program} {n : ℕ} {m w : Memory} {t : Computation} {a : 
 work (finish _ _) = 0
 work (tick h) = suc (work h)
 work (frame _ h) = suc (work h)
-work (access _ _ _ _ _ _ h) = suc (work h)
+work (access _ _ _ _ _ _ _ h) = suc (work h)
 work (call _ _ _ child rest) = suc (suc (work child + work rest))
+
+-- Recover the response and memory from a successful operation.
+abbrev result : {A : Type 0} → A → Result A → A
+result _ (done v) = v
+result v _ = v
+
+-- A budget path fixes each memory choice, so every observed return
+-- has the same value and memory as the path.
+mod _ (p : Program) where
+  pub unique : (n : ℕ) {d : ℕ} {m z w : Memory} {t : Computation} {a x : Value}
+      → (h : Budget p d m t a z) → O.seen p n Value m t x w →
+      (x ≡ a) × (w ≡ z)
+  unique zero h r = absurd r
+  unique (suc n) (finish m a) r =
+      let q = simp root-node at r in (sym q.0, sym q.1)
+  unique (suc n) (tick h) r = unique n h (simp root-node at r)
+  unique (suc n) (frame k h) r = unique n h (simp root-node at r)
+  unique (suc n) {m = m} {w = w} {x = x} (access {u = u} o c v k e fixed _ h) r =
+      let q = simp root-node at r in
+      let eq = sym e ∙ ap (λ y. perform_memory p.declarations.target o y m) (fixed q.0)
+          ∙ q.1.1.1.0 in
+      let vu = ap (result (v, u)) eq in
+      unique n h (subst (λ z. O.seen p n Value z.1 (k z.0) x w) (sym vu) q.1.1.1.1)
+  unique (suc n) {w = w} {x = x} (call {u = u} i v k h g) r =
+      let q = simp root-node at r in
+      let eq = unique n h q.1.1.0 in
+      unique n g (subst (λ y. O.seen p n Value u (k y) x w) eq.0
+          (subst (λ z. O.seen p n Value z (k q.0) x w) eq.1 q.1.1.1))

@@ -33,7 +33,7 @@ mod _ (q p : Program) (same : p.declarations ≡ q.declarations)
   transfer (B.finish m a) = B.finish m a
   transfer (B.tick h) = B.tick (transfer h)
   transfer (B.frame k h) = B.frame k (transfer h)
-  transfer (B.access o c v k e quiet h) = B.access o c v k (rw same e) quiet (transfer h)
+  transfer (B.access o c v k e fixed quiet h) = B.access o c v k (rw same e) fixed quiet (transfer h)
   transfer (B.call {n} {m} {u} i v k h r) = B.call i v k
       (subst (λ t. B.Budget p n m t v u) (agreed i _ _ _ (B.replay h)) (transfer h)) (transfer r)
 

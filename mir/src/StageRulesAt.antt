@@ -1,5 +1,5 @@
 mod StageRulesAt (loc : Mixer.StageAddress.Location) where
-from Mixer.StageAddress use pointer
+from Mixer.StageAddress use base-pointer
 -- Compositional proof rules over upstream run_body, with a typed
 -- continuation for the enclosing blocks. There is no depth bound.
 from Mixer.Arena use num, index
@@ -121,7 +121,7 @@ no true = refl
 no false = refl
 
 abbrev pub start : ℕ → ℕ → Locals
-start x y = get_elem? [ pointer loc.base, num x, num y ]
+start x y = get_elem? [ base-pointer loc, num x, num y ]
 
 pub begin : {fs : List Function} {j : ℕ} (f : Function) (x y : ℕ) {e : Code}
     → get_elem? fs j ≡ some f
@@ -136,7 +136,7 @@ begin {fs} {j} f x y lookup params result context can tables a b g =
       (rw (lookup, tables, context) inner, g.proof))
   where
     args : List Value
-    args = [ pointer loc.base, num x, num y ]
+    args = [ base-pointer loc, num x, num y ]
     inner : L.frame (pure ctx >>= λ c.
         cond (goes_on c f args (scalar word))
           (or_fault (check_result c f (scalar word)) >>= λ _. run_function c f args)
@@ -159,7 +159,7 @@ mod _ {ts : List Ty} {l : Locals} {k : K} {r : Body} {d : ℕ} where
           pure-bind (normally (update l d (num x))) (and_then (run_body ctx ts r))) h.proof
 
   pub fetch : {a : Operand} {f : ℕ → Code} (i : ℕ)
-      → get_elem? ts d ≡ some word → l 0 ≡ some (pointer loc.base) → Reads l a i → small i
+      → get_elem? ts d ≡ some word → l 0 ≡ some (base-pointer loc) → Reads l a i → small i
       → ((x : W) → Goal ts r (update l d (num x.0)) k (f x.0))
       → Goal ts (seq (assign d (load (index 0 a))) r) l k (get i f)
   fetch {a} {f} i dst base src sz h = record { proof =
@@ -167,7 +167,7 @@ mod _ {ts : List Ty} {l : Locals} {k : K} {r : Body} {d : ℕ} where
         λ bs x wx eq. rw (eq, decode x wx) (resume x dst wx (h (x, wx)))))) }
 
   pub invoke : {a b : Operand} {j : ℕ} {f : ℕ → Code} (x y : W)
-      → get_elem? ts d ≡ some word → l 0 ≡ some (pointer loc.base)
+      → get_elem? ts d ≡ some word → l 0 ≡ some (base-pointer loc)
       → Reads l a x.0 → Reads l b y.0 → j < 6
       → ((z : W) → Goal ts r (update l d (num z.0)) k (f z.0))
       → Goal ts (seq (Statement.call d (function j []) [ copy 0, a, b ]) r) l k (call j x.0 y.0 f)
@@ -178,7 +178,7 @@ mod _ {ts : List Ty} {l : Locals} {k : K} {r : Body} {d : ℕ} where
 
 mod _ {ts : List Ty} {l : Locals} {k : K} {r : Body} where
   pub write : {a b : Operand} {e : Code} (i : ℕ) (x : W)
-      → l 0 ≡ some (pointer loc.base) → Reads l a i → Reads l b x.0 → small i
+      → l 0 ≡ some (base-pointer loc) → Reads l a i → Reads l b x.0 → small i
       → Goal ts r l k e → Goal ts (seq (store (index 0 a) b) r) l k (put i x.0 e)
   write {a} {b} i x base ha hb sz h = record { proof =
       (sz, (x.1, ((run_body ctx ts r l >>= k.next),

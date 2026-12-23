@@ -2,6 +2,8 @@ mod SoloSafe (p : RattleDenotation.Program.Program) (answer : RattleLanguage.Val
     (post : RattleMemory.Memory.Memory → Type 0) where
 -- Single-thread invariant shared by the packed native harness and the
 -- inspector. A successful return must also satisfy the memory postcondition.
+use Mixer.FrameBudget as B
+from RattleTrees.Proofs.Tree use root-node
 from Mixer.Solo use Seen, world, perform-one
 from Prim.Native.Nat use ℕ, suc, zero
 from RattleDenotation.Operations use abort, end_of_scope, for_frame, for_scope, for_tables,
@@ -149,3 +151,39 @@ pub ready : (w : World) (v : Value) → Safe (M.running [ at_node (ret v) [] ] w
 ready w v (t, eq, h, _) =
     let same = some-injective (at_node (ret v) []) t (ap (λ ts. get_elem? ts 0) eq) in
     finish w v (rw same h)
+
+-- A budget only permits deterministic memory choices. In particular it
+-- cannot contain a stack allocation, whose address would be a free choice.
+room : (o : Op.MemoryOp) (c : MemoryChoice o) → ((d : MemoryChoice o) → c ≡ d) →
+    (k : Op.MemoryAnswer o → Computation) (ks : List Caller) →
+    M.runs_out (at_node (op (inl (on_world (plain o))) k) ks) ≡ none
+room (Op.allocate_stack _ _) c fixed _ _ = absurd (omega (fixed 0, fixed 1))
+room (Op.load _ _ _) _ _ _ _ = refl
+room (Op.store _ _ _ _) _ _ _ _ = refl
+room (Op.free_stack _ _) _ _ _ _ = refl
+room (Op.free_thread_local _ _) _ _ _ _ = refl
+room (Op.map_pages _) _ _ _ _ = refl
+room (Op.unmap_pages _ _) _ _ _ _ = refl
+room (Op.expose _) _ _ _ _ = refl
+room (Op.find_exposed _) _ _ _ _ = refl
+room (Op.find_static _) _ _ _ _ = refl
+
+-- Discharge a recursive call's complete single-thread safety obligation
+-- given a safe continuation at its certified final memory and value.
+pub follow : {d : ℕ} {m z : Memory} {t : Computation} {a : Value} →
+    B.Budget p d m t a z → (h : History) → Seen h → (ks : List Caller) →
+    ((j : History) → Seen j → Ready (world z j) (at_node (ret a) ks)) →
+    Ready (world m h) (at_node (root t) ks)
+follow (B.finish m a) h ok ks next = rw (root-node _) (next h ok)
+follow (B.tick rest) h ok ks next =
+    let r = follow rest h ok ks next in
+    (suc r.0, rw (root-node _) (λ _. r.1))
+follow (B.frame k rest) h ok ks next =
+    let r = follow rest h ok ks next in (suc r.0, rw (root-node _) r.1)
+follow (B.access {m = m} {u} o c v k e fixed quiet rest) h ok ks next =
+    rw (root-node _) (access {m = m} {u = u} ok o c (λ x. sym (fixed x)) v k ks e quiet
+      (room o c fixed k ks) (λ j seen. follow rest j seen ks next))
+follow (B.call i v k child rest) h ok ks next =
+    let r = follow child h ok (k ∷ ks) λ j seen.
+        let s = follow rest j seen ks next in (suc s.0, s.1) in
+    (suc r.0, rw (root-node _) r.1)
