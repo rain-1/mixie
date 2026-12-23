@@ -53,6 +53,7 @@ def check(rattle_root, rattle_bin, output):
 
     work = export(rattle_root, rattle_bin, output)
     fitting = [(case, want) for case, want in zip(weights, expected) if want <= LIMIT]
+
     def execute(crate, source_text):
         source = work / f"{crate}.rt"
         source.write_text(source_text)

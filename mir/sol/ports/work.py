@@ -15,7 +15,8 @@ def suffix_calls(name, inputs):
     next_calls = after_next_calls = 1
     for index in range(len(inputs) - 2, -1, -1):
         first, second = inputs[index], inputs[index + 1]
-        if name == "broken-bridge" and first == 1 or name == "decode-digits" and first == 0:
+        if ((name == "broken-bridge" and first == 1)
+                or (name == "decode-digits" and first == 0)):
             current_calls = 1
         else:
             current_calls = 1 + next_calls

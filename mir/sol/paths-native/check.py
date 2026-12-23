@@ -19,6 +19,7 @@ sys.path.insert(0, str(MIR / "native"))
 from build import LIMIT, check, mutation
 from certificate import certificate, partition, transparent_hints
 from project import BOOT, RATTLE, prepare
+from recheck import recheck
 
 POINTS = ((0, 0), (0, 40), (40, 0), (1, 1), (2, 3), (20, 20))
 
@@ -139,6 +140,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export", type=Path, help="optimized.mir from the production Paths run")
     parser.add_argument("--model", type=Path, help="optional executable x86-run from Rattle")
+    parser.add_argument("--recheck", action="store_true",
+                        help="replay the table identity and ELF certificate with both kernels")
     args = parser.parse_args()
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise ValueError("this test needs x86-64 Linux")
@@ -161,6 +164,10 @@ def main():
     print(f"Run directory {folder}", flush=True)
     (folder / "optimized.mir").write_bytes(source)
     image, pieces, offsets = build(folder, source.decode("utf-8"))
+    if args.recheck:
+        recheck(folder, "Checked", ("Build.Checked.executable", "Build.Identity.exact"))
+    if (folder / "paths").read_bytes() != image:
+        raise ValueError("the checked executable changed before replay")
     model_status = None
     if args.model is not None:
         model_status = subprocess.run(
@@ -180,6 +187,7 @@ def main():
         "kernel_byte_mutation_rejected_at": offsets[1],
         "overflow_stubs": 0,
         "observed_points": [[x, y, comb(x+y, x)] for x, y in POINTS],
+        "dual_kernel_replay": args.recheck,
         "linux_exit": 0,
         "modeled_exit": model_status,
     }

@@ -9,7 +9,7 @@ PATH. Use a writable `ANTT_CACHE_DIR` to avoid repeating elaboration.
 
 ```sh
 export PATH="$PWD/../rattle/antt/target/release:$PATH"
-python3 -B mir/sol/paths-native/check.py \
+python3 -B mir/sol/paths-native/check.py --recheck \
   out/sol/paths-pipeline/production-<run-id>/optimized.mir
 ```
 
@@ -67,8 +67,11 @@ process, and an allocator. This increment leaves the wrapper's
 universal `IsSafe` premise and the bridge from the arena replay to the
 launched Linux program open. The six successful native cases are
 execution observations. The certificate check uses the configured
-AnTT cache and native extensions. The production pipeline's
-dual-kernel results do not recheck the native certificate.
+AnTT cache and native extensions. With `--recheck`, a separate project
+replay checks the table identity and executable certificate with both
+kernels. The driver requires empty axiom reports for both conclusions.
+The stock dependencies include classical declarations, as in the
+[existing native check](../../NATIVE.md).
 
 To additionally execute the same checked file on Rattle's executable
 x86 model, pass `--model /absolute/path/to/x86-run`. That runner is

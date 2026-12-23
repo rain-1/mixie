@@ -285,3 +285,14 @@ passes:
 .PHONY: paths-pipeline
 paths-pipeline:
 	cd .. && python3 -B mir/sol/paths-pipeline/check.py
+
+.PHONY: source-ports nonadjacent-slice
+source-ports:
+	python3 -B -m unittest discover -s sol/ports -p test_work.py
+	python3 -B sol/ports/check.py
+	python3 -B sol/ports/grid_test.py
+	python3 -B sol/ports/array_test.py
+
+nonadjacent-slice:
+	python3 -B sol/nonadjacent-oracle/check.py
+	python3 -B sol/nonadjacent-proof/check.py
