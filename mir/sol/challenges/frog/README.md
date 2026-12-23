@@ -48,24 +48,25 @@ tools="$PWD/../rattle/antt/target/release"
     --show FrogScan.Scan.candidate-bounds "$work"
 ```
 
-## Production proof status
+## Production source proof
 
-The MIR test compiles and executes the annotated Rattle source, and the
-AnTT checks prove the mathematical rolling-state model. The link between
-them still needs a production source theorem. In particular, the
-generated obligations must establish that indexing and accumulator
-updates preserve the suffix invariant, and that each arithmetic operation
-is safe under that invariant. The standalone model does not discharge
-those generated obligations.
+The production library theorem checks the actual Rattle scan against
+`FrogSpec.Energy.energy`. The [invariant](proofs/Invariants.antt) relates
+the two registers to the energies of the current suffix and its tail.
+It also bounds each cost by the suffix length times the largest word.
 
-`prove.py --trial` builds the core and frog contracts and tries the
-source theorem with the candidate invariant in
-[proofs/Invariants.antt](proofs/Invariants.antt). From the Mixie root,
-choose a scratch directory with room for the core contract cache.
+The [preservation proof](proofs/Lib.antt) reconstructs the suffix from
+the indexed slice reads. It splits the update into the last stone, a
+single possible jump, and a choice between two jumps. In the last case
+the smaller result is at most the cost of one jump plus the previous
+optimum, which preserves the bound even when the other choice is large.
+
+The following command builds the core contracts, source theorem and
+typing artifact. It replays five named claims including the two function
+theorems, the source, the postcondition and the preservation proof in
+both kernels. The work directory retains the core contracts for reruns.
+Use a fresh directory after changing the toolchain or logic sources.
 
 ```sh
-mkdir -p out/frog-proof-tmp
-TMPDIR="$PWD/out/frog-proof-tmp" \
-    PATH="$PWD/../rattle/antt/target/release:$PATH" \
-    python3 -B mir/sol/challenges/frog/prove.py --trial --work-dir out/frog-proof-tmp/run
+python3 -B mir/sol/challenges/frog/prove.py --work-dir out/challenges-rattle/frog-proof
 ```

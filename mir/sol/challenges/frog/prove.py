@@ -18,6 +18,17 @@ spec.loader.exec_module(production)
 sys.path.pop(0)
 
 
+def replay(work):
+    stages = ("core.contracts", "frog.contracts", "frog.theorem", "frog.typed")
+    claims = [f"Rattle-frog-{name}" for name in (
+        "crate-theorems.gap", "crate-theorems.frog_energy", "crate-src.frog_energy",
+        "contracts.frog_energy-ensures-as-written",
+        "crate-proofs.frog_energy-loop-index-preserved",
+    )]
+    production.paths["replay"]([work / f"{stage}.cache" for stage in stages],
+                               claims, work / "kernels.txt", stock_axioms=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--trial", action="store_true", help="inspect open obligations only")
@@ -52,6 +63,7 @@ def main():
         "--untracked", *(["--trial"] if trial else []), source)
     if not trial:
         run("typing", "frog.typed", work / "frog.theorem")
+        replay(work)
 
 
 if __name__ == "__main__":

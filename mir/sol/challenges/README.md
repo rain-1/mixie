@@ -70,10 +70,11 @@ frontend's refusal before Mixie recovery. Neither contributes to the
 * [Frog Energy](frog/README.md) widens candidate costs to `u128`. The
   production interpreter agreed with Scheme on 21,852 cases. The rolling
   model has checked recurrence, optimality and candidate-bound proofs.
-  The production source proof remains open.
+  Production Rattle also verifies the loop against the energy recurrence.
 
 ```sh
 python3 -B mir/sol/challenges/spaced/check.py
 python3 -B mir/sol/challenges/frog/check.py
+python3 -B mir/sol/challenges/frog/prove.py --work-dir out/challenges-rattle/frog-proof
 python3 -B mir/sol/challenges/slices/check.py
 ```

@@ -35,8 +35,8 @@ In a separate run, production Rattle built the core interface and emitted
 [Frog runner](../frog/check.py) compiled and interpreted Frog against the
 real core and matched Chez on all 21,845 exhaustive inputs and seven
 explicit examples. The [Spaced runner](../spaced/check.py) includes source
-theorem checking. The [Frog proof status](../frog/README.md#production-proof-status)
-describes the outstanding source theorem obligations.
+theorem checking. The [Frog source proof](../frog/README.md#production-source-proof)
+checks the rolling loop separately from this admission experiment.
 
 To run recovery past the empty-core failure, Mixie needs a path that
 supplies the slice library and resolves its method and indexing

@@ -2,9 +2,11 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.frog.crate.needs use frog_energy-loop-index-preserved-goal
+from std.Logic use inl, inr
 from FrogSpec.Energy use energy, scheme-gap
 from FrogSpec.Routes use distance
-from Prim.Native.Nat use ℕ, zero, suc, min, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, zero, suc, min, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
 from native.List use drop, length, get_elem?, drop_of_length-le
 from std.List use List, [], ◌∷◌
 from std.Option use some, some-injective, none-ne-some
@@ -15,3 +17,50 @@ suffix : (xs : List ℕ) (i a : ℕ) → get_elem? xs i ≡ some a →
 suffix [] i a e = absurd (none-ne-some _ e)
 suffix (x ∷ xs) zero a e = ap (λ k. k ∷ xs) (some-injective _ _ e)
 suffix (x ∷ xs) (suc i) a e = suffix xs i a e
+
+
+pub frog_energy-loop-index-preserved {𝓁} : frog_energy-loop-index-preserved-goal {𝓁}
+frog_energy-loop-index-preserved known =
+    let xs = known.args.heights.now in
+    let i = known.loop-index.index in
+    let j = known.start.result in
+    let a = known.element-heights.value in
+    let inv = known.loop-index.invariant in
+    let step : suc j ≡ i = omega in
+    let front = suffix xs j a known.element-heights.is ∙ ap (λ k. a ∷ drop k xs) step in
+    let end : known.len-end.result ≡ length xs = known.len-end.ensures.value in
+    let best = known.if-index-end.best in
+    let bound = (length xs - j) * 18446744073709551615 in
+    let result : (best ≡ energy (a ∷ drop i xs)) × (best ≤ bound) =
+      elim known.if-index-end.branch [
+        | inl done ↦
+          let nil = drop_of_length-le xs {i = i} (omega (end, done.if-index-end.is)) in
+          (rw (done.best-is, nil) refl, omega done.best-is)
+        | inr more ↦
+          let b = more.element-heights-2.value in
+          let neighbor = suffix xs i b more.element-heights-2.is in
+          let gap1 : more.gap.result ≡ distance a b = more.gap.ensures.value in
+          let one = more.one.result in
+          let fits : one ≤ bound = omega (more.one.is, more.gap.range, inv.0, inv.3, step) in
+          elim more.if-end-eq1.branch [
+            | inl last ↦
+              let nil = drop_of_length-le xs {i = suc i} (omega (end, last.if-end-eq1.is)) in
+              (rw (more.best-is, last.best-is, more.one.is, gap1, inv.1, neighbor, nil, scheme-gap a b) refl,
+               omega (fits, more.best-is, last.best-is))
+            | inr look ↦
+              let c = look.element-heights-3.value in
+              let plus : suc i ≡ i + 1 = omega in
+              let skip = suffix xs (suc i) c (rw plus look.element-heights-3.is) in
+              let gap2 : look.gap-else-end-eq1.result ≡ distance a c = look.gap-else-end-eq1.ensures.value in
+              let two = look.two.result in
+              let least : best ≡ min one two =
+                elim look.if-one-two.branch [
+                  | inl left ↦ omega (more.best-is, look.best-is, left.best-is, left.if-one-two.is)
+                  | inr right ↦ omega (more.best-is, look.best-is, right.best-is, right.if-one-two.is)
+                ] in
+              (rw (least, more.one.is, look.two.is, gap1, gap2, inv.1, inv.2, neighbor, skip,
+                   scheme-gap a b, scheme-gap a c) refl,
+               omega (least, fits))
+          ]
+      ] in
+    (omega inv.0, rw front result.0, rw step inv.1, result.1, omega (inv.0, inv.3, step))
