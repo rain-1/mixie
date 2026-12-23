@@ -2,6 +2,12 @@
 
 Open [the gallery](index.html) locally to browse all five batches, filter for peer contacts and open the [original portraits](avatars/). The [roster](roster.csv) lists every agent's handle, chosen name, assignment and direct contacts. The coordinator is Relay (`/root`). Names can repeat. The gallery shortens each agent path by omitting the common `/root` prefix.
 
+## [Swarm timeline](timeline.html)
+
+[View the standalone SVG](timeline.svg) or open the HTML timeline and select an avatar to trace direct contacts. Use **Peer links** to highlight the six agents who exchanged messages outside the coordinator. Press Escape to reset.
+
+The clock uses UTC. Each avatar’s vertical position comes from the creation time of its original agent thread. Each batch fills the same height, so the scale changes and the gaps between batches are compressed. Arrows indicate message direction, not message time. The central line and all teal branches belong to Relay (`/root`).
+
 ## Who talked to whom
 
 Every agent communicated with the coordinator. Six agents also had direct contact with another agent. The original task activity records show four pairs.
