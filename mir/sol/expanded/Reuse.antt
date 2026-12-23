@@ -1,0 +1,13 @@
+use Mixer.MIRReuse as R
+from Mixer.Words use link
+from RattleDenotation.Operations use Invocation
+from RattleDenotation.Program use enter
+
+-- Rebuilding preserves recursive calls, the final memory and the stack budget
+-- for any invocation, independently of whether further generations stabilize.
+pub reusable : R.Reuse (AI.load supplied) (AI.load returned)
+reusable =
+    let eq : (i : Invocation) → enter (link (AI.load supplied)) i ≡ enter (link (AI.load returned)) i =
+        AI.entries budget supplied returned checked in
+    record { forward = R.returns _ _ refl eq; backward = R.returns _ _ refl (λ i. sym (eq i));
+             path = R.bounded _ _ refl eq; reverse = R.bounded _ _ refl (λ i. sym (eq i)) }

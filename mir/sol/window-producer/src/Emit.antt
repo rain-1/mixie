@@ -1,0 +1,107 @@
+-- Specialize an arena writer to an assembled stream. The emitted MIR
+-- carries the operands in its stores, so it needs no staged output data.
+use Mixer.FrameRules as R
+use Mixer.StageBytes as B
+use Mixer.StageScalar as U
+use Mixer.ReflectMemory as M
+from Mixer.Arena use index
+from Mixer.FrameArena use Arena
+from Mixer.FrameOps use Checked, check
+from Mixer.ReflectCodec use Stream
+from Mixer.StageAddress use pointer
+from Mixer.StageRules use start
+from Mixer.TenMIR use choose, done
+from Mixer.TenRules use literal, post
+from Mixer.Words use make, imm
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from RattleDenotation.Expressions use Locals, update
+from RattleLanguage.Value use bool
+from RattleLanguage.Syntax use Function, Body, Ty, eq, lt, seq, store, local_types
+from native.Bool use eqb, ltb, ltb-eq-true_iff
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Bool use true, false
+from Mixer.ReflectCodec use both
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev body : ℕ → ℕ → Stream → Body
+body n i [] = done (imm n)
+body n i (x ∷ xs) = seq (store (index 0 (imm (M.dst i))) (imm x))
+    (body n (i + 1) xs)
+
+abbrev pub main : Stream → Function
+main xs = let n = length xs in make 0
+    (choose eq (RattleLanguage.Syntax.copy 1) (imm 1)
+      (choose lt (RattleLanguage.Syntax.copy 2) (imm n) (done (imm 0)) (body n 0 xs))
+      (done (imm 0)))
+
+abbrev pub table : Stream → List Function
+table xs = [ main xs ]
+
+abbrev pub Wrote : Stream → Arena → R.Post
+Wrote xs m z v = (z.bs ≡ M.bytes xs 0 m.bs) × (v ≡ length xs)
+
+mod _ (xs : Stream) where
+  abbrev ts : List Ty
+  ts = local_types (main xs)
+
+  walk : {k : Mixer.StageRules.K} → (ys : Stream) (i : ℕ) (m : Arena) (l : Locals) →
+    i + length ys ≤ 32768 → length xs ≤ 32768 → M.fits ys ≡ true →
+    l 0 ≡ some (pointer 65536) →
+    R.Goal (table xs) 0 m ts (body (length xs) i ys) l k
+      (λ z v. (z.bs ≡ M.bytes ys i m.bs) × (v ≡ length xs))
+  walk [] i m l room total ok root =
+    R.finish (length xs) omega (literal l (length xs) omega) (refl, refl)
+  walk (x ∷ ys) i m l room total ok root =
+    let size = (ltb-eq-true_iff x 18446744073709551616).0 (both ok).0 in
+    R.write (M.dst i) x size omega root (literal l (M.dst i) omega) (literal l x size)
+      (walk ys (i + 1) _ l omega total (both ok).1 root)
+
+  pub checked : (m : Arena) (capacity : ℕ) → B.Word capacity →
+    length xs ≤ 32768 → M.fits xs ≡ true → length xs ≤ capacity →
+    Checked (table xs) 0 m 0 1 capacity (Wrote xs m)
+  checked m capacity cap room ok enough =
+    check (R.begin {j = 0} (main xs) 1 capacity refl refl refl refl refl refl omega cap
+      (R.decide 1 1 (eqb 1 1) omega refl refl (literal (start 1 capacity) 1 omega) (U.equal 1 1) refl
+        (λ _. R.decide capacity (length xs) (ltb capacity (length xs)) cap refl refl
+          (literal (update (start 1 capacity) 3 (bool true)) (length xs) omega) (U.less capacity (length xs)) refl
+          (λ h. absurd grind_qf) (λ _. walk xs 0 m _ omega room ok refl))
+        (λ h. absurd grind_qf)))
+
+  pub rejected-plan : (m : Arena) (plan capacity : ℕ) → B.Word plan → B.Word capacity →
+    eqb plan 1 ≡ false → Checked (table xs) 0 m 0 plan capacity (post m 0)
+  rejected-plan m plan capacity wp wc bad =
+    check (R.begin {j = 0} (main xs) plan capacity refl refl refl refl refl refl wp wc
+      (R.decide plan 1 (eqb plan 1) wp refl refl (literal (start plan capacity) 1 omega) (U.equal plan 1) refl
+        (λ h. absurd grind_qf) (λ _. R.finish 0 omega refl (refl, refl))))
+
+  pub rejected-room : (m : Arena) (capacity : ℕ) → B.Word capacity →
+    length xs ≤ 32768 → capacity < length xs →
+    Checked (table xs) 0 m 0 1 capacity (post m 0)
+  rejected-room m capacity wc room small =
+    check (R.begin {j = 0} (main xs) 1 capacity refl refl refl refl refl refl omega wc
+      (R.decide 1 1 (eqb 1 1) omega refl refl (literal (start 1 capacity) 1 omega) (U.equal 1 1) refl
+        (λ _. R.decide capacity (length xs) (ltb capacity (length xs)) wc refl refl
+          (literal (update (start 1 capacity) 3 (bool true)) (length xs) omega) (U.less capacity (length xs)) refl
+          (λ _. R.finish 0 omega refl (refl, refl)) (λ h. absurd grind_qf))
+        (λ h. absurd grind_qf)))
+
+written : (xs : Stream) (i : ℕ) (m : Mixer.StageMachine.Mem) (bs : RattleLanguage.Bytes.Bytes) →
+    i + length xs ≤ 32768 → M.fits xs ≡ true → B.Words m → B.At m bs →
+    B.Words (M.place xs i m) × B.At (M.place xs i m) (M.bytes xs i bs)
+written [] i m bs room ok words at = (words, at)
+written (x ∷ xs) i m bs room ok words at =
+    let size = (ltb-eq-true_iff x 18446744073709551616).0 (both ok).0 in
+    written xs (i + 1) (Mixer.StageMachine.store m (M.dst i) x) (B.update bs (M.dst i) x)
+      omega (both ok).1 (B.updated m (M.dst i) x words size)
+      (B.change m bs (M.dst i) x at)
+
+pub readback : (xs : Stream) (m z : Arena) (v : ℕ) →
+    length xs ≤ 32768 → M.fits xs ≡ true → Wrote xs m z v →
+    M.read v z.bs 32768 ≡ some xs
+readback xs m z v room fit h =
+    let final = written xs 0 m.mem m.bs omega fit m.ok m.at in
+    rw (h.0, h.1)
+      (M.readback xs 32768 (M.place xs 0 m.mem) (M.bytes xs 0 m.bs)
+        omega final.0 final.1 (M.copied xs 0 m.mem))

@@ -1,0 +1,105 @@
+-- Transform the recovered recursive packet directly. The resulting module
+-- can be encoded with ReflectCodec and loaded through the existing frontend.
+use Mixer.ReflectCodec as Codec
+use Mixer.DP as DP
+use WindowProducer.Cells as C
+from Mixer.StageProgram use Module
+use Mixer.ReflectCheck as Check
+from Mixer.Words use Code, op, branch, while, end, imm
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Operand, copy, constant, int, u64
+from native.Bool use eqb, ltb
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none
+from std.Bool use Bool, cond, true, false, ◌&&◌, ◌||◌
+
+-- Reject score trees with memory effects, calls or loop exits. A good
+-- tree reaches a return on every score path and writes only scratch slots.
+abbrev scratch : ℕ → ℕ → Bool
+scratch n d = cond (ltb 11 n) (eqb d 1) (ltb 12 d && ltb d 16)
+
+abbrev score-ok : Code → Check.Live → Bool
+score-ok end _ = false
+score-ok (op n d a b _ k) live =
+  Check.readable live a && Check.readable live b &&
+  cond (eqb n 11) (elim k [ end ↦ true | _ ↦ false ])
+    ((ltb n 8 && scratch n d || ltb 11 n && ltb n 16 && scratch n d) &&
+      score-ok k (Check.updated live n d))
+score-ok (branch n a b x y end) live = ltb 11 n && ltb n 16 &&
+    Check.readable live a && Check.readable live b && score-ok x live && score-ok y live
+score-ok _ _ = false
+
+abbrev singleton-live : Check.Live
+singleton-live i = eqb i 5
+
+abbrev pair-live : Check.Live
+pair-live i = singleton-live i || eqb i 6 || eqb i 9 || eqb i 12
+
+abbrev capture : Code → Code
+capture end = end
+capture (op n d a b f k) =
+  cond (eqb n 11)
+    (op (C.field (11, omega) (11, omega) (0, omega))
+      (C.field (11, omega) (1, omega) (1, omega)) a (imm 0) 0 end)
+    (op n d a b f (capture k))
+capture (branch n a b x y k) = branch n a b (capture x) (capture y) (capture k)
+capture c = c
+
+abbrev rotation : Code
+rotation = op 0 12 (copy 9) (imm 0) 0
+  (op 0 9 (copy 16) (imm 0) 0
+  (op 0 6 (copy 5) (imm 0) 0
+  (op 0 7 (imm 1) (imm 0) 0
+  (op 2 2 (copy 2) (imm 1) 0 end))))
+
+abbrev build : Operand → Code → Code → Code
+build seed one many = op 1 1 (copy 1) (copy 2) 0
+  (op 0 9 seed (imm 0) 0
+  (op 0 12 seed (imm 0) 0
+  (op 0 6 (imm 0) (imm 0) 0
+  (op 0 7 (imm 0) (imm 0) 0
+  (while 15 (copy 2) (imm 0)
+    (op 2 1 (copy 1) (imm 1) 0
+    (op 8 5 (copy 1) (imm 0) 1
+    (branch 14 (copy 7) (imm 0) (capture one) (capture many) rotation)))
+    (op 11 1 (copy 9) (imm 0) 0 end))))))
+
+-- Match the recognized template around both score trees. Analyze the
+-- original code as a separate check on the supplied schedule.
+abbrev suffix : Code → Option Code
+suffix (branch outer (copy size) (constant (int u64) empty) end
+  (op head-op head (copy start) _ head-mask
+    (branch inner (copy size-one) (constant (int u64) one-tag) one
+      (op plus-one next (copy start-next) (constant (int u64) one-offset) f1
+      (op second-op second (copy next-read) _ second-mask
+      (op minus-one remain (copy size-next) (constant (int u64) one-count) f2
+      (op call-one old (copy next-call) (copy rem-call) callee-one
+      (op plus-two next-two (copy start-two) (constant (int u64) two-offset) f3
+      (op minus-two remain-two (copy size-two) (constant (int u64) two-count) f4
+      (op call-two older (copy next-call-two) (copy rem-call-two) callee-two many))))))) end))
+  (op return-op return-slot (constant (int u64) seed) _ return-callee end)) =
+    cond (eqb outer 14 && eqb size 2 && eqb empty 0 &&
+      eqb head-op 8 && eqb head 5 && eqb start 1 && eqb head-mask 1 &&
+      eqb inner 14 && eqb size-one 2 && eqb one-tag 1 &&
+      eqb plus-one 1 && eqb next 7 && eqb start-next 1 && eqb one-offset 1 && eqb f1 0 &&
+      eqb second-op 8 && eqb second 6 && eqb next-read 7 && eqb second-mask 1 &&
+      eqb minus-one 2 && eqb remain 8 && eqb size-next 2 && eqb one-count 1 && eqb f2 0 &&
+      eqb call-one 10 && eqb old 9 && eqb next-call 7 && eqb rem-call 8 && eqb callee-one 0 &&
+      eqb plus-two 1 && eqb next-two 10 && eqb start-two 1 && eqb two-offset 2 && eqb f3 0 &&
+      eqb minus-two 2 && eqb remain-two 11 && eqb size-two 2 && eqb two-count 2 && eqb f4 0 &&
+      eqb call-two 10 && eqb older 12 && eqb next-call-two 10 && eqb rem-call-two 11 && eqb callee-two 0 &&
+      eqb return-op 11 && eqb return-slot 1 && eqb return-callee 0 &&
+      score-ok one singleton-live && score-ok many pair-live) (some (build (imm seed) one many)) none
+suffix _ = none
+
+abbrev pub produce-module : ℕ → Module → Option Module
+produce-module plan [ (count, code) ] = cond (eqb plan 1 && eqb count 11) (
+  elim (DP.analyze code) [
+    DP.suffix ↦ elim (suffix code) [ some output ↦ some [ (12, output) ] | none ↦ none ]
+  | _ ↦ none ]) none
+produce-module _ _ = none
+
+abbrev pub produce : ℕ → Codec.Stream → Option Codec.Stream
+produce plan input = elim (Check.decode input) [
+    some p ↦ elim (produce-module plan p) [ some q ↦ some (Codec.encode q) | none ↦ none ]
+  | none ↦ none ]

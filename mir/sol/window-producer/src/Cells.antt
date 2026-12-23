@@ -1,0 +1,35 @@
+-- Scalar MIR boundary for the two changed fields of a captured return.
+-- Inputs are the source opcode, the source field, and a field selector:
+-- zero for the opcode and one for the destination.
+use MIRAnalysis.Machine as M
+from Mixer.StageBytes use Word
+from Mixer.Arena use num
+from Mixer.Emit use ctx
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Denotation use run_function
+from RattleLanguage.Syntax use Function
+from RattleTrees.Tree use pure
+from std.List use List, [], ◌∷◌
+from std.Bool use false
+from std.Path use refl, ◌≡◌
+
+abbrev pub packet : M.W → M.W → M.W → List M.W
+packet opcode field selector = [ opcode, field, selector, (0, omega), (0, omega) ]
+
+abbrev literal : (n : ℕ) → Word n → M.Arg
+literal = M.k
+
+abbrev pub capture-code : M.Code
+capture-code =
+  [ (3, M.pick false (M.slot 2) (literal 0 omega) (literal 0 omega) (literal 16 omega)),
+    (4, M.pick false (M.slot 0) (literal 11 omega) (M.slot 3) (M.slot 1)) ]
+
+abbrev pub capture-function : Function
+capture-function = M.function 5 capture-code (M.slot 4)
+
+abbrev pub field : M.W → M.W → M.W → ℕ
+field op d s = (M.at (M.run capture-code (M.from-input (packet op d s))) (M.slot 4)).0
+
+pub capture-runs : (op d s : M.W) →
+    run_function ctx capture-function (M.input (packet op d s)) ≡ pure (num (field op d s))
+capture-runs op d s = M.executes capture-code (M.slot 4) (packet op d s) refl refl

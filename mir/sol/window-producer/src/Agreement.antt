@@ -1,0 +1,151 @@
+use Mixer.TenMIR as Source
+use Mixer.DPArray as Target
+use Mixer.DPInstall as Install
+use Mixer.DPLaw as Law
+use Mixer.DPProof as Proof
+use Mixer.AIProgram as AI
+use Mixer.TenGrid as G
+use WindowProducer.Producer as P
+use WindowProducer.Emit as Emit
+use Mixer.ReflectCodec as Codec
+use Mixer.ReflectMemory as Memory
+use Mixer.MIRFront as Front
+from Mixer.StageBytes use Word
+from Mixer.FrameArena use Arena
+from Mixer.FrameOps use Checked
+from Prim.Native.Nat use ℕ, ◌≤◌
+from native.List use length
+from Mixer.TenSpec use houses, fees, pairs, products, pay, bridge, tiles, digits
+from RattleLanguage.Syntax use Function
+from std.List use List, []
+from std.Bool use false, true
+from std.Option use Option, some, none
+from std.Path use ap, sym, refl, ◌∙◌, ◌≡◌
+
+pub data Case : Type 0 where
+  nonadjacent stair-cost take-ends-of-pair segment-products pair-or-pay
+    broken-bridge tilings-with-holes decode-digits : Case
+
+abbrev pub task : Case → Mixer.TenSpec.Task
+task nonadjacent = houses
+task stair-cost = fees
+task take-ends-of-pair = pairs
+task segment-products = products
+task pair-or-pay = pay
+task broken-bridge = bridge
+task tilings-with-holes = tiles
+task decode-digits = digits
+
+pub image : (j : Case) → P.produce 1 (Install.image (Source.table (task j))) ≡
+    some (Install.image (Target.table (task j)))
+image nonadjacent = refl
+image stair-cost = refl
+image take-ends-of-pair = refl
+image segment-products = refl
+image pair-or-pay = refl
+image broken-bridge = refl
+image tilings-with-holes = refl
+image decode-digits = refl
+
+abbrev pub output : Case → List Function
+output j = elim (P.produce 1 (Install.image (Source.table (task j)))) [
+    some packet ↦ AI.load packet | none ↦ [] ]
+
+pub exact : (j : Case) → output j ≡ Target.table (task j)
+exact nonadjacent = refl
+exact stair-cost = refl
+exact take-ends-of-pair = refl
+exact segment-products = refl
+exact pair-or-pay = refl
+exact broken-bridge = refl
+exact tilings-with-holes = refl
+exact decode-digits = refl
+
+pub checked : (j : Case) → Install.Contract (Install.array (task j)) (Source.table (task j)) (output j)
+checked j = rw (exact j, ← Proof.array (task j)) (Law.array (task j))
+
+pub declines-grid : P.produce 1 (Install.image (G.table false)) ≡ none
+declines-grid = refl
+
+pub declines-plan : P.produce 2 (Install.image (Source.table houses)) ≡ none
+declines-plan = refl
+
+pub declines-empty : P.produce 1 [] ≡ none
+declines-empty = refl
+
+-- The MIR writer is specialized from the recursive input and emits the
+-- complete serialized replacement into the upper half of the arena.
+abbrev pub stream : Case → Codec.Stream
+stream j = elim (P.produce 1 (Install.image (Source.table (task j)))) [
+    some packet ↦ packet | none ↦ [] ]
+
+abbrev pub emitter : Case → List Function
+emitter j = Emit.table (stream j)
+
+pub room : (j : Case) → length (stream j) ≤ 32768
+room nonadjacent = omega
+room stair-cost = omega
+room take-ends-of-pair = omega
+room segment-products = omega
+room pair-or-pay = omega
+room broken-bridge = omega
+room tilings-with-holes = omega
+room decode-digits = omega
+
+pub words : (j : Case) → Memory.fits (stream j) ≡ true
+words nonadjacent = refl
+words stair-cost = refl
+words take-ends-of-pair = refl
+words segment-products = refl
+words pair-or-pay = refl
+words broken-bridge = refl
+words tilings-with-holes = refl
+words decode-digits = refl
+
+pub emitted : (j : Case) (m : Arena) (capacity : ℕ) →
+    Word capacity → length (stream j) ≤ capacity →
+    Checked (emitter j) 0 m 0 1 capacity (Emit.Wrote (stream j) m)
+emitted j m capacity word space =
+    Emit.checked (stream j) m capacity word (room j) (words j) space
+
+abbrev pub load-output : ℕ → Arena → List Function
+load-output n z = elim (Memory.read n z.bs 32768) [ some xs ↦ AI.load xs | none ↦ [] ]
+
+pub image-correct : (j : Case) (m : Arena) (capacity : ℕ) →
+    (w : Word capacity) → (space : length (stream j) ≤ capacity) →
+    let run = emitted j m capacity w space in
+    Memory.read run.result run.out.bs 32768 ≡ some (Install.image (Target.table (task j)))
+image-correct j m capacity w space =
+    let run = emitted j m capacity w space in
+    Emit.readback (stream j) m run.out run.result (room j) (words j) run.spec ∙
+      ap (λ packet. some (elim packet [ some xs ↦ xs | none ↦ [] ])) (image j)
+
+pub output-correct : (j : Case) (m : Arena) (capacity : ℕ) →
+    (w : Word capacity) → (space : length (stream j) ≤ capacity) →
+    let run = emitted j m capacity w space in
+    load-output run.result run.out ≡ Target.table (task j)
+output-correct j m capacity w space =
+    ap (λ packet. elim packet [ some xs ↦ AI.load xs | none ↦ [] ])
+      (image-correct j m capacity w space) ∙
+      Front.roundtrip (Target.table (task j)) _ (Proof.scans (task j)).0
+
+-- The factory accepts serialized recursive input directly. Its result
+-- is a standalone Rattle function table with an arena-based output ABI.
+abbrev pub factory : ℕ → Codec.Stream → Option (List Function)
+factory schedule packet = elim (P.produce schedule packet) [
+    some xs ↦ some (Emit.table xs) | none ↦ none ]
+
+pub factory-exact : (j : Case) →
+    factory 1 (Install.image (Source.table (task j))) ≡ some (emitter j)
+factory-exact j = ap (λ packet. elim packet [ some xs ↦ some (Emit.table xs) | none ↦ none ]) (image j)
+  ∙ ap (λ packet. some (Emit.table (elim packet [ some xs ↦ xs | none ↦ [] ])))
+      (sym (image j))
+
+pub emitted-contract : (j : Case) (m : Arena) (capacity : ℕ) →
+    (w : Word capacity) → (space : length (stream j) ≤ capacity) →
+    let run = emitted j m capacity w space in
+    Install.Contract (Install.array (task j)) (Source.table (task j))
+      (load-output run.result run.out)
+emitted-contract j m capacity w space =
+    let law = Law.array (task j) in
+    rw (output-correct j m capacity w space, ← Proof.array (task j)) law

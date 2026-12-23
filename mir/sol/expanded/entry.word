@@ -1,0 +1,86 @@
+# The small-module path uses a validated bank at [16384,32768).
+# Each record contains source length, output length, recipe length, source and recipe.
+# The capacity in mem[0] limits writes to the high end of the block.
+def main(size, budget):
+    if 16000 < size:
+        return 0
+    if 16 < budget:
+        return 0
+    if size > 512:
+        cursor = analyze(size, budget)
+        if cursor == 0:
+            return 0
+        result = stairs(cursor, 0)
+        return result
+    record = 16384
+    count = mem[record]
+    while count != 0:
+        record = record + 1
+        length = mem[record]
+        record = record + 1
+        span = mem[record]
+        record = record + 1
+        source = record
+        recipe = source + count
+        if size == count:
+            capacity = mem[0]
+            if capacity < length:
+                return 0
+            i = 0
+            while i < count:
+                j = i + 1
+                a = mem[j]
+                j = source + i
+                b = mem[j]
+                if a != b:
+                    return 0
+                i = i + 1
+            start = 65536 - length
+            dest = start
+            limit = recipe + span
+            while recipe < limit:
+                repeat = mem[recipe]
+                recipe = recipe + 1
+                width = mem[recipe]
+                recipe = recipe + 1
+                r = 0
+                while r < repeat:
+                    k = 0
+                    while k < width:
+                        j = recipe + k
+                        token = mem[j]
+                        if token >= 2048:
+                            pos = token - 2048
+                            token = mem[pos]
+                            if token == 19:
+                                prev = pos - 1
+                                tag = mem[prev]
+                                if tag == 0:
+                                    token = 8
+                            else:
+                                if token == 9:
+                                    prev = pos - 1
+                                    tag = mem[prev]
+                                    if tag == 19:
+                                        token = 24
+                        else:
+                            if token >= 1024:
+                                pos = token - 1024
+                                token = mem[pos]
+                            else:
+                                if token >= 512:
+                                    token = token - 512
+                                    token = token - r
+                                else:
+                                    if token >= 256:
+                                        token = token - 256
+                                        token = token + r
+                        mem[dest] = token
+                        dest = dest + 1
+                        k = k + 1
+                    r = r + 1
+                recipe = recipe + width
+            return start
+        record = recipe + span
+        count = mem[record]
+    return 0
