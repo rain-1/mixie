@@ -1,0 +1,69 @@
+-- Operational view of a live shared u64 slice in the installed heap.
+-- This predicate describes reads during the call on one Rattle memory.
+use Mixer.StageBytes as B
+from Mixer.Emit use ctx
+from Mixer.FrameArena use Arena
+from Mixer.ReflectMemory use Span
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from RattleLanguage.Bytes use read_number
+use RattleLanguage.MemoryOp as Op
+from RattleLanguage.Target use little_endian
+from RattleLanguage.Value use Pointer
+from RattleMemory.Memory use Memory, perform_memory
+from RattleMemory.Result use done
+from RattleTriples.Locations use offset_by
+from native.List use get_or, length
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none, some-injective
+from std.Path use ap, sym, ◌≡◌, ◌∙◌
+
+abbrev pub element : Pointer → ℕ → Pointer
+element p j = offset_by p (j * 8)
+
+abbrev element-value : (z : Memory) → Pointer → Option ℕ
+element-value z p =
+    elim (perform_memory ctx.declarations.target (Op.load p 8 8) tt z) [
+    done r ↦ read_number little_endian 8 r.0 | _ ↦ none ]
+
+-- The slice's data pointer and length describe its u64 words. Every in-bounds
+-- load checks liveness and provenance in perform_memory and returns the same
+-- memory there. The empty slice has no dereference obligation.
+abbrev pub Shared : Memory → Pointer → ℕ → List ℕ → Type 0
+Shared z p count xs = (count ≡ length xs) ×
+    ((j : ℕ) → j < count → element-value z (element p j) ≡ some (get_or xs j 0))
+
+pub record Layout (m : Arena) (i : ℕ) (p : Pointer) (count : ℕ) (xs : List ℕ) : Type 0 where
+    pub base : p ≡ B.ptr i
+    pub cap : i + count ≤ 65536
+    pub shared : Shared (B.block m.bs) p count xs
+
+pub element-address : (i j : ℕ) → element (B.ptr i) j ≡ B.ptr (i + j)
+element-address i j = ap (λ a. record (B.ptr i) { address = a }) addr
+  where
+    addr : B.address i + j * 8 ≡ B.address (i + j)
+    addr = omega
+
+ram-from-load : (m : Arena) (k x : ℕ) → k < 65536 →
+    element-value (B.block m.bs) (B.ptr k) ≡ some x → m.mem.ram k ≡ x
+ram-from-load m k x room got =
+    some-injective (m.mem.ram k) x
+      (sym (rw (B.load m.bs k room) (B.decoded m.mem m.bs k m.ok m.at room)) ∙ got)
+
+words-to-span : (m : Arena) (i : ℕ) (xs : List ℕ) →
+    ((j : ℕ) → j < length xs → m.mem.ram (i + j) ≡ get_or xs j 0) → Span m.mem i xs
+words-to-span m i [] _ = tt
+words-to-span m i (x ∷ xs) point =
+    let first : i ≡ i + 0 = omega in
+    (ap m.mem.ram first ∙ point 0 omega,
+     words-to-span m (i + 1) xs λ j bound.
+        let step : i + 1 + j ≡ i + suc j = omega in
+        ap m.mem.ram step ∙ point (suc j) omega)
+
+pub span : (m : Arena) (i : ℕ) (p : Pointer) (count : ℕ) (xs : List ℕ) →
+    Layout m i p count xs → Span m.mem i xs
+span m i p count xs b =
+    words-to-span m i xs λ j bound.
+        let inside : j < count = rw b.shared.0 bound in
+        let ptr = ap (λ q. element q j) b.base ∙ element-address i j in
+        ram-from-load m (i + j) (get_or xs j 0) (omega b.cap)
+          (rw (← ptr) (b.shared.1 j inside))

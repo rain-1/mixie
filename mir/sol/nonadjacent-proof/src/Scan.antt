@@ -1,0 +1,59 @@
+-- Model the reverse loop by executing the suffix first. The recursive return
+-- provides the two registers just before consuming the current head slot.
+from Mixer.StageBytes use Word
+from Mixer.TenSpec use houses, Fits, solve, high
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from native.Bool use ltb
+from native.List use length
+from std.Bool use Bool, cond, true, false
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ap, sym, subst, ◌≡◌, ◌∙◌
+
+abbrev pub Loop : List ℕ → ℕ × ℕ
+Loop [] = (0, 0)
+Loop (x ∷ xs) =
+    let next = (Loop xs).0 in
+    let after-next = (Loop xs).1 in
+    let take = x + after-next in
+    (cond (ltb next take) take next, next)
+
+abbrev tail-solve : List ℕ → ℕ
+tail-solve [] = 0
+tail-solve (_ ∷ xs) = solve houses xs
+
+singleton : (x : ℕ) → high 0 (x + 0) ≡ x
+singleton x = branch (ltb 0 (x + 0)) refl
+  where
+    branch : (b : Bool) → ltb 0 (x + 0) ≡ b → cond b (x + 0) 0 ≡ x
+    branch true _ = omega
+    branch false h = grind_qf
+
+pub invariant : (xs : List ℕ) →
+    ((Loop xs).0 ≡ solve houses xs) × ((Loop xs).1 ≡ tail-solve xs)
+invariant [] = (refl, refl)
+invariant (x ∷ []) = (singleton x, refl)
+invariant (x ∷ y ∷ xs) =
+    let h = invariant (y ∷ xs) in
+    (ap (λ n. high n (x + (Loop (y ∷ xs)).1)) h.0 ∙
+     ap (λ a. high (solve houses (y ∷ xs)) (x + a)) h.1, h.0)
+
+abbrev pub Weights : List ℕ → Type 0
+Weights [] = Unit
+Weights (x ∷ xs) = Word x × Weights xs
+
+-- Each cons is one loop iteration after the suffix has run. The indexed
+-- predicate records the decrement and the addition performed before the branch.
+abbrev pub Safe : List ℕ → Type 0
+Safe [] = Unit
+Safe (x ∷ xs) = (length (x ∷ xs) - 1 ≡ length xs) ×
+    Word (x + (Loop xs).1) × Safe xs
+
+pub safe : (xs : List ℕ) → Weights xs → Fits houses xs → Safe xs
+safe [] _ _ = tt
+safe (x ∷ []) words _ = (refl, subst Word (sym (plus-zero x)) words.0, tt)
+  where
+    plus-zero : (x : ℕ) → x + 0 ≡ x
+    plus-zero x = omega
+safe (x ∷ y ∷ xs) words fit =
+    (omega, subst (λ a. Word (x + a)) (sym (invariant (y ∷ xs)).1) fit.2,
+     safe (y ∷ xs) words.1 fit.0)

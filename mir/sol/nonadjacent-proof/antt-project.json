@@ -4,6 +4,7 @@
     "Mixer": "../..",
     "RattleLanguage": "../../../../rattle/rattle/logic/semantics/language",
     "RattleMemory": "../../../../rattle/rattle/logic/semantics/memory",
+    "RattleTriples": "../../../../rattle/rattle/logic/triples",
     "native": "../../../../rattle/rattle/antt/lib/native",
     "std": "../../../../rattle/rattle/antt/lib"
   },

@@ -127,5 +127,8 @@ With the production compiler and stock core available, run
 `make -C mir source-ports` for the [original ten source workloads](sol/ports/README.md).
 Run `make -C mir nonadjacent-slice` for the [interior-slice oracle](sol/nonadjacent-oracle/README.md)
 and [installed scan proof](sol/nonadjacent-proof/README.md). The oracle also
-replays the production Nonadjacent export. To check a specific Paths export
+replays the production Nonadjacent export. Run `make -C mir nonadjacent-theorem`
+to check the [annotated library](sol/nonadjacent-source/README.md) against
+stock core contracts and reject a changed return expression.
+To check a specific Paths export
 through the bootstrap backend, follow the [native replay](sol/paths-native/README.md).

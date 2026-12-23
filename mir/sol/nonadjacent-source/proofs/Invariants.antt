@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.nonadjacent_source.crate.given use nonadjacent-given
+from SolNonadjacentProof.Scan use Loop
+from Prim.Native.Nat use ◌≤◌
+from native.List use drop, length
+from std.Path use ◌≡◌
+abbrev pub nonadjacent {𝓁} : nonadjacent-given {𝓁, _}
+nonadjacent = record {
+  loop-index = λ now. let xs = now.args.weights.now in
+    (now.index ≤ length xs) × (now.next ≡ (Loop (drop now.index xs)).0) ×
+    (now.after_next ≡ (Loop (drop now.index xs)).1);
+  loop-index-measure = λ now. now.index;
+}

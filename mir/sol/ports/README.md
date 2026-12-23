@@ -47,17 +47,17 @@ examples without requesting a proof verdict or Mixer admission. An untried
 admission is distinct from a rejection. The [Paths pipeline](../paths-pipeline/README.md)
 checks the original annotated entry and its transformation separately.
 The [Nonadjacent theorem](../nonadjacent-proof/README.md) applies to the
-arena scan under a span and arithmetic bounds. The production borrow still
-needs a checked link to that span. The other eight ports have executable
-comparisons only. The existing [counting and optimality theorems](../../ten/README.md)
+arena scan under a shared layout and arithmetic bounds. The
+[source theorem](../nonadjacent-source/README.md) uses the same score
+under stock core contracts. The other eight ports have executable
+comparisons. The existing [counting and optimality theorems](../../ten/README.md)
 cover the arena tables.
 
 The regression suite compares eight Delannoy cases and 53 array cases
-with Scheme. The array tests also require the MIR interpreter to report
-overflow inside Decode Digits for both multiplication and addition.
-For `[1, 18446744073709551615]`, the unproved native build returned normally
-during review even though forming the two-digit value overflows. Keep
-native comparisons inside the arithmetic bounds of `TenSpec.Fits`.
+with Scheme. The [Decode Digits checks](overflow.md) require explicit
+aborts on overflow and successful execution at the representable limits
+in MIR and in default and optimized native builds. The [guard proofs](guards/README.md)
+establish the arithmetic tests' exact bounds separately from compilation.
 
 ## Reference admission survey
 

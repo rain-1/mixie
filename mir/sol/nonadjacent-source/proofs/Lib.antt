@@ -1,0 +1,58 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.nonadjacent_source.crate.needs use nonadjacent-overflow_add-take-goal, nonadjacent-loop-index-preserved-goal
+from std.Logic use inl, inr
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from SolNonadjacentProof.Scan use Safe, Loop
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use drop, get_elem?
+from native.Bool use ltb
+from std.Bool use cond, true, false
+from std.List use List, [], ◌∷◌
+from std.Option use some, some-injective, none-ne-some
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+
+suffix : (xs : List ℕ) (i a : ℕ) → get_elem? xs i ≡ some a →
+    drop i xs ≡ a ∷ drop (suc i) xs
+suffix [] i a e = absurd (none-ne-some _ e)
+suffix (x ∷ xs) zero a e = ap (λ k. k ∷ xs) (some-injective _ _ e)
+suffix (x ∷ xs) (suc i) a e = suffix xs i a e
+
+bounded : (xs : List ℕ) (i a : ℕ) → Safe xs → get_elem? xs i ≡ some a →
+    a + (Loop (drop (suc i) xs)).1 < 18446744073709551616
+bounded [] i a _ e = absurd (none-ne-some _ e)
+bounded (x ∷ xs) zero a h e = rw (← some-injective _ _ e) h.1
+bounded (x ∷ xs) (suc i) a h e = bounded xs i a h.2 e
+
+advance : (xs : List ℕ) (i a : ℕ) → 0 < i → get_elem? xs (i - 1) ≡ some a →
+    Loop (drop (i - 1) xs) ≡
+      (cond (ltb (Loop (drop i xs)).0 (a + (Loop (drop i xs)).1))
+        (a + (Loop (drop i xs)).1) (Loop (drop i xs)).0, (Loop (drop i xs)).0)
+advance xs i a h e = ap Loop (suffix xs (i - 1) a e ∙
+    ap (λ n. a ∷ drop n xs) (let j : suc (i - 1) ≡ i = omega in j))
+
+
+pub nonadjacent-overflow_add-take {𝓁} : nonadjacent-overflow_add-take-goal {𝓁}
+nonadjacent-overflow_add-take known =
+    let i = known.loop-index.index in
+    let j = known.index.result in
+    let eq : suc j ≡ i = omega in
+    let h = bounded known.args.weights.now j known.element-weights.value known.requires known.element-weights.is in
+    rw (known.loop-index.invariant.2, ← eq) h
+
+pub nonadjacent-loop-index-preserved {𝓁} : nonadjacent-loop-index-preserved-goal {𝓁}
+nonadjacent-loop-index-preserved known =
+    let xs = known.args.weights.now in
+    let i = known.loop-index.index in
+    let a = known.element-weights.value in
+    let got : get_elem? xs (i - 1) ≡ some a = rw (← known.index.is) known.element-weights.is in
+    let next = known.loop-index.next in
+    let take = known.take.result in
+    let best : known.if-take-next.best ≡ cond (ltb next take) take next =
+      elim known.if-take-next.branch [
+        | inl way ↦ rw (let yes : ltb next take ≡ true = grind_qf in yes) way.best-is
+        | inr way ↦ rw (let no : ltb next take ≡ false = grind_qf in no) way.best-is
+      ] in
+    let inv = known.loop-index.invariant in
+    (omega, rw (known.index.is, advance xs i a omega got, best, known.take.is, inv.1, inv.2) refl,
+        rw (known.index.is, advance xs i a omega got) inv.1)

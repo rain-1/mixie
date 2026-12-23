@@ -1,0 +1,7 @@
+from SolNonadjacentProof.Scan use Loop, Safe
+from Prim.Native.Nat use ℕ
+from std.List use List
+abbrev pub Valid : List ℕ → Type 0
+Valid xs = Safe xs
+abbrev pub score : List ℕ → ℕ
+score xs = (Loop xs).0
