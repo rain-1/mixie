@@ -1,0 +1,176 @@
+-- Resolve the wrapper's static pointers in the successful loader memory.
+use Build.AnalyzerLoader as L
+use Build.AnalyzerLaunch as AL
+use Build.AnalyzerRuns as A
+from Build.Whole use main
+from Mixer.Emit use ctx
+from RattleDenotation.Expressions use Locals, update
+from RattleLanguage.Types use scalar
+from std.Bool use true
+from Mixer.Solo use Seen, initial, world
+from Prim.Native.Nat use ℕ, suc, ◌+◌
+from RattleDenotation.Denotation use Flow, run_body, run_function, run_statement, finish_with, and_then, returned_value, or_fault, goes_on
+from RattleDenotation.Operations use Call, Invocation, reserve, for_frame, on_world, plain
+from RattleDenotation.Program use enter
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use Body, assign, static_pointer, seq, skip, local_types, u8
+from RattleLanguage.Value use Pointer, int, ptr
+from native.Bool use leb, ltb
+from RattleDenotation.Context use has_type
+from RattleLanguage.Syntax use raw_pointer
+from RattleLinuxInputs.Inputs use input_statics
+from RattleMachine.History use History, empty_history
+from RattleMachine.Thread use Computation, at_node, new_thread
+from Rattle.linux.specs.Settings use inputs_of
+from RattleTrees.Node use op, ◌⊕◌
+from RattleTrees.Proofs.Tree use root-node, pure-bind, node-bind, bind_assoc
+from RattleTrees.Tree use Tree, node, pure, root, ◌>>=◌
+from X86User.Linux.Execve.Loaded use Launch
+from native.List use get_elem?
+from std.Logic use inl
+use Mixer.SoloSafe A.p (int u8 (pos 0)) (λ _. Unit) as S
+from RattleLanguage.Syntax use Static, Ty
+use RattleLanguage.MemoryOp as Op
+use RattleDenotation.Operations as D
+from RattleMachine.Statics use Placement
+from RattleMemory.Memory use Memory, perform_memory, pointer_into
+from RattleMemory.Result use done
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ (ss : List Static) (a : Placement L.p.declarations.target) where
+  pub arena_pointer : (m : Memory) → L.Loaded ss a m →
+      perform_memory L.p.declarations.target (Op.find_static 0) tt m ≡ done (pointer_into 1 (a.of_static 0), m)
+  arena_pointer m h =
+      let tail = L.extends ss a ss [ L.self_block ss a h.1, L.arena_block ss a h.0 ] m h.6 in
+      rw tail.1 refl
+
+  pub image_pointer : (m : Memory) → L.Loaded ss a m →
+      perform_memory L.p.declarations.target (Op.find_static 1) tt m ≡ done (pointer_into 0 (a.of_static 1), m)
+  image_pointer m h =
+      let tail = L.extends ss a ss [ L.self_block ss a h.1, L.arena_block ss a h.0 ] m h.6 in
+      rw tail.1 refl
+
+abbrev tail_body : Body → Body
+tail_body (seq _ (seq _ rest)) = rest
+tail_body _ = skip
+
+abbrev remaining : Body → Pointer → Pointer → Computation
+remaining rest arena image =
+    run_body ctx (local_types main) rest
+      (update (update (get_elem? []) 0 (ptr arena)) 4 (ptr image))
+    >>= λ flow. or_fault (returned_value ctx main.result flow)
+
+abbrev pub supply_loop : Pointer → Pointer → Computation
+supply_loop = remaining (tail_body main.body)
+
+abbrev lookup : (id : ℕ) → (Pointer → Computation) → Computation
+lookup id k = node (op (inl (on_world (plain (Op.find_static id)))) k)
+
+starts : goes_on ctx main [] (scalar (Ty.int u8)) ≡ true
+starts = refl
+
+abbrev tail : Body
+tail = tail_body main.body
+
+abbrev after_first : Body → Pointer → Computation
+after_first rest arena =
+    (finish_with ctx (local_types main) (get_elem? []) 0 (ptr arena)
+      >>= λ a. and_then (run_body ctx (local_types main)
+        (seq (assign 4 (static_pointer 1)) rest)) a)
+      >>= λ flow. or_fault (returned_value ctx main.result flow)
+
+assign_lookup : (id target : ℕ) (locals : Locals)
+    (next : Flow → Tree (D.Op ⊕ Call) Flow)
+    (exit : Flow → Computation) →
+    ((run_statement ctx (local_types main) (assign target (static_pointer id)) locals
+      >>= next) >>= exit) ≡ lookup id (λ p.
+        (finish_with ctx (local_types main) locals target (ptr p) >>= next) >>= exit)
+assign_lookup id target locals next exit =
+    simp (pure-bind, node-bind, bind_assoc) refl
+
+entry_tree : enter A.p A.source.main ≡ node (op (inl (reserve for_frame))
+    λ _. lookup 0 (after_first tail))
+entry_tree =
+    let unfold_entry : enter A.p A.source.main ≡ node (op (inl (reserve for_frame))
+        λ _. run_function ctx main []) = simp (starts, pure-bind) refl in
+    unfold_entry ∙ ap (λ k. node (op (inl (reserve for_frame)) λ _. k)) (lookups tail)
+  where
+    lookups : (rest : Body) →
+        run_function ctx (record main { body = seq (assign 0 (static_pointer 0))
+            (seq (assign 4 (static_pointer 1)) rest) }) []
+        ≡ lookup 0 (after_first rest)
+    lookups rest = pure-bind _ _ ∙ assign_lookup 0 0 (get_elem? [])
+        (and_then (run_body ctx (local_types main) (seq (assign 4 (static_pointer 1)) rest)))
+        (λ flow. or_fault (returned_value ctx main.result flow))
+
+pointer_fits : (p : Pointer) → ltb p.address 18446744073709551616 ≡ true →
+    has_type ctx (ptr p) raw_pointer ≡ true
+pointer_fits p fits =
+    let low : leb 0 p.address ≡ true = grind_qf in
+    rw (low, fits) refl
+
+abbrev after_second : Body → Pointer → Pointer → Computation
+after_second rest arena image =
+    (finish_with ctx (local_types main) (update (get_elem? []) 0 (ptr arena)) 4 (ptr image)
+      >>= and_then (run_body ctx (local_types main) rest))
+    >>= λ flow. or_fault (returned_value ctx main.result flow)
+
+second_lookup : (rest : Body) (arena : Pointer) → has_type ctx (ptr arena) raw_pointer ≡ true →
+    after_first rest arena ≡ lookup 1 (after_second rest arena)
+second_lookup rest arena fits =
+    let locals = update (get_elem? []) 0 (ptr arena) in
+    let normalized : after_first rest arena ≡
+          ((run_statement ctx (local_types main) (assign 4 (static_pointer 1)) locals
+            >>= and_then (run_body ctx (local_types main) rest))
+          >>= λ flow. or_fault (returned_value ctx main.result flow)) =
+          simp (fits, pure-bind) refl in
+    normalized ∙ assign_lookup 1 4 locals (and_then (run_body ctx (local_types main) rest))
+        (λ flow. or_fault (returned_value ctx main.result flow))
+
+after_lookups : (rest : Body) (arena image : Pointer) →
+    has_type ctx (ptr image) raw_pointer ≡ true →
+    after_second rest arena image ≡ remaining rest arena image
+after_lookups rest arena image fits = simp (fits, pure-bind) refl
+
+begin : (m : Memory) (k : Unit → Computation) →
+    S.Ready (world m empty_history) (at_node (root (k tt)) [ pure ]) →
+    S.Ready (world m empty_history) (at_node (root (node (op (inl (reserve for_frame)) k))) [ pure ])
+begin m k (n, ready) = simp root-node (suc n, ready)
+
+call_entry : (m : Memory) (i : Invocation) (tree : Computation) →
+    enter A.p i ≡ tree →
+    S.Ready (world m empty_history) (at_node (root tree) [ pure ]) →
+    S.Ready (world m empty_history) (new_thread i)
+call_entry m i tree eq (n, ready) =
+    (suc n, subst (λ t. S.Good n (world m empty_history) (at_node (root t) [ pure ]))
+      (sym eq) ready)
+
+pub wrapper_ready : (l : Launch) →
+    ((a : Placement A.p.declarations.target) (m : Memory) →
+      L.Loaded (input_statics (inputs_of l)) a m →
+      (h : History) → Seen h →
+      S.Ready (world m h)
+        (at_node (root (supply_loop (pointer_into 1 (a.of_static 0))
+                                   (pointer_into 0 (a.of_static 1)))) [ pure ])) →
+    AL.WrapperReady l
+wrapper_ready l next a m loaded =
+    let ss = input_statics (inputs_of l) in
+    let image = pointer_into 0 (a.of_static 1) in
+    let arena = pointer_into 1 (a.of_static 0) in
+    let arena_size : ltb (a.of_static 0 + 524288) 18446744073709551616 ≡ true = loaded.5.1 in
+    let image_size = loaded.4.1 in
+    let arena_fits = pointer_fits arena (grind_qf (arena_size)) in
+    let image_fits = pointer_fits image (grind_qf (image_size)) in
+    let pointers = S.access {m = m} {u = m} {h = empty_history} initial
+        (Op.find_static 0) tt (λ _. refl) arena (after_first tail) [ pure ]
+        (arena_pointer ss a m loaded) refl refl λ h seen.
+          rw (second_lookup tail arena arena_fits) (simp root-node
+            (S.access {m = m} {u = m} {h = h} seen
+              (Op.find_static 1) tt (λ _. refl) image (after_second tail arena) [ pure ]
+              (image_pointer ss a m loaded) refl refl λ j ok. rw (after_lookups tail arena image image_fits) (next a m loaded j ok))) in
+    let k : Unit → Computation = λ _. lookup 0 (after_first tail) in
+    let at_first : S.Ready (world m empty_history) (at_node (root (k tt)) [ pure ]) =
+        subst (λ n. S.Ready (world m empty_history) (at_node n [ pure ]))
+          (sym (root-node _)) pointers in
+    call_entry m A.source.main _ entry_tree (begin m k at_first)

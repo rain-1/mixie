@@ -1,25 +1,30 @@
-# Replaying the optimizer at a relocated arena
+# Replaying the optimizer from Linux loader memory
 
 After `make -C mir analyzer-native-test`, run
 `python3 -B mir/sol/relocated-arena/check.py` from the repository root.
-The driver checks the generic rules with both kernels in a fresh cache,
-then checks the [concrete specialization](native-test/src/Lib.antt)
-with AnTT against the generated Build project. The full
-`make -C mir analyzer-native-verify` target includes both steps.
+This checks the generic rules with both kernels in a fresh cache, then
+checks the [loaded replay](loaded/src/Lib.antt) against the generated
+Build project. The full `make -C mir analyzer-native-verify` target also
+replays the loaded theorem with both kernels and [rejects false claims](mutations.py)
+about a nonzero initializer and an incremented self-image word.
 
-[Memory.Base](src/Memory.antt) fixes the leading block and an aligned
-arena address whose 524,288 bytes fit below the address-space limit.
-The arena pointer has provenance 1. The memory rules preserve block 0
-and every block after the arena. [Initial.copied](src/Initial.antt)
-establishes the input word view after overwriting the empty arena from
-index 1. [Bridge](src/Bridge.antt) transfers a successful recursive
-execution to a program that preserves the optimizer functions.
+[LoadedOptimizer.loaded](loaded/src/Lib.antt) begins with any successful
+Rattle initialization of the analyzer and Linux input statics. It obtains
+the actual arena address and the read-only self-image from the loader.
+[AnalyzerZero](../../native/AnalyzerZero.antt) proves that each of the
+524,288 arena bytes starts at zero. [AnalyzerReads](../../native/AnalyzerReads.antt)
+identifies every self-image load and decodes each little-endian word.
+The arena pointer has provenance 1. Writes preserve the image at block 0
+and every block after the arena.
 
-The specialization's `both` theorem uses the actual backend program
-with its appended main. It constructs two paths with a 24-caller bound.
-The first reads back the self-image at the returned cursor. The second
-starts with the first output bytes, overwrites the client input and
-reads back the client residual at the new cursor. Both readbacks use
-Rattle memory loads. The input copies are functional byte overwrites.
-Proving the wrapper performs those copies and the exit checks from the
-[loader's result](../../native/AnalyzerLoader.antt) remains open.
+The [concrete replay](native-test/src/Lib.antt) constructs two paths in
+the installed backend program with a 24-caller bound. Each input copy
+uses [Rattle stores](src/Stores.antt) from index 1. The first call
+returns the self-image. The second starts from the first output bytes
+with the client input overwritten and returns the client residual.
+Both readbacks use Rattle loads. The [comparison](src/Compare.antt)
+checks the expected streams at the returned cursors and ends at 65,536.
+
+The stores, comparisons and calls describe the work the entry wrapper
+must perform. Proving that the wrapper's MIR statements implement this
+sequence and meet the continuation safety condition is still open.

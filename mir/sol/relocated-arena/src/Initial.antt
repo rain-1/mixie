@@ -28,7 +28,7 @@ copied-word m i (x ∷ xs) (suc n) h =
     rw pos (copied-word (put m i (wide x) (bound x)) (i + 1) xs n λ j le.
       other m i (wide x) (bound x) j (λ e. absurd omega) ∙ h j omega)
 
-abbrev empty : Arena
+abbrev pub empty : Arena
 empty = W.initial []
 
 initial-word : (xs : Stream) (j : ℕ) →
@@ -42,7 +42,10 @@ mod _ (b : M.Base) where
   abbrev pub bytes : Stream → Bytes
   bytes xs = R.overwrite b (M.contents b empty.mem) 1 xs
 
+  pub initialized : (bs : Bytes) → M.At b empty.mem bs → (xs : Stream) →
+      M.At b (W.initial (0 ∷ xs)).mem (R.overwrite b bs 1 xs)
+  initialized bs at xs i j hi hj =
+    R.copied b empty bs 1 xs at i j hi hj ∙ rw (initial-word xs i) refl
+
   pub copied : (xs : Stream) → M.At b (W.initial (0 ∷ xs)).mem (bytes xs)
-  copied xs i j hi hj =
-    R.copied b empty (M.contents b empty.mem) 1 xs (M.initial b empty.mem) i j hi hj
-      ∙ rw (initial-word xs i) refl
+  copied = initialized (M.contents b empty.mem) (M.initial b empty.mem)

@@ -1,0 +1,84 @@
+-- Read a word of the relocated self image through the memory model.
+from Build.Analyzer use returned
+from Build.AnalyzerImage use image_block_byte
+from Build.AnalyzerLoader use p, q, Placed, arena_block, extends, loaded, own_image, payload, self_block
+from Mixer.StageBytes use Word, encode, roundtrip
+from Prim.Native.Nat use ℕ, zero, suc, ◌<◌, ◌%◌, ◌+◌, ◌*◌, ◌-◌
+from RattleLanguage.Bytes use Bytes, from_offset, in_range, is_inside, overwrite, range, read_number
+from RattleLanguage.Options use all
+from RattleLanguage.Syntax use Static
+from RattleLanguage.Target use little_endian
+from RattleLanguage.Value use uninit
+from RattleMachine.Statics use Placement, initial_memory
+from RattleMemory.Memory use Memory, load_bytes, pointer_into
+from RattleMemory.Result use done
+from native.Bool use eqb, ltb
+from native.List use get_or, length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev word_fits : ℕ → Bool
+word_fits n = ltb n 18446744073709551616
+
+words_fit : (ns : List ℕ) (i : ℕ) → all word_fits ns ≡ true → Word (get_or ns i 0)
+words_fit [] _ _ = omega
+words_fit (_ ∷ _) zero h = grind_qf only h
+words_fit (_ ∷ ns) (suc i) h = words_fit ns i (grind_qf only h)
+
+pub returned_fits : (i : ℕ) → Word (get_or returned i 0)
+returned_fits i = words_fit returned i refl
+
+mod _ (ss : List Static) (a : Placement p.declarations.target) where
+  abbrev pub address : ℕ → ℕ
+  address i = a.of_static 1 + i * 8
+
+  abbrev pub slice : Bytes → ℕ → Bytes
+  slice bs i = overwrite (range 0 8) (from_offset (address i) (self_block ss a bs).contents) (λ _. uninit)
+
+  abbrev pub packed_word : ℕ → Bytes
+  packed_word i = overwrite (range 0 8) (encode (get_or returned i 0)) (λ _. uninit)
+
+  aligned : (bs : Bytes) → Placed ss a (self_block ss a bs) 8 [] →
+      (i : ℕ) → eqb (address i % 8) 0 ≡ true
+  aligned bs placed i = grind_qf (placed.0)
+
+  pub load_slice : (bs : Bytes) (tail : Memory) → Placed ss a (self_block ss a bs) 8 [] →
+      (i : ℕ) → i < length returned →
+      load_bytes (self_block ss a bs ∷ tail) (pointer_into 0 (address i)) 8 8 ≡ done (slice bs i)
+  load_slice bs tail placed i hi =
+      let inside : is_inside (range (address i) 8) (range (a.of_static 1) (8 * length returned)) ≡ true = grind_qf in
+      rw (aligned bs placed i, inside) refl
+
+  pub slice_word : (bs : Bytes) → payload ss a (own_image ss a) ≡ some bs →
+      (i : ℕ) → i < length returned → slice bs i ≡ packed_word i
+  slice_word bs found i hi = fun_ext λ j. byte j (in_range (range 0 8) j) refl
+    where
+      byte : (j : ℕ) (b : Bool) → in_range (range 0 8) j ≡ b →
+          slice bs i j ≡ packed_word i j
+      byte j false e = rw e refl
+      byte j true e =
+          let hj : j < 8 = grind_qf (e) in
+          let offset : j - 0 ≡ j = omega in
+          rw (e, offset) (image_block_byte ss a bs found i j hi hj)
+
+  pub load_word : (bs : Bytes) (tail : Memory) → Placed ss a (self_block ss a bs) 8 [] →
+      payload ss a (own_image ss a) ≡ some bs →
+      (i : ℕ) → i < length returned →
+      load_bytes (self_block ss a bs ∷ tail) (pointer_into 0 (address i)) 8 8 ≡ done (packed_word i)
+  load_word bs tail placed found i hi =
+      load_slice bs tail placed i hi ∙ ap done (slice_word bs found i hi)
+
+  pub decoded_word : (i : ℕ) →
+      read_number little_endian 8 (packed_word i) ≡ some (get_or returned i 0)
+  decoded_word i = roundtrip (get_or returned i 0) (returned_fits i)
+
+  pub load_initial_word : (m : Memory) → initial_memory (q ss a) a ≡ done m →
+      (i : ℕ) → i < length returned →
+      load_bytes m (pointer_into 0 (address i)) 8 8 ≡ done (packed_word i)
+  load_initial_word m h i hi =
+      let init = loaded ss a m h in
+      let tail = extends ss a ss [ self_block ss a init.1, arena_block ss a init.0 ] m init.6 in
+      subst (λ mem. load_bytes mem (pointer_into 0 (address i)) 8 8 ≡ done (packed_word i))
+        (sym tail.1) (load_word init.1 (arena_block ss a init.0 ∷ tail.0) init.4 init.3 i hi)

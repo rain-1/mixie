@@ -30,7 +30,9 @@ def build(dest, folder):
     pieces = partition(folder, image)
     transparent_hints(src)
     (src / "Checked.antt").write_text(certificate(pieces))
-    modules = ("AnalyzerRuns", "AnalyzerTest", "AnalyzerLoader", "AnalyzerSafety")
+    modules = ("AnalyzerRuns", "AnalyzerTest", "AnalyzerLoader", "AnalyzerSafety",
+               "AnalyzerZero", "AnalyzerImage", "AnalyzerLaunch", "AnalyzerExit",
+               "AnalyzerEntry", "AnalyzerReads")
     for module in modules:
         shutil.copy(MIR / f"native/{module}.antt", src)
     with lib.open("a") as out:

@@ -1,0 +1,72 @@
+-- Byte-level agreement for the loader's repeated zero initializer.
+from Build.AnalyzerLoader use p, payload, arena_block
+from Build.Whole use arena
+from Mixer.Arena use word
+from Mixer.Emit use ctx
+from Mixer.StageBytes use encode
+from Prim.Native.Nat use ℕ, zero, suc, ◌<◌, ◌+◌, ◌*◌, ◌-◌
+from RattleDenotation.Expressions use scalar_value
+from RattleLanguage.Bytes use Bytes, in_range, overwrite, range
+from RattleLanguage.Layout.Scalars use int_layout
+from RattleLanguage.Layout use Layout
+from RattleLanguage.Layout.Shapes use elements, encode_fields
+from RattleLanguage.Options use bind, repeat
+from RattleLanguage.Proofs.Options use bind_found
+from RattleLanguage.Syntax use Static, u64
+from RattleLanguage.Value use Value, to_values, unit
+from RattleMachine.Statics use Placement
+from std.Bool use true, false
+from std.List use List
+from std.Option use Option, some, none, some-injective
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev one : Layout
+one = int_layout ctx.declarations.target u64
+
+abbrev z : Value
+z = elim (scalar_value ctx word 0) [ some v ↦ v | none ↦ unit ]
+
+abbrev fields : ℕ → ℕ → ℕ → Option Bytes
+fields nans start count =
+    encode_fields nans (elements one start count) (to_values (repeat count z))
+
+byte_at : (nans start count i j : ℕ) (bs : Bytes) →
+    fields nans start count ≡ some bs → i < count → j < 8 →
+    bs (start + i * 8 + j) ≡ encode 0 j
+byte_at nans start zero i j bs found hi hj = absurd omega
+byte_at nans start (suc count) zero j bs found hi hj =
+    let (tail, _, packed) = bind_found (fields nans (start + 8) count)
+        (λ later. some (overwrite (range start 8) (encode 0) later)) found in
+    let at = start + 0 * 8 + j in
+    let inside : in_range (range start 8) at ≡ true = grind_qf in
+    let offset : at - start ≡ j = omega in
+    sym (ap (λ bytes. bytes at) (some-injective _ _ packed))
+      ∙ rw (inside, offset)
+byte_at nans start (suc count) (suc i) j bs found hi hj =
+    let (tail, earlier, packed) = bind_found (fields nans (start + 8) count)
+        (λ later. some (overwrite (range start 8) (encode 0) later)) found in
+    let at = start + suc i * 8 + j in
+    let outside : in_range (range start 8) at ≡ false = grind_qf in
+    let offset : at ≡ start + 8 + i * 8 + j = omega in
+    sym (ap (λ bytes. bytes at) (some-injective _ _ packed))
+      ∙ rw outside (ap tail offset ∙ byte_at nans (start + 8) count i j tail earlier omega hj)
+
+mod _ (ss : List Static) (a : Placement p.declarations.target) where
+  pub arena_zero : (bs : Bytes) → payload ss a arena ≡ some bs →
+      (i j : ℕ) → i < 65536 → j < 8 → bs (i * 8 + j) ≡ encode 0 j
+  arena_zero bs found i j hi hj =
+      let equal : payload ss a arena ≡ bind (fields (a.of_nans 0) 0 65536) some = refl in
+      let (actual, encoded, packed) = bind_found (fields (a.of_nans 0) 0 65536) some (sym equal ∙ found) in
+      let offset : i * 8 + j ≡ 0 + i * 8 + j = omega in
+      sym (ap (λ bytes. bytes (i * 8 + j)) (some-injective _ _ packed))
+        ∙ ap actual offset
+        ∙ byte_at (a.of_nans 0) 0 65536 i j actual encoded hi hj
+
+  pub arena_block_zero : (bs : Bytes) → payload ss a arena ≡ some bs →
+      (i j : ℕ) → i < 65536 → j < 8 →
+      (arena_block ss a bs).contents (a.of_static 0 + i * 8 + j) ≡ encode 0 j
+  arena_block_zero bs found i j hi hj =
+      let base = a.of_static 0 in
+      let inside : in_range (range base 524288) (base + i * 8 + j) ≡ true = grind_qf in
+      let offset : base + i * 8 + j - base ≡ i * 8 + j = omega in
+      rw (inside, offset) (arena_zero bs found i j hi hj)

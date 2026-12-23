@@ -43,7 +43,7 @@ mod _ (b : M.Base) where
         rw (M.load b tail bs i h, M.decoded b m.mem bs i m.ok at h,
             T.reads m.mem m.bs i m.ok m.at h) refl
 
-    abbrev cons : Option ℕ → Option Stream → Option Stream
+    abbrev pub cons : Option ℕ → Option Stream → Option Stream
     cons (some x) (some xs) = some (x ∷ xs)
     cons _ _ = none
 

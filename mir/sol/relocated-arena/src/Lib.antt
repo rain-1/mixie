@@ -8,3 +8,5 @@ pub mod Reuse
 pub mod Bridge
 pub mod Example
 pub mod Initial
+pub mod Stores
+pub mod Compare

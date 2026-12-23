@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 from build import LIMIT
-from project import options
+from project import MIR, options
 
 
 def main():
@@ -28,15 +28,22 @@ def main():
                  "Build.AnalyzerTest.second-all-readback", "Build.AnalyzerLoader.loaded",
                  "Build.AnalyzerLoader.blocks", "Build.AnalyzerLoader.image_position",
                  "Build.AnalyzerLoader.arena_position", "Build.AnalyzerSafety.first",
-                 "Build.AnalyzerSafety.second")
+                 "Build.AnalyzerSafety.second", "Build.AnalyzerZero.arena_block_zero",
+                 "Build.AnalyzerImage.image_block_byte", "Build.AnalyzerImage.loaded_image",
+                 "Build.AnalyzerLaunch.outcomes", "Build.AnalyzerLaunch.runs-legal",
+                 "Build.AnalyzerExit.normal_exit", "Build.AnalyzerEntry.arena_pointer",
+                 "Build.AnalyzerEntry.image_pointer", "Build.AnalyzerEntry.wrapper_ready",
+                 "Build.AnalyzerReads.load_initial_word", "Build.AnalyzerReads.decoded_word",
+                 "RelocatedAnalyzerTest.replay", "LoadedOptimizer.loaded")
     if args.packed:
         # observed depends on normal_exit, including its entire closure.
         names = ("Build.EndToEnd.kernel", "Build.EndToEnd.generated",
                  "Build.Trace.coverage", "Build.Observed.observed")
-    recheck(args.dest, args.root, names)
+    extra = MIR / "sol/relocated-arena/loaded" if args.analyzer else None
+    recheck(args.dest, args.root, names, extra)
 
 
-def recheck(dest, root, names):
+def recheck(dest, root, names, extra=None):
     # A surface-file check alone need not cache its root. Seed an isolated
     # directory with just its dependencies, then check the project there.
     # Both kernels will recheck *all* these artifacts, including the seeds.
@@ -52,10 +59,11 @@ def recheck(dest, root, names):
             if path.is_file():
                 shutil.copyfile(path, Path(work) / path.name)
         env = dict(os.environ, ANTT_CACHE_DIR=work)
-        project = subprocess.run(["antt", "check", "--step-limit", LIMIT, "-j", "3", "src"],
-                                 env=env, cwd=dest, text=True, capture_output=True)
-        if project.returncode:
-            raise RuntimeError(project.stdout + project.stderr)
+        for folder in (dest, extra) if extra else (dest,):
+            project = subprocess.run(["antt", "check", "--step-limit", LIMIT, "-j", "3", "src"],
+                                     env=env, cwd=folder, text=True, capture_output=True)
+            if project.returncode:
+                raise RuntimeError(project.stdout + project.stderr)
         print("Rechecking the generated native project with both kernels.", flush=True)
         # Match Rattle bootstrap/recheck/recheck.sh. Unrelated library
         # declarations use classical axioms. Demand empty axiom lists

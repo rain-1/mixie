@@ -1,0 +1,77 @@
+-- Start the optimizer replay at the memory returned by the Linux loader.
+use Build.AnalyzerLoader as D
+use Build.AnalyzerReads as Reads
+use Build.Analyzer as A
+use Build.Client as C
+from Build.AnalyzerZero use arena_block_zero
+
+use RelocatedArena.Initial as Init
+use RelocatedArena.Memory as M
+use RelocatedArena.Reuse as Copy
+use RelocatedArena.Stores as Store
+
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Syntax use Static
+
+from RattleMachine.Statics use Placement, initial_memory
+from RattleMemory.Memory use Memory, load_bytes, pointer_into
+from RattleMemory.Result use done
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+
+from std.Path use refl, subst, sym, ◌≡◌
+from Prim.Native.Nat use ℕ, ◌<◌
+from native.List use length
+
+mod _ (b : M.Base) (tail : Memory) where
+  use RelocatedAnalyzerTest b tail as T
+
+  use RelocatedArena.Compare b tail as Check
+
+  abbrev pub Compared : (input : Bytes) → T.Calls input → Type 0
+  Compared input paths =
+      (Check.loop paths.0 65536 T.one-cursor A.returned ≡ true) ×
+      (Store.copy b (M.block b tail paths.0) 1 C.supplied ≡
+          done (M.block b tail (Copy.overwrite b paths.0 1 C.supplied))) ×
+      (Check.loop paths.1.1.1.0 65536 T.two-cursor C.returned ≡ true)
+
+  pub compared : (input : Bytes) (paths : T.Calls input) → Compared input paths
+  compared input paths =
+      (Check.succeeds paths.0 65536 T.one-cursor A.returned T.first-position paths.1.1.0,
+       Store.copied b tail paths.0 1 C.supplied omega,
+       Check.succeeds paths.1.1.1.0 65536 T.two-cursor C.returned T.second-position paths.1.1.1.1.1)
+
+  abbrev pub Run : Memory → Type 1
+  Run m = (input : Bytes) ×
+      (Store.copy b m 1 A.returned ≡ done (M.block b tail input)) ×
+      ((paths : T.Calls input) × Compared input paths)
+
+  pub copied : (bs : Bytes) → M.At b Init.empty.mem bs → Run (M.block b tail bs)
+  copied bs at =
+      let input = Copy.overwrite b bs 1 A.returned in
+      let paths = T.replay bs at in
+      (input, Store.copied b tail bs 1 A.returned omega, (paths, compared input paths))
+
+mod _ (ss : List Static) (a : Placement D.p.declarations.target) where
+  -- The image remains readable before and after each arena write.
+  abbrev pub Image : M.Base → Type 0
+  Image b = (rest : Memory) (i : ℕ) → i < length A.returned →
+      load_bytes (b.self ∷ rest) (pointer_into 0 (Reads.address ss a i)) 8 8 ≡
+          done (Reads.packed_word ss a i)
+
+  abbrev pub Prepared : Memory → Type 1
+  Prepared m = (b : M.Base) × (tail : Memory) × (b.a ≡ a.of_static 0) × Image b × Run b tail m
+
+  pub prepare : (m : Memory) → D.Loaded ss a m → Prepared m
+  prepare m r =
+      let prefix = D.extends ss a ss [ D.self_block ss a r.1, D.arena_block ss a r.0 ] m r.6 in
+      let align = r.5.0 in
+      let room = r.5.1 in
+      let b : M.Base = record { self = D.self_block ss a r.1; a = a.of_static 0;
+          alignment = grind_qf; size = grind_qf } in
+      let run = copied b prefix.0 (D.arena_block ss a r.0).contents (arena_block_zero ss a r.0 r.2) in
+      (b, prefix.0, refl, (λ rest. Reads.load_word ss a r.1 rest r.4 r.3),
+        subst (Run b prefix.0) (sym prefix.1) run)
+
+  pub loaded : (m : Memory) → initial_memory (D.q ss a) a ≡ done m → Prepared m
+  loaded m success = prepare m (D.loaded ss a m success)

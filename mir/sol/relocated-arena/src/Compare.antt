@@ -1,0 +1,85 @@
+mod Compare (b : RelocatedArena.Memory.Base) (tail : RattleMemory.Memory.Memory) where
+use RelocatedArena.Reuse as R
+from Mixer.ReflectCodec use Stream
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌
+from RattleLanguage.Bytes use Bytes
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff
+from native.List use length, get_elem?
+from std.Bool use Bool, true, false, ◌&&◌
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none, none-ne-some, some-injective
+from std.Path use refl, ap, ◌≡◌
+
+uncons : (a : Option ℕ) (remaining : Option Stream) (x : ℕ) (xs : Stream) →
+    R.cons b tail a remaining ≡ some (x ∷ xs) → (a ≡ some x) × (remaining ≡ some xs)
+uncons none remaining x xs e = absurd (none-ne-some (x ∷ xs) e)
+uncons (some a) none x xs e = absurd (none-ne-some (x ∷ xs) e)
+uncons (some a) (some remaining) x xs e =
+    let p = some-injective (a ∷ remaining) (x ∷ xs) e in
+    (ap (λ ys. get_elem? ys 0) p,
+     ap (λ ys. elim ys [ [] ↦ none | _ ∷ rest ↦ some rest ]) p)
+
+-- The physical read count agrees with the length of the returned stream.
+pub read-length : (n : ℕ) (bs : Bytes) (i : ℕ) (xs : Stream) →
+    R.read b tail n bs i ≡ some xs → length xs ≡ n
+read-length zero bs i xs e =
+    ap (λ ys. length ys) (some-injective xs [] (rw (← e) refl))
+read-length (suc n) bs i [] e =
+    empty (R.fetch b tail bs i) (R.read b tail n bs (i + 1)) e
+  where
+    empty : (a : Option ℕ) (remaining : Option Stream) →
+        R.cons b tail a remaining ≡ some [] → 0 ≡ suc n
+    empty none remaining h = absurd (none-ne-some [] h)
+    empty (some a) none h = absurd (none-ne-some [] h)
+    empty (some a) (some remaining) h =
+        let p = ap (λ ys. length ys) (some-injective (a ∷ remaining) [] h) in
+        absurd (omega (p))
+read-length (suc n) bs i (x ∷ xs) e =
+    let w = uncons (R.fetch b tail bs i) (R.read b tail n bs (i + 1)) x xs e in
+    omega (read-length n bs (i + 1) xs w.1)
+
+-- A successful physical read determines every word at its corresponding slot.
+pub indexed : (bs : Bytes) (i : ℕ) (xs : Stream) (j x : ℕ) →
+    R.read b tail (length xs) bs i ≡ some xs →
+    get_elem? xs j ≡ some x → R.fetch b tail bs (i + j) ≡ some x
+indexed bs i [] j x h at = absurd (none-ne-some x at)
+indexed bs i (y ∷ ys) zero x h at =
+    let w = uncons (R.fetch b tail bs i) (R.read b tail (length ys) bs (i + 1)) y ys h in
+    let pos : i + 0 ≡ i = omega in
+    rw (pos, ← at) w.0
+indexed bs i (y ∷ ys) (suc j) x h at =
+    let w = uncons (R.fetch b tail bs i) (R.read b tail (length ys) bs (i + 1)) y ys h in
+    let pos : i + suc j ≡ (i + 1) + j = omega in
+    rw pos (indexed bs (i + 1) ys j x w.1 at)
+
+-- Scan the comparison words and require the expected cursor at exhaustion.
+abbrev pub loop : Bytes → ℕ → ℕ → Stream → Bool
+loop bs end i [] = eqb i end
+loop bs end i (x ∷ xs) =
+    elim (R.fetch b tail bs i)
+      [ none ↦ false | some w ↦ eqb w x && loop bs end (i + 1) xs ]
+
+pub succeeds : (bs : Bytes) (end i : ℕ) (xs : Stream) →
+    i + length xs ≡ end → R.read b tail (length xs) bs i ≡ some xs →
+    loop bs end i xs ≡ true
+succeeds bs end i [] pos h = (eqb-eq-true_iff i end).1 (omega (pos))
+succeeds bs end i (x ∷ xs) pos h =
+    let w = uncons (R.fetch b tail bs i) (R.read b tail (length xs) bs (i + 1)) x xs h in
+    rw (w.0, (eqb-eq-true_iff x x).1 refl, succeeds bs end (i + 1) xs (omega (pos)) w.1) refl
+
+pub fetch-at : (n : ℕ) (bs : Bytes) (i : ℕ) (xs : Stream) (j x : ℕ) →
+    R.read b tail n bs i ≡ some xs →
+    get_elem? xs j ≡ some x → R.fetch b tail bs (i + j) ≡ some x
+fetch-at n bs i xs j x h at =
+    indexed bs i xs j x (rw (read-length n bs i xs h) h) at
+
+abbrev pub confirms : Bytes → ℕ → Stream → Bool
+confirms bs i xs = leb 32768 i && loop bs 65536 i xs
+
+pub confirmed : (n : ℕ) (bs : Bytes) (i : ℕ) (xs : Stream) →
+    32768 ≤ i → i + n ≡ 65536 → R.read b tail n bs i ≡ some xs →
+    confirms bs i xs ≡ true
+confirmed n bs i xs low high h =
+    let len = read-length n bs i xs h in
+    rw ((leb-eq-true_iff 32768 i).1 low,
+        succeeds bs 65536 i xs (rw len high) (rw len h)) refl

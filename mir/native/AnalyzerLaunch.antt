@@ -1,0 +1,94 @@
+-- Lift the wrapper's initial invariant to all executions of the launched analyzer.
+use Build.AnalyzerRuns as A
+use Build.AnalyzerLoader as Loader
+from Build.Checked use executable, image
+from Mixer.Solo use world
+use RattleMachine.Machine as M
+from RattleBehavior.Behavior use Source, StartsIn, IsSafe, HangingCalls, exited, overflowed, has_returned, has_aborted
+from RattleDenotation.Platform use Event, calls_in
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use Static, u8
+from RattleLanguage.Value use int
+from RattleMachine.History use empty_history
+from RattleMachine.Statics use Placement, initial_memory
+from RattleMachine.Thread use new_thread
+from RattleMemory.Memory use Memory
+from RattleMemory.Result use Result, done, impossible, undefined
+from Rattle.link.specs.Loading use file_of
+from Rattle.linux.specs.Executable use IsHost, IsStart, Process, RunsAs, linux_with
+from Rattle.linux.specs.Settings use launched, inputs_of
+from RattleLinuxInputs.Inputs use are_possible, input_statics
+from X86User.Linux.Execve.Loaded use Launch
+from X86User.Linux.Host use Host
+from X86User.Linux.Mm.Allocator use Allocator
+from std.List use List
+from std.Bool use true
+from RattleLinuxHost.Loading {0} use load_with_inputs
+from std.Logic use inl, inr
+from std.Option use none-ne-some, some, some-injective
+from std.Path use refl, subst, ◌≡◌
+
+use Mixer.SoloSafe A.p (int u8 (pos 0)) (λ _. Unit) as S
+
+mod _ (l : Launch) where
+  abbrev pub source : Source
+  source = launched l A.locals A.source
+  abbrev statics : List Static
+  statics = input_statics (inputs_of l)
+
+  abbrev pub WrapperReady : Type 0
+  WrapperReady = (a : Placement A.p.declarations.target) (m : Memory) →
+      Loader.Loaded statics a m →
+      S.Ready (world m empty_history) (new_thread source.main)
+
+  abbrev pub InitializationDefined : Type 0
+  InitializationDefined = (a : Placement A.p.declarations.target) →
+      ¬ (initial_memory (Loader.q statics a) a ≡ undefined)
+
+  begin : (s : M.State) (r : Result Memory) → ¬ (r ≡ undefined) →
+      ((m : Memory) → r ≡ done m → S.Ready (world m empty_history) (new_thread source.main)) →
+      M.start source.main r ≡ some s → S.Safe s
+  begin s impossible _ _ eq = absurd (none-ne-some s eq)
+  begin s undefined defined _ _ = absurd (defined refl)
+  begin s (done m) _ wrapper eq =
+      subst S.Safe (some-injective _ s eq) (new_thread source.main, refl, wrapper m refl, refl)
+
+  pub started : InitializationDefined → WrapperReady →
+      (s : M.State) → StartsIn source s → S.Safe s
+  started defined wrapper s (a, eq) =
+      begin s (initial_memory (Loader.q statics a) a) (defined a)
+        (λ m h. wrapper a m (Loader.loaded statics a m h)) eq
+
+  pub outcomes : InitializationDefined → WrapperReady →
+      (o : M.Outcome) (trace : List Event) (s : M.State) → StartsIn source s →
+      M.Steps A.p s (M.halted o trace) → S.Allowed o
+  outcomes defined wrapper o trace s start run = S.steps run (started defined wrapper s start)
+
+  pub safe : InitializationDefined → WrapperReady → IsSafe source
+  safe defined wrapper o trace (s, start, run) = elim (outcomes defined wrapper o trace s start run) [
+    | inl returned ↦ ∣ (exited 0, calls_in trace, rw returned has_returned) ∣₁
+    | inr aborted ↦ ∣ (overflowed, calls_in trace, rw aborted has_aborted) ∣₁
+  ]
+
+  pub runs : (h : Host) (hang : HangingCalls) (start : Process) →
+      InitializationDefined → WrapperReady → IsHost source h l →
+      IsStart h hang (file_of image) l start → (alloc : Allocator) →
+      RunsAs source h.config hang start (linux_with alloc)
+  runs h hang start defined wrapper = executable.is_executable.runs h l hang start (safe defined wrapper)
+
+  pub legal-defined : are_possible (inputs_of l) ≡ true →
+      (s : M.State) → StartsIn source s → InitializationDefined
+  legal-defined ok s start =
+      let loader = load_with_inputs A.p (refl, (refl, tt)) refl (λ _ _. refl) in
+      let loads = loader.given 13 (inputs_of l) (record { is_given = ok; starts = (s, start) }) in
+      loads.never_fails
+
+  pub safe-legal : are_possible (inputs_of l) ≡ true → WrapperReady → IsSafe source
+  safe-legal ok wrapper o trace (s, start, run) =
+      safe (legal-defined ok s start) wrapper o trace (s, start, run)
+
+  pub runs-legal : (h : Host) (hang : HangingCalls) (start : Process) →
+      are_possible (inputs_of l) ≡ true → WrapperReady → IsHost source h l →
+      IsStart h hang (file_of image) l start → (alloc : Allocator) →
+      RunsAs source h.config hang start (linux_with alloc)
+  runs-legal h hang start ok wrapper = executable.is_executable.runs h l hang start (safe-legal ok wrapper)

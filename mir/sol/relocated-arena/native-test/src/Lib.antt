@@ -87,7 +87,7 @@ first = E.run A.output ready 24000 24 (W.initial (0 ∷ A.returned))
 abbrev one : Arena
 one = output (length A.returned) A.budget first
 
-abbrev one-cursor : ℕ
+abbrev pub one-cursor : ℕ
 one-cursor = cursor (length A.returned) A.budget first
 
 pub one-ok : confirms (length A.returned) A.budget first A.returned ≡ true
@@ -100,7 +100,7 @@ second = E.run A.output ready 24000 24 (Twice.supply one 1 C.supplied)
 abbrev two : Arena
 two = output (length C.supplied) C.budget second
 
-abbrev two-cursor : ℕ
+abbrev pub two-cursor : ℕ
 two-cursor = cursor (length C.supplied) C.budget second
 
 pub two-ok : confirms (length C.supplied) C.budget second C.returned ≡ true
@@ -139,17 +139,20 @@ mod _ (p : Program) (same : p.declarations ≡ (link A.output).declarations)
 abbrev start : Bytes
 start = Init.bytes b A.returned
 
-pub both :
+abbrev pub Calls : Bytes → Type 1
+Calls input =
     (mid : Bytes) × (
-      Budget backend 24 (M.block b tail start) (enter backend (L.invoke 0 (length A.returned) A.budget))
+      Budget backend 24 (M.block b tail input) (enter backend (L.invoke 0 (length A.returned) A.budget))
         (num one-cursor) (M.block b tail mid) ×
       (Copy.read b tail (length A.returned) mid one-cursor ≡ some A.returned ×
        ((out : Bytes) × (
          Budget backend 24 (M.block b tail (Copy.overwrite b mid 1 C.supplied))
            (enter backend (L.invoke 0 (length C.supplied) C.budget)) (num two-cursor) (M.block b tail out) ×
          (Copy.read b tail (length C.returned) out two-cursor ≡ some C.returned)))))
-both =
-    let path1 = first-path backend refl (appended A.output [ main ]) start (Init.copied b A.returned) in
+pub replay : (bs : Bytes) → M.At b Init.empty.mem bs → Calls (Copy.overwrite b bs 1 A.returned)
+replay bs at =
+    let input = Copy.overwrite b bs 1 A.returned in
+    let path1 = first-path backend refl (appended A.output [ main ]) input (Init.initialized b bs at A.returned) in
     let fresh = Copy.overwrite b path1.0 1 C.supplied in
     let path2 = second-path backend refl (appended A.output [ main ]) fresh
           (Copy.copied b one path1.0 1 C.supplied path1.1.0) in
@@ -157,3 +160,12 @@ both =
       (B.observed one one-cursor A.returned (written (length A.returned) A.budget first A.returned one-ok) path1.0 path1.1.0,
        (path2.0, (path2.1.1,
          B.observed two two-cursor C.returned (written (length C.supplied) C.budget second C.returned two-ok) path2.0 path2.1.0)))))
+
+pub both : Calls start
+both = replay (M.contents b Init.empty.mem) (M.initial b Init.empty.mem)
+
+pub first-position : one-cursor + length A.returned ≡ 65536
+first-position = (written (length A.returned) A.budget first A.returned one-ok).high
+
+pub second-position : two-cursor + length C.returned ≡ 65536
+second-position = (written (length C.supplied) C.budget second C.returned two-ok).high

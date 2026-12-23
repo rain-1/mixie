@@ -1,0 +1,113 @@
+-- The static loader encodes the returned word stream as its self image.
+from Build.Analyzer use returned
+from Build.AnalyzerLoader use p, q, own_image, payload, loaded, self_block
+from Mixer.Arena use word
+from Mixer.Emit use ctx
+from Mixer.StageBytes use encode
+from Prim.Native.Nat use ℕ, zero, suc, ◌<◌, ◌%◌, ◌/◌, ◌^◌, ◌+◌, ◌*◌, ◌-◌
+from RattleDenotation.Context use type_layout
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use Bytes, in_range, overwrite, range
+from RattleLanguage.Layout use Layout
+from RattleLanguage.Layout.Scalars use int_layout
+from RattleLanguage.Layout.Shapes use elements, encode_fields
+from RattleLanguage.Proofs.Options use bind_found
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use Static, Ty, u64
+from RattleLanguage.Types use array_of, scalar
+from RattleLanguage.Value use Value, Values, aggregate, fits, int, next_value, no_values
+from RattleMachine.Statics use Placement, initial_memory, value_of_constant
+from RattleMemory.Memory use Memory
+from RattleMemory.Result use done
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub words : List ℕ → Values
+words [] = no_values
+words (n ∷ ns) = next_value (int u64 (pos n)) (words ns)
+
+abbrev pub image_value : Value
+image_value = aggregate (array_of (scalar word) (length returned)) 0 (words returned)
+
+abbrev one : Layout
+one = int_layout ctx.declarations.target u64
+
+abbrev fields : ℕ → ℕ → List ℕ → Option Bytes
+fields nans start ns = encode_fields nans (elements one start (length ns)) (words ns)
+
+scalar_bytes : (nans n : ℕ) (bs : Bytes) →
+    one.encode nans (int u64 (pos n)) ≡ some bs → bs ≡ encode n
+scalar_bytes nans n bs h = case_fits (fits u64 (pos n)) refl h
+  where
+    case_fits : (b : Bool) → fits u64 (pos n) ≡ b →
+        (cond b (some (encode (n % 18446744073709551616))) none) ≡ some bs →
+        bs ≡ encode n
+    case_fits false _ h = absurd (cc only h)
+    case_fits true e h =
+        let small : n < 18446744073709551616 = grind_qf in
+        let modulus : n % 18446744073709551616 ≡ n = omega in
+        sym (some-injective _ _ h) ∙ ap encode modulus
+
+byte_at : (nans start : ℕ) (ns : List ℕ) (i j : ℕ) (bs : Bytes) →
+    fields nans start ns ≡ some bs → i < length ns → j < 8 →
+    bs (start + i * 8 + j) ≡ encode (get_or ns i 0) j
+byte_at nans start [] i j bs found hi hj = absurd omega
+byte_at nans start (n ∷ ns) zero j bs found hi hj =
+    let (first, encoded, stepped) = bind_found (one.encode (nans / 256 ^ start) (int u64 (pos n)))
+        (λ first. bind (fields nans (start + 8) ns) λ later. some (overwrite (range start 8) first later)) found in
+    let (tail, _, packed) = bind_found (fields nans (start + 8) ns)
+        (λ later. some (overwrite (range start 8) first later)) stepped in
+    let at = start + 0 * 8 + j in
+    let inside : in_range (range start 8) at ≡ true = grind_qf in
+    let offset : at - start ≡ j = omega in
+    sym (ap (λ bytes. bytes at) (some-injective _ _ packed))
+      ∙ rw (inside, offset) (ap (λ bytes. bytes j) (scalar_bytes (nans / 256 ^ start) n first encoded))
+byte_at nans start (n ∷ ns) (suc i) j bs found hi hj =
+    let (first, _, stepped) = bind_found (one.encode (nans / 256 ^ start) (int u64 (pos n)))
+        (λ first. bind (fields nans (start + 8) ns) λ later. some (overwrite (range start 8) first later)) found in
+    let (tail, earlier, packed) = bind_found (fields nans (start + 8) ns)
+        (λ later. some (overwrite (range start 8) first later)) stepped in
+    let at = start + suc i * 8 + j in
+    let outside : in_range (range start 8) at ≡ false = grind_qf in
+    let offset : at ≡ start + 8 + i * 8 + j = omega in
+    sym (ap (λ bytes. bytes at) (some-injective _ _ packed))
+      ∙ rw outside (ap tail offset ∙ byte_at nans (start + 8) ns i j tail earlier omega hj)
+
+mod _ (ss : List Static) (a : Placement p.declarations.target) where
+  pub image_constant : value_of_constant (q ss a) a 1 ctx (own_image ss a).initial ≡ some image_value
+  image_constant = refl
+
+  abbrev encode_image : Option Value → Option Bytes
+  encode_image v = bind (type_layout ctx (Ty.array word (length returned)))
+      (λ layout. bind v (layout.encode (a.of_nans 1)))
+
+  pub image_payload : payload ss a (own_image ss a) ≡ encode_image (some image_value)
+  image_payload = subst (λ v. encode_image v ≡ encode_image (some image_value)) (sym image_constant) refl
+
+  pub loaded_image : (m : Memory) (h : initial_memory (q ss a) a ≡ done m) →
+      encode_image (some image_value) ≡ some (loaded ss a m h).1
+  loaded_image m h = sym image_payload ∙ (loaded ss a m h).3
+
+
+  pub image_byte : (bs : Bytes) → payload ss a (own_image ss a) ≡ some bs →
+      (i j : ℕ) → i < length returned → j < 8 → bs (i * 8 + j) ≡ encode (get_or returned i 0) j
+  image_byte bs found i j hi hj =
+      let equal : encode_image (some image_value) ≡ bind (fields (a.of_nans 1) 0 returned) some = refl in
+      let (actual, encoded, packed) = bind_found (fields (a.of_nans 1) 0 returned) some
+          (sym (image_payload ∙ equal) ∙ found) in
+      let offset : i * 8 + j ≡ 0 + i * 8 + j = omega in
+      sym (ap (λ bytes. bytes (i * 8 + j)) (some-injective _ _ packed))
+        ∙ ap actual offset
+        ∙ byte_at (a.of_nans 1) 0 returned i j actual encoded hi hj
+
+  pub image_block_byte : (bs : Bytes) → payload ss a (own_image ss a) ≡ some bs →
+      (i j : ℕ) → i < length returned → j < 8 →
+      (self_block ss a bs).contents (a.of_static 1 + i * 8 + j) ≡ encode (get_or returned i 0) j
+  image_block_byte bs found i j hi hj =
+      let base = a.of_static 1 in
+      let inside : in_range (range base (8 * length returned)) (base + i * 8 + j) ≡ true = grind_qf in
+      let offset : base + i * 8 + j - base ≡ i * 8 + j = omega in
+      rw (inside, offset) (image_byte bs found i j hi hj)

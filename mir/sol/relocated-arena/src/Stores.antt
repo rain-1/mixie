@@ -1,0 +1,28 @@
+-- Execute the input copy against the relocated Rattle memory.
+use RelocatedArena.Memory as M
+use RelocatedArena.Reuse as R
+from Mixer.ReflectCodec use Stream
+from Mixer.StageBytes use encode
+from Mixer.StageMachine use wide
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from RattleLanguage.Bytes use Bytes
+from RattleMemory.Memory use Memory, store_bytes
+from RattleMemory.Result use Result, done, ◌>>=◌
+from native.List use length
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+mod _ (b : M.Base) where
+  abbrev pub copy : Memory → ℕ → Stream → Result Memory
+  copy mem i [] = done mem
+  copy mem i (x ∷ xs) =
+    store_bytes mem (M.ptr b i) 8 8 (encode (wide x)) >>= λ next.
+      copy next (i + 1) xs
+
+  pub copied : (tail : Memory) (bs : Bytes) (i : ℕ) (xs : Stream) →
+      i + length xs ≤ 65536 →
+      copy (M.block b tail bs) i xs ≡ done (M.block b tail (R.overwrite b bs i xs))
+  copied tail bs i [] room = refl
+  copied tail bs i (x ∷ xs) room =
+    rw (M.write b tail bs i (wide x) omega)
+      (copied tail (M.update b bs i (wide x)) (i + 1) xs omega)

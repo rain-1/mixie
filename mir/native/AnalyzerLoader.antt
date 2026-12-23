@@ -29,7 +29,7 @@ abbrev pub p : Program
 p = program_of value ids
 
 mod _ (ss : List Static) (a : Placement p.declarations.target) where
-  abbrev q : Program
+  abbrev pub q : Program
   q = with_statics ss p
 
   abbrev contents : Static → Context → Layout → Option Bytes
@@ -45,7 +45,7 @@ mod _ (ss : List Static) (a : Placement p.declarations.target) where
       let r = range (a.of_static 1) (8 * length returned) in
       record (new_block (static 1) r (overwrite r bs λ _. uninit)) { writable = false }
 
-  abbrev own_image : Static
+  abbrev pub own_image : Static
   own_image = elim (value.statics 1) [ some s ↦ s | none ↦ arena ]
 
   pub arena_position : position_of 0 q.statics ≡ some 1
@@ -54,7 +54,7 @@ mod _ (ss : List Static) (a : Placement p.declarations.target) where
   pub image_position : position_of 1 q.statics ≡ some 0
   image_position = refl
 
-  abbrev payload : Static → Option Bytes
+  abbrev pub payload : Static → Option Bytes
   payload s = bind (type_layout ctx s.type) (contents s ctx)
 
   done-in : {A B : Type 0} (r : Result A) (f : A → Result B) (b : B)
@@ -98,7 +98,7 @@ mod _ (ss : List Static) (a : Placement p.declarations.target) where
   append-law [] _ _ = refl
   append-law (b ∷ m) n k = rw (append-law m n k) refl
 
-  extends : (items : List Static) (before after : Memory) →
+  pub extends : (items : List Static) (before after : Memory) →
       add_statics q a contents items before ≡ done after →
       (tail : Memory) × after ≡ before ++ tail
   extends [] before after h = ([], rest h)

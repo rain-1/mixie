@@ -213,14 +213,22 @@ The Linux run returned 0.
   proves safety given a safe continuation at each certified return.
 * [AnalyzerLoader](native/AnalyzerLoader.antt) proves that successful
   initialization places the self-image at block 0 and the arena at
-  block 1 before the Linux input statics. The [relocated replay](sol/relocated-arena/README.md)
-  checks both calls and their readbacks at an arbitrary valid arena
-  base with the leading block and trailing statics preserved.
-* `safe` transfers launch safety from that original program. `runs`
-  applies the backend theorem under that safety premise and Rattle's
-  host and start conditions. [The rechecker](native/recheck.py) requires
-  empty axiom lists for all 29 selected conclusions. Both kernels
-  use the native natural, character and string extensions.
+  block 1 before the Linux input statics. The [loaded replay](sol/relocated-arena/README.md)
+  starts from this memory, checks the bytes of both initializers,
+  executes the store sequences and optimizer calls, and checks both
+  output streams at their returned cursors.
+* [AnalyzerEntry](native/AnalyzerEntry.antt) derives both static pointer
+  lookups from the loaded memory. It reduces `WrapperReady` to safety
+  of the rest of the actual entry body beginning at the supply loop,
+  with the arena and self-image pointers installed in locals 0 and 4.
+* [AnalyzerLaunch](native/AnalyzerLaunch.antt) uses the loader theorem
+  for legal Linux inputs. Under its `WrapperReady` premise, a halted
+  run returns zero or aborts on stack overflow. [AnalyzerExit](native/AnalyzerExit.antt)
+  applies the executable theorem to show that any reachable normal exit
+  has status zero under that premise and Rattle's launch, host and
+  start conditions. [The rechecker](native/recheck.py) requires empty
+  axiom lists for all 42 selected conclusions. Both kernels use the native
+  natural, character and string extensions.
 
 The last step of `analyzer-native-verify` [compares the published file](sol/native-optimizer/verify-image.py)
 with the normalized `Build.Checked.image`. To repeat just that check, run
@@ -231,10 +239,9 @@ not execute the file. Add `--model /path/to/x86-run --seed 23` to run a
 copy of the checked bytes in the [x86 model](sol/paths-native/README.md).
 The full target also replays the proofs.
 
-**Remaining native obligation.** Identify the loader payloads word by word
-and prove the wrapper implements the initial copy, the client overwrite
-and the checks on the returned bytes. Prove launch safety and the allowed
-exit statuses of the original analyzer with this wrapper. The observed
+**Remaining native obligation.** Prove that the wrapper's MIR loops,
+calls and comparisons implement the checked memory sequence and
+discharge the continuation safety condition. The observed
 exit 0 is an execution test. The unconditional normal-exit results for
 the [arithmetic](NATIVE.md) and [packed](PACKED_NATIVE.md) examples
 apply only to their own binaries.
