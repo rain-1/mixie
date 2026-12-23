@@ -59,3 +59,35 @@ successor. A constant return summary does not authorize removal of its call.
 The tests also cover recursion with forwarded bound and unbound modes, a
 diamond with conflicting constants, and a loop with both invariant and
 changing facts.
+
+## Soundness argument for completed analyses
+
+Assume validated, disjoint slices and correctly described program
+environments. Order facts by inclusion of represented concrete values.
+Each instruction starts unreachable. A first incoming row makes it
+reachable and later merges can only lose constants. Every pending bit
+denotes one row to revisit. Clearing a bit before processing allows the
+same row to schedule itself on a back edge. For a self edge the merge
+reads each column before writing that column, and the destination value
+has already been computed. A branch changes no register, so updating its
+first successor cannot change the row sent to the second successor.
+The count of set bits changes only on bit transitions. At successful
+termination every transfer is included in its successors. A budget
+failure gives no such guarantee and the emitter discards the result.
+
+For a fixed final summary table, prove coverage of any finite successful
+execution by induction on its maximum nested call depth. At depth zero
+the entry initialization and [local transfers](../facts/README.md) cover
+each step by induction on the executed prefix, including loop iterations.
+For the inductive step a returning call either has no matching context,
+which contributes an unknown value, or the callee matches the environment
+constraints. The latter's execution has smaller depth. Its return register
+is covered by the row at that return and therefore by the final summary,
+which joins all reachable returns. The caller continuation consequently
+covers the actual returned word. A nonreturning or failed call has no
+successful continuation to cover. The same prefix argument covers facts
+before failure. The outer sweep only widens summaries from no return to
+one value to unknown and stops after a sweep with no changes. All rows
+in that sweep use the final summaries. This argument assumes execution
+of the source algorithm as written. The local AnTT proofs leave its
+storage invariants and recursive argument to be mechanized.

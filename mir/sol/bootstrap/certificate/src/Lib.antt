@@ -1,0 +1,145 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from native.Bool use eqb, ltb
+from std.Bool use false, true
+from std.Nat use zero, suc
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+abbrev Memory : Type 0
+Memory = ℕ → ℕ
+
+abbrev put : Memory → ℕ → ℕ → Memory
+put memory address value index =
+    elim (eqb index address) [ true ↦ value | false ↦ memory index ]
+
+pub data Instruction : Type 0 where
+    static : ℕ → Instruction
+    constant : ℕ → ℕ → Instruction
+    branch : ℕ → ℕ → ℕ → Instruction
+    jump : ℕ → Instruction
+    load : ℕ → ℕ → Instruction
+    emit : ℕ → Instruction
+    ret : ℕ → Instruction
+    refuse : Instruction
+
+abbrev encode : Instruction → List ℕ
+encode (static dst) = [ 1, 2, dst, 0 ]
+encode (constant dst value) = [ 0, 2, dst, value ]
+encode (branch reg onTrue onFalse) = [ 7, 3, reg, onTrue, onFalse ]
+encode (jump target) = [ 6, 1, target ]
+encode (load dst index) = [ 4, 2, dst, index ]
+encode (emit reg) = [ 5, 1, reg ]
+encode (ret reg) = [ 9, 1, reg ]
+encode refuse = [ 10, 0 ]
+
+abbrev tail-code : List Instruction
+tail-code = [ branch 0 3 7, constant 2 0, load 2 2, emit 2, ret 0, refuse ]
+
+abbrev source : List Instruction
+source = static 1 ∷ branch 1 2 7 ∷ tail-code
+
+abbrev residual : List Instruction
+residual = constant 1 9 ∷ jump 2 ∷ tail-code
+
+abbrev words : List Instruction → List ℕ
+words [] = []
+words (op ∷ rest) = encode op ++ words rest
+
+abbrev image : List Instruction → List ℕ
+image program = [ 1, 1, 1, 3, 8, 0 ] ++ words program
+
+abbrev packet : List ℕ
+packet = [ 2, 44, 1, 1, 100000, 1, 36, 1 ] ++ image source ++ [ 0, 1, 9, 34 ] ++ image residual
+
+abbrev fetch : List Instruction → ℕ → Instruction
+fetch [] pc = refuse
+fetch (op ∷ rest) pc =
+    elim (eqb pc 0) [ true ↦ op | false ↦ fetch rest (pc - 1) ]
+
+pub data Outcome : Type 0 where
+    result : ℕ → ℕ → ℕ → Memory → Outcome
+
+abbrev failed : Memory → ℕ → Outcome
+failed arena status = result status 0 0 arena
+
+abbrev finish : Memory → ℕ → ℕ → Option ℕ → Outcome
+finish arena out value none = result 0 0 value arena
+finish arena out value (some pending) = result 0 1 value (put arena out pending)
+
+abbrev staged-count : Option ℕ → ℕ
+staged-count none = 0
+staged-count (some pending) = 1
+
+abbrev run : List Instruction → ℕ → Memory → ℕ → ℕ → ℕ → ℕ →
+    std.Nat.ℕ → ℕ → Memory → Option ℕ → Outcome
+run code mode arena rd len wr cap zero pc regs pending = failed arena 6
+run code mode arena rd len wr cap (suc fuel) pc regs pending =
+    elim (fetch code pc) [
+        static dst ↦ run code mode arena rd len wr cap fuel (pc + 1) (put regs dst mode) pending
+      | constant dst value ↦ run code mode arena rd len wr cap fuel (pc + 1) (put regs dst value) pending
+      | branch reg onTrue onFalse ↦ elim (eqb (regs reg) 0) [
+            true ↦ run code mode arena rd len wr cap fuel onFalse regs pending
+          | false ↦ run code mode arena rd len wr cap fuel onTrue regs pending ]
+      | jump target ↦ run code mode arena rd len wr cap fuel target regs pending
+      | load dst index ↦ elim (ltb (regs index) len) [
+            true ↦ run code mode arena rd len wr cap fuel (pc + 1)
+                (put regs dst (arena (rd + regs index))) pending
+          | false ↦ failed arena 2 ]
+      | emit reg ↦ elim (ltb (staged-count pending) cap) [
+            true ↦ run code mode arena rd len wr cap fuel (pc + 1) regs (some (regs reg))
+          | false ↦ failed arena 3 ]
+      | ret reg ↦ finish arena wr (regs reg) pending
+      | refuse ↦ failed arena 5 ]
+
+abbrev start : List Instruction → ℕ → Memory → ℕ → ℕ → ℕ → ℕ → std.Nat.ℕ → Outcome
+start code input arena rd len wr cap fuel =
+    run code 9 arena rd len wr cap fuel 0 (put (λ r. 0) 0 input) none
+
+pub matching : (input : ℕ) (arena : Memory) (rd len wr cap : ℕ) (fuel : std.Nat.ℕ) →
+    start source input arena rd len wr cap fuel ≡ start residual input arena rd len wr cap fuel
+matching input arena rd len wr cap zero = refl
+matching input arena rd len wr cap (suc zero) = refl
+matching input arena rd len wr cap (suc (suc zero)) = refl
+matching input arena rd len wr cap (suc (suc (suc zero))) = refl
+matching input arena rd len wr cap (suc (suc (suc (suc zero)))) = refl
+matching input arena rd len wr cap (suc (suc (suc (suc (suc zero))))) = refl
+matching input arena rd len wr cap (suc (suc (suc (suc (suc (suc zero)))))) = refl
+matching input arena rd len wr cap (suc (suc (suc (suc (suc (suc (suc fuel))))))) = refl
+
+-- Expected observable outcome, organized by path and instruction budget.
+abbrev success-path : ℕ → Memory → ℕ → ℕ → ℕ → ℕ → std.Nat.ℕ → Outcome
+success-path input arena rd len wr cap zero = failed arena 6
+success-path input arena rd len wr cap (suc zero) = failed arena 6
+success-path input arena rd len wr cap (suc (suc zero)) =
+    elim (ltb 0 len) [ true ↦ failed arena 6 | false ↦ failed arena 2 ]
+success-path input arena rd len wr cap (suc (suc (suc zero))) =
+    elim (ltb 0 len) [
+        true ↦ elim (ltb 0 cap) [ true ↦ failed arena 6 | false ↦ failed arena 3 ]
+      | false ↦ failed arena 2 ]
+success-path input arena rd len wr cap (suc (suc (suc (suc fuel)))) =
+    elim (ltb 0 len) [
+        true ↦ elim (ltb 0 cap) [
+            true ↦ result 0 1 input (put arena wr (arena (rd + 0)))
+          | false ↦ failed arena 3 ]
+      | false ↦ failed arena 2 ]
+
+abbrev expected : ℕ → Memory → ℕ → ℕ → ℕ → ℕ → std.Nat.ℕ → Outcome
+expected input arena rd len wr cap zero = failed arena 6
+expected input arena rd len wr cap (suc zero) = failed arena 6
+expected input arena rd len wr cap (suc (suc zero)) = failed arena 6
+expected input arena rd len wr cap (suc (suc (suc fuel))) =
+    elim (eqb input 0) [
+        true ↦ elim fuel [ zero ↦ failed arena 6 | suc remaining ↦ failed arena 5 ]
+      | false ↦ success-path input arena rd len wr cap fuel ]
+
+pub behavior : (input : ℕ) (arena : Memory) (rd len wr cap : ℕ) (fuel : std.Nat.ℕ) →
+    start residual input arena rd len wr cap fuel ≡ expected input arena rd len wr cap fuel
+behavior input arena rd len wr cap zero = refl
+behavior input arena rd len wr cap (suc zero) = refl
+behavior input arena rd len wr cap (suc (suc zero)) = refl
+behavior input arena rd len wr cap (suc (suc (suc zero))) = refl
+behavior input arena rd len wr cap (suc (suc (suc (suc zero)))) = refl
+behavior input arena rd len wr cap (suc (suc (suc (suc (suc zero))))) = refl
+behavior input arena rd len wr cap (suc (suc (suc (suc (suc (suc zero)))))) = refl
+behavior input arena rd len wr cap (suc (suc (suc (suc (suc (suc (suc fuel))))))) = refl

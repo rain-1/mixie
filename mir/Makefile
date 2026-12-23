@@ -353,3 +353,15 @@ source-bootstrap:
 	python3 -B sol/bootstrap/inventory/report.py
 	python3 -B sol/bootstrap/projection/check.py
 	python3 -B sol/bootstrap/crosscheck/check.py --projection
+
+.PHONY: source-specializer
+source-specializer: source-bootstrap
+	python3 -B sol/bootstrap/bta/check.py
+	python3 -B sol/bootstrap/facts/check.py
+	python3 -B sol/bootstrap/emitter/check.py
+	python3 -B sol/bootstrap/residual/check.py
+	python3 -B sol/bootstrap/validation/check.py
+	python3 -B sol/bootstrap/specialize/check.py
+	python3 -B sol/bootstrap/lowering/check.py
+	python3 -B sol/bootstrap/unseen/check.py
+	python3 -B sol/bootstrap/certificate/check.py

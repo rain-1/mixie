@@ -32,14 +32,28 @@ replays require separate artifacts and are opt-in.
 | RIV-96 | [Phase measurements](phases/README.md) record three paired stock trials and separate timing probes. |
 | RIV-97 | [Closure](closure/README.md) replays the optimizer certificate after removing unreachable whole modules. |
 
+## Run the second wave
+
+With the same environment, run `make -C mir source-specializer`. This
+includes the first-wave source checks. The [live profile](live/README.md)
+uses separate disposable builds and the tuning artifacts.
+
+| Issue | Result |
+| --- | --- |
+| RIV-98 | [Rattle worklist and recursive summaries](bta/README.md) with [13 local AnTT claims](facts/README.md). A mechanized worklist and recursive summary proof remains open. |
+| RIV-99 | [Linked emitter](emitter/README.md) reserves recursive variants, reuses environments and keeps calls dynamic at capacity. |
+| RIV-100 | [Native specialization](specialize/README.md) produced 13 residuals checked in 162 comparisons. [The certificate](certificate/README.md) covers the exact 82 words of the mode-9 result. Both kernels rejected two mutations. |
+| RIV-101 | [Imported execution](lowering/README.md) exercised the 18 inventory gaps and matched all 13 native outputs. The independent [reconciliation program](unseen/README.md) exercises borrowed enum matching and two refusal paths. |
+| RIV-102 | [Live probes](live/README.md) showed that eager reduction consumed 35.9% of diagnostic wall time on self-application and 11.2% on Strides. A mode-only optimization needs stronger evidence. |
+
 ## Next decisions
 
-Use the inventory to drive executable lowering, then run the same cases
-through the lowered interpreter. Keep the reference evaluator independent.
-Check the compiled specializer against the projection control before
-claiming a first projection. Native diagnostic builds use `--unproved`.
+The source specializer consumes B1 requests. The importer executes its
+compiler output on a separate Python machine. To specialize the specializer
+itself, bridge those representations and run the resulting program with
+dynamic program and fact inputs. Reserve the self-application claim for
+a replay of the actual returned S1 and S2 images.
 
-Whole-module pruning removes only 48 of 126,465 checked items. Profile
-live kernel work on the tuning set before choosing a specialization.
-Keep the holdout out of the selection process and require both kernels
-to agree on judgments as well as refusal categories.
+For the verifier, trace the eager force/reduce call graph and look for
+work a specialized version could eliminate. Keep the stock checker as
+the baseline and the holdout out of the selection process.

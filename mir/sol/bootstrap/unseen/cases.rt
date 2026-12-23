@@ -1,0 +1,33 @@
+use reconciliation::{Adjustment, Receipt, reconcile};
+
+fn main() -> u8 {
+    let changes = [Adjustment::Increase(6, 9), Adjustment::Keep, Adjustment::Decrease(4)];
+    let mut journal = [91u64, 92, 93, 94];
+
+    match reconcile(7, &changes, 19, &mut journal[1..3]) {
+        Receipt::TooSmall(value) => { if value != 18 { return 1; } }
+        Receipt::Recorded(_, _, _) => { return 2; }
+    }
+    if journal[0] != 91 || journal[1] != 92 || journal[2] != 93 || journal[3] != 94 {
+        return 3;
+    }
+
+    match reconcile(7, &changes, 18, &mut journal[1..3]) {
+        Receipt::TooSmall(_) => { return 4; }
+        Receipt::Recorded(opening, closing, count) => {
+            if opening != 7 || closing != 18 || count != 3 { return 5; }
+        }
+    }
+    if journal[0] != 91 || journal[1] != 7 || journal[2] != 18 || journal[3] != 94 {
+        return 6;
+    }
+
+    match reconcile(25, &[], 0, &mut journal[1..2]) {
+        Receipt::TooSmall(value) => { if value != 25 { return 7; } }
+        Receipt::Recorded(_, _, _) => { return 8; }
+    }
+    if journal[0] != 91 || journal[1] != 7 || journal[2] != 18 || journal[3] != 94 {
+        return 9;
+    }
+    0
+}

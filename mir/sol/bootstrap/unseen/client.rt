@@ -1,0 +1,39 @@
+#[derive(Clone, Copy)]
+pub enum Adjustment {
+    Keep,
+    Increase(u64, u64),
+    Decrease(u64),
+}
+
+pub enum Receipt {
+    TooSmall(u64),
+    Recorded(u64, u64, u64),
+}
+
+fn adjust(value: u64, change: &Adjustment) -> u64 {
+    match change {
+        Adjustment::Keep => value,
+        Adjustment::Increase(left, right) => value.wrapping_add(*left).wrapping_add(*right),
+        Adjustment::Decrease(amount) => value.wrapping_sub(*amount),
+    }
+}
+
+pub fn reconcile(
+    opening: u64,
+    changes: &[Adjustment],
+    minimum: u64,
+    journal: &mut [u64],
+) -> Receipt {
+    let mut closing = opening;
+    let mut count = 0usize;
+    while count < changes.len() {
+        closing = adjust(closing, &changes[count]);
+        count += 1;
+    }
+    if closing < minimum || journal.len() < 2 {
+        return Receipt::TooSmall(closing);
+    }
+    journal[0] = opening;
+    journal[1] = closing;
+    Receipt::Recorded(opening, closing, count as u64)
+}
