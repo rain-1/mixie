@@ -1,0 +1,64 @@
+from Mixer.StageBytes use Word
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub cover_count : ℕ → ℕ
+cover_count zero = 1
+cover_count (suc zero) = 1
+cover_count (suc (suc zero)) = 2
+cover_count (suc (suc (suc n))) =
+    cover_count (suc (suc n)) + (cover_count (suc n) + cover_count n)
+
+pub empty : cover_count 0 ≡ 1
+empty = refl
+
+pub single : cover_count 1 ≡ 1
+single = refl
+
+pub double : cover_count 2 ≡ 2
+double = refl
+
+pub step : (n : ℕ) → 3 ≤ n →
+    cover_count n ≡ cover_count (n - 1) + (cover_count (n - 2) + cover_count (n - 3))
+step zero h = absurd omega
+step (suc zero) h = absurd omega
+step (suc (suc zero)) h = absurd omega
+step (suc (suc (suc n))) _ =
+    let a : suc (suc (suc n)) - 1 ≡ suc (suc n) = omega in
+    let b : suc (suc (suc n)) - 2 ≡ suc n = omega in
+    let c : suc (suc (suc n)) - 3 ≡ n = omega in
+    rw (a, b, c) refl
+
+abbrev power : ℕ → ℕ
+power zero = 1
+power (suc n) = 3 * power n
+
+positive : (n : ℕ) → 1 ≤ power n
+positive zero = omega
+positive (suc n) = omega (positive n)
+
+size_bound : (n : ℕ) → cover_count n ≤ power n
+size_bound zero = omega
+size_bound (suc zero) = omega
+size_bound (suc (suc zero)) = omega
+size_bound (suc (suc (suc n))) =
+    omega (size_bound (suc (suc n)), size_bound (suc n), size_bound n)
+
+grows : (m n : ℕ) → m ≤ n → power m ≤ power n
+grows zero n _ = positive n
+grows (suc m) zero h = absurd omega
+grows (suc m) (suc n) h = omega (grows m n omega)
+
+pub fits : (n : ℕ) → n ≤ 40 → Word (cover_count n)
+fits n h = omega (size_bound n, grows n 40 h)
+
+pub inner_fits : (n : ℕ) → n ≤ 40 → 3 ≤ n →
+    Word (cover_count (n - 2) + cover_count (n - 3))
+inner_fits n h hn = omega (fits n h, step n hn)
+
+pub addition_fits : (n : ℕ) → n ≤ 40 → 3 ≤ n →
+    Word (cover_count (n - 1) + (cover_count (n - 2) + cover_count (n - 3)))
+addition_fits n h hn = rw (← step n hn) (fits n h)
+
+pub fixture : cover_count 13 ≡ 1705
+fixture = refl

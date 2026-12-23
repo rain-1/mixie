@@ -1,0 +1,25 @@
+#[total]
+pub fn climbing(n: u64) -> u64
+    requires { n ≤ 16 }
+    ensures { result ≡ specs.ways n }
+{
+    if n == 0 {
+        return 1;
+    }
+    let mut i = 1u64;
+    let mut current = 1u64;
+    let mut previous = 1u64;
+    while i != n {
+        let next = current + previous;
+        previous = current;
+        current = next;
+        i = i + 1;
+    }
+    current
+}
+
+#[total]
+fn main() -> u8 {
+    let _count = climbing(6);
+    0
+}

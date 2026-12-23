@@ -1,0 +1,71 @@
+use Mixer.TenBounds as Bounds
+use Mixer.TenGrid as Grid
+from Mixer.StageBytes use Word
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use length
+from std.Bool use true
+from std.Path use refl, sym, ◌≡◌
+
+abbrev pub route_count : ℕ → ℕ → ℕ
+route_count x y = Grid.count true (x + y) x y
+
+pub enumerates : (x y : ℕ) → route_count x y ≡ length (Grid.walks true (x + y) x y)
+enumerates x y = sym (Grid.enumeration true (x + y) x y)
+
+pub left_axis : (y : ℕ) → route_count 0 y ≡ 1
+left_axis y = refl
+
+pub right_axis : (x : ℕ) → route_count x 0 ≡ 1
+right_axis zero = refl
+right_axis (suc x) = refl
+
+-- One extra step of fuel leaves the count unchanged once every route fits.
+extra_fuel : (d x y : ℕ) → x + y ≤ d → Grid.count true (suc d) x y ≡ Grid.count true d x y
+extra_fuel d zero y h = refl
+extra_fuel d (suc x) zero h = refl
+extra_fuel zero (suc x) (suc y) h = absurd omega
+extra_fuel (suc d) (suc x) (suc y) h =
+    rw (extra_fuel d x (suc y) omega, extra_fuel d (suc x) y omega,
+        extra_fuel d x y omega) refl
+
+step_successors : (x y : ℕ) → route_count (suc x) (suc y) ≡
+    route_count x (suc y) + route_count (suc x) y + route_count x y
+step_successors x y =
+    let d = suc x + y in
+    let parent : suc x + suc y ≡ suc d = omega in
+    let left : x + suc y ≡ d = omega in
+    let fuel : d ≡ suc (x + y) = omega in
+    let diagonal : Grid.count true d x y ≡ route_count x y =
+        rw (fuel) (extra_fuel (x + y) x y omega) in
+    rw (parent, left, diagonal) refl
+
+pub step : (x y : ℕ) → 0 < x → 0 < y → route_count x y ≡
+    route_count (x - 1) y + route_count x (y - 1) + route_count (x - 1) (y - 1)
+step zero y hx _ = absurd omega
+step (suc x) zero _ hy = absurd omega
+step (suc x) (suc y) _ _ =
+    let px : suc x - 1 ≡ x = omega in
+    let py : suc y - 1 ≡ y = omega in
+    rw (px, py) (step_successors x y)
+
+pub fits : (x y : ℕ) → x + y ≤ 40 → Word (route_count x y)
+fits = Bounds.grid true
+
+pub partial_addition_fits : (x y : ℕ) → x + y ≤ 40 → 0 < x → 0 < y →
+    Word (route_count (x - 1) y + route_count x (y - 1))
+partial_addition_fits x y h hx hy =
+    let whole : Word (route_count (x - 1) y + route_count x (y - 1) + route_count (x - 1) (y - 1)) = rw (← step x y hx hy) (fits x y h) in
+    omega whole
+
+pub addition_fits : (x y : ℕ) → x + y ≤ 40 → 0 < x → 0 < y →
+    Word (route_count (x - 1) y + route_count x (y - 1) + route_count (x - 1) (y - 1))
+addition_fits x y h hx hy = rw (← step x y hx hy) (fits x y h)
+
+pub left_decreases : (x y : ℕ) → 0 < x → (x - 1) + y < x + y
+left_decreases x y hx = omega
+
+pub right_decreases : (x y : ℕ) → 0 < y → x + (y - 1) < x + y
+right_decreases x y hy = omega
+
+pub diagonal_decreases : (x y : ℕ) → 0 < x → 0 < y → (x - 1) + (y - 1) < x + y
+diagonal_decreases x y hx hy = omega

@@ -213,6 +213,13 @@ mir-front:
 stack-test:
 	python3 -B mvp/stack.py
 
+.PHONY: challenge-source
+challenge-source:
+	@test -f ../out/stack/importer/mixie.so && test -f ../out/stack/analyzer/mixie.so || $(MAKE) stack-test
+	@set -e; for name in climbing strides delannoy; do \
+		python3 -B sol/challenges/check.py "$$name"; \
+	done
+
 specialize: SOURCE := mvp/abstract/relocated.mir
 specialize: BUDGET ?= 3
 specialize:

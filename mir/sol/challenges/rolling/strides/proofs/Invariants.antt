@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.strides_rolling.crate.given use strides-given
+from SolStrides.Contract use cover_count
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from std.Path use ◌≡◌
+
+abbrev pub strides {𝓁} : strides-given {𝓁, _}
+strides = record {
+  loop-i = λ now. (2 ≤ now.i) × (now.i ≤ now.args.n) ×
+    (now.current ≡ cover_count now.i) × (now.previous ≡ cover_count (now.i - 1)) ×
+    (now.oldest ≡ cover_count (now.i - 2));
+  loop-i-measure = λ now. now.args.n - now.i;
+}

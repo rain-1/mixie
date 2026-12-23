@@ -1,0 +1,25 @@
+#[total]
+pub fn strides(n: u64) -> u64
+    requires { n ≤ 40 }
+    ensures { result ≡ specs.cover_count n }
+{
+    if n == 0 {
+        return 1;
+    }
+    if n == 1 {
+        return 1;
+    }
+    if n == 2 {
+        return 2;
+    }
+    let one = strides(n - 1);
+    let two = strides(n - 2);
+    let three = strides(n - 3);
+    one + (two + three)
+}
+
+#[total]
+fn main() -> u8 {
+    let _count = strides(5);
+    0
+}

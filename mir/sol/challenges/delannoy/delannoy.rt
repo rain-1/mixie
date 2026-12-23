@@ -1,0 +1,23 @@
+#[total]
+pub fn delannoy(x: u64, y: u64) -> u64
+    requires { x + y ≤ 40 }
+    ensures { result ≡ specs.route_count x y }
+{
+    if x == 0 {
+        return 1;
+    }
+    if y == 0 {
+        return 1;
+    }
+    let left = delannoy(x - 1, y);
+    let up = delannoy(x, y - 1);
+    let diagonal = delannoy(x - 1, y - 1);
+    (left + up) + diagonal
+}
+
+#[total]
+fn main() -> u8 {
+    // Keep Delannoy reachable in the closed verdict.
+    let _count = delannoy(2, 3);
+    0
+}

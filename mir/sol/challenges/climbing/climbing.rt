@@ -1,0 +1,21 @@
+#[total]
+pub fn climbing(n: u64) -> u64
+    requires { n ≤ 16 }
+    ensures { result ≡ specs.ways n }
+{
+    if n == 0 {
+        return 1;
+    }
+    if n == 1 {
+        return 1;
+    }
+    let one_step = climbing(n - 1);
+    let two_steps = climbing(n - 2);
+    one_step + two_steps
+}
+
+#[total]
+fn main() -> u8 {
+    let _count = climbing(6);
+    0
+}

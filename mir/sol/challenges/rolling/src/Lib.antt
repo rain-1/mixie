@@ -1,0 +1,42 @@
+use Mixer.StairSpec as Climb
+use SolClimbing.Contract as ClimbBounds
+from Mixer.StageBytes use Word
+use SolStrides.Contract as Stride
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌
+from std.Path use refl, sym, ◌≡◌
+
+abbrev climb : ℕ → ℕ × ℕ
+climb zero = (1, 1)
+climb (suc k) = let s = climb k in (s.0 + s.1, s.0)
+
+abbrev stride : ℕ → ℕ × (ℕ × ℕ)
+stride zero = (2, (1, 1))
+stride (suc k) = let s = stride k in (s.0 + (s.1.0 + s.1.1), (s.0, s.1.0))
+
+pub climb_window : (k : ℕ) →
+    ((climb k).0 ≡ Climb.ways (suc k)) × ((climb k).1 ≡ Climb.ways k)
+climb_window zero = (refl, refl)
+climb_window (suc k) =
+    let ih = climb_window k in
+    (rw (ih.0, ih.1) (sym (Climb.stairs.2 k)), ih.0)
+
+pub stride_window : (k : ℕ) →
+    ((stride k).0 ≡ Stride.cover_count (suc (suc k))) ×
+    ((stride k).1.0 ≡ Stride.cover_count (suc k)) ×
+    ((stride k).1.1 ≡ Stride.cover_count k)
+stride_window zero = (refl, refl, refl)
+stride_window (suc k) =
+    let ih = stride_window k in
+    (rw (ih.0, ih.1, ih.2) refl, ih.0, ih.1)
+
+pub climb_next_fits : (k : ℕ) → suc (suc k) ≤ 16 →
+    Word ((climb k).0 + (climb k).1)
+climb_next_fits k h = rw ((climb_window (suc k)).0) (ClimbBounds.fits (suc (suc k)) h)
+
+pub stride_next_fits : (k : ℕ) → suc (suc (suc k)) ≤ 40 →
+    Word ((stride k).0 + ((stride k).1.0 + (stride k).1.1))
+stride_next_fits k h = rw ((stride_window (suc k)).0) (Stride.fits (suc (suc (suc k))) h)
+
+pub stride_inner_fits : (k : ℕ) → suc (suc (suc k)) ≤ 40 →
+    Word ((stride k).1.0 + (stride k).1.1)
+stride_inner_fits k h = omega (stride_next_fits k h)

@@ -1,0 +1,37 @@
+use Mixer.StairSpec as Stairs
+from Mixer.StageBytes use Word
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub ways : ℕ → ℕ
+ways = Stairs.ways
+
+pub empty : ways 0 ≡ 1
+empty = refl
+
+pub singleton : ways 1 ≡ 1
+singleton = refl
+
+pub step : (n : ℕ) → 1 < n → ways n ≡ ways (n - 1) + ways (n - 2)
+step zero h = absurd omega
+step (suc zero) h = absurd omega
+step (suc (suc n)) _ =
+    let one : suc (suc n) - 1 ≡ suc n = omega in
+    let two : suc (suc n) - 2 ≡ n = omega in
+    rw (one, two) refl
+
+pub fits : (n : ℕ) → n ≤ 16 → Word (ways n)
+fits n h = rw (← (Stairs.exact n omega).0) (Stairs.fits 1 1 omega omega n)
+
+pub addition_fits : (n : ℕ) → n ≤ 16 → 1 < n →
+    Word (ways (n - 1) + ways (n - 2))
+addition_fits n h large = rw (← step n large) (fits n h)
+
+pub one_decreases : (n : ℕ) → 1 < n → n - 1 < n
+one_decreases n h = omega
+
+pub two_decreases : (n : ℕ) → 1 < n → n - 2 < n
+two_decreases n h = omega
+
+pub fixture : ways 16 ≡ 1597
+fixture = refl

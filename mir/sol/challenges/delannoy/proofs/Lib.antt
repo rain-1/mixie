@@ -1,0 +1,3 @@
+from SolDelannoy.Contract use left_axis, right_axis, step, partial_addition_fits, addition_fits, left_decreases, right_decreases, diagonal_decreases
+
+pub ruleset default_tactic = (left_axis, right_axis, step, partial_addition_fits, addition_fits, left_decreases, right_decreases, diagonal_decreases)

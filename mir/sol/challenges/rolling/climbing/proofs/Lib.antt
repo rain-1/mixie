@@ -1,0 +1,21 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.climbing_rolling.crate.needs use climbing-overflow_add-next-goal
+from SolClimbing.Contract use ways, empty, singleton, step, addition_fits
+from Mixer.StageBytes use Word
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+from std.Path use ap, subst, ◌≡◌, ◌∙◌
+
+pub ruleset default_tactic = (empty, singleton, step, addition_fits)
+
+pub climbing-overflow_add-next {𝓁} : climbing-overflow_add-next-goal {𝓁}
+climbing-overflow_add-next known =
+    let i = known.loop-i.i in
+    let invariant = known.loop-i.invariant in
+    let limit : i + 1 ≤ 16 = omega (invariant.1, known.loop-i-test.is, known.requires) in
+    let current : (i + 1) - 1 ≡ i = omega in
+    let previous : (i + 1) - 2 ≡ i - 1 = omega in
+    let equal = ap (λ k. ways k + ways ((i + 1) - 2)) current ∙
+                ap (λ k. ways i + ways k) previous in
+    rw (invariant.2, invariant.3)
+      (subst Word equal (addition_fits (i + 1) limit (omega (invariant.0))))

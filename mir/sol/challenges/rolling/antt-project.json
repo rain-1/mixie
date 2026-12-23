@@ -1,0 +1,11 @@
+{
+  "name": "SolRolling",
+  "mounts": {
+    "Mixer": "../../..",
+    "SolClimbing": "../climbing",
+    "SolStrides": "../strides",
+    "std": "../../../../../rattle/rattle/antt/lib",
+    "native": "../../../../../rattle/rattle/antt/lib/native"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}

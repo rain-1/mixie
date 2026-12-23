@@ -1,0 +1,3 @@
+from SolStrides.Contract use empty, single, double, step, inner_fits, addition_fits
+
+pub ruleset default_tactic = (empty, single, double, step, inner_fits, addition_fits)

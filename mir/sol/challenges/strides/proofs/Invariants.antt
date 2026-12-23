@@ -1,0 +1,4 @@
+from Prim.Native.Nat use ℕ
+
+abbrev pub strides-size : ℕ → ℕ
+strides-size n = n
