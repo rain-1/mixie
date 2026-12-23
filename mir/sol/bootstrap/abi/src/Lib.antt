@@ -1,0 +1,43 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, eqb-eq-false_iff
+from native.List use length
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+abbrev Memory : Type 0
+Memory = ℕ → ℕ
+
+abbrev store : Memory → ℕ → ℕ → Memory
+store m i x j = elim (eqb i j) [ true ↦ x | false ↦ m j ]
+
+abbrev commit : Memory → ℕ → List ℕ → Memory
+commit m i [] = m
+commit m i (x ∷ xs) = commit (store m i x) (i + 1) xs
+
+pub load-address : (start len index : ℕ) →
+    start + len ≤ 65536 → index < len → start + index < 65536
+load-address start len index fits inside = omega
+
+pub write-address : (start capacity count index : ℕ) →
+    start + capacity ≤ 65536 → count ≤ capacity → index < count →
+    start + index < 65536
+write-address start capacity count index fits room inside = omega
+
+pub outside-prefix : (m : Memory) (i : ℕ) (xs : List ℕ) (j : ℕ) →
+    (i ≤ j → j < i + length xs → ⊥) → commit m i xs j ≡ m j
+outside-prefix m i [] j h = refl
+outside-prefix m i (x ∷ xs) j h =
+    outside-prefix (store m i x) (i + 1) xs j (λ a b. h omega omega)
+    ∙ rw ((eqb-eq-false_iff i j).1 (λ e. h omega omega)) refl
+
+pub borrowed-preserved : (m : Memory) (out capacity input input-len : ℕ) (xs : List ℕ) →
+    length xs ≤ capacity →
+    ((out + capacity ≤ input) ⊎ (input + input-len ≤ out)) →
+    (index : ℕ) → index < input-len →
+    commit m out xs (input + index) ≡ m (input + index)
+borrowed-preserved m out capacity input input-len xs room (inl left) index inside =
+    outside-prefix m out xs (input + index) (λ a b. absurd omega)
+borrowed-preserved m out capacity input input-len xs room (inr right) index inside =
+    outside-prefix m out xs (input + index) (λ a b. absurd omega)
