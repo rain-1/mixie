@@ -181,6 +181,8 @@ def main():
     caches, revisions = adapter["production_inputs"](source)
     cache = work / "cache"
     print("Checking the installer composition and reconstructing its MIR export.", flush=True)
+    # The full verdict bridge also references the adapter's own checks.
+    check_project(ADAPTER, cache, work / "adapter-check.txt")
     check_project(PROJECT, cache, work / "pipeline-check.txt")
     mir, changed = export(work, cache)
     check_export(work, cache, mir, changed)
