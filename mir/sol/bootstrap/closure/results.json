@@ -1,0 +1,182 @@
+{
+  "baseline": {
+    "modules": 2112,
+    "items": 126465,
+    "bytes": 280587042
+  },
+  "reduced": {
+    "modules": 2088,
+    "items": 126417,
+    "bytes": 280186591
+  },
+  "target_hashes": {
+    "Build.Checked.executable": {
+      "interface": "61f405fa05a3d0799dea6d25e6e93bffd97e9c0bf1001dbf92ec97b28ac96871",
+      "body": "f6c75d6300128fad198df4178fe986f870be29e9b654d7513a72cfde1ed8b8eb"
+    },
+    "Build.Analyzer.mir-correct": {
+      "interface": "da0fd77a42e714f2a98de15b6193c9400a15997d29f8d44d3d7a4427d8eb4003",
+      "body": "f6c75d6300128fad198df4178fe986f870be29e9b654d7513a72cfde1ed8b8eb"
+    },
+    "Build.Analyzer.fixed": {
+      "interface": "d7eb3a0f5f9be2ac999c0191c0adb24f7ff86987b47feb186d5c10f55bc610d2",
+      "body": "f6c75d6300128fad198df4178fe986f870be29e9b654d7513a72cfde1ed8b8eb"
+    },
+    "Build.Client.correct-layout": {
+      "interface": "fe5bade651ffb285ea3722956a4b287061858de7531a84261755aa987647291b",
+      "body": "f6c75d6300128fad198df4178fe986f870be29e9b654d7513a72cfde1ed8b8eb"
+    },
+    "LoadedOptimizer.Final.execution": {
+      "interface": "15d03f55a217aa9cc14d12627a1f9ccb2132f6bb53d07b0742fbb53de8505dca",
+      "body": "f6c75d6300128fad198df4178fe986f870be29e9b654d7513a72cfde1ed8b8eb"
+    },
+    "LoadedOptimizer.Final.ready": {
+      "interface": "db0ac8fafd1b8f98d58b7e03d202632a2b18211475353cea5eca59ee73ac060e",
+      "body": "f6c75d6300128fad198df4178fe986f870be29e9b654d7513a72cfde1ed8b8eb"
+    },
+    "LoadedOptimizer.Final.runs_as": {
+      "interface": "868596c5e1311f06bfc43eb86818048c4ad71192603ce25e5873726b5d7c3156",
+      "body": "f6c75d6300128fad198df4178fe986f870be29e9b654d7513a72cfde1ed8b8eb"
+    },
+    "LoadedOptimizer.Final.normal_exit": {
+      "interface": "c59862248bd1a9a9ce7fdcca168f2bbd43127cdcb36f11186701ee54881ea32c",
+      "body": "f6c75d6300128fad198df4178fe986f870be29e9b654d7513a72cfde1ed8b8eb"
+    },
+    "Build.Checked.image": {
+      "interface": "2ae6fbc1631992128f22460c9613f7370abbcfc019378598b519b98ede5839a7",
+      "body": "fd79913aaddc63fed63a3e321a419de72b275befc87de4f428c6188b1a7501a6"
+    }
+  },
+  "omitted": [
+    "Build.oantt",
+    "Build.AnalyzerSafety.oantt",
+    "Build.StepCount.oantt",
+    "Build.StepPiece0.oantt",
+    "Build.StepPiece1.oantt",
+    "Build.StepPiece10.oantt",
+    "Build.StepPiece11.oantt",
+    "Build.StepPiece2.oantt",
+    "Build.StepPiece3.oantt",
+    "Build.StepPiece4.oantt",
+    "Build.StepPiece5.oantt",
+    "Build.StepPiece6.oantt",
+    "Build.StepPiece7.oantt",
+    "Build.StepPiece8.oantt",
+    "Build.StepPiece9.oantt",
+    "Build.StepSurveyMain.oantt",
+    "Build.StepSurveyRuntime.oantt",
+    "Build.StepSurvey_1000_aa.oantt",
+    "Build.StepSurvey_1001_aa.oantt",
+    "Build.StepSurvey_1002_aa.oantt",
+    "Build.StepSurvey_1003_aa.oantt",
+    "Build.StepSurvey_1004_aa.oantt",
+    "Build.Target.oantt",
+    "LoadedOptimizer.oantt"
+  ],
+  "directory_items": 91063,
+  "replays": {
+    "proved-baseline-cold": {
+      "items": 126465,
+      "seconds": 134.17210854499717
+    },
+    "proved-baseline-warm": {
+      "items": 126465,
+      "seconds": 111.8521700190031
+    },
+    "proved-reduced-cold": {
+      "items": 126417,
+      "seconds": 113.84669251599553
+    },
+    "proved-reduced-warm": {
+      "items": 126417,
+      "seconds": 173.46735389900277
+    },
+    "new-baseline-cold": {
+      "items": 126465,
+      "seconds": 59.67011071199522
+    },
+    "new-baseline-warm": {
+      "items": 126465,
+      "seconds": 64.15474263199576
+    },
+    "new-reduced-cold": {
+      "items": 126417,
+      "seconds": 67.16654100800224
+    },
+    "new-reduced-warm": {
+      "items": 126417,
+      "seconds": 66.24922718499874
+    }
+  },
+  "judgments": {
+    "Build.Analyzer.fixed": {
+      "statement": "0ff50ed87a762940f724056127475b6c4b0e358c9c62d8b374a12c46ffa9cf5a",
+      "dependencies": 1287,
+      "axioms": []
+    },
+    "Build.Analyzer.mir-correct": {
+      "statement": "f0949720d2e85f251eacbe26f87c702b165ab041a85dbcb6788b7df25809f531",
+      "dependencies": 1656,
+      "axioms": []
+    },
+    "Build.Checked.executable": {
+      "statement": "399ce9a2f35d38c45c74dcac543dbf8e1f56f542e5425cd1f2caf4351dc34932",
+      "dependencies": 68363,
+      "axioms": []
+    },
+    "Build.Checked.image": {
+      "statement": "925374e70cb0c0d2a5a8275382668a6da741f23380794d27909d6d0f824df164",
+      "dependencies": 31,
+      "axioms": []
+    },
+    "Build.Client.correct-layout": {
+      "statement": "479f8f2807a111583265e2d4a7b3c4fbe76a75e5c311c05fcda355046696b7dd",
+      "dependencies": 1560,
+      "axioms": []
+    },
+    "LoadedOptimizer.Final.execution": {
+      "statement": "56581ede73d0fa03d827707457d288ba3e8f5e2f422014697179bb890fc05ba1",
+      "dependencies": 3843,
+      "axioms": []
+    },
+    "LoadedOptimizer.Final.normal_exit": {
+      "statement": "e0fbb4d2f4e71345e8b31489ca8e9255ce4823552edec272bf62134ffcc77999",
+      "dependencies": 70410,
+      "axioms": []
+    },
+    "LoadedOptimizer.Final.ready": {
+      "statement": "9e10482e2e96ababd90c4039f376951f25fbc1e2e0092d9d4011f55bba2d92bd",
+      "dependencies": 69208,
+      "axioms": []
+    },
+    "LoadedOptimizer.Final.runs_as": {
+      "statement": "ea2aabea4ff5e8e931633c7540b68aa43e2827eda0b4f4e75c8e3525310a1a1d",
+      "dependencies": 70393,
+      "axioms": []
+    }
+  },
+  "native_items": {
+    "proved": {
+      "Build.Analyzer.fixed": 538,
+      "Build.Analyzer.mir-correct": 755,
+      "Build.Checked.executable": 42465,
+      "Build.Checked.image": 19,
+      "Build.Client.correct-layout": 696,
+      "LoadedOptimizer.Final.execution": 1762,
+      "LoadedOptimizer.Final.normal_exit": 43749,
+      "LoadedOptimizer.Final.ready": 43088,
+      "LoadedOptimizer.Final.runs_as": 43740
+    },
+    "new": {
+      "Build.Analyzer.fixed": 264,
+      "Build.Analyzer.mir-correct": 367,
+      "Build.Checked.executable": 33041,
+      "Build.Checked.image": 10,
+      "Build.Client.correct-layout": 340,
+      "LoadedOptimizer.Final.execution": 1361,
+      "LoadedOptimizer.Final.normal_exit": 34170,
+      "LoadedOptimizer.Final.ready": 33586,
+      "LoadedOptimizer.Final.runs_as": 34162
+    }
+  }
+}

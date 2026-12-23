@@ -6,6 +6,8 @@ specialization, and checks its own build evidence faster. Two unmodified
 kernels must be able to validate the evidence independently. Speed is a
 hypothesis until measured. Keep a working stock path at every milestone.
 
+See the [first-wave results and reproduction commands](sol/bootstrap/README.md).
+
 ## What already works
 
 * The [Words optimizer](sol/expanded/README.md) consumes its own 7,018-word
