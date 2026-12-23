@@ -321,7 +321,6 @@ checker-trace:
 .PHONY: next-check
 # Reuse the generated artifacts from analyzer-native-verify.
 next-check:
-	python3 -B sol/next/stack/check.py
-	python3 -B sol/next/termination/check.py --kernels
-	python3 -B sol/next/output/check.py
-	python3 -B sol/next/inputs/check.py
+	python3 -B sol/next/audit/check.py --clients --proofs
+	python3 -B sol/next/profile/check.py --runs 1
+	python3 -B sol/next/discovery/check.py

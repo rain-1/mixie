@@ -70,3 +70,40 @@ repository's quadratic pair-counting recursion and proposes a merge
 sort that counts inversions in O(n log n) comparisons. The candidate
 passed 3,283 cases. Installing it as a verified pass still requires the
 merge invariant and a connection to MIR.
+
+## Portable proof and audit
+
+[Certificate · RIV-64](certificate/README.md) exports the ELF and its
+AnTT source projects into a self-contained directory. The reviewed
+export includes 3,532 manifest entries. The following pin identifies
+this particular snapshot with Rattle
+`3237c1496bb7566637d2bacf51c67d8c984d4e56`. It includes the verifier
+and README, so even documentation changes can change the digest.
+Use an independently trusted checkout for the pin and verifier.
+
+```sh
+export PATH="$PWD/../rattle/antt/target/release:$PATH"
+work=$(mktemp -d)
+checker=mir/sol/next/certificate/check.py
+pin=655089daed201f481444ff1052e215f7e2bbc5ece16c2817c85aa0cd20150759
+python3 -B "$checker" export "$work/bundle"
+python3 -B "$checker" tamper-test "$work/bundle" --manifest-sha256 "$pin"
+python3 -B "$checker" replay "$work/bundle" --manifest-sha256 "$pin"
+```
+
+[Audit · RIV-65](audit/README.md) demonstrates why provenance matters.
+Changing both a file and its manifest passes an unpinned consistency
+check. Keeping the original digest catches that change. The audit
+also distinguishes the abstract machine's allowed frame refusal from
+a failure witnessed on Linux.
+
+## Recommended sequence
+
+1. Prove a byte-by-byte encoding lemma for the 48 returned words and
+   connect a bounded write loop to acknowledged output. Start with the
+   existing fixed client so captured bytes have a known oracle.
+2. In parallel, lift the disassembly estimate to a theorem about the
+   generated guard checks and prove fair progress separately.
+3. Generalize the second input only after specifying refusal and short
+   read behavior. Compare the output against the two independent clients
+   and the malformed ABI case.
