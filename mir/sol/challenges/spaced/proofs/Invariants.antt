@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.spaced_source.crate.given use spaced-given
+from SolSpaced.Scan use Loop
+from Prim.Native.Nat use ◌≤◌
+from native.List use drop, length
+from std.Path use ◌≡◌
+
+abbrev pub spaced {𝓁} : spaced-given {𝓁, _}
+spaced = record {
+  loop-index = λ now. let xs = now.args.weights.now in
+    (now.index ≤ length xs) × (now.next ≡ (Loop (drop now.index xs)).0) ×
+    (now.after_next ≡ (Loop (drop now.index xs)).1.0) ×
+    (now.third ≡ (Loop (drop now.index xs)).1.1);
+  loop-index-measure = λ now. now.index;
+}

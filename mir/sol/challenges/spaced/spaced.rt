@@ -1,0 +1,19 @@
+#[total]
+pub fn spaced(weights: &[u64]) -> u64
+    requires { specs.Valid weights.now }
+    ensures { result ≡ specs.collect weights.now }
+{
+    let mut next = 0u64;
+    let mut after_next = 0u64;
+    let mut third = 0u64;
+    let mut index = weights.len();
+    while index != 0 {
+        index = index - 1;
+        let take = weights[index] + third;
+        let best = if take > next { take } else { next };
+        third = after_next;
+        after_next = next;
+        next = best;
+    }
+    next
+}

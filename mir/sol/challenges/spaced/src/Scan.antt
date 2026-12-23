@@ -1,0 +1,62 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from native.Bool use ltb
+from std.Bool use Bool, cond, true, false
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ap, ◌≡◌, ◌∙◌
+
+abbrev high : ℕ → ℕ → ℕ
+high a b = cond (ltb a b) b a
+
+-- The three consecutive suffix optima retained by the reverse scan.
+abbrev pub Loop : List ℕ → ℕ × (ℕ × ℕ)
+Loop [] = (0, (0, 0))
+Loop (x ∷ xs) =
+    let state = Loop xs in
+    (high state.0 (x + state.1.1), (state.0, state.1.0))
+
+-- Scheme's two short-list cases avoid looking beyond the end of the list.
+abbrev pub collect : List ℕ → ℕ
+collect [] = 0
+collect (x ∷ []) = high x 0
+collect (x ∷ y ∷ []) = high x (collect (y ∷ []))
+collect (x ∷ y ∷ z ∷ xs) = high (collect (y ∷ z ∷ xs)) (x + collect xs)
+
+high-comm : (a b : ℕ) → high a b ≡ high b a
+high-comm a b = cases (ltb a b) (ltb b a) refl refl
+  where
+    cases : (c d : Bool) → ltb a b ≡ c → ltb b a ≡ d → cond c b a ≡ cond d a b
+    cases true true h k = grind_qf
+    cases true false _ _ = refl
+    cases false true _ _ = refl
+    cases false false h k = grind_qf
+
+abbrev tail-score : List ℕ → ℕ
+tail-score [] = 0
+tail-score (_ ∷ xs) = collect xs
+
+abbrev tail-tail-score : List ℕ → ℕ
+tail-tail-score [] = 0
+tail-tail-score (_ ∷ xs) = tail-score xs
+
+pub correct : (xs : List ℕ) →
+    ((Loop xs).0 ≡ collect xs) ×
+    ((Loop xs).1.0 ≡ tail-score xs) ×
+    ((Loop xs).1.1 ≡ tail-tail-score xs)
+correct [] = (refl, refl, refl)
+correct (x ∷ []) =
+    let eq : x + 0 ≡ x = omega in
+    (ap (high 0) eq ∙ high-comm 0 x, refl, refl)
+correct (x ∷ y ∷ []) =
+    let ih = correct (y ∷ []) in
+    let eq : x + 0 ≡ x = omega in
+    (ap (λ n. high n (x + 0)) ih.0 ∙ ap (high (collect (y ∷ []))) eq ∙
+       high-comm (collect (y ∷ [])) x, ih.0, ih.1)
+correct (x ∷ y ∷ z ∷ xs) =
+    let ih = correct (y ∷ z ∷ xs) in
+    (ap (λ n. high n (x + (Loop (y ∷ z ∷ xs)).1.1)) ih.0 ∙
+     ap (λ n. high (collect (y ∷ z ∷ xs)) (x + n)) ih.2, ih.0, ih.1)
+
+-- Require each candidate take sum in the scan to fit in one word.
+abbrev pub Safe : List ℕ → Type 0
+Safe [] = Unit
+Safe (x ∷ xs) = Unit × (x + (Loop xs).1.1 < 18446744073709551616) × Safe xs

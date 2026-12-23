@@ -1,0 +1,60 @@
+from FrogSpec.Energy use energy, scheme-gap, optimal
+from FrogSpec.Routes use distance, IsMinimum
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+from native.List use length
+
+abbrev tail : List ℕ → List ℕ
+tail [] = []
+tail (_ ∷ xs) = xs
+
+-- Each step stores the cost for the extended suffix and the previous cost.
+abbrev pub scan : List ℕ → ℕ × ℕ
+scan [] = (0, 0)
+scan (a ∷ []) = (0, 0)
+scan (a ∷ b ∷ []) = (distance a b, 0)
+scan (a ∷ b ∷ c ∷ xs) =
+    let previous = scan (b ∷ c ∷ xs) in
+    (min (distance a b + previous.0) (distance a c + previous.1), previous.0)
+
+pub scan-correct : (xs : List ℕ) →
+    ((scan xs).0 ≡ energy xs) × ((scan xs).1 ≡ energy (tail xs))
+scan-correct [] = (refl, refl)
+scan-correct (a ∷ []) = (refl, refl)
+scan-correct (a ∷ b ∷ []) = (rw (scheme-gap a b) omega, refl)
+scan-correct (a ∷ b ∷ c ∷ xs) =
+    let previous = scan-correct (b ∷ c ∷ xs) in
+    (rw (previous.0, previous.1, scheme-gap a b, scheme-gap a c) refl, previous.0)
+
+pub scan-optimal : (xs : List ℕ) → IsMinimum xs (scan xs).0
+scan-optimal xs = rw (scan-correct xs).0 (optimal xs)
+
+abbrev pub WordHeights : List ℕ → Type 0
+WordHeights [] = Unit
+WordHeights (a ∷ xs) = (a ≤ 18446744073709551615) × WordHeights xs
+
+distance-bound : (a b : ℕ) → a ≤ 18446744073709551615 → b ≤ 18446744073709551615 →
+    distance a b ≤ 18446744073709551615
+distance-bound a b ha hb = omega (ha, hb)
+
+abbrev budget : List ℕ → ℕ
+budget xs = length xs * 18446744073709551615
+
+pub scan-bound : (xs : List ℕ) → WordHeights xs →
+    ((scan xs).0 ≤ budget xs) × ((scan xs).1 ≤ budget xs)
+scan-bound [] _ = (omega, omega)
+scan-bound (a ∷ []) _ = (omega, omega)
+scan-bound (a ∷ b ∷ []) h = (omega (distance-bound a b h.0 h.1.0), omega)
+scan-bound (a ∷ b ∷ c ∷ xs) h =
+    let previous = scan-bound (b ∷ c ∷ xs) h.1 in
+    (omega (previous.0, distance-bound a b h.0 h.1.0), omega previous.0)
+
+pub candidate-bounds : (a b c : ℕ) (xs : List ℕ) → WordHeights (a ∷ b ∷ c ∷ xs) →
+    length (a ∷ b ∷ c ∷ xs) ≤ 18446744073709551615 →
+    (distance a b + (scan (b ∷ c ∷ xs)).0 < 340282366920938463463374607431768211456) ×
+    (distance a c + (scan (b ∷ c ∷ xs)).1 < 340282366920938463463374607431768211456)
+candidate-bounds a b c xs words count =
+    let previous = scan-bound (b ∷ c ∷ xs) words.1 in
+    (omega (count, previous.0, distance-bound a b words.0 words.1.0),
+     omega (count, previous.1, distance-bound a c words.0 words.1.1.0))

@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.frog.crate.given use frog_energy-given
+from FrogSpec.Energy use energy
+from Prim.Native.Nat use suc, ◌≤◌, ◌-◌, ◌*◌
+from native.List use drop, length
+from std.Path use ◌≡◌
+abbrev pub frog_energy {𝓁} : frog_energy-given {𝓁, _}
+frog_energy = record {
+  loop-index = λ now. let xs = now.args.heights.now in
+    (now.index ≤ length xs) ×
+    (now.next ≡ energy (drop now.index xs)) ×
+    (now.after_next ≡ energy (drop (suc now.index) xs)) ×
+    (now.next ≤ (length xs - now.index) * 18446744073709551615) ×
+    (now.after_next ≤ (length xs - now.index) * 18446744073709551615);
+  loop-index-measure = λ now. now.index;
+}

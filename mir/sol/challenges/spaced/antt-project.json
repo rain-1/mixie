@@ -1,0 +1,8 @@
+{
+  "name": "SolSpaced",
+  "mounts": {
+    "std": "../../../../../rattle/rattle/antt/lib",
+    "native": "../../../../../rattle/rattle/antt/lib/native"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}

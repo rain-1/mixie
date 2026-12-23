@@ -55,3 +55,25 @@ these inputs. No timing improvement is inferred from size.
    Rattle variants](rolling/README.md). Their oracle and window proofs run
    by default. Use the rolling driver's `--production` flag for the source
    proofs. These variants are independent of the standard Mixie output.
+
+## Borrowed slices
+
+The two library programs use production Rattle's real core. Their
+[admission probe](slices/README.md) records the empty-core reference
+frontend's refusal before Mixie recovery. Neither contributes to the
+80 Mixie cases above.
+
+* [Spaced Donations](spaced/README.md) uses three suffix scores. It
+  matched 12 Scheme examples and faulted on the deliberately out-of-domain
+  addition. Both kernels replayed the production source theorem without
+  axioms. The source contract requires every candidate sum to fit in a word.
+* [Frog Energy](frog/README.md) widens candidate costs to `u128`. The
+  production interpreter agreed with Scheme on 21,852 cases. The rolling
+  model has checked recurrence, optimality and candidate-bound proofs.
+  The production source proof remains open.
+
+```sh
+python3 -B mir/sol/challenges/spaced/check.py
+python3 -B mir/sol/challenges/frog/check.py
+python3 -B mir/sol/challenges/slices/check.py
+```

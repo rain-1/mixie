@@ -1,0 +1,37 @@
+#[total]
+fn gap(left: u64, right: u64) -> u64
+    ensures { result ≡ specs.distance left right }
+{
+    if left < right { right - left } else { left - right }
+}
+
+#[total]
+pub fn frog_energy(heights: &[u64]) -> u128
+    ensures { result ≡ specs.energy heights.now }
+{
+    let end = heights.len();
+    let mut index = end;
+    let mut next = 0u128;
+    let mut after_next = 0u128;
+    while index != 0 {
+        let start = index - 1;
+        let height = heights[start];
+        let best = if index == end {
+            0u128
+        } else {
+            let neighbor = heights[index];
+            let one = gap(height, neighbor) as u128 + next;
+            if end - index == 1 {
+                one
+            } else {
+                let skip = heights[index + 1];
+                let two = gap(height, skip) as u128 + after_next;
+                if one < two { one } else { two }
+            }
+        };
+        index = start;
+        after_next = next;
+        next = best;
+    }
+    next
+}
