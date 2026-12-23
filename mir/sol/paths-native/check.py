@@ -20,6 +20,8 @@ from build import LIMIT, check, mutation
 from certificate import certificate, partition, transparent_hints
 from project import BOOT, RATTLE, prepare
 from recheck import recheck
+from counts import counts
+from launch import install
 
 POINTS = ((0, 0), (0, 40), (40, 0), (1, 1), (2, 3), (20, 20))
 
@@ -83,6 +85,23 @@ value = record {{
 """
 
 
+CLAIMS = ("Build.Identity.exact", "Build.Execution.executes", "Build.Wrapper.initial",
+          "Build.Checked.executable", "Build.Launch.safe", "Build.Runs.safe_launch",
+          "Build.Runs.runs", "Build.Exit.normal_exit")
+
+
+def prove_launch(folder):
+    src = folder / "src"
+    (src / "Counts.antt").write_text(counts(POINTS), encoding="utf-8")
+    with (src / "Lib.antt").open("a", encoding="utf-8") as lib:
+        lib.write("pub mod Counts\n")
+        for name in ("ScalarRules", "KernelRow", "Execution", "Wrapper"):
+            shutil.copyfile(Path(__file__).with_name(name + ".antt"), src / (name + ".antt"))
+            lib.write(f"pub mod {name}\n")
+    install(src)
+    check(folder, "Exit")
+
+
 def build(folder, export):
     prepare(folder, False)
     src = folder / "src"
@@ -115,6 +134,7 @@ def build(folder, export):
     with (src / "Lib.antt").open("a", encoding="utf-8") as lib:
         lib.write("pub mod Checked\n")
     check(folder, "Checked")
+    prove_launch(folder)
     raw = subprocess.check_output(
         ["antt", "nf", "--whole", "--step-limit", LIMIT, "src/Checked.antt", "image"],
         cwd=folder, text=True,
@@ -165,7 +185,7 @@ def main():
     (folder / "optimized.mir").write_bytes(source)
     image, pieces, offsets = build(folder, source.decode("utf-8"))
     if args.recheck:
-        recheck(folder, "Checked", ("Build.Checked.executable", "Build.Identity.exact"))
+        recheck(folder, "Exit", CLAIMS)
     if (folder / "paths").read_bytes() != image:
         raise ValueError("the checked executable changed before replay")
     model_status = None
@@ -188,6 +208,7 @@ def main():
         "overflow_stubs": 0,
         "observed_points": [[x, y, comb(x+y, x)] for x, y in POINTS],
         "dual_kernel_replay": args.recheck,
+        "axiom_free_claims": list(CLAIMS) if args.recheck else [],
         "linux_exit": 0,
         "modeled_exit": model_status,
     }

@@ -63,13 +63,20 @@ literal image and the exact assembled program. Its conclusions include
 loadability for valid modeled launches and no writable executable
 segments for a successfully parsed ELF. Its behavior clause requires
 a safe launched MIR program, a compatible modeled host and initial
-process, and an allocator. This increment leaves the wrapper's
-universal `IsSafe` premise and the bridge from the arena replay to the
-launched Linux program open. The six successful native cases are
-execution observations. The certificate check uses the configured
-AnTT cache and native extensions. With `--recheck`, a separate project
-replay checks the table identity and executable certificate with both
-kernels. The driver requires empty axiom reports for both conclusions.
+process, and an allocator. [Execution](Execution.antt) proves that the
+actual slot 1 call, for a typed pointer and natural coordinates with
+`x + y ≤ 40`, reserves a frame and returns `DPGrid.C false x y` after
+`x` silent steps. [Counts](counts.py) generates proofs of the six
+constants by Pascal's recurrence. [Wrapper](Wrapper.antt) checks all
+calls and comparisons. [Launch](launch.py) specializes the shared native
+proofs to this wrapper, discharging launch safety and deriving
+`Build.Runs.runs`. Under the host, launch, start and allocator assumptions,
+`Build.Exit.normal_exit` proves that every reachable normal exit has
+status zero. The model still permits stack overflow. This theorem does
+not guarantee termination on every launch.
+
+With `--recheck`, the driver requires both kernels to replay the project
+and report empty axiom dependencies for all eight named conclusions.
 The stock dependencies include classical declarations, as in the
 [existing native check](../../NATIVE.md).
 
@@ -83,8 +90,8 @@ The production pipeline and the reviewed export both gave MIR SHA256
 `87286c5d74c931cf9086e6b42790a9e6de7934a84cfc3d1b5444c7b73d971ae5`.
 The 32,768-byte ELF had SHA256
 `0b76a0c8a99ce825d03ed19b0320006ff9f46ad236511a67f06914251898d824`.
-The two kernels replayed 111,459 items and reported no axioms for
-`Build.Identity.exact` or `Build.Checked.executable`. Flipping the bit
+The two kernels replayed 126,343 items and reported no axioms for
+all eight conclusions. Flipping the bit
 at offset 22,288 invalidated piece 6.
 
 Both Linux and a separate run of `x86-run` returned zero for that image.
