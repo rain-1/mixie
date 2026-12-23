@@ -1,0 +1,141 @@
+-- Denotational rules for scalar MIR, with the residual tree as the postcondition.
+use Mixer.StageLink as L
+use Mixer.StageBytes as B
+use Mixer.StageScalar as U
+from Mixer.Effects use T
+from Mixer.Arena use num
+from Mixer.Emit use ctx
+from Mixer.StageRules use Reads, K, more
+from Mixer.Words use word
+from Prim.Native.Nat use ℕ, ◌+◌
+from RattleDenotation.Context use has_type, gives
+from RattleDenotation.Denotation use after_block, after_iteration, and_then, finish_with,
+    Flow, normally, returning, exiting, run_body, run_rvalue
+from RattleDenotation.Expressions use Locals, update, evaluate, gives_in
+from RattleLanguage.Operators use binary_mode
+from RattleLanguage.Syntax use Body, Operand, Statement, Ty, BinaryOp, assign, binary,
+    operand, copy, seq, skip, return, exit, block, loop, add, wrapping
+from RattleLanguage.Value use Value, bool
+from RattleTrees.Proofs.Tree use bind-pure, pure-bind, bind_assoc, iterate_unfold, again, step-bind
+from RattleTrees.Tree use pure, iterate, step, ◌>>=◌
+from native.List use get_elem?
+from std.Bool use Bool, cond, true, false
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Option use some
+from std.Path use ap, fun_ext, refl, ◌∙◌, ◌≡◌
+
+pub record Goal (ts : List Ty) (b : Body) (l : Locals) (k : K) (t : L.Tree) : Type 0 where
+  pub equal : (run_body ctx ts b l >>= k.next) ≡ t
+
+mod _ {ts : List Ty} {l : Locals} {k : K} {r : Body} where
+  pub finish : {a : Operand} (x : ℕ) → B.Word x → Reads l a x →
+      Goal ts (seq (return a) r) l k (pure (num x))
+  finish {a} x sz src = record { equal = rw (src, pure-bind (returning (num x)) (and_then (run_body ctx ts r)), pure-bind (returning (num x)) k.next, k.done x sz)
+        refl }
+
+mod _ {t : L.Tree} where
+  mod _ {ts : List Ty} {l : Locals} {k : K} {r : Body} where
+    pub pop : Goal ts r l k t → Goal ts skip l (more ts r k) t
+    pop h = record { equal = rw (pure-bind (normally l) (more ts r k).next) h.equal }
+
+    pub move : {i : ℕ} {a : Operand} (x : ℕ) → B.Word x → get_elem? ts i ≡ some word → Reads l a x →
+        Goal ts r (update l i (num x)) k t →
+        Goal ts (seq (assign i (operand a)) r) l k t
+    move {i} {a} x sz dst src h = record { equal = rw (src, pure-bind (num x) (finish_with ctx ts l i), dst, U.typed x sz,
+           pure-bind (normally (update l i (num x))) (and_then (run_body ctx ts r))) h.equal }
+
+    pub calc : {i : ℕ} {a b : Operand} {o : BinaryOp} (x y : ℕ) (v : Value) (ty : Ty) →
+        B.Word x → get_elem? ts i ≡ some ty → has_type ctx v ty ≡ true →
+        Reads l a x → Reads l b y → U.Calc o x y v → gives_in (binary_mode o) v ≡ gives v →
+        Goal ts r (update l i v) k t →
+        Goal ts (seq (assign i (binary o word a b)) r) l k t
+    calc {i} {a} {b} {o} x y v ty sz dst good ha hb e mode h =
+        let eq : run_rvalue ctx.declarations.target (binary o word a b) (evaluate ctx l (binary o word a b))
+              ≡ pure v = rw (ha, hb, U.typed x sz, e, mode) refl in
+        record { equal = rw (eq, pure-bind v (finish_with ctx ts l i), dst, good,
+           pure-bind (normally (update l i v)) (and_then (run_body ctx ts r))) h.equal }
+
+    pub plus : {i : ℕ} {a b : Operand} (x y : ℕ) → B.Word x → B.Word (x + y) →
+        get_elem? ts i ≡ some word → Reads l a x → Reads l b y →
+        Goal ts r (update l i (num (x + y))) k t →
+        Goal ts (seq (assign i (binary (add wrapping) word a b)) r) l k t
+    plus x y sx sz dst ha hb = calc x y (num (x + y)) word sx dst (U.typed _ sz) ha hb
+        (U.plus x y ∙ ap (λ n. some (num n)) (U.truncate (x + y) sz)) refl
+
+    pub yes : {x y : Body} → l 3 ≡ some (bool true) →
+        Goal ts x l (more ts r k) t →
+        Goal ts (seq (Statement.cond (copy 3) x y) r) l k t
+    yes {x} {y} b h = record { equal = rw (b, pure-bind true (λ t. cond t (run_body ctx ts x l) (run_body ctx ts y l)),
+        bind_assoc (run_body ctx ts x l) (and_then (run_body ctx ts r)) k.next) h.equal }
+
+    pub no : {x y : Body} → l 3 ≡ some (bool false) →
+        Goal ts y l (more ts r k) t →
+        Goal ts (seq (Statement.cond (copy 3) x y) r) l k t
+    no {x} {y} b h = record { equal = rw (b, pure-bind false (λ t. cond t (run_body ctx ts x l) (run_body ctx ts y l)),
+        bind_assoc (run_body ctx ts y l) (and_then (run_body ctx ts r)) k.next) h.equal }
+
+mod _ (ts : List Ty) (b r : Body) (k : K) where
+  abbrev pub round : Locals → T (Locals ⊎ Flow)
+  round l = run_body ctx ts b l >>= λ z. pure (after_iteration z)
+
+  abbrev pub close : Flow → L.Tree
+  close z = pure (after_block z) >>= and_then (run_body ctx ts r) >>= k.next
+
+  abbrev tree : Locals → L.Tree
+  tree l = iterate round l >>= close
+
+  abbrev pub cycle : K
+  cycle = record { next = λ z. again round (after_iteration z) >>= close;
+      done = λ x w. simp pure-bind (k.done x w) }
+
+  pub unroll : (l : Locals) → tree l ≡ (run_body ctx ts b l >>= cycle.next)
+  unroll l = ap (λ t. t >>= close) (iterate_unfold round l)
+      ∙ bind_assoc (round l) (again round) close
+      ∙ bind_assoc (run_body ctx ts b l) (λ z. pure (after_iteration z)) _
+      ∙ ap (λ f. run_body ctx ts b l >>= f) (fun_ext λ z. pure-bind (after_iteration z) _)
+
+  pub enter-loop : (l : Locals) → (run_body ctx ts (seq (block (seq (loop b) skip)) r) l >>= k.next)
+      ≡ (run_body ctx ts b l >>= cycle.next)
+  enter-loop l = rw (idle, bind_assoc (iterate round l) (λ z. pure (after_block z))
+       (and_then (run_body ctx ts r)), bind_assoc (iterate round l) _ k.next) (unroll l)
+    where
+      tail : (f : Flow) → and_then (run_body ctx ts skip) f ≡ pure f
+      tail (normally _) = refl
+      tail (returning _) = refl
+      tail (exiting _ _) = refl
+      idle : (iterate round l >>= and_then (run_body ctx ts skip)) ≡ iterate round l
+      idle = ap (λ f. iterate round l >>= f) (fun_ext tail) ∙ bind-pure _
+
+mod _ {t : L.Tree}
+      {ts : List Ty} {l : Locals} {b r : Body} {k : K} where
+  pub start-loop : Goal ts b l (cycle ts b r k) t →
+      Goal ts (seq (block (seq (loop b) skip)) r) l k t
+  start-loop h = record { equal = rw (enter-loop ts b r k l) h.equal }
+
+  pub next : Goal ts b l (cycle ts b r k) t →
+      Goal ts skip l (cycle ts b r k) (step t)
+  next h = record { equal = rw (pure-bind (normally l) (cycle ts b r k).next,
+      step-bind (iterate (round ts b r k) l) (close ts b r k), unroll ts b r k l)
+      (ap step h.equal) }
+
+  pub stop : Goal ts r l k t →
+      Goal ts (seq (exit 1) skip) l (more ts skip (cycle ts b r k)) t
+  stop h = record { equal = rw (pure-bind (exiting 1 l) (and_then (run_body ctx ts skip)),
+      pure-bind (exiting 1 l) (more ts skip (cycle ts b r k)).next,
+      pure-bind (exiting 1 l) (cycle ts b r k).next,
+      pure-bind (exiting 0 l) (close ts b r k),
+      pure-bind (normally l) (and_then (run_body ctx ts r))) h.equal }
+
+mod _ {t : L.Tree} {ts : List Ty} {l : Locals}
+      {k : K} {r p q : Body} {a b : Operand} {o : BinaryOp} where
+  pub decide : (x y : ℕ) (f : Bool) → B.Word x → get_elem? ts 3 ≡ some Ty.bool →
+      Reads l a x → Reads l b y → U.Calc o x y (bool f) →
+      gives_in (binary_mode o) (bool f) ≡ gives (bool f) →
+      (f ≡ true → Goal ts p (update l 3 (bool true)) (more ts r k) t) →
+      (f ≡ false → Goal ts q (update l 3 (bool false)) (more ts r k) t) →
+      Goal ts (seq (assign 3 (binary o word a b)) (seq (Statement.cond (copy 3) p q) r)) l k t
+  decide x y true w dst ha hb op mode left right =
+      calc x y (bool true) Ty.bool w dst refl ha hb op mode (yes refl (left refl))
+  decide x y false w dst ha hb op mode left right =
+      calc x y (bool false) Ty.bool w dst refl ha hb op mode (no refl (right refl))

@@ -1,0 +1,137 @@
+-- The current row occupies columns 1..j. All later columns still
+-- belong to the previous row. Scratch locals are disjoint from both.
+-- The invariant follows Mixer.DPRow with a residual tree as the postcondition.
+use Build.ScalarRules as R
+from Mixer.StageLink use Tree
+use Mixer.StageScalar as U
+use Mixer.TenBounds as B
+from Mixer.DPGrid use C, law, reg, extra, cell, sweep
+from Mixer.TenRules use literal, plus
+from Mixer.StageBytes use Word
+from Mixer.StageRules use Reads, K, more
+from Mixer.Arena use num
+from Mixer.Words use make, words, word
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Body, Ty, copy, skip, local_types
+from RattleLanguage.Value use bool
+from RattleDenotation.Expressions use Locals, update
+from native.List use get_elem?
+from native.Bool use eqb, ltb
+from std.List use List
+from std.Option use some
+from std.Bool use Bool, cond, true, false
+from std.Path use refl, ◌≡◌, ◌∙◌, ap, sym
+
+abbrev pub ts : List Ty
+ts = local_types (make 45 skip)
+
+slot : (n q : ℕ) → q < n → get_elem? (words n) q ≡ some word
+slot zero q h = absurd omega
+slot (suc _) zero _ = refl
+slot (suc n) (suc q) h = slot n q omega
+
+pub typed : (q : ℕ) → q < 40 → get_elem? ts (reg q) ≡ some word
+typed q h = rw (let e : reg q ≡ suc (suc (suc (suc (suc (5 + q))))) = omega in e)
+    (slot 45 (5 + q) omega)
+
+pub read : (l : Locals) (j r : ℕ) → Reads (update l (reg j) (num r)) (copy (reg j)) r
+read l j r = rw (let e : eqb (reg j) (reg j) ≡ true = grind_qf in e) refl
+
+pub keep : (l : Locals) (j r q v : ℕ) → ¬ (q ≡ j) → Reads l (copy (reg q)) v →
+    Reads (update l (reg j) (num r)) (copy (reg q)) v
+keep l j r q v ne h = rw (let e : eqb (reg q) (reg j) ≡ false = grind_qf in e) h
+
+abbrev pub Row : Bool → ℕ → ℕ → Locals → Type 0
+Row b i y l = (q : ℕ) → q < y → Reads l (copy (reg q)) (C b i (suc q))
+
+abbrev diag : Bool → ℕ → ℕ
+diag b d = cond b d 0
+
+sum : (b : Bool) (i j : ℕ) → C b (suc i) (suc j) ≡ C b i (suc j) + C b (suc i) j + diag b (C b i j)
+sum false i j = rw (law false i j) omega
+sum true i j = law true i j
+
+operand : (b : Bool) (d : ℕ) (l : Locals) → Reads l (copy 6) d → Reads l (extra b) (diag b d)
+operand false _ _ _ = refl
+operand true _ _ h = h
+
+mod _ (b : Bool) (i y n : ℕ) where
+  pub record Window (j : ℕ) (l : Locals) : Type 0 where
+    pub x : Reads l (copy 1) n
+    pub width : Reads l (copy 2) y
+    pub left : Reads l (copy 5) (C b (suc i) j)
+    pub diagonal : Reads l (copy 6) (C b i j)
+    pub fresh : (q : ℕ) → q < j → Reads l (copy (reg q)) (C b (suc i) (suc q))
+    pub old : (q : ℕ) → j ≤ q → q < y → Reads l (copy (reg q)) (C b i (suc q))
+
+  abbrev pub End : Locals → Type 0
+  End l = Reads l (copy 1) n × Reads l (copy 2) y × Reads l (copy 5) (C b (suc i) y) × Row b (suc i) y l
+
+  done : (j : ℕ) (l : Locals) → j ≡ y → Window j l → End l
+  done j l e h = (h.x, h.width, rw (← e) h.left, λ q a. h.fresh q omega)
+
+  abbrev start : Locals → Locals
+  start l = update l 3 (bool true)
+
+  abbrev save : Locals → ℕ → ℕ → ℕ → Locals
+  save l a s r = update (update (update (start l) 7 (num a)) 8 (num s)) 5 (num r)
+
+  advance : (j : ℕ) (l : Locals) → j < y → Window j l →
+      let a = C b i (suc j) in let r = C b (suc i) (suc j) in
+      Window (suc j) (update (update (save l a (a + C b (suc i) j) r) (reg j) (num r)) 6 (num a))
+  advance j l active h =
+      let a = C b i (suc j) in let r = C b (suc i) (suc j) in
+      let u = save l a (a + C b (suc i) j) r in
+      record {
+        x = rw (let e : eqb 1 (reg j) ≡ false = grind_qf in e) h.x;
+        width = rw (let e : eqb 2 (reg j) ≡ false = grind_qf in e) h.width;
+        left = rw (let e : eqb 5 (reg j) ≡ false = grind_qf in e) refl;
+        diagonal = refl;
+        fresh = λ q p. rw (let e : eqb (reg q) 6 ≡ false = grind_qf in e)
+          (new j l h q p (eqb q j) refl);
+        old = λ q p z. rw (let e : eqb (reg q) 6 ≡ false = grind_qf in e)
+          (keep u j r q _ (λ e. absurd omega)
+             (rw (let e : eqb (reg q) 5 ≡ false = grind_qf in e,
+                  let e : eqb (reg q) 8 ≡ false = grind_qf in e,
+                  let e : eqb (reg q) 7 ≡ false = grind_qf in e,
+                  let e : eqb (reg q) 3 ≡ false = grind_qf in e) (h.old q omega z))) }
+    where
+      new : (j : ℕ) (l : Locals) → Window j l → (q : ℕ) → q < suc j → (f : Bool) → eqb q j ≡ f →
+          let a = C b i (suc j) in let r = C b (suc i) (suc j) in
+          Reads (update (save l a (a + C b (suc i) j) r) (reg j) (num r)) (copy (reg q)) (C b (suc i) (suc q))
+      new j l h q p true e = rw (let t : q ≡ j = grind_qf in t) (rw (let t : eqb (reg j) (reg j) ≡ true = grind_qf in t) refl)
+      new j l h q p false e = rw (let t : eqb (reg q) (reg j) ≡ false = grind_qf in t,
+          let t : eqb (reg q) 5 ≡ false = grind_qf in t, let t : eqb (reg q) 8 ≡ false = grind_qf in t,
+          let t : eqb (reg q) 7 ≡ false = grind_qf in t, let t : eqb (reg q) 3 ≡ false = grind_qf in t)
+          (h.fresh q grind_qf)
+
+  mod _ (t : Tree) (size : suc i + y ≤ 40) where
+    step : (j : ℕ) (l : Locals) (r : Body) (k : K) → j < y → Window j l →
+        ((u : Locals) → Window (suc j) u → R.Goal ts r u k t) →
+        R.Goal ts (cell b j r) (start l) k t
+    step j l r k active h next =
+        let a = C b i (suc j) in let t = C b (suc i) j in let d = C b i j in
+        let v = C b (suc i) (suc j) in let w = B.grid b (suc i) (suc j) omega in
+        let room : Word (a + t + diag b d) = rw (← sum b i j) w in
+        let wa = B.grid b i (suc j) omega in
+        R.move a wa refl (rw (let e : eqb (reg j) 3 ≡ false = grind_qf in e) (h.old j omega active))
+        (R.plus a t wa omega refl refl h.left
+        (R.calc (a + t) (diag b d) (num v) word omega refl (U.typed v w) refl
+           (operand b d (update (update (start l) 7 (num a)) 8 (num (a + t))) h.diagonal)
+           (plus _ _ room ∙ ap (λ x. some (num x)) (sym (sum b i j))) refl
+        (R.move v w (typed j omega) refl
+        (R.move a wa refl (rw (let e : eqb 7 (reg j) ≡ false = grind_qf in e) refl)
+           (next _ (advance j l active h))))))
+
+    pub run : (d j : ℕ) → j ≤ y → y ≤ j + d → (l : Locals) → Window j l → (k : K) →
+        ((u : Locals) → End u → R.Goal ts skip u k t) →
+        R.Goal ts (sweep b d j) l k t
+    run zero j p q l h k next = next l (done j l omega h)
+    run (suc d) j p q l h k next =
+        R.decide j y (ltb j y) omega refl (literal l j omega) h.width (U.less _ _) refl
+        (λ f. step j l (sweep b d (suc j)) (more ts skip k) grind_qf h
+          (λ u w. run d (suc j) grind_qf omega u w (more ts skip k)
+              (λ v e. R.pop {k = k} {r = skip} (next v e))))
+        (λ f. R.pop {k = k} {r = skip} (next (update l 3 (bool false))
+          (h.x, h.width, rw (let e : y ≡ j = grind_qf in e) h.left,
+           λ z a. rw (let e : eqb (reg z) 3 ≡ false = grind_qf in e) (h.fresh z grind_qf))))
