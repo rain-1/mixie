@@ -1,0 +1,85 @@
+-- DP.collect remains the executable schedule proposer. The separate
+-- structural view binds its two suffix edges to the entire raw source.
+use Mixer.DP as DP
+use Mixer.DPArray as Scan
+use Mixer.MIRFront as Front
+use Mixer.ReflectCheck as Check
+use SolCertificates.Layout as L
+use SolCertificates.Shape as Shape
+use SolSuffixRule.Rule as S
+from Mixer.Words use Code, imm
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use Function, Body, Operand, copy, constant, seq, skip,
+    assign, binary, return, Statement
+from native.Bool use eqb
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Bool use cond, true, ◌&&◌
+from std.Path use refl, ◌≡◌
+
+abbrev suffix : (p : DP.Plan) → Option (p ≡ DP.suffix)
+suffix DP.suffix = some refl
+suffix _ = none
+
+pub record Proposal (fs : List Function) : Type 0 where
+  pub locals : ℕ
+  pub code : Code
+  pub recovered : Front.recover fs ≡ some [ (locals, code) ]
+  pub scheduled : DP.analyze code ≡ DP.suffix
+  pub layout : L.Layout
+  pub seed : ℕ
+  pub one : Body
+  pub many : Body
+  pub scalar : (S.pure one && S.pure many) ≡ true
+  pub source : fs ≡ Shape.source layout.0 seed one many
+
+abbrev inspect : (fs : List Function) (ps : Option (List (ℕ × Code))) →
+    Front.recover fs ≡ ps → Option (Proposal fs)
+inspect fs (some [ (n, c) ]) recovered =
+    bind (suffix (DP.analyze c)) λ scheduled.
+    bind (L.when-true (Check.valid [ (n, c) ])) λ _.
+    bind (Shape.parse fs) λ view.
+    bind (L.check view.0) λ layout.
+    bind (L.when-true (S.pure view.2 && S.pure view.3)) λ scalar.
+    some (record { locals = n; code = c; recovered = recovered; scheduled = scheduled;
+      layout = (view.0, layout); seed = view.1; one = view.2; many = view.3;
+      scalar = scalar; source = view.4 })
+inspect _ _ _ = none
+
+abbrev pub propose : (fs : List Function) → Option (Proposal fs)
+propose fs = inspect fs (Front.recover fs) refl
+
+-- Rename the four inputs of the scalar trees to the rolling row's
+-- register convention. Swaps also relocate any scratch local in the way.
+abbrev swap : ℕ → ℕ → ℕ → ℕ
+swap a b i = cond (eqb i a) b (cond (eqb i b) a i)
+
+abbrev pub registers : L.Names → ℕ → ℕ
+registers l =
+    let head = swap l.head 5 in
+    let pair : ℕ → ℕ = λ i. swap (head l.second) 6 (head i) in
+    let first : ℕ → ℕ = λ i. swap (pair l.first-call) 9 (pair i) in
+    λ i. swap (first l.second-call) 12 (first i)
+
+abbrev operand : (ℕ → ℕ) → Operand → Operand
+operand rename (copy i) = copy (rename i)
+operand _ (constant t n) = constant t n
+
+abbrev rename : (ℕ → ℕ) → Body → Body
+rename _ skip = skip
+rename f (seq (return a) k) = seq (return (operand f a)) (rename f k)
+rename f (seq (assign i (binary o t a b)) k) =
+    seq (assign (f i) (binary o t (operand f a) (operand f b))) (rename f k)
+rename f (seq (Statement.cond a x y) k) =
+    seq (Statement.cond (operand f a) (rename f x) (rename f y)) (rename f k)
+rename _ rest = rest
+
+abbrev pub one : {fs : List Function} → Proposal fs → Body
+one p = rename (registers p.layout.0) p.one
+
+abbrev pub many : {fs : List Function} → Proposal fs → Body
+many p = rename (registers p.layout.0) p.many
+
+abbrev pub emit : {fs : List Function} → Proposal fs → List Function
+emit p = Scan.emit (imm p.seed) (one p) (many p)

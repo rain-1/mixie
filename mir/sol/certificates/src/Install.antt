@@ -1,0 +1,96 @@
+-- The caller chooses the specification and supplies its arithmetic
+-- certificate after discovery. A decline keeps every input function.
+use SolSuffixRule.Rule as S
+use SolSuffixRule.Rolling as Rolling
+use SolCertificates.Propose as P
+use SolCertificates.Recursive as Src
+use Mixer.DPLaw as Law
+use Mixer.PassDP as Pass
+from Mixer.PassChain use Stable
+from Mixer.DPProof use Output
+from Mixer.Words use Same, link
+from Mixer.FrameArena use Arena
+from Mixer.ReflectMemory use Span
+from Mixer.MIRReuse use Runs
+from Mixer.StageLink use invoke
+from Mixer.StageBytes use block
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, zero, suc
+from native.List use length
+from std.List use List
+from std.Option use Option, some, none
+from std.Bool use Bool, true, false, false≢true, true≢false
+from std.Path use refl, subst, sym, ◌≡◌
+
+pub record Certificate (s : S.Scoring) {fs : List Function} (p : P.Proposal fs) : Type 1 where
+  pub seed : p.seed ≡ s.empty
+  pub input : Src.Scores s p.layout.0 p.one p.many
+  pub rule : S.Rule s
+  pub singleton : P.one p ≡ rule.one
+  pub recurrence : P.many p ≡ rule.many
+  pub output : Output (S.target s rule)
+
+abbrev pub Contract : S.Scoring → List Function → List Function → Type 1
+Contract s fs gs = (m : Arena) (i : ℕ) (xs : List ℕ) → i + length xs ≤ 65536 →
+    Span m.mem i xs → S.Fits s xs →
+    Law.Verified fs gs (length xs) m i (length xs) (S.solve s xs)
+
+mod _ (s : S.Scoring) {fs : List Function} (p : P.Proposal fs) (c : Certificate s p) where
+  pub exact-proposal : P.emit p ≡ S.target s c.rule
+  exact-proposal = rw (c.seed, c.singleton, c.recurrence) refl
+
+  pub verify : Contract s fs (P.emit p)
+  verify m i xs cap src fit = record {
+      source = rw (p.source, c.seed)
+        (Src.checked s c.rule p.layout p.one p.many c.input m i xs cap src fit);
+      target = rw exact-proposal (Rolling.checked s c.rule m i xs cap src fit);
+      output = subst Output (sym exact-proposal) c.output }
+
+pub stable : {fs : List Function} (p : P.Proposal fs) → Stable (Pass.slots fs) (Pass.slots (P.emit p))
+stable p zero = rw p.source refl
+stable p (suc _) = rw p.source refl
+
+abbrev Evidence : (s : S.Scoring) {fs : List Function} → Option (P.Proposal fs) → Type 1
+Evidence _ none = Unit
+Evidence s (some p) = Option (Certificate s p)
+
+abbrev pub Witness : S.Scoring → List Function → Type 1
+Witness s fs = Evidence s (P.propose fs)
+
+pub record Result (s : S.Scoring) (fs : List Function) : Type 1 where
+  pub table : List Function
+  pub stable : Stable (Pass.slots fs) (Pass.slots table)
+  pub accepted : Bool
+  pub sound : accepted ≡ true → Contract s fs table
+  pub fallback : accepted ≡ false → table ≡ fs
+
+mod _ (s : S.Scoring) (fs : List Function) where
+  abbrev decline : Result s fs
+  decline = record { table = fs; stable = λ _. refl; accepted = false;
+      sound = λ h. absurd (false≢true h); fallback = λ _. refl }
+
+  abbrev install : (p : Option (P.Proposal fs)) → Evidence s p → Result s fs
+  install none _ = decline
+  install (some _) none = decline
+  install (some p) (some cert) = record { table = P.emit p; stable = stable p; accepted = true;
+      sound = λ _. verify s p cert; fallback = λ h. absurd (true≢false h) }
+
+  abbrev pub optimize : Witness s fs → Result s fs
+  optimize = install (P.propose fs)
+
+-- Fallback retains the complete function table under every invocation,
+-- including calls outside the bounded domain of the suffix contract.
+pub fallback-same : {s : S.Scoring} {fs : List Function} (r : Result s fs) →
+    r.accepted ≡ false → Same fs r.table
+fallback-same r h = rw (r.fallback h) (λ _ _ _. (λ run. run, λ run. run))
+
+pub returning : {s : S.Scoring} {fs : List Function} (r : Result s fs) →
+    r.accepted ≡ true → (m : Arena) (i : ℕ) (xs : List ℕ) → i + length xs ≤ 65536 →
+    Span m.mem i xs → S.Fits s xs → (v : Value) (z : Memory) →
+    (Runs (link fs) (invoke 0 i (length xs)) (block m.bs) v z →
+        Runs (link r.table) (invoke 0 i (length xs)) (block m.bs) v z) ×
+    (Runs (link r.table) (invoke 0 i (length xs)) (block m.bs) v z →
+        Runs (link fs) (invoke 0 i (length xs)) (block m.bs) v z)
+returning r h m i xs cap src fit = Pass.agree (r.sound h m i xs cap src fit)

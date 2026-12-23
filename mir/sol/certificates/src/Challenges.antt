@@ -1,0 +1,94 @@
+-- Each existing array contract chooses its specification explicitly.
+-- The polymorphic installer never ranges over these tasks or tables.
+use Mixer.TenSpec as T
+use Mixer.TenMIR as M
+use Mixer.TenScore as Code
+use Mixer.DPProof as Proof
+use Mixer.DPInstall as Original
+use Mixer.DP as DP
+use SolCertificates.Layout as L
+use SolCertificates.Propose as P
+use SolCertificates.Install as I
+use SolCertificates.Recursive as Recursive
+use SolSuffixRule.Rule as S
+from Prim.Native.Nat use ℕ
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Bool use true
+from std.Path use refl, ◌≡◌
+
+abbrev pub spec : T.Task → S.Scoring
+spec j = record {
+    empty = T.empty j; single = T.single j; score = T.combine j;
+    one-room = λ _. Unit; step-room = T.room j }
+
+abbrev purity : (j : T.Task) → (S.pure (M.last j) ≡ true) × (S.pure (M.score j) ≡ true)
+purity T.houses = (refl, refl)
+purity T.fees = (refl, refl)
+purity T.pairs = (refl, refl)
+purity T.products = (refl, refl)
+purity T.pay = (refl, refl)
+purity T.bandwidth = (refl, refl)
+purity T.bridge = (refl, refl)
+purity T.tiles = (refl, refl)
+purity T.digits = (refl, refl)
+
+abbrev pub rule : (j : T.Task) → S.Rule (spec j)
+rule j = record {
+    one = M.last j; many = M.score j;
+    one-pure = (purity j).0; many-pure = (purity j).1;
+    empty-word = T.base j; one-word = λ x w _. T.lone j x w;
+    step-word = λ x y a b _ _ wa wb room. T.step j x y a b wa wb room;
+    one-code = λ l x w rx _. Code.seed l x w rx j;
+    step-code = λ l x y a b wx wy wa wb rx ry ra rb room.
+        Code.combine-code l x wx rx y a b wy wa wb ry ra rb j room }
+
+pub value : (j : T.Task) (xs : List ℕ) → S.solve (spec j) xs ≡ T.solve j xs
+value _ [] = refl
+value _ (_ ∷ []) = refl
+value j (x ∷ y ∷ xs) = rw (value j (y ∷ xs), value j xs) refl
+
+pub fits : (j : T.Task) (xs : List ℕ) → T.Fits j xs → S.Fits (spec j) xs
+fits _ [] _ = tt
+fits _ (_ ∷ []) _ = tt
+fits j (x ∷ y ∷ xs) h =
+    (fits j (y ∷ xs) h.0, fits j xs h.1, rw (value j (y ∷ xs), value j xs) h.2)
+
+abbrev cert : (j : T.Task) {p : P.Proposal (M.table j)} →
+    p.layout.0 ≡ L.canonical → p.seed ≡ T.empty j →
+    p.one ≡ M.last j → p.many ≡ M.score j →
+    P.one p ≡ M.last j → P.many p ≡ M.score j → I.Certificate (spec j) p
+cert j layout seed one many normalized-one normalized-many = record {
+    seed = seed;
+    input = rw (layout, one, many) (Recursive.from-rule (spec j) (rule j));
+    rule = rule j; singleton = normalized-one; recurrence = normalized-many; output = Proof.scans j }
+
+abbrev witness : (j : T.Task) → I.Witness (spec j) (M.table j)
+witness T.houses = some (cert T.houses refl refl refl refl refl refl)
+witness T.fees = some (cert T.fees refl refl refl refl refl refl)
+witness T.pairs = some (cert T.pairs refl refl refl refl refl refl)
+witness T.products = some (cert T.products refl refl refl refl refl refl)
+witness T.pay = some (cert T.pay refl refl refl refl refl refl)
+witness T.bandwidth = some (cert T.bandwidth refl refl refl refl refl refl)
+witness T.bridge = some (cert T.bridge refl refl refl refl refl refl)
+witness T.tiles = some (cert T.tiles refl refl refl refl refl refl)
+witness T.digits = some (cert T.digits refl refl refl refl refl refl)
+
+abbrev pub installed : (j : T.Task) → I.Result (spec j) (M.table j)
+installed j = I.optimize (spec j) (M.table j) (witness j)
+
+pub accepted : (j : T.Task) →
+    ((installed j).accepted ≡ true) × ((installed j).table ≡ DP.propose (M.table j))
+accepted T.houses = (refl, refl)
+accepted T.fees = (refl, refl)
+accepted T.pairs = (refl, refl)
+accepted T.products = (refl, refl)
+accepted T.pay = (refl, refl)
+accepted T.bandwidth = (refl, refl)
+accepted T.bridge = (refl, refl)
+accepted T.tiles = (refl, refl)
+accepted T.digits = (refl, refl)
+
+pub contract : (j : T.Task) → Original.Contract (Original.array j) (M.table j) (installed j).table
+contract j m i xs cap src fit =
+    rw (← value j xs) ((installed j).sound (accepted j).0 m i xs cap src (fits j xs fit))
