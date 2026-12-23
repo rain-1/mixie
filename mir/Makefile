@@ -409,3 +409,7 @@ source-law: source-futamura
 	    echo "Checking $$check against $$run"; \
 	    python3 -B "sol/bootstrap/$$check.py" "$$run"; \
 	done
+
+.PHONY: source-refinement
+source-refinement: source-law
+	python3 -B sol/bootstrap/producer6/prove.py

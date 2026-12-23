@@ -15,14 +15,14 @@
       1,
       18
     ],
-    "words": 7366
+    "words": 7429
   },
   "generator": {
     "dead": 71,
     "tests": [
       1
     ],
-    "words": 13395
+    "words": 13521
   },
   "limits": {
     "execution_steps": 1000,
@@ -32,15 +32,16 @@
   },
   "mir_version": "rattle 178810e5606b0129 mir",
   "sha256": {
-    "cogen": "10d835dcd2b10958aebf94cb7b1e7c361b76fe73e0b975289dbf82050aab8796",
+    "cogen": "6f7fbb50b962ed840a2d7e578d1a20aadc1e3dd8ba2532199e1b68ab2a60fdb8",
     "compiler": "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0",
-    "driver": "66be1702645bb44aaaccd56a8212c4f090cbf3e7efc183f67601f572a77afe06",
-    "manifest": "2d1c82bccbb310e462a1a35acf5c440b77b16f1489ba89ca8480ba8a01f5de8e",
-    "s": "2fa08c57c91bf66180841250064e62e854344552dc0e0405d27ce9d42bb94f62"
+    "driver": "7242a841d6de854ac7c84d11b05675912557c25d6a86a387e922759213d55d87",
+    "manifest": "ae7b99e86c5183966909f4389062a56bb13c00c5db12e29066403bd6d42a3f96",
+    "s": "b123d384fbe714d82b7e675e69585b4f89b07356185c8312b596b3a115d6b560"
   },
   "sources": {
     "mir/sol/bootstrap/bta/analysis.rt": "f348b531639bc577f94f3fc9448669784fcbc042bab8b7517405eb9defe76603",
-    "mir/sol/bootstrap/emitter/emit.rt": "c7fa8cbb4c98a4d9c84158592e1ee3f088d0b37eec1d1bcdb5b5c6a6101eafcb",
+    "mir/sol/bootstrap/emitter/emit.rt": "4e2b2dea21ddf3ac26de350fdd4e16655cce8d30ab6251f80bd1fefd94249749",
+    "mir/sol/bootstrap/emitter/rewrite.rt": "30bb4d87398e6c82feed3f19a734b5c13dd7e3b483275b5f33288a3a4dcb966a",
     "mir/sol/bootstrap/first/interpreter.py": "e69cfc6916a0e0c97016976f9caf5fb9f9a2afdbf0660f548f355850952870e5",
     "mir/sol/bootstrap/freeze/freeze_store.py": "f8fb6a91dc17a6ff11c92c264886e2d6f369cff66ca3f14306cbce215e185e04",
     "mir/sol/bootstrap/futamura/acc_cases.py": "9723a0b76930a4a1041a5fac7889fa4fcb348a9b5ced0bfa138ebc75e5e5351b",
@@ -48,7 +49,7 @@
     "mir/sol/bootstrap/futamura/build.sh": "61b85c2596f9f280006fea61bd270418991092038dc92c853993d4f33aacf778",
     "mir/sol/bootstrap/futamura/driver.rt": "9413f35997bcb896970e6094d7af55ceeb3cbe6bde6d3944c8c178ac418cae02",
     "mir/sol/bootstrap/futamura/project.rt": "2d5d495e8e31a122077d2446d591e879ef4fa22961a8ffb2f17bcba73a62b171",
-    "mir/sol/bootstrap/futamura/run.py": "8e7b0b7acacc8dadb2c633eef65b43d8f95fa7d30506b92f4abf0859152fbad3",
+    "mir/sol/bootstrap/futamura/run.py": "62159785683852bc7334325aba17f14725a4eafa5dc6a9c82977c1a24312ff48",
     "mir/sol/bootstrap/futamura/stack_cases.py": "260e8f50f7220bc24fc68223e101cb95bea80d321c1b132de5169bd5e2a9aaaf",
     "mir/sol/bootstrap/linked/importer.py": "6af50a23fc08537b7cdc35c806c946955ecffd12ecb997b2da673b3fe4392d4c",
     "mir/sol/bootstrap/linked/schema.py": "6f6adc79ba141d646429997129a3145770284660a078ec02bc6169c6f1bb80b1",
@@ -79,6 +80,6 @@
       1,
       18
     ],
-    "words": 7615
+    "words": 7678
   }
 }

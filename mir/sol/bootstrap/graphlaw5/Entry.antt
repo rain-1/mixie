@@ -1,0 +1,75 @@
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌
+from native.Bool use eqb, ltb
+from native.List use get_or, length
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+-- The two components of a slice are an opaque pointer identity and length.
+abbrev Slice : Type 0
+Slice = ℕ × ℕ
+abbrev Regs : Type 0
+Regs = ℕ → Slice
+
+pub data Instruction : Type 0 where
+    test-tag : ℕ → ℕ → Instruction
+    literal-tag : ℕ → ℕ → Instruction
+    jump-if-one field pair : ℕ → ℕ → ℕ → Instruction
+    goto finish : ℕ → Instruction
+    invoke : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Instruction
+    unavailable : Instruction
+
+abbrev set-reg : Regs → ℕ → Slice → Regs
+set-reg regs dst value i = elim (eqb i dst) [ true ↦ value | false ↦ regs i ]
+
+abbrev initial : ℕ → Slice → Slice → Slice → Slice → Regs
+initial tag a b c d =
+    set-reg (set-reg (set-reg (set-reg (set-reg (λ i. (0, 0)) 0 (tag, 0)) 1 a) 2 b) 3 c) 4 d
+
+pub data Dispatch : Type 0 where
+    trap : Dispatch
+    tail : ℕ → ℕ → Slice → Slice → Slice → Slice → Dispatch
+
+abbrev call-return : Instruction → ℕ → Dispatch → Dispatch
+call-return (finish src) dst action = elim (eqb src dst) [ true ↦ action | false ↦ trap ]
+call-return other dst action = trap
+
+abbrev walk : List Instruction → ℕ → ℕ → ℕ → Regs → Dispatch
+walk code zero cost pc r = trap
+walk code (suc d) cost pc r =
+    elim (get_or code pc unavailable) [
+        test-tag dst k ↦ walk code d (cost + 1) (pc + 1)
+            (set-reg r dst (elim (eqb (r 0).0 k) [ true ↦ 1 | false ↦ 0 ], 0))
+      | literal-tag dst k ↦ walk code d (cost + 1) (pc + 1) (set-reg r dst (k, 0))
+      | jump-if-one src a b ↦ walk code d (cost + 1)
+            (elim (eqb (r src).0 1) [ true ↦ a | false ↦ b ]) r
+      | goto dst ↦ walk code d (cost + 1) dst r
+      | field dst src index ↦ walk code d (cost + 1) (pc + 1)
+            (set-reg r dst (elim (eqb index 0) [ true ↦ (r src).0 | false ↦ (r src).1 ], 0))
+      | pair dst a b ↦ walk code d (cost + 1) (pc + 1) (set-reg r dst ((r a).0, (r b).0))
+      | invoke dst fn a b c e ↦ call-return (get_or code (pc + 1) unavailable) dst
+            (tail (cost + 1) fn (r a) (r b) (r c) (r e))
+      | finish src ↦ trap
+      | unavailable ↦ trap ]
+
+-- The callee gets the remaining budget after the Call. On normal
+-- completion the caller still needs one instruction for Return.
+pub data Answer (Heap : Type 0) : Type 0 where
+    timeout : Heap → Answer Heap
+    halted : ℕ → Heap → Answer Heap
+    returned : Slice → ℕ → Heap → Answer Heap
+
+abbrev Callees : (Heap : Type 0) → Type 0
+Callees Heap = ℕ → Slice → Slice → Slice → Slice → ℕ → Heap → Answer Heap
+
+abbrev resume : {Heap : Type 0} → Answer Heap → Answer Heap
+resume (timeout h) = timeout h
+resume (halted status h) = halted status h
+resume (returned value zero h) = timeout h
+resume (returned value (suc fuel) h) = returned value fuel h
+
+abbrev apply : {Heap : Type 0} → Callees Heap → ℕ → Heap → Dispatch → Answer Heap
+apply calls fuel h trap = halted 1 h
+apply calls fuel h (tail cost fn a b c d) = elim (ltb fuel cost) [
+    true ↦ timeout h
+  | false ↦ resume (calls fn a b c d (fuel - cost) h) ]

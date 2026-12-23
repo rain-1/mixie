@@ -10,7 +10,7 @@ The check reads `out/sw4/s.bin` and `out/sw4/cogen.bin` without rebuilding them.
 
 | Stage | Exact output words | Exact work words |
 | --- | ---: | ---: |
-| Cogen | 7,366 | 21,005 |
+| Cogen | 7,429 | 21,194 |
 | Compiler | 1,293 | 3,899 |
 
 The cogen output is a three-word closure header, the subject graph, and the prepared interpreter. The prepared interpreter contains five header words, the original image, and three words per static slot. The cogen work threshold comes from the bind guard in [project.rt](../futamura/project.rt).

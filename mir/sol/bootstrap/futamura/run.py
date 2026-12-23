@@ -142,7 +142,8 @@ def main():
         ("manifest", root/"manifest.json"), ("driver", OUT/"driver"),
         ("compiler", COMPILER), ("cogen", root/"cogen"), ("s", root/"s"))}
     sources = [*HERE.glob("*.rt"), *HERE.glob("*.py"), HERE/"build.sh",
-               *(BASE / f for f in ("bta/analysis.rt", "emitter/emit.rt", "template/template.rt",
+               *(BASE / f for f in ("bta/analysis.rt", "emitter/emit.rt", "emitter/rewrite.rt",
+                                     "template/template.rt",
                                      "selfapply/optimizer.rt", "first/interpreter.py", "stackvm/vm.py",
                                      "selfapply/compile.py", "selfapply/graph.py", "lowering/machine.py",
                                      "stagecheck/stage_validator.py", "freeze/freeze_store.py",

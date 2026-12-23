@@ -103,6 +103,16 @@ cover the two compilers and six programs from the fourth wave.
 | RIV-122 | [Packet edits and positive controls](adverse5/README.md) |
 | RIV-123 | [Proof coverage audit](audit5/README.md) |
 
-RIV-115 remains open for B1 evaluator refinement (RIV-124), concrete
-machine simulation (RIV-125) and correctness of the raw Rattle producer
-for every supported successful request (RIV-126).
+## Sixth wave
+
+Use `make -C mir source-refinement` for the integrated replay, including
+the [production Rattle checks](producer6/README.md). The [checked entry](checked5/README.md)
+now derives the B1 execution law by induction from local instruction
+checks (RIV-124). The [graph proof](graphlaw5/Entry.antt) executes the five
+projection entries with arbitrary slices and shared callee effects (RIV-125).
+The full producer theorem in RIV-126 remains open. See the
+[proof audit](audit5/README.md) for what each kernel checks.
+
+The new emitter changes the third-wave graph. If an earlier local
+`out/sw3/stage-manifest.json` exists, archive it before rebuilding those
+stages. The binding check rejects the old manifest after a source change.

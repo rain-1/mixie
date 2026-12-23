@@ -50,3 +50,33 @@ Retained instructions are shared transitions, including calls and memory
 effects. The proof covers control specialization with the same bound tag
 and shared effects. Rattle lowering, the optimizer's execution that generated
 the closures, and native execution semantics are outside this certificate.
+
+## Whole entry dispatch
+
+[Entry.antt](Entry.antt) gives a second proof for the five concrete
+closures. It executes the source and installed entry separately. It
+models tag comparison, Boolean register writes and reads, branch and goto,
+slice extraction and construction, the direct call and its trailing return.
+[entry.py](entry.py) lifts each live instruction. Other slots become traps.
+The proof must reduce both paths to the expected call, so two equal traps
+would fail. Each proof checks the callee identity, the order and both
+components of all four slices, and the number of instructions through Call.
+
+The generator reaches `projection::bind` after 15 instructions, including
+Call. Both compiler paths reach `template::compile` after 17. These equalities
+hold for arbitrary slice identities and lengths. For arbitrary heap, budget
+and deterministic callee semantics, the execution theorem then gives equal
+results, remaining fuel and heap. A callee can mutate the heap, fail, time
+out or exhaust the fuel needed for Return. The proof uses the same callee
+function on both sides. The linked-body check rules out a call back into
+the changed entry. The concrete entry theorem has no invariant-preservation
+or register-readback premise.
+
+The correspondence between Python's MIR objects and these instructions
+still depends on the bridge. The theorem covers the selected entries and
+their unchanged calls. It does not prove the called algorithms correct or
+verify a general MIR machine.
+
+A negative control swaps output and scratch in the installed generator
+after the host checks. Rechecking without the cache rejects the modified
+call at the argument-order proof.

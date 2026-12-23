@@ -38,22 +38,27 @@ request source args = [ 1, 1000000, 1, length source, length args ] ++ source ++
 abbrev packet : List ℕ → List ℕ → List ℕ
 packet req target = [ 2, length req, 1 ] ++ req ++ (length target ∷ target)
 
--- depth bounds symbolic expansion, independently of the observer's fuel.
--- Forward edges and a depth of length code make the first clause unreachable.
-abbrev expand : (ℕ → Memory → Tree) → List Op → List ℕ → ℕ → ℕ → Memory → Tree
-expand fallback code args Prim.Native.Nat.zero pc r = fallback pc r
-expand fallback code args (Prim.Native.Nat.suc depth) pc r =
-    elim (get_or code pc stop) [
-        constant x y ↦ step (expand fallback code args depth (pc + 1) (put r x y))
-      | static x y ↦ step (expand fallback code args depth (pc + 1) (put r x (get_or args y 0)))
-      | add x y z ↦ plus (r y) (r z) (λ v. expand fallback code args depth (pc + 1) (put r x v))
-      | equal x y z ↦ step (expand fallback code args depth (pc + 1) (put r x (equal-word (r y) (r z))))
-      | load x y ↦ read (r y) (λ v. expand fallback code args depth (pc + 1) (put r x v))
-      | write x ↦ emit (r x) (expand fallback code args depth (pc + 1) r)
-      | jump x ↦ step (expand fallback code args depth x r)
-      | split x y z ↦ branch (r x) (expand fallback code args depth y r) (expand fallback code args depth z r)
+abbrev Trees : Type 0
+Trees = ℕ → Memory → Tree
+
+abbrev layer : List ℕ → Op → Trees → ℕ → Memory → Tree
+layer args op next pc r =
+    elim op [
+        constant x y ↦ step (next (pc + 1) (put r x y))
+      | static x y ↦ step (next (pc + 1) (put r x (get_or args y 0)))
+      | add x y z ↦ plus (r y) (r z) (λ v. next (pc + 1) (put r x (r y + r z)))
+      | equal x y z ↦ step (next (pc + 1) (put r x (equal-word (r y) (r z))))
+      | load x y ↦ read (r y) (λ v. next (pc + 1) (put r x v))
+      | write x ↦ emit (r x) (next (pc + 1) r)
+      | jump x ↦ step (next x r)
+      | split x y z ↦ branch (r x) (next y r) (next z r)
       | return-word x ↦ ret (r x)
       | stop ↦ refuse ]
+
+abbrev expand : Trees → List Op → List ℕ → ℕ → Trees
+expand fallback code args Prim.Native.Nat.zero = fallback
+expand fallback code args (Prim.Native.Nat.suc depth) =
+    λ pc r. layer args (get_or code pc stop) (expand fallback code args depth) pc r
 
 abbrev expand-from-entry : (ℕ → Memory → Tree) → List Op → List ℕ → ℕ → Memory → Tree
 expand-from-entry fallback code args inputs xs =
@@ -76,22 +81,3 @@ edges pc n (op ∷ ops) = edge-ok pc n op && edges (pc + 1) n ops
 
 abbrev forward : List Op → Bool
 forward code = ltb 0 (length code) && edges 0 (length code) code
-
--- A certificate identifies both the issued request and the returned packet.
--- Equality of trees precedes interpretation of memory, statuses or fuel.
-abbrev Certified : List ℕ → List ℕ → List Op → List ℕ → List Op → ℕ → ℕ → Type 0
-Certified issued received source args target inputs regs =
-    (issued ≡ request (image (length args) inputs regs source) args) ×
-    (received ≡ packet issued (image (length args) inputs regs target)) ×
-    ((forward source ≡ true) × (forward target ≡ true)) ×
-    ((xs : Memory) (left right : ℕ → Memory → Tree) →
-        expand-from-entry left source args inputs xs ≡ expand-from-entry right target args inputs xs)
-
-pub specialization-law : (issued received : List ℕ) (source : List Op) (args : List ℕ)
-    (target : List Op) (inputs regs : ℕ) →
-    Certified issued received source args target inputs regs →
-    (xs arena : Memory) (rd len wr cap : ℕ) (fuel : std.Nat.ℕ) →
-    observe fuel (tree target args inputs xs) arena rd len wr cap 0 empty ≡
-    observe fuel (tree source args inputs xs) arena rd len wr cap 0 empty
-specialization-law issued received source args target inputs regs cert xs arena rd len wr cap fuel =
-    ap (λ t. observe fuel t arena rd len wr cap 0 empty) (sym (cert.3 xs (λ pc r. refuse) (λ pc r. refuse)))

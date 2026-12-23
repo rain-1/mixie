@@ -24,7 +24,8 @@ uses the agreement between the generated and direct compilers. The resulting
 equalities compare each compiled target with the source interpreter bound to
 that client. They quantify over dynamic input, initial memory, read and write
 slices, and B1 fuel. They cover the status, output count, return word and final
-memory under the observer.
+memory under the direct B1 interpreter. The certificate also carries a separate
+validated-entry theorem for each of the six packets.
 
 The proof covers these six client programs and their concrete stage artifacts.
 The host performs native execution, closure validation, and image decoding.

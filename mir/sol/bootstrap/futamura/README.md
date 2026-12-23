@@ -29,7 +29,7 @@ The function `bundle(path)` in [replay.py](../freeze/replay.py) packs a run.
 ## What runs at each stage
 
 S is [project.rt](project.rt) with its linked helpers, built both as a
-diagnostic native driver (`--unproved`) and a 6,696-word MIR graph.
+diagnostic native driver (`--unproved`) and a 6,759-word MIR graph.
 I is an interpreter image, P is a client program. Runtime inputs and
 memory stay dynamic throughout.
 
@@ -51,14 +51,14 @@ with at most 1,024 interpreter words and 32 word-only static slots.
 
 ## Observations and proof boundary
 
-The 13,395-word generator folded one test and removed 71 live slots from
+The 13,521-word generator folded one test and removed 71 live slots from
 consideration. Both compiler graphs folded two tests and marked 69 slots
 dead. The generated and direct compiler images matched byte for byte.
 
 | Interpreter | Compiler words | Programs | Cases | Static branches folded | Dynamic branches retained |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Accumulator | 7,366 | 3 | 15 | 50 | 3 |
-| Two-word stack | 7,615 | 3 | 13 | 66 | 3 |
+| Accumulator | 7,429 | 3 | 15 | 50 | 3 |
+| Two-word stack | 7,678 | 3 | 13 | 66 | 3 |
 
 All three paths emitted identical bytes per program. The linked targets
 matched both B1 interpretation and independent expected results over

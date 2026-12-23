@@ -41,9 +41,17 @@ and execution. Each generated certificate proves all of the following.
    request, including the step and variant budgets.
 2. Encoding the result with that request reconstructs every returned word.
 3. All control edges in both programs advance and stay within the code.
-4. For every dynamic register input the two symbolic execution trees are
-   equal. Independent arbitrary continuations at the expansion limit
-   prevent a common cutoff from masking a difference.
+4. The frame bounds, operand indices and static words are valid. At each
+   reachable pair of program counters both instructions resolve to the
+   same operation. The proof visits both arms of dynamic branches and
+   quantifies over arbitrary values returned by loads.
+
+[Flow.antt](Flow.antt) derives equality of symbolic trees from these local
+obligations by induction. A zero-depth path cannot supply a witness.
+An addition passes the sum to its successor, and the observer checks for
+overflow before running that successor. The Python generator limits path
+expansion to 32,768 instruction visits per packet. Highly branching programs
+can exceed this limit even when the native producer succeeds.
 
 The kernels discharge those obligations by reduction on each concrete
 packet. The general `specialization-law` theorem maps the tree equality
@@ -58,15 +66,32 @@ continuations for the same six programs.
 
 The [projection replay](../compose5/README.md) transports the packet law
 through the actual compiler and target identities for six client programs.
-Its 100 audited claims include the 12 second and third projection behavior
+Its 118 audited claims include the 12 second and third projection behavior
 equations. [replay.py](replay.py) additionally invokes the checked entry
 on a new six-instruction program with a static branch, checked addition
-and emission. Negative controls include a changed packet literal after
+and emission. A second program branches on a computed sum. Negative
+controls include a changed packet literal after
 decoding, wrong branch destination, wrong emitted register and backward edge.
 
 The kernels use the native natural-number extension. The [audit](../audit5/README.md)
 sets out the remaining trust in the host, operational semantics and resource
 checks. The law holds for each accepted certificate. Proving every successful
 execution of the unguarded Rattle optimizer produces such a result remains
-open. Other open work includes mechanizing the B1 evaluator connection
-and instantiating graph simulation for the full execution machine.
+open.
+
+## Direct evaluation
+
+[Direct.antt](Direct.antt) defines a separate interpreter driven by runtime
+fuel. Its step proof covers every call-free opcode. The induction stores
+agreement at all smaller fuel budgets. A fallback of sufficient depth then
+gives equality for any symbolic expansion depth. Applying the certificate
+with independent source and target fallbacks proves the direct evaluator
+law, including faults and committed output.
+
+[Entry.antt](Entry.antt) models the public arguments as lists of naturals.
+It checks arity, 64-bit domains, arena length, span bounds and overlap, and
+fuel. Invalid calls return status 1 with unchanged memory. The lookup lemma
+proves that in-range list reads are independent of their default argument.
+The generated claims cover the direct machine and the validated entry for
+each packet. Host object decoding and the implementation of the Python
+evaluators remain outside the kernel.

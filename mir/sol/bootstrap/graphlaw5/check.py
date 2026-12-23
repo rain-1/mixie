@@ -1,5 +1,6 @@
 """Replay the control simulation for frozen self-application closures."""
 import argparse
+import entry
 import json
 import os
 import re
@@ -240,7 +241,7 @@ def mutations(closure, source, operand, baseline, graph, tag, comparisons, branc
     reject(lambda: edits(bad_source, rows(graph), tag), "invalid live row")
 
 
-def replay(proof):
+def replay(proof, entries):
     frontend = shutil.which("antt")
     kernel = shutil.which("antt-core")
     require(frontend and kernel, "add the AnTT release tools to PATH")
@@ -249,9 +250,10 @@ def replay(proof):
         project = Path(work)
         src = project / "src"
         src.mkdir()
-        (src / "Lib.antt").write_text("pub mod Control\npub mod Actual\n")
+        (src / "Lib.antt").write_text("pub mod Control\npub mod Actual\npub mod Entry\n")
         shutil.copyfile(HERE / "Control.antt", src / "Control.antt")
         (src / "Actual.antt").write_text(proof)
+        (src / "Entry.antt").write_text((HERE / "Entry.antt").read_text() + entries)
         (project / "antt-project.json").write_text(json.dumps({
             "name": "graphlaw", "mounts": {"std": str(library), "native": str(library / "native")},
             "native-extensions": ["nat"],
@@ -262,6 +264,7 @@ def replay(proof):
         claims = ["graphlaw.Control." + name for name in
                   ("lockstep", "retained-step", "comparison-step", "branch-step")]
         claims.extend("graphlaw.Actual." + name for name in re.findall(r"^pub (\S+) :", proof, re.MULTILINE))
+        claims.extend("graphlaw.Entry." + name for name in re.findall(r"^pub (\S+) :", entries, re.MULTILINE))
         flags = [value for name in claims for value in ("--show", name)]
         result = subprocess.run(
             [kernel, "--kernel", "both", "--allow-native-ext", "nat", "-j", "3", *flags, str(cache)],
@@ -274,6 +277,22 @@ def replay(proof):
                 "expected both kernels to pass")
 
 
+        # Challenge the semantic proof after the Python installation checks.
+        # Swap the final two mutable slices in just one installed call.
+        entry_file = src / "Entry.antt"
+        text = entry_file.read_text()
+        row, = (line for line in text.splitlines() if line.startswith("cogen-installed = "))
+        change, count = re.subn(r"(invoke \d+ \d+ \d+ \d+) (\d+) (\d+)",
+                                r"\1 \3 \2", row)
+        require(count == 1 and change != row, "missing entry call mutation")
+        entry_file.write_text(text.replace(row, change))
+        trial = subprocess.run([frontend, "check", "--no-cache", "src"], cwd=project, text=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        require(trial.returncode == 1 and "cogen-target-call" in trial.stdout
+                and "TypeMismatch" in trial.stdout, "swapped mutable slices control failed")
+        print("PASS wrong output and scratch order rejected at the call proof")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
@@ -282,6 +301,7 @@ def main():
     store = Store(args.directory)
     source = store.get("s")
     machine, baseline = source_rows(source)
+    entries = []
     proof = ["from Prim.Native.Nat use ℕ\nfrom native.Bool use eqb\n"
              "from std.Bool use Bool, false, true, ◌||◌\n"
              "from std.Path use refl, ◌≡◌\n"
@@ -293,6 +313,8 @@ def main():
         result, tag = closure_graph(closure, source, operand)
         comparisons, branches, reached = edits(baseline, rows(result), tag)
         check_install(source, result, machine, comparisons, branches, reached)
+        entries.append(entry.instance(name.replace("_", "-"), machine, Graph(result).machine,
+                                      source[4], reached, tag))
         mutations(closure, source, operand, baseline, result, tag, comparisons, branches, reached)
         proof.extend(instances(name.replace("_", "-"), tag, comparisons, branches,
                                reached, rows(result)))
@@ -303,7 +325,7 @@ def main():
     content = "\n".join(proof)
     if " different " not in "".join(proof[1:]):
         content = content.replace("equal, different,", "equal,", 1)
-    replay(content)
+    replay(content, "".join(entries))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,115 @@
+-- A direct B1 machine. Execution recurses on runtime fuel only.
+abbrev Machine : Type 0
+Machine = ℕ → Memory → ℕ → Pending → Outcome
+
+mod _ (arena : Memory) (rd len wr cap : ℕ) (args : List ℕ) where
+    abbrev execute : Op → Machine → Machine
+    execute (constant x y) k pc r n buf = k (pc + 1) (put r x y) n buf
+    execute (static x y) k pc r n buf = k (pc + 1) (put r x (get_or args y 0)) n buf
+    execute (add x y z) k pc r n buf =
+        elim (ltb (r y + r z) 18446744073709551616) [
+            true ↦ k (pc + 1) (put r x (r y + r z)) n buf
+          | false ↦ failed arena 4 ]
+    execute (equal x y z) k pc r n buf = k (pc + 1) (put r x (equal-word (r y) (r z))) n buf
+    execute (load x y) k pc r n buf =
+        elim (ltb (r y) len) [
+            true ↦ k (pc + 1) (put r x (arena (rd + r y))) n buf
+          | false ↦ failed arena 2 ]
+    execute (write x) k pc r n buf =
+        elim (ltb n cap) [
+            true ↦ k (pc + 1) r (n + 1) (push n (r x) buf)
+          | false ↦ failed arena 3 ]
+    execute (jump x) k pc r n buf = k x r n buf
+    execute (split x y z) k pc r n buf =
+        elim (eqb (r x) 0) [ true ↦ k z r n buf | false ↦ k y r n buf ]
+    execute (return-word x) k pc r n buf = result 0 n (r x) (commit buf arena wr)
+    execute stop k pc r n buf = failed arena 5
+
+    abbrev run : List Op → std.Nat.ℕ → Machine
+    run code zero pc r n buf = failed arena 6
+    run code (suc f) pc r n buf = execute (get_or code pc stop) (run code f) pc r n buf
+
+    abbrev view : std.Nat.ℕ → Trees → Machine
+    view f t pc r n buf = observe f (t pc r) arena rd len wr cap n buf
+
+    branch-view : (b : Bool) (f : std.Nat.ℕ) (onTrue onFalse : Tree) (n : ℕ) (buf : Pending) →
+        observe (suc f) (elim b [ true ↦ step onFalse | false ↦ step onTrue ]) arena rd len wr cap n buf ≡
+        elim b [ true ↦ observe f onFalse arena rd len wr cap n buf
+               | false ↦ observe f onTrue arena rd len wr cap n buf ]
+    branch-view true f onTrue onFalse n buf = refl
+    branch-view false f onTrue onFalse n buf = refl
+
+    pub step-refinement : (op : Op) (f : std.Nat.ℕ) (t : Trees) (pc : ℕ) (r : Memory)
+        (n : ℕ) (buf : Pending) →
+        view (suc f) (layer args op t) pc r n buf ≡ execute op (view f t) pc r n buf
+    step-refinement (constant x y) f t pc r n buf = refl
+    step-refinement (static x y) f t pc r n buf = refl
+    step-refinement (add x y z) f t pc r n buf = refl
+    step-refinement (equal x y z) f t pc r n buf = refl
+    step-refinement (load x y) f t pc r n buf = refl
+    step-refinement (write x) f t pc r n buf = refl
+    step-refinement (jump x) f t pc r n buf = refl
+    step-refinement (split x y z) f t pc r n buf = branch-view (eqb (r x) 0) f (t y r) (t z r) n buf
+    step-refinement (return-word x) f t pc r n buf = refl
+    step-refinement stop f t pc r n buf = refl
+
+    mod _ (code : List Op) where
+        abbrev more : Trees → Trees
+        more t pc r = layer args (get_or code pc stop) t pc r
+
+        lift-step : (f : std.Nat.ℕ) (t : Trees) →
+            view f t ≡ run code f → view (suc f) (more t) ≡ run code (suc f)
+        lift-step f t same =
+            (λ i pc r n buf. step-refinement (get_or code pc stop) f t pc r n buf i)
+            ∙ (λ i pc. execute (get_or code pc stop) (same i) pc)
+
+        -- Store correctness for *all* smaller budgets. A new step uses
+        -- the smaller witness even if expansion already has surplus depth.
+        abbrev Through : std.Nat.ℕ → Trees → Type 0
+        Through zero t = view zero t ≡ run code zero
+        Through (suc f) t = (view (suc f) t ≡ run code (suc f)) × Through f t
+
+        top : (f : std.Nat.ℕ) (t : Trees) → Through f t → view f t ≡ run code f
+        top zero t h = h
+        top (suc f) t h = h.0
+
+        grow : (f : std.Nat.ℕ) (t : Trees) → Through f t → Through (suc f) (more t)
+        grow zero t h = (lift-step zero t h, refl)
+        grow (suc f) t h = (lift-step (suc f) t h.0, grow f t h.1)
+
+        abbrev reserve : std.Nat.ℕ → Trees
+        reserve zero = λ pc r. refuse
+        reserve (suc f) = more (reserve f)
+
+        enough : (f : std.Nat.ℕ) → Through f (reserve f)
+        enough zero = refl
+        enough (suc f) = grow f (reserve f) (enough f)
+
+        surplus : (f : std.Nat.ℕ) (depth : ℕ) →
+            Through f (expand (reserve f) code args depth)
+        surplus f Prim.Native.Nat.zero = enough f
+        surplus f (Prim.Native.Nat.suc d) =
+            (grow f (expand (reserve f) code args d) (surplus f d)).1
+
+        pub evaluator-refinement : (f : std.Nat.ℕ) (depth : ℕ) →
+            view f (expand (reserve f) code args depth) ≡ run code f
+        evaluator-refinement f depth =
+            top f (expand (reserve f) code args depth) (surplus f depth)
+
+abbrev direct : List Op → List ℕ → ℕ → Memory → Memory → ℕ → ℕ → ℕ → ℕ → std.Nat.ℕ → Outcome
+direct code args inputs xs arena rd len wr cap f =
+    run arena rd len wr cap args code f 0
+        (λ i. elim (ltb i inputs) [ true ↦ xs i | false ↦ 0 ]) 0 empty
+
+pub direct-law : (issued received : List ℕ) (source : List Op) (args : List ℕ)
+    (target : List Op) (inputs regs : ℕ) →
+    Certified issued received source args target inputs regs →
+    (xs arena : Memory) (rd len wr cap : ℕ) (f : std.Nat.ℕ) →
+    direct target args inputs xs arena rd len wr cap f ≡ direct source args inputs xs arena rd len wr cap f
+direct-law issued received source args target inputs regs cert xs arena rd len wr cap f =
+    ap (λ k. k 0 (λ i. elim (ltb i inputs) [ true ↦ xs i | false ↦ 0 ]) 0 empty)
+       (sym (evaluator-refinement arena rd len wr cap args target f (length target)))
+    ∙ ap (λ t. observe f t arena rd len wr cap 0 empty)
+         (sym (derive-trees issued received source args target inputs regs cert xs (reserve arena rd len wr cap args source f) (reserve arena rd len wr cap args target f)))
+    ∙ ap (λ k. k 0 (λ i. elim (ltb i inputs) [ true ↦ xs i | false ↦ 0 ]) 0 empty)
+         (evaluator-refinement arena rd len wr cap args source f (length source))

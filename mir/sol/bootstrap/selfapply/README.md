@@ -30,7 +30,7 @@ u64 argument. B1 requests enter the linked worklist and variant emitter.
    refusal and overflow. Compare to independent expected results. Run a
    B1 client with three different bindings through all three stages too.
 
-On the pinned build the image contains 7,556 words. The 671 entry slots
+On the pinned build the image contains 7,619 words. The 671 entry slots
 include policy tests at PCs 1 and 303. Both become jumps and 11 unreachable
 slots become traps. The payload retains the original instructions for
 checking, so the byte length stays constant. S1 and S2 reached identical

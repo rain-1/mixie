@@ -36,6 +36,7 @@ def inputs():
         HERE / "check.py",
         BOOTSTRAP / "bta/analysis.rt",
         BOOTSTRAP / "emitter/emit.rt",
+        BOOTSTRAP / "emitter/rewrite.rt",
         BOOTSTRAP / "linked/importer.py",
         BOOTSTRAP / "linked/schema.py",
         BOOTSTRAP / "lowering/machine.py",

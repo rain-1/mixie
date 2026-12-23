@@ -1,0 +1,9 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.mergeproof.crate.given use merge-given
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+abbrev pub merge {𝓁} : merge-given {𝓁, _}
+merge = record {
+    loop-r = λ now. now.r ≤ now.regs;
+    loop-r-measure = λ now. now.regs - now.r;
+}

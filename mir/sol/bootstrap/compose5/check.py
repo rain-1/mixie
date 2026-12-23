@@ -9,16 +9,9 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 BASE = HERE.parent
 sys.path[:0] = [str(BASE / path) for path in ("checked5", "futamura", "law5")]
-from specialize import claim, code, literal
+from specialize import claim, code, literal, definitions, IMPORTS
 from law5.check import CORE, PROJECT, setup
 from run import Store, apply, check_closure, native, target_checks, Program
-
-IMPORTS = """from native.List use length, get_or
-from std.List use List, [], ◌∷◌, ◌++◌
-from std.Path use ap, sym, ◌∙◌
-from std.Bool use Bool, ◌&&◌
-"""
-
 
 COMPILED = """
 pub data Compiled : Type 0 where
@@ -31,7 +24,8 @@ compiled-code (compiled compiler bytes instructions) = instructions
 
 class Module:
     def __init__(self):
-        self.parts = [(BASE / "checked5" / "Packet.antt").read_text(), COMPILED]
+        self.parts = definitions()
+        self.parts.append(COMPILED)
         self.chunks = {}
         self.audit = []
 
@@ -100,7 +94,7 @@ def replay(module, get):
 def project(module, name, family, direct_packet, decoded):
     linked = decoded["first"]
     module.parts.append(claim(name, linked.request, direct_packet))
-    module.audit += [name + "-forward", name + "-certificate", name + "-law"]
+    module.audit += [name + "-forward", name + "-certificate", name + "-law", name + "-direct", name + "-flow", name + "-checked"]
     inputs, registers = linked.request.program.inputs, linked.request.program.registers
     module.proof(name + "-interpreter", f"{family}-image ≡ image (length {name}-args) "
                  f"{inputs} {registers} {name}-source")
@@ -124,14 +118,14 @@ def project(module, name, family, direct_packet, decoded):
                      compiler_eq + f"ap (λ bytes. compiled {direct}-sealed bytes {target}) "
                      f"(sym {name}-{suffix}-replay ∙ {compilation} ∙ {name}-direct-packet) ∙ refl")
         equation = f"{name}-{suffix}-projection"
-        prefix = f"observe fuel (tree"
-        suffix_args = f"{name}-args {inputs} xs) arena rd len wr cap 0 empty"
+        prefix = "direct"
+        suffix_args = f"{name}-args {inputs} xs arena rd len wr cap fuel"
         module.proof(equation, "(xs arena : Memory) (rd len wr cap : ℕ) (fuel : std.Nat.ℕ) →\n"
                      f"    {prefix} (compiled-code {sealed}) {suffix_args} ≡\n"
                      f"    {prefix} {name}-source {suffix_args}",
                      f"λ xs arena rd len wr cap fuel.\n"
                      f"    ap (λ artifact. {prefix} (compiled-code artifact) {suffix_args}) {eq} ∙\n"
-                     f"    {name}-law xs arena rd len wr cap fuel")
+                     f"    {name}-direct xs arena rd len wr cap fuel")
 
 
 def main():

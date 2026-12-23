@@ -1,0 +1,131 @@
+-- Compare the selected instructions, then require coverage of the
+-- residual successors. Nothing here compares complete executions.
+abbrev resolve : List ℕ → Memory → Op → Op
+resolve args r (static x y) = constant x (get_or args y 0)
+resolve args r (split x y z) = jump (elim (eqb (r x) 0) [ true ↦ z | false ↦ y ])
+resolve args r op = op
+
+choose-branch : (b : Bool) (k : Trees) (r : Memory) (y z : ℕ) →
+    elim b [ true ↦ step (k z r) | false ↦ step (k y r) ] ≡
+    step (k (elim b [ true ↦ z | false ↦ y ]) r)
+choose-branch true k r y z = refl
+choose-branch false k r y z = refl
+
+resolve-step : (args : List ℕ) (op : Op) (k : Trees) (pc : ℕ) (r : Memory) →
+    layer args op k pc r ≡ layer args (resolve args r op) k pc r
+resolve-step args (constant x y) k pc r = refl
+resolve-step args (static x y) k pc r = refl
+resolve-step args (add x y z) k pc r = refl
+resolve-step args (equal x y z) k pc r = refl
+resolve-step args (load x y) k pc r = refl
+resolve-step args (write x) k pc r = refl
+resolve-step args (jump x) k pc r = refl
+resolve-step args (split x y z) k pc r = choose-branch (eqb (r x) 0) k r y z
+resolve-step args (return-word x) k pc r = refl
+resolve-step args stop k pc r = refl
+
+abbrev Predicate : Type 1
+Predicate = ℕ → Memory → Type 0
+
+abbrev children : List ℕ → Op → Predicate → Predicate
+children args (constant x y) p pc r = p (pc + 1) (put r x y)
+children args (static x y) p pc r = p (pc + 1) (put r x (get_or args y 0))
+children args (add x y z) p pc r = p (pc + 1) (put r x (r y + r z))
+children args (equal x y z) p pc r = p (pc + 1) (put r x (equal-word (r y) (r z)))
+children args (load x y) p pc r = (v : ℕ) → p (pc + 1) (put r x v)
+children args (write x) p pc r = p (pc + 1) r
+children args (jump x) p pc r = p x r
+children args (split x y z) p pc r = p y r × p z r
+children args (return-word x) p pc r = true ≡ true
+children args stop p pc r = true ≡ true
+
+mod _ (args : List ℕ) (l k : Trees) (p : Predicate)
+      (ih : (pc : ℕ) (r : Memory) → p pc r → l pc r ≡ k pc r) where
+    lift-children : (op : Op) (pc : ℕ) (r : Memory) → children args op p pc r →
+        layer args op l pc r ≡ layer args op k pc r
+    lift-children (constant x y) pc r h = ap step (ih _ _ h)
+    lift-children (static x y) pc r h = ap step (ih _ _ h)
+    lift-children (add x y z) pc r h = λ i. plus (r y) (r z) (λ v. ih _ _ h i)
+    lift-children (equal x y z) pc r h = ap step (ih _ _ h)
+    lift-children (load x y) pc r h = λ i. read (r y) (λ v. ih _ _ (h v) i)
+    lift-children (write x) pc r h = ap (emit (r x)) (ih _ _ h)
+    lift-children (jump x) pc r h = ap step (ih _ _ h)
+    lift-children (split x y z) pc r h = λ i. branch (r x) (ih y r h.0 i) (ih z r h.1 i)
+    lift-children (return-word x) pc r h = refl
+    lift-children stop pc r h = refl
+
+mod _ (source target : List Op) (args : List ℕ) where
+    abbrev Flow : ℕ → Predicate
+    Flow Prim.Native.Nat.zero pc r = ⊥
+    Flow (Prim.Native.Nat.suc d) pc r =
+        (ltb pc (length source) ≡ true) × (ltb pc (length target) ≡ true) ×
+        (resolve args r (get_or source pc stop) ≡ resolve args r (get_or target pc stop)) ×
+        children args (get_or target pc stop) (Flow d) pc r
+
+    pub flow-sound : (l k : Trees) (d pc : ℕ) (r : Memory) → Flow d pc r →
+        expand l source args d pc r ≡ expand k target args d pc r
+    flow-sound l k Prim.Native.Nat.zero pc r h = absurd h
+    flow-sound l k (Prim.Native.Nat.suc d) pc r h =
+        let before = expand l source args d in
+        let after = expand k target args d in
+        let op = get_or target pc stop in
+        resolve-step args (get_or source pc stop) before pc r
+        ∙ ap (λ selected. layer args selected before pc r) h.2
+        ∙ sym (resolve-step args op before pc r)
+        ∙ lift-children args before after (Flow d) (flow-sound l k d) op pc r h.3
+
+abbrev words : List ℕ → Bool
+words [] = true
+words (x ∷ xs) = ltb x 18446744073709551616 && words xs
+
+abbrev operands : ℕ → ℕ → Op → Bool
+operands regs slots (constant x y) = ltb x regs && ltb y 18446744073709551616
+operands regs slots (static x y) = ltb x regs && ltb y slots
+operands regs slots (add x y z) = ltb x regs && ltb y regs && ltb z regs
+operands regs slots (equal x y z) = ltb x regs && ltb y regs && ltb z regs
+operands regs slots (load x y) = ltb x regs && ltb y regs
+operands regs slots (write x) = ltb x regs
+operands regs slots (jump x) = true
+operands regs slots (split x y z) = ltb x regs
+operands regs slots (return-word x) = ltb x regs
+operands regs slots stop = true
+
+abbrev layout : ℕ → ℕ → List Op → Bool
+layout regs slots [] = true
+layout regs slots (x ∷ xs) = operands regs slots x && layout regs slots xs
+
+abbrev frame-ok : ℕ → ℕ → List ℕ → List Op → List Op → Bool
+frame-ok inputs regs args source target =
+    leb inputs regs && leb regs 65536 && words args &&
+    layout regs (length args) source && layout regs (length args) target
+
+-- A certificate identifies both the issued request and the returned packet.
+-- Equality of trees precedes interpretation of memory, statuses or fuel.
+abbrev Certified : List ℕ → List ℕ → List Op → List ℕ → List Op → ℕ → ℕ → Type 0
+Certified issued received source args target inputs regs =
+    (issued ≡ request (image (length args) inputs regs source) args) ×
+    (received ≡ packet issued (image (length args) inputs regs target)) ×
+    ((forward source ≡ true) × (forward target ≡ true)) ×
+    (length source ≡ length target) ×
+    (frame-ok inputs regs args source target ≡ true) ×
+    ((xs : Memory) → Flow source target args (length source) 0
+        (λ i. elim (ltb i inputs) [ true ↦ xs i | false ↦ 0 ]))
+
+pub derive-trees : (issued received : List ℕ) (source : List Op) (args : List ℕ)
+    (target : List Op) (inputs regs : ℕ) →
+    Certified issued received source args target inputs regs →
+    (xs : Memory) (left right : Trees) →
+    expand-from-entry left source args inputs xs ≡ expand-from-entry right target args inputs xs
+derive-trees issued received source args target inputs regs cert xs left right =
+    let r : Memory = λ i. elim (ltb i inputs) [ true ↦ xs i | false ↦ 0 ] in
+    flow-sound source target args left right (length source) 0 r (cert.5 xs)
+    ∙ ap (λ d. expand right target args d 0 r) cert.3
+
+pub specialization-law : (issued received : List ℕ) (source : List Op) (args : List ℕ)
+    (target : List Op) (inputs regs : ℕ) →
+    Certified issued received source args target inputs regs →
+    (xs arena : Memory) (rd len wr cap : ℕ) (fuel : std.Nat.ℕ) →
+    observe fuel (tree target args inputs xs) arena rd len wr cap 0 empty ≡
+    observe fuel (tree source args inputs xs) arena rd len wr cap 0 empty
+specialization-law issued received source args target inputs regs cert xs arena rd len wr cap fuel =
+    ap (λ t. observe fuel t arena rd len wr cap 0 empty) (sym (derive-trees issued received source args target inputs regs cert xs (λ pc r. refuse) (λ pc r. refuse)))

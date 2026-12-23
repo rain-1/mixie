@@ -1,0 +1,42 @@
+-- Lists of naturals model the arguments after host type decoding.
+abbrev fuel-count : std.Nat.ℕ → ℕ
+fuel-count zero = 0
+fuel-count (suc f) = Prim.Native.Nat.suc (fuel-count f)
+
+abbrev valid : ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → std.Nat.ℕ → Bool
+valid inputs xs mem rd len wr cap f =
+    eqb (length xs) inputs && words xs && eqb (length mem) 65536 && words mem &&
+    ltb (rd + len) 65537 && ltb (wr + cap) 65537 &&
+    (eqb len 0 || eqb cap 0 || leb (rd + len) wr || leb (wr + cap) rd) &&
+    ltb (fuel-count f) 18446744073709551616
+
+abbrev read-list : List ℕ → Memory
+read-list xs i = get_or xs i 0
+
+pub valid-lookup : {A : Type 0} (xs : List A) (i : ℕ) (d e : A) →
+    ltb i (length xs) ≡ true → get_or xs i d ≡ get_or xs i e
+valid-lookup xs i d e h = get_or_irrel xs d e ((ltb-eq-true_iff i (length xs)).0 h)
+
+abbrev checked : List Op → List ℕ → ℕ → List ℕ → List ℕ →
+    ℕ → ℕ → ℕ → ℕ → std.Nat.ℕ → Outcome
+checked code args inputs xs mem rd len wr cap f =
+    elim (valid inputs xs mem rd len wr cap f) [
+        true ↦ direct code args inputs (read-list xs) (read-list mem) rd len wr cap f
+      | false ↦ failed (read-list mem) 1 ]
+
+pub entry-law : (issued received : List ℕ) (source : List Op) (args : List ℕ)
+    (target : List Op) (inputs regs : ℕ) →
+    Certified issued received source args target inputs regs →
+    (xs mem : List ℕ) (rd len wr cap : ℕ) (f : std.Nat.ℕ) →
+    checked target args inputs xs mem rd len wr cap f ≡ checked source args inputs xs mem rd len wr cap f
+entry-law issued received source args target inputs regs cert xs mem rd len wr cap f =
+    ap (λ ok. elim (valid inputs xs mem rd len wr cap f) [
+        true ↦ ok | false ↦ failed (read-list mem) 1 ])
+        (direct-law issued received source args target inputs regs cert
+            (read-list xs) (read-list mem) rd len wr cap f)
+
+pub invalid-entry : (code : List Op) (args : List ℕ) (inputs : ℕ)
+    (xs mem : List ℕ) (rd len wr cap : ℕ) (f : std.Nat.ℕ) →
+    valid inputs xs mem rd len wr cap f ≡ false →
+    checked code args inputs xs mem rd len wr cap f ≡ failed (read-list mem) 1
+invalid-entry code args inputs xs mem rd len wr cap f h = rw h refl

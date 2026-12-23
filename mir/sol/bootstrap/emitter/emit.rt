@@ -1,5 +1,6 @@
 #![targets("x86_64-linux")]
 
+mod rewrite;
 use analysis::bta_analyze;
 
 const INVALID: u64 = 1;
@@ -187,33 +188,39 @@ pub fn emit_linked(packet: &[u64], output: &mut [u64], staged: &mut [u64],
             let args = &image[at + 2..end];
             let row = pc * fact_stride;
             let mut rewritten = false;
-            if facts[row] != 0 {
-                if op == 1 && bindings[args[1] as usize] == 1 {
-                    let value = bindings[width + args[1] as usize];
-                    let status = append(buffer, &mut cursor, &[0, 2, args[0], value], &mut fuel);
+            let mut known = 0u64;
+            let mut value = 0u64;
+            if op == 1 {
+                let slot = args[1] as usize;
+                known = bindings[slot];
+                value = bindings[width + slot];
+            } else if op == 7 {
+                let condition = row + 1 + 2 * args[0] as usize;
+                known = facts[condition];
+                value = facts[condition + 1];
+            }
+            let decision = rewrite::classify(facts[row], op, known);
+            if decision == 1 {
+                let status = append(buffer, &mut cursor, &[0, 2, args[0], value], &mut fuel);
+                if status != 0 { return (status, 0); }
+                rewritten = true;
+            } else if decision == 7 {
+                let target = rewrite::select(value, args[1], args[2]);
+                let status = append(buffer, &mut cursor, &[6, 1, target], &mut fuel);
+                if status != 0 { return (status, 0); }
+                rewritten = true;
+            } else if facts[row] != 0 && op == 8 {
+                let (status, id) = call_target(packet, args, memo, current, width,
+                    stride, &mut variants, limit, &mut fuel);
+                if status != 0 { return (status, 0); }
+                if id != usize::MAX {
+                    let status = append(buffer, &mut cursor, &[11, args.len() as u64 + 1], &mut fuel);
+                    if status != 0 { return (status, 0); }
+                    let status = append(buffer, &mut cursor, args, &mut fuel);
+                    if status != 0 { return (status, 0); }
+                    let status = append(buffer, &mut cursor, &[id as u64], &mut fuel);
                     if status != 0 { return (status, 0); }
                     rewritten = true;
-                } else if op == 7 {
-                    let condition = row + 1 + 2 * args[0] as usize;
-                    if facts[condition] == 1 {
-                        let target = if facts[condition + 1] != 0 { args[1] } else { args[2] };
-                        let status = append(buffer, &mut cursor, &[6, 1, target], &mut fuel);
-                        if status != 0 { return (status, 0); }
-                        rewritten = true;
-                    }
-                } else if op == 8 {
-                    let (status, id) = call_target(packet, args, memo, current, width,
-                        stride, &mut variants, limit, &mut fuel);
-                    if status != 0 { return (status, 0); }
-                    if id != usize::MAX {
-                        let status = append(buffer, &mut cursor, &[11, args.len() as u64 + 1], &mut fuel);
-                        if status != 0 { return (status, 0); }
-                        let status = append(buffer, &mut cursor, args, &mut fuel);
-                        if status != 0 { return (status, 0); }
-                        let status = append(buffer, &mut cursor, &[id as u64], &mut fuel);
-                        if status != 0 { return (status, 0); }
-                        rewritten = true;
-                    }
                 }
             }
             if !rewritten {
