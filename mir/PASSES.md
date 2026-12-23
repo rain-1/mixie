@@ -139,9 +139,14 @@ Compare `out/passes/paths.mir` with `out/passes/paths.after.mir` and see
 
 The frontend emits storage scopes and pointer temporaries. Renumbering
 the entry would leave the calling convention and arithmetic differences
-unresolved. The source probe has no verified route-count specification.
-RIV-33 still needs the production verifier's quotation and source proof.
-Applying DP to that program requires a separately proved connection.
-This work composes transformations and proofs in AnTT. It does not yet
-execute the general pass manager as a self-applicable MIR program or
-extend the theorem through native code generation.
+unresolved. This reference probe has no verified route-count specification.
+
+The [production source](sol/paths-source/paths.rt) adds a route-count
+contract and a termination measure. At the pinned revision the verifier
+quotes a two-argument function with 15 local variables and strict
+arithmetic. The [adapter](sol/paths-adapter/README.md) checks its full
+shape and proves agreement across the two calling conventions. The
+[Paths pipeline](sol/paths-pipeline/README.md) then applies the checked
+installer and compares the exported rolling row with the route count.
+The result concerns successful entry calls under the original bound.
+It leaves the crate's `main` unchanged and makes no native code claim.

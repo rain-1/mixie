@@ -65,6 +65,24 @@ generated region of [TenExamples](src/TenExamples.antt) after running
 `challenges/` and `examples/` are independent test oracles. Keep
 `out/`, `.tools/` and generated web copies out of the proof inputs.
 
+## Production Paths
+
+For the [source-to-row demonstration](sol/paths-pipeline/README.md), use
+the same pinned sibling checkout and a production compiler from its
+[bootstrap](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source).
+The bootstrap generates the call table under `rattle/build/call-table`
+in that repository. The AnTT tools alone cannot produce a source verdict.
+
+```sh
+RATTLE_BIN="$PWD/../rattle/rattle/build/rattle" make -C mir paths-pipeline
+```
+
+If you copied the matching binary to the ignored local tools directory,
+use `RATTLE_BIN="$PWD/.tools/rattle" make -C mir paths-pipeline`.
+The compiler proves the source contract. The two kernels check the link
+from the actual production quotation through the adapter to the installed
+table. The separate execution comparisons test the exported artifact.
+
 ## Check the suite
 
 Run **`make -C mir reproduce`** from the Mixie root. It builds both tools,

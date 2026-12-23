@@ -281,3 +281,7 @@ reproduce: tools
 .PHONY: passes
 passes:
 	python3 -B mvp/passes.py
+
+.PHONY: paths-pipeline
+paths-pipeline:
+	cd .. && python3 -B mir/sol/paths-pipeline/check.py

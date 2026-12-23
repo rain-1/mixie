@@ -9,6 +9,12 @@ interpreter dispatch to a call-free rolling row, with the original result
 and memory proof. Run `make -C mir passes` to replay the chain and compare
 its calling convention to Rattle's reference frontend.
 
+[Production Paths](sol/paths-pipeline/README.md) starts from a recursive
+Rattle source file and exports a call-free rolling row. The theorem covers
+every pair of natural coordinates with `x + y ≤ 40`, including both axes,
+and preserves the initial arena memory. With the [production compiler
+installed](WORKFLOW.md#production-paths), run `make -C mir paths-pipeline`.
+
 **Mixie eliminates recursion in [eleven verified challenge programs](ten/README.md).**
 The [dynamic programming pass](ten/DP.md) derives nine reverse scans
 and two rolling rows from the MIR. Both kernels check each generated
