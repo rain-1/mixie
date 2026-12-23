@@ -50,18 +50,50 @@ these inputs. No timing improvement is inferred from size.
    checks the installed program against the grid contract for x + y ≤ 40
    and identifies the exported body with that program. Native outputs must
    match Scheme on all fixtures and leave the zeroed arena unchanged.
-5. A separate structural matcher checks scalar seeds and exact recursive
-   offsets and rejects a changed seed. It selects [handwritten rolling
-   Rattle variants](rolling/README.md). Their oracle and window proofs run
-   by default. Use the rolling driver's `--production` flag for the source
-   proofs. These variants are independent of the standard Mixie output.
+5. [Structural recognition](recurrence.py) reads the bases and recursive
+   dependencies from the scalar quotation after lowering. It accepts a
+   two- or three-term sum only when each shift occurs exactly once, the
+   bases cover every smaller argument, and no extra computations remain.
+   [Generation](generate.py) emits a call-free rolling loop with the
+   extracted seeds. The driver checks the two challenge layouts and
+   their [window certificates](rolling/Generated.antt.in) before sending
+   the generated loops through the native importer and analyzer.
+
+## Generated rolling loops
+
+| Program | Extracted seeds | Generated image words | Scheme cases |
+| --- | --- | ---: | ---: |
+| Climbing Stairs | 1, 1 | 103 | 17 |
+| Three Strides | 1, 1, 2 | 149 | 14 |
+
+These loops take linear time and constant space. Their images are larger
+than the recursive inputs. This is a separate generation step in the
+challenge driver. The standard analyzer still receives the original input
+for comparison. The [handwritten Rattle versions](rolling/README.md)
+remain independent controls.
+
+The two kernels check exact agreement with fixed layouts, window arithmetic,
+word bounds and operator semantics, then the optimizer certificate for each
+adapted loop. The Python recognizer and the connection between the assembled
+loop's execution and the mathematical window remain outside the proof.
+Other seeds exercise the generator in tests only. Run
+`python3 -B mir/sol/challenges/rolling/certificate.py` for the layout checks.
+To exercise changed seeds, duplicate offsets and wraparound directly
+against existing verdict listings, run the following from the repository root.
+
+```sh
+python3 -B mir/sol/challenges/test_scalar.py "$CLIMBING_LISTING" "$STRIDES_LISTING"
+```
+
+Each argument points to the corresponding production `kernels.txt`.
 
 ## Borrowed slices
 
 The two library programs use production Rattle's real core. Their
 [admission probe](slices/README.md) records the empty-core reference
-frontend's refusal before Mixie recovery. Neither contributes to the
-80 Mixie cases above.
+frontend's refusal before Mixie recovery. The [production bridge](slices/bridge.py)
+uses the replayed source records instead. The two adapted residuals
+matched 1,096 Spaced and 27,314 Frog Scheme cases.
 
 * [Spaced Donations](spaced/README.md) uses three suffix scores. It
   matched 12 Scheme examples and faulted on the deliberately out-of-domain
@@ -73,8 +105,8 @@ frontend's refusal before Mixie recovery. Neither contributes to the
   Production Rattle also verifies the loop against the energy recurrence.
 
 ```sh
-python3 -B mir/sol/challenges/spaced/check.py
+make -C mir challenge-slices
+make -C mir challenge-tests
 python3 -B mir/sol/challenges/frog/check.py
-python3 -B mir/sol/challenges/frog/prove.py --work-dir out/challenges-rattle/frog-proof
 python3 -B mir/sol/challenges/slices/check.py
 ```

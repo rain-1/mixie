@@ -5,11 +5,11 @@ use SolStrides.Contract as Stride
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌
 from std.Path use refl, sym, ◌≡◌
 
-abbrev climb : ℕ → ℕ × ℕ
+abbrev pub climb : ℕ → ℕ × ℕ
 climb zero = (1, 1)
 climb (suc k) = let s = climb k in (s.0 + s.1, s.0)
 
-abbrev stride : ℕ → ℕ × (ℕ × ℕ)
+abbrev pub stride : ℕ → ℕ × (ℕ × ℕ)
 stride zero = (2, (1, 1))
 stride (suc k) = let s = stride k in (s.0 + (s.1.0 + s.1.1), (s.0, s.1.0))
 

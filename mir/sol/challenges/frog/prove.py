@@ -33,7 +33,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--trial", action="store_true", help="inspect open obligations only")
     parser.add_argument("--work-dir", type=Path, help="retain and reuse this run's core contracts")
+    parser.add_argument("--mixie", action="store_true", help="also test the adapted scan in Mixie")
     args = parser.parse_args()
+    if args.mixie and args.trial:
+        parser.error("--mixie requires a completed proof")
     trial = args.trial
     production.paths["check_pin"]()
     root = ROOT / "out/challenges-rattle"
@@ -64,6 +67,11 @@ def main():
     if not trial:
         run("typing", "frog.typed", work / "frog.theorem")
         replay(work)
+        if args.mixie:
+            sys.path.insert(0, str(HERE.parent))
+            from slices.bridge import run
+            run("frog", (work / "kernels.txt").read_text(),
+                Path(tempfile.mkdtemp(prefix="mixie-", dir=work)))
 
 
 if __name__ == "__main__":

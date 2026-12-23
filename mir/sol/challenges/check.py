@@ -54,7 +54,7 @@ def finish(name, work, compiler, listing):
     vectors = oracle.cases(name)
     oracle.check_source(name, work, compiler, vectors)
     env = dict(os.environ, ANTT_CACHE_DIR=str(work / "mix-cache"))
-    report = mix.experiment(name, listing, work / "mixie", vectors, env)
+    report = mix.experiment(name, listing, work / "mixie", vectors, env, paths)
     (work / "report.json").write_text(json.dumps(report, indent=2) + "\n")
 
 

@@ -1,0 +1,91 @@
+-- Fixed layouts for the two scalar rolling candidates.
+use SolRolling as Rolling
+use Mixer.StageScalar as Scalar
+use Mixer.TenRules as Arithmetic
+from Mixer.Arena use num
+from Mixer.StageBytes use Word
+from Mixer.Words use make, word, imm
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌≤◌
+from RattleLanguage.Syntax use Body, Function, Operand, Statement, add, assign,
+    binary, block, cond, constant, copy, eq, exit, int, loop, ne, operand, return, seq, skip, sub, u64, wrapping
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+abbrev set : ℕ → Operand → Statement
+set i value = assign i (operand value)
+
+abbrev plus : ℕ → ℕ → ℕ → Statement
+plus i a b = assign i (binary (add wrapping) word (copy a) (copy b))
+
+abbrev dec : ℕ → Statement
+dec n = assign 1 (binary (sub wrapping) word (copy 1) (imm n))
+
+abbrev guard : ℕ → ℕ → Body → Body
+guard index value rest =
+    seq (assign 3 (binary eq word (copy 1) (imm index)))
+      (seq (Statement.cond (copy 3) (seq (return (imm value)) skip) skip) rest)
+
+abbrev repeat : Body → Statement
+repeat step = block (seq (loop
+    (seq (assign 3 (binary ne word (copy 1) (imm 0)))
+      (seq (Statement.cond (copy 3) step (seq (exit 1) skip)) skip))) skip)
+
+abbrev climb_step : Body
+climb_step =
+    seq (plus 7 5 6)
+      (seq (set 5 (copy 6))
+        (seq (set 6 (copy 7)) (seq (dec 1) skip)))
+
+abbrev stride_step : Body
+stride_step =
+    seq (plus 8 5 6)
+      (seq (plus 8 8 7)
+        (seq (set 5 (copy 6))
+          (seq (set 6 (copy 7))
+            (seq (set 7 (copy 8)) (seq (dec 1) skip)))))
+
+abbrev pub climbing : List Function
+climbing = [ make 3 (guard 0 1
+    (seq (set 5 (imm 1))
+      (seq (set 6 (imm 1))
+        (seq (dec 1) (seq (repeat climb_step) (seq (return (copy 6)) skip)))))) ]
+
+abbrev pub strides : List Function
+strides = [ make 4 (guard 0 1 (guard 1 1
+    (seq (set 5 (imm 1))
+      (seq (set 6 (imm 1))
+        (seq (set 7 (imm 2))
+          (seq (dec 2) (seq (repeat stride_step) (seq (return (copy 7)) skip)))))))) ]
+
+-- The slots in the exact layouts are oldest first. These obligations give
+-- the arithmetic and shift identities in that order, including both adds.
+pub climbing_step : (k : ℕ) → suc (suc k) ≤ 16 →
+    let old = Rolling.climb k in let next = Rolling.climb (suc k) in
+    ((old.1 + old.0) ≡ next.0) × (old.0 ≡ next.1) × Word (old.1 + old.0)
+climbing_step k h = (omega, refl, omega (Rolling.climb_next_fits k h))
+
+pub strides_step : (k : ℕ) → suc (suc (suc k)) ≤ 40 →
+    let old = Rolling.stride k in let next = Rolling.stride (suc k) in
+    (((old.1.1 + old.1.0) + old.0) ≡ next.0) ×
+    (old.0 ≡ next.1.0) × (old.1.0 ≡ next.1.1) ×
+    Word (old.1.1 + old.1.0) × Word ((old.1.1 + old.1.0) + old.0)
+strides_step k h = (omega, refl, refl, omega (Rolling.stride_inner_fits k h),
+    omega (Rolling.stride_next_fits k h))
+
+-- Exact natural results of the wrapping arithmetic under the word bounds.
+pub climbing_add : (k : ℕ) → suc (suc k) ≤ 16 →
+    let old = Rolling.climb k in
+    Scalar.Calc (add wrapping) old.1 old.0 (num (old.1 + old.0))
+climbing_add k h = Arithmetic.plus _ _ (climbing_step k h).2
+
+pub strides_adds : (k : ℕ) → suc (suc (suc k)) ≤ 40 →
+    let old = Rolling.stride k in let inner = old.1.1 + old.1.0 in
+    Scalar.Calc (add wrapping) old.1.1 old.1.0 (num inner) ×
+    Scalar.Calc (add wrapping) inner old.0 (num (inner + old.0))
+strides_adds k h =
+    let step = strides_step k h in
+    (Arithmetic.plus _ _ step.3, Arithmetic.plus _ _ step.4)
+
+pub counter_sub : (n offset : ℕ) → Word n → offset ≤ n →
+    Scalar.Calc (sub wrapping) n offset (num (n - offset))
+counter_sub = Arithmetic.minus

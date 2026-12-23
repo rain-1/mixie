@@ -213,9 +213,21 @@ mir-front:
 stack-test:
 	python3 -B mvp/stack.py
 
-.PHONY: challenge-source
-challenge-source:
+.PHONY: challenge-source challenge-slices challenge-tools challenge-tests
+challenge-tools:
 	@test -f ../out/stack/importer/mixie.so && test -f ../out/stack/analyzer/mixie.so || $(MAKE) stack-test
+
+challenge-slices: challenge-tools
+	python3 -B sol/challenges/spaced/check.py --mixie
+	python3 -B sol/challenges/frog/prove.py --mixie
+
+challenge-tests: export PYTHONPATH := $(abspath mvp):$(abspath sol/challenges)
+challenge-tests:
+	python3 -B -m unittest discover -s sol/challenges
+	python3 -B -m unittest discover -s sol/challenges/slices
+	python3 -B sol/challenges/slices/test_wide.py
+
+challenge-source: challenge-tools
 	@set -e; for name in climbing strides delannoy; do \
 		python3 -B sol/challenges/check.py "$$name"; \
 	done

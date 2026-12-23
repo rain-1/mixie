@@ -1,4 +1,5 @@
 """Verify the borrowed-slice Rattle theorem and compare it with Chez Scheme."""
+import argparse
 import importlib.util
 import os
 from pathlib import Path
@@ -21,16 +22,18 @@ sys.path.pop(0)
 paths = production.paths
 
 
-def setup():
+def setup(directory):
     paths["check_pin"]()
     compiler = Path(os.environ.get("RATTLE_BIN", ROOT / ".tools/rattle")).resolve()
     output = ROOT / "out/challenges-rattle"
     output.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="spaced-", dir=output))
+    work = directory.resolve() if directory else Path(tempfile.mkdtemp(prefix="spaced-", dir=output))
+    work.mkdir(parents=True, exist_ok=True)
     print(work, flush=True)
     logic = paths["logic_flags"](work, project_libraries={"SolSpaced": PROJECT / "src"})
-    print("Checking the production core contracts.", flush=True)
-    production.build_core(work, compiler, logic)
+    if not (work / "core.contracts").exists():
+        print("Checking the production core contracts.", flush=True)
+        production.build_core(work, compiler, logic)
     return work, compiler, logic
 
 
@@ -114,6 +117,16 @@ def compare(work, compiler):
 
 
 if __name__ == "__main__":
-    work, compiler, logic = setup()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--work-dir", type=Path, help="retain and reuse this run's core contracts")
+    parser.add_argument("--mixie", action="store_true", help="also test the adapted scan in Mixie")
+    args = parser.parse_args()
+    work, compiler, logic = setup(args.work_dir)
     prove(work, compiler, logic)
     compare(work, compiler)
+
+    if args.mixie:
+        sys.path.insert(0, str(PROJECT.parent))
+        from slices.bridge import run
+        run("spaced", (work / "kernels.txt").read_text(),
+            Path(tempfile.mkdtemp(prefix="mixie-", dir=work)))

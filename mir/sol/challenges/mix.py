@@ -1,6 +1,7 @@
 """Read the pinned production kernel's quotation and lower scalar recursion."""
 import importlib.util
 import json
+import os
 import subprocess
 from pathlib import Path
 import re
@@ -9,6 +10,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT / "mir/mvp"))
+from recurrence import recognize
 import backend
 import bootstrap
 import reflect
@@ -97,37 +99,6 @@ def schedule(statements, first):
     return [*result, ("return", value)], 5 + len(result) - len(guards)
 
 
-def rolling_candidate(statements):
-    """Match only the two known seed vectors and exact sums of recursive calls."""
-    for name, seeds in (("climbing", (1, 1)), ("strides", (1, 1, 2))):
-        guards = []
-        for n, value in enumerate(seeds):
-            test = ("binary", "eq", WORD, ("copy", "1"), ("constant", WORD, str(n)))
-            arm = ("seq", ("return", ("constant", WORD, str(value))), "skip")
-            guards.extend([("assign", "3", test), ("cond", ("copy", "3"), arm, "skip")])
-        if len(statements) != 5 * len(seeds) or statements[:len(guards)] != guards:
-            continue
-        shifts, sums = {}, {}
-        for stmt in statements[len(guards):-1]:
-            match stmt:
-                case ("assign", dst, ("binary", ("sub", "wrapping"), _,
-                                      ("copy", "1"), ("constant", _, k))):
-                    shifts[dst] = int(k)
-                case ("call", dst, ("function", "0", "[]"),
-                      [("copy", "0"), ("copy", arg), ("constant", _, "0")]) if arg in shifts:
-                    sums[dst] = [shifts[arg]]
-                case ("assign", dst, ("binary", ("add", "wrapping"), _,
-                                      ("copy", a), ("copy", b))) if a in sums and b in sums:
-                    sums[dst] = sums[a] + sums[b]
-                case _:
-                    return None
-        match statements[-1]:
-            case ("return", ("copy", end)) if end in sums:
-                if sorted(sums[end]) == list(range(1, len(seeds) + 1)):
-                    return name
-    return None
-
-
 def lower(ident, record):
     """Only straight-line strict u64 arithmetic and early-return guards."""
     prefix = ('record {generics = record {parameter_count = \\nat 0; terms = '
@@ -180,11 +151,7 @@ def lower(ident, record):
         statements.append(stmt)
         body = tail
     need(statements and statements[-1][0] == "return", "missing final return")
-    candidate = rolling_candidate(statements) if arity == 1 else None
-    if candidate:
-        wrong = ("seq", ("return", ("constant", WORD, "0")), "skip")
-        altered = [statements[0], ("cond", ("copy", "3"), wrong, "skip"), *statements[2:]]
-        need(rolling_candidate(altered) is None, "selector accepted incorrect seed")
+    seeds = recognize(statements) if arity == 1 else None
     if arity == 2:
         first = next(i for i, stmt in enumerate(statements) if stmt[0] == "call")
         # The verified grid is pure. Share identical argument calculations
@@ -202,7 +169,7 @@ def lower(ident, record):
             tree = arm if index == 1 else "skip"
         tree = ("seq", stmt, tree)
     count = next_slot - 5
-    return f"[ make {count} {backend.term(tree)} ]\n", candidate
+    return f"[ make {count} {backend.term(tree)} ]\n", seeds
 
 
 def probe(name, work, record, expression, env):
@@ -276,12 +243,13 @@ proposed = refl
     return None
 
 
-def experiment(name, listing, work, vectors, env):
+def experiment(name, listing, work, vectors, env, paths):
     ident, record = quoted(listing, name + "_source", name)
-    expression, candidate = lower(ident, record)
-    need(candidate == (None if name == "delannoy" else name), "unexpected recurrence")
-    if candidate:
-        subprocess.run([sys.executable, "-B", HERE / "rolling/check.py", candidate], check=True)
+    expression, seeds = lower(ident, record)
+    from rolling.certificate import SEEDS, verify_candidate
+    need(seeds == SEEDS.get(name), "unexpected recurrence")
+    if seeds:
+        subprocess.run([sys.executable, "-B", HERE / "rolling/check.py", name], check=True)
     work.mkdir(parents=True, exist_ok=True)
     source = work / (name + ".mir")
     source.write_text(expression)
@@ -298,6 +266,14 @@ def experiment(name, listing, work, vectors, env):
             include=[probe_name + "." + claim for claim in claims],
             axiom_free=True, step_limit="400000000000")
     residual = inputs.native_entry(work / "residual/mixie.so")
+    rolling_words = None
+    if seeds:
+        from generate import generate
+        generated = generate(seeds)
+        verify_candidate(name, generated, work / "window", paths)
+        fn, rolling_words = optimize_arena("rolling", generated, work / "rolling")
+        check_scalar(fn, vectors)
+        print(f"{name}: generated rolling loop matched {len(vectors)} Scheme cases", flush=True)
     for args, expected in vectors:
         x, y = (*args, 0)[:2]
         for kind, fn in (("Mixie", residual), ("DP proposal", proposal)):
@@ -309,4 +285,30 @@ def experiment(name, listing, work, vectors, env):
     print(f"{name}: {len(vectors)} checks passed. Direct recovery declined. "
           f"Guarded DP: {'installed' if proposal else 'declined'}.", flush=True)
     return {"challenge": name, "function_id": ident, "cases": len(vectors),
-            "rolling_candidate": candidate, "words": len(result), "dp_installed": bool(proposal)}
+            "rolling_candidate": name if seeds else None,
+            "rolling_seeds": seeds, "rolling_words": rolling_words,
+            "words": len(result), "dp_installed": bool(proposal)}
+
+
+def optimize_arena(name, expression, work):
+    """Run the actual native importer and analyzer and replay the installed result."""
+    work.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, ANTT_CACHE_DIR=str(work / "cache"))
+    source = work / (name + ".mir")
+    source.write_text(expression)
+    artifacts = ROOT / "out/stack"
+    importer = inputs.native_entry(artifacts / "importer/mixie.so")
+    analyzer = inputs.native_entry(artifacts / "analyzer/mixie.so")
+    result = inputs.replay(work, source, importer, analyzer, env, 3, None)
+    destination = work / "residual"
+    recheck(env["ANTT_CACHE_DIR"], [destination],
+            extra=("admitted", "imported", "correct-layout", "exported"),
+            axiom_free=True, step_limit="400000000000")
+    return inputs.native_entry(destination / "mixie.so"), len(result)
+
+
+def check_scalar(fn, vectors):
+    memory = (bootstrap.Word * 65536)()
+    for (n,), expected in vectors:
+        need(fn(memory, n, 0) == expected and not any(memory),
+             f"rolling residual mismatch at {n}")

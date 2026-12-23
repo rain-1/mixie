@@ -30,27 +30,40 @@ observed outcomes and treats tool failures as errors.
 
 ## Production Rattle and the Mixie bridge
 
-In a separate run, production Rattle built the core interface and emitted
-`spaced.mir` from the unchanged Spaced source. The production
-[Frog runner](../frog/check.py) compiled and interpreted Frog against the
-real core and matched Chez on all 21,845 exhaustive inputs and seven
-explicit examples. The [Spaced runner](../spaced/check.py) includes source
-theorem checking. The [Frog source proof](../frog/README.md#production-source-proof)
-checks the rolling loop separately from this admission experiment.
+Run `make -C mir challenge-slices` from the repository root.
+Both library drivers use production core and replay their source theorems
+with both kernels before calling [the bridge](bridge.py). Each driver
+prints the work directory. Its `mixie-*` subdirectory contains the adapted
+program, proof artifacts, native residual and JSON report. To reuse a
+core build, pass `--work-dir PATH --mixie` to the corresponding
+`spaced/check.py` or `frog/prove.py` with the pinned tools on PATH.
+Use separate directories for the two projects.
 
-To run recovery past the empty-core failure, Mixie needs a path that
-supplies the slice library and resolves its method and indexing
-dependencies, or imports the production compiler's linked MIR function
-table with the relevant core definitions and stable call targets. Once
-that table is available, admission also requires support for the borrowed
-slice ABI, slice lengths and checked element accesses, source storage and
-control flow, and the arithmetic and result widths, including Frog's
-`u128` widening and additions.
+[Extraction](production.py) checks the source definitions, generated
+contract linkage, unique axiom-free theorem reports and successful replay
+markers. Only a fresh kernel replay establishes the transcript's provenance.
+Dispatch checks the full quoted function digest for Spaced or both
+Frog Energy and its gap helper. A changed function fails closed. This
+supports these exact programs. General slice translation, linked core
+imports and a proof of equivalence to the arena templates remain open.
 
-[Words](../../../src/Words.antt) currently reconstructs all functions
-with `[raw_pointer, word, word]` parameters and a word result.
-[`MIRFront.Admitted`](../../../src/MIRFront.antt) requires validation
-and equality between the reconstructed program and the input table.
-Extending body recognition alone would leave the signature and linking
-requirements open. The empty-core run leaves recovery of the production
-table unmeasured.
+| Template | Arena convention | Scheme checks after Mixie | Image words |
+| --- | --- | ---: | ---: |
+| [Spaced](donations.py) | All 65,536 words available for input | 1,096 | 137 |
+| [Frog](wide.py) | Word 65,535 holds the result's high half | 27,314 | 388 |
+
+The wrapper validates start and length before native execution. Spaced
+checks every candidate sum for overflow in a separate linear scan.
+Frog computes a low word and a high word with explicit carries and
+lexicographic comparisons. The wrapper joins the words into a single
+integer. The last arena word is reserved even for an empty Frog input.
+Call through `bridge.invoke` to enforce the domain and handle wide results.
+
+The same native importer and analyzer process both generated programs.
+Dual-kernel replay checks admission, imported code, optimization, layout
+and export for each arena program. The Python dispatch and adapters are
+trusted. These checks do not prove the translation from a borrowed slice.
+
+Run `make -C mir challenge-tests` for regression tests. Set
+`SPACED_KERNEL_LISTING` and `FROG_KERNEL_LISTING` to absolute paths to the
+respective `kernels.txt` files to include the production mutation tests.
