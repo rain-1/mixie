@@ -1,0 +1,12 @@
+{
+  "name": "SolSuffixRule",
+  "mounts": {
+    "Mixer": "../..",
+    "RattleDenotation": "../../../../rattle/rattle/logic/semantics/denotation",
+    "native": "../../../../rattle/rattle/antt/lib/native",
+    "RattleLanguage": "../../../../rattle/rattle/logic/semantics/language",
+    "RattleMemory": "../../../../rattle/rattle/logic/semantics/memory",
+    "std": "../../../../rattle/rattle/antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}

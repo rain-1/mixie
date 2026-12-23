@@ -1,0 +1,81 @@
+-- Common mathematical recurrence and the obligations for its two scalar trees.
+use Mixer.DPScalar as Scalar
+use Mixer.DPArray as Scan
+from Mixer.TenMIR use calc, choose, done, recur
+from Mixer.StageBytes use Word
+from Mixer.StageRules use Reads
+from Mixer.Words use make, imm
+from Mixer.Arena use index
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Function, Body, assign, binary, load,
+    add, sub, wrapping, bit_and, eq, seq, skip, copy, return, Statement
+from RattleDenotation.Expressions use Locals
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, true, false, ◌&&◌
+from std.Path use ◌≡◌
+
+-- Only local scalar operations and finite branches. Reject memory access,
+-- calls, loops, exits and all other statements, including in dead branches.
+abbrev pub pure : Body → Bool
+pure skip = true
+pure (seq (return _) rest) = pure rest
+pure (seq (assign _ (binary _ _ _ _)) rest) = pure rest
+pure (seq (Statement.cond _ left right) rest) = pure left && pure right && pure rest
+pure (seq _ _) = false
+
+pub record Scoring : Type 1 where
+  pub empty : ℕ
+  pub single : ℕ → ℕ
+  pub score : ℕ → ℕ → ℕ → ℕ → ℕ
+  pub one-room : ℕ → Type 0
+  pub step-room : ℕ → ℕ → ℕ → ℕ → Type 0
+
+mod _ (s : Scoring) where
+  abbrev pub solve : List ℕ → ℕ
+  solve [] = s.empty
+  solve (x ∷ []) = s.single x
+  solve (x ∷ y ∷ xs) = s.score x y (solve (y ∷ xs)) (solve xs)
+
+  abbrev pub Fits : List ℕ → Type 0
+  Fits [] = Unit
+  Fits (x ∷ []) = s.one-room x
+  Fits (x ∷ y ∷ xs) = Fits (y ∷ xs) × Fits xs × s.step-room x y (solve (y ∷ xs)) (solve xs)
+
+  pub record Rule : Type 1 where
+    pub one : Body
+    pub many : Body
+    pub one-pure : pure one ≡ true
+    pub many-pure : pure many ≡ true
+    pub empty-word : Word s.empty
+    pub one-word : (x : ℕ) → Word x → s.one-room x → Word (s.single x)
+    pub step-word : (x y a b : ℕ) → Word x → Word y → Word a → Word b →
+        s.step-room x y a b → Word (s.score x y a b)
+    -- Locals are otherwise arbitrary. The source evaluates to the score
+    -- with the same arena, and the captured tree resumes through local 16.
+    -- Scalar.Keep preserves 0, 1, 2, 5 and 9 until the scan rotates.
+    pub one-code : (l : Locals) (x : ℕ) → Word x → Reads l (copy 5) x → s.one-room x →
+        Scalar.Computes one l (s.single x)
+    pub step-code : (l : Locals) (x y a b : ℕ) → Word x → Word y → Word a → Word b →
+        Reads l (copy 5) x → Reads l (copy 6) y → Reads l (copy 9) a → Reads l (copy 12) b →
+        s.step-room x y a b → Scalar.Computes many l (s.score x y a b)
+
+  abbrev read : ℕ → ℕ → Body → Body
+  read i a k = calc 4 bit_and (copy a) (imm 65535) (seq (assign i (load (index 0 (copy 4)))) k)
+
+  mod _ (r : Rule) where
+    -- The only self calls visit (i + 1, n - 1) and (i + 2, n - 2).
+    abbrev pub main : Function
+    main =
+        let recurse = calc 7 (add wrapping) (copy 1) (imm 1)
+          (read 6 7 (calc 8 (sub wrapping) (copy 2) (imm 1)
+          (recur 9 7 8 (calc 10 (add wrapping) (copy 1) (imm 2)
+          (calc 11 (sub wrapping) (copy 2) (imm 2) (recur 12 10 11 r.many)))))) in
+        let nonempty = read 5 1 (choose eq (copy 2) (imm 1) r.one recurse) in
+        make 11 (calc 3 eq (copy 2) (imm 0)
+          (seq (Statement.cond (copy 3) skip nonempty) (done (imm s.empty))))
+
+    abbrev pub source : List Function
+    source = [ main ]
+
+    abbrev pub target : List Function
+    target = Scan.emit (imm s.empty) r.one r.many

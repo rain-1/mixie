@@ -1,0 +1,90 @@
+-- An independent instance with a nontrivial singleton bound and a
+-- two-suffix score using both input words and both recursive results.
+use Mixer.DPScalar as S
+use Mixer.DPInstall as I
+use Mixer.TenInputs as T
+use SolSuffixRule.Rule as R
+from SolSuffixRule.Verify use verify
+from Mixer.DP use propose
+from Mixer.DPLaw use Verified
+from Mixer.DPProof use Output
+from Mixer.FrameArena use Arena
+from Mixer.ReflectMemory use Span
+from Mixer.StageBytes use Word
+from Mixer.TenMIR use calc, done
+from Mixer.Words use imm
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌≤◌
+from RattleLanguage.Syntax use Body, add, mul, wrapping, copy
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Bool use false
+from std.Path use refl, ◌≡◌
+
+abbrev one : Body
+one = calc 13 (add wrapping) (imm 1) (copy 5) (done (copy 13))
+
+abbrev many : Body
+many = calc 13 (add wrapping) (copy 5) (copy 6)
+    (calc 14 (add wrapping) (copy 13) (copy 9)
+    (calc 15 (mul wrapping) (imm 2) (copy 12)
+    (calc 13 (add wrapping) (copy 14) (copy 15) (done (copy 13)))))
+
+abbrev pub spec : R.Scoring
+spec = record {
+    empty = 2;
+    single = λ x. 1 + x;
+    score = λ x y a b. x + y + a + 2 * b;
+    one-room = λ x. Word (1 + x);
+    step-room = λ x y a b. Word (x + y) × Word (x + y + a) × Word (2 * b) × Word (x + y + a + 2 * b) }
+
+abbrev pub rule : R.Rule spec
+rule = record {
+    one = one; many = many; one-pure = refl; many-pure = refl;
+    empty-word = omega;
+    one-word = λ _ _ w. w;
+    step-word = λ _ _ _ _ _ _ _ _ w. w.3;
+    one-code = λ _ x _ rx w.
+        S.plus 1 x omega w refl refl rx
+          (S.finish (1 + x) w refl refl);
+    step-code = λ _ x y a b wx _ _ _ rx ry ra rb w.
+        S.plus x y wx w.0 refl rx ry
+          (S.plus (x + y) a w.0 w.1 refl refl ra
+          (S.times 2 b omega w.2 refl refl rb
+          (S.plus (x + y + a) (2 * b) w.1 w.3 refl refl refl
+          (S.finish (x + y + a + 2 * b) w.3 refl refl)))) }
+
+pub proposal : propose (R.source spec rule) ≡ R.target spec rule
+proposal = refl
+
+pub output : Output (R.target spec rule)
+output = (record {
+    program = T.program (R.target spec rule);
+    parsed = refl; valid = refl; fed = refl; exact = refl }, refl)
+
+pub checked : (m : Arena) (i : ℕ) (xs : List ℕ) → i + length xs ≤ 65536 →
+    Span m.mem i xs → R.Fits spec xs →
+    Verified (R.source spec rule) (propose (R.source spec rule)) (length xs) m i (length xs) (R.solve spec xs)
+checked = verify spec rule proposal output
+
+pub input : T.Ready (R.source spec rule)
+input = record {
+    program = T.program (R.source spec rule);
+    parsed = refl; valid = refl; fed = refl; exact = refl }
+
+pub outside-library : I.accepted (R.source spec rule) ≡ false
+outside-library = refl
+
+pub installer-fallback : I.optimize (R.source spec rule) input ≡ R.source spec rule
+installer-fallback = I.fallback (R.source spec rule) input outside-library
+
+pub sample : R.solve spec [ 3, 4, 5 ] ≡ 38
+sample = refl
+
+pub sample-fits : R.Fits spec [ 3, 4, 5 ]
+sample-fits = ((omega, tt, (omega, omega, omega, omega)), omega, (omega, omega, omega, omega))
+
+pub singleton-overflow : R.Fits spec [ 18446744073709551615 ] → ⊥
+singleton-overflow h = omega
+
+pub score-overflow : R.Fits spec [ 0, 9223372036854775807 ] → ⊥
+score-overflow h = let bound = h.2.3 in omega
