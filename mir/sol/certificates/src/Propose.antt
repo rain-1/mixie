@@ -1,5 +1,5 @@
--- DP.collect remains the executable schedule proposer. The separate
--- structural view binds its two suffix edges to the entire raw source.
+-- Retain the ordered DP.collect result from the recovered source.
+-- The structural view checks the same shifts in the raw self calls.
 use Mixer.DP as DP
 use Mixer.DPArray as Scan
 use Mixer.MIRFront as Front
@@ -8,7 +8,7 @@ use SolCertificates.Layout as L
 use SolCertificates.Shape as Shape
 use SolSuffixRule.Rule as S
 from Mixer.Words use Code, imm
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, zero, suc
 from RattleLanguage.Options use bind
 from RattleLanguage.Syntax use Function, Body, Operand, copy, constant, seq, skip,
     assign, binary, return, Statement
@@ -16,16 +16,25 @@ from native.Bool use eqb
 from std.List use List, [], ◌∷◌
 from std.Option use Option, some, none
 from std.Bool use cond, true, ◌&&◌
-from std.Path use refl, ◌≡◌
+from std.Path use refl, subst, ◌≡◌
 
-abbrev suffix : (p : DP.Plan) → Option (p ≡ DP.suffix)
-suffix DP.suffix = some refl
-suffix _ = none
+abbrev pub suffix-edges : DP.Edges
+suffix-edges = [ (DP.shift 1 Shape.first-shift 0, DP.shift 2 0 Shape.first-shift),
+                 (DP.shift 1 Shape.second-shift 0, DP.shift 2 0 Shape.second-shift) ]
+
+abbrev check-edges : (es : DP.Edges) → Option (es ≡ suffix-edges)
+check-edges [ (DP.shift (suc zero) (suc zero) zero, DP.shift (suc (suc zero)) zero (suc zero)),
+              (DP.shift (suc zero) (suc (suc zero)) zero, DP.shift (suc (suc zero)) zero (suc (suc zero))) ] =
+    some refl
+check-edges _ = none
 
 pub record Proposal (fs : List Function) : Type 0 where
   pub locals : ℕ
   pub code : Code
   pub recovered : Front.recover fs ≡ some [ (locals, code) ]
+  pub edges : DP.Edges
+  pub collected : DP.collect code DP.initial ≡ edges
+  pub shifts : edges ≡ suffix-edges
   pub scheduled : DP.analyze code ≡ DP.suffix
   pub layout : L.Layout
   pub seed : ℕ
@@ -37,18 +46,32 @@ pub record Proposal (fs : List Function) : Type 0 where
 abbrev inspect : (fs : List Function) (ps : Option (List (ℕ × Code))) →
     Front.recover fs ≡ ps → Option (Proposal fs)
 inspect fs (some [ (n, c) ]) recovered =
-    bind (suffix (DP.analyze c)) λ scheduled.
+    let edges = DP.collect c DP.initial in
+    bind (check-edges edges) λ shifts.
     bind (L.when-true (Check.valid [ (n, c) ])) λ _.
     bind (Shape.parse fs) λ view.
     bind (L.check view.0) λ layout.
     bind (L.when-true (S.pure view.2 && S.pure view.3)) λ scalar.
-    some (record { locals = n; code = c; recovered = recovered; scheduled = scheduled;
+    some (record { locals = n; code = c; recovered = recovered;
+      edges = edges; collected = refl; shifts = shifts; scheduled = rw shifts refl;
       layout = (view.0, layout); seed = view.1; one = view.2; many = view.3;
       scalar = scalar; source = view.4 })
 inspect _ _ _ = none
 
 abbrev pub propose : (fs : List Function) → Option (Proposal fs)
 propose fs = inspect fs (Front.recover fs) refl
+
+abbrev pub collect-source : List Function → Option DP.Edges
+collect-source fs = elim (Front.recover fs) [
+    some [ (_, c) ] ↦ some (DP.collect c DP.initial) | _ ↦ none ]
+
+pub input-edges : {fs : List Function} (p : Proposal fs) →
+    collect-source fs ≡ some suffix-edges
+input-edges p = rw (p.recovered, p.collected, p.shifts) refl
+
+pub source-edges : {fs : List Function} (p : Proposal fs) →
+    collect-source (Shape.source p.layout.0 p.seed p.one p.many) ≡ some suffix-edges
+source-edges p = subst (λ fs. collect-source fs ≡ some suffix-edges) p.source (input-edges p)
 
 -- Rename the four inputs of the scalar trees to the rolling row's
 -- register convention. Swaps also relocate any scratch local in the way.

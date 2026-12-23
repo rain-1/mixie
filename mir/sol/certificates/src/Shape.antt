@@ -17,15 +17,21 @@ from std.Path use refl, ◌≡◌
 abbrev read : ℕ → ℕ → Body → Body
 read d a k = calc 4 bit_and (copy a) (imm 65535) (seq (assign d (load (index 0 (copy 4)))) k)
 
+abbrev pub first-shift : ℕ
+first-shift = 1
+
+abbrev pub second-shift : ℕ
+second-shift = 2
+
 abbrev calls : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Body → Body
 calls p q a r s b tail =
-    calc q (sub wrapping) (copy 2) (imm 1)
-      (recur a p q (calc r (add wrapping) (copy 1) (imm 2)
-      (calc s (sub wrapping) (copy 2) (imm 2) (recur b r s tail))))
+    calc q (sub wrapping) (copy 2) (imm first-shift)
+      (recur a p q (calc r (add wrapping) (copy 1) (imm second-shift)
+      (calc s (sub wrapping) (copy 2) (imm second-shift) (recur b r s tail))))
 
 abbrev many : L.Names → Body → Body
 many n tail =
-    calc n.next-index (add wrapping) (copy 1) (imm 1)
+    calc n.next-index (add wrapping) (copy 1) (imm first-shift)
       (read n.second n.next-index
         (calls n.next-index n.next-count n.first-call n.later-index n.later-count n.second-call tail))
 
@@ -69,11 +75,11 @@ call-view p
       (seq (assign r (binary (add wrapping) (int u64) (copy i2) (constant (int u64) inc2)))
        (seq (assign s (binary (sub wrapping) (int u64) (copy n2) (constant (int u64) dec2)))
         (seq (Statement.call b (function l []) [ copy ptr2, copy r2, copy s2 ]) k))))) =
-    bind (number n1 2) λ hn1. bind (number dec1 1) λ hd1.
+    bind (number n1 2) λ hn1. bind (number dec1 first-shift) λ hd1.
     bind (number j 0) λ hj. bind (number ptr1 0) λ hp1.
     bind (number p1 p) λ hx. bind (number q1 q) λ hy.
-    bind (number i2 1) λ hi. bind (number inc2 2) λ hh.
-    bind (number n2 2) λ hn2. bind (number dec2 2) λ hd2.
+    bind (number i2 1) λ hi. bind (number inc2 second-shift) λ hh.
+    bind (number n2 2) λ hn2. bind (number dec2 second-shift) λ hd2.
     bind (number l 0) λ hl. bind (number ptr2 0) λ hp2.
     bind (number r2 r) λ hr. bind (number s2 s) λ hs.
     some (q, a, r, s, b, k, rw (hn1, hd1, hj, hp1, hx, hy,
@@ -85,7 +91,7 @@ Many x t = (n : L.Names) × (k : Body) × (n.head ≡ x) × (t ≡ many n k)
 
 abbrev many-view : (x : ℕ) (t : Body) → Option (Many x t)
 many-view x (seq (assign p (binary (add wrapping) (int u64) (copy i) (constant (int u64) step))) rest) =
-    bind (number i 1) λ hi. bind (number step 1) λ hs.
+    bind (number i 1) λ hi. bind (number step first-shift) λ hs.
     bind (read-view rest) λ ld. bind (number ld.1 p) λ ha.
     bind (call-view p ld.2) λ c.
     let n : L.Names = record {

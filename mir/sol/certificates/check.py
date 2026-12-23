@@ -20,14 +20,15 @@ OUT = WORKTREE / "out/sol/certificates"
 CLAIMS = {
     "Layout": ("slot", "fixed", "private", "earlier"),
     "Shape": ("parse",),
-    "Propose": ("propose", "emit"),
+    "Propose": ("propose", "input-edges", "source-edges", "emit"),
     "Recursive": ("run", "checked"),
     "Install": ("exact-proposal", "verify", "stable", "optimize", "fallback-same", "returning"),
     "Challenges": ("value", "fits", "accepted", "contract"),
     "Renamed": ("accepted", "selected", "formerly-rejected", "contract"),
     "Novel": ("accepted", "selected", "formerly-rejected", "contract",
               "sample", "sample-fits", "singleton-overflow", "final-overflow"),
-    "Mutations": ("control", "schedule-alone", "structural-rejections", "rejected", "fallback"),
+    "Mutations": ("control", "schedule-alone", "structural-rejections", "rejected", "fallback",
+                  "arithmetic-counterexample", "arithmetic-refutes"),
     "Runtime": ("bodies", "layouts"),
 }
 IMPORTED = ("Mixer.DP.collect", "Mixer.DP.analyze", "SolSuffixRule.Rolling.checked")
@@ -37,6 +38,8 @@ NEGATIVE = {
     "bad-target-arithmetic",
     "changed-emitted-table",
     "overwrite-rolling-answer",
+    "swapped-edges",
+    "unbound-source-edges",
 }
 MUTANT = """\
 use SolCertificates.Layout as L
@@ -44,12 +47,13 @@ use SolCertificates.Novel as N
 use SolCertificates.Mutations as M
 use SolCertificates.Propose as P
 use SolCertificates.Recursive as Src
+use Mixer.DP as DP
 from Mixer.DPArray use emit
 from Mixer.DPScalar use Scratch
 from Mixer.Words use word, imm
 from Prim.Native.Nat use ℕ
 from RattleLanguage.Syntax use Function, Body
-from std.List use List, []
+from std.List use List, [], ◌∷◌
 from std.Option use some, none
 from std.Path use refl, ◌≡◌
 
@@ -73,6 +77,13 @@ changed-emitted-table = refl
 
 pub overwrite-rolling-answer : Scratch 9 word
 overwrite-rolling-answer = refl
+
+pub swapped-edges : P.collect-source N.source ≡ some [
+    (DP.shift 1 2 0, DP.shift 2 0 2), (DP.shift 1 1 0, DP.shift 2 0 1) ]
+swapped-edges = refl
+
+pub unbound-source-edges : P.collect-source M.child-offset ≡ some P.suffix-edges
+unbound-source-edges = refl
 """
 
 
@@ -98,7 +109,8 @@ def replay(out, cache, env):
     claims = {f"SolCertificates.{module}.{name}" for module, names in CLAIMS.items()
               for name in names} | set(IMPORTED)
     flags = [arg for name in sorted(claims) for arg in ("--show", name)]
-    command = [BIN / "antt-core", "--kernel", "both", "--allow-native-ext",
+    # Report each claim without expanding large proof terms for display.
+    command = [BIN / "antt-core", "--kernel", "both", "--hashes", "--allow-native-ext",
                "nat,char,string", "-j", "3", *flags, cache]
     reports = {}
     summary = []
@@ -179,20 +191,22 @@ def execution(out, env):
         ("renamed", nonadjacent, [(tree_machine.MASK,), (tree_machine.MASK - 1, 0, 1)]),
         ("novel", novel, [((tree_machine.MASK - 1) // 2,), (tree_machine.MASK - 8, 0)]),
     ]
+    variants = ("renamed-source", "renamed-installed", "novel-source", "novel-installed",
+                "arithmetic-fallback")
+    programs = []
+    for variant, trees, slots in zip(variants, bodies, layouts, strict=True):
+        dest = out / variant
+        dest.mkdir()
+        program = [(int(slot), None) for slot in slots]
+        dest.joinpath("body.antt").write_text(backend.term(trees) + "\n")
+        programs.append((trees, tree_machine.interpreter(trees),
+                         bootstrap.native(dest, program, trees)))
+
+    words = bootstrap.Word * 65536
     total = 0
     log = []
     for case, (name, oracle, high_words) in enumerate(tests):
-        programs = []
-        for index, variant in enumerate(("source", "installed"), 2 * case):
-            dest = out / f"{name}-{variant}"
-            dest.mkdir()
-            program = [(int(slot), None) for slot in layouts[index]]
-            trees = bodies[index]
-            dest.joinpath("body.antt").write_text(backend.term(trees) + "\n")
-            programs.append((trees, tree_machine.interpreter(trees),
-                             bootstrap.native(dest, program, trees)))
-
-        words = bootstrap.Word * 65536
+        pair = programs[2 * case:2 * case + 2]
         arena = words(*(i + 11 for i in range(65536)))
         inputs = itertools.chain((xs for n in range(6)
                                   for xs in itertools.product(range(4), repeat=n)), high_words)
@@ -203,7 +217,7 @@ def execution(out, env):
                 arena[offset:offset + len(xs)] = xs
                 initial = bytes(arena)
                 region = MappingProxyType(dict(enumerate(xs, offset)))
-                for _, interpret, native in programs:
+                for _, interpret, native in pair:
                     if interpret(region, offset, len(xs)) != answer:
                         raise SystemExit(f"Interpreted {name} disagreed at {(offset, xs)}.")
                     if native(arena, offset, len(xs)) != answer or bytes(arena) != initial:
@@ -213,7 +227,7 @@ def execution(out, env):
 
         sample = (3, 4, 5, 0, 1, 2, 3, 0, 1)
         traces = [Counter(), Counter()]
-        for (trees, _, _), trace in zip(programs, traces, strict=True):
+        for (trees, _, _), trace in zip(pair, traces, strict=True):
             result = tree_machine.interpreter(trees, counts=trace)(sample, 0, len(sample))
             if result != oracle(sample):
                 raise SystemExit(f"Worked sample disagreed for {name}.")
@@ -225,6 +239,19 @@ def execution(out, env):
                    f"statements {src.total()} → {dst.total()}.")
     log.append(f"{total:,} input/offset pairs matched the independent oracles "
                "through both MIR tables in both engines.")
+    _, interpret, native = programs[-1]
+    xs = (0, 0)
+    arena = words()
+    initial = bytes(arena)
+    expected = novel(xs)
+    interpreted = interpret(xs, 0, len(xs))
+    compiled = native(arena, 0, len(xs))
+    if (expected, interpreted, compiled) != (8, 7, 7) or bytes(arena) != initial:
+        raise SystemExit("Expected the arithmetic fallback to return 7 on [0, 0] "
+                         f"with the arena unchanged. Got {interpreted=} and {compiled=}, "
+                         f"with the stated score {expected}.")
+    log.append(f"Arithmetic fallback on [0, 0]: interpreter {interpreted}, "
+               f"GCC {compiled}, stated score {expected}, arena unchanged.")
     text = "\n".join(log) + "\n"
     (out / "runtime.txt").write_text(text)
     print(text, end="", flush=True)

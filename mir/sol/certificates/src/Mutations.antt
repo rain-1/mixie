@@ -5,18 +5,27 @@ use SolCertificates.Shape as Shape
 use SolCertificates.Propose as P
 use SolCertificates.Install as I
 use SolCertificates.Novel as N
+use SolCertificates.Recursive as Src
+use SolSuffixRule.Rule as S
+use Mixer.DPScalar as Scalar
 use Mixer.DP as DP
 use Mixer.MIRFront as F
-from Mixer.Arena use index
+from Mixer.Arena use index, num
+from Mixer.FrameArena use Arena
+from Mixer.FrameBudget use replay
+from Mixer.MIRWitness use initial
+from Mixer.ReflectMemory use Span
+from Mixer.StageBytes use Word, block
+from Mixer.TenRules use Exact
 from Mixer.TenMIR use calc, choose, done
 from Mixer.Words use make, imm
 from RattleLanguage.Syntax use Function, Body, copy, load, assign, seq, skip,
     add, sub, mul, wrapping, bit_and, eq, Statement, function, store
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌
 from std.List use List, [], ◌∷◌
 from std.Bool use false
 from std.Option use some, none
-from std.Path use refl, ◌≡◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
 abbrev read : ℕ → ℕ → ℕ → Body → Body
 read mask d offset k = calc mask bit_and (copy offset) (imm 65535)
@@ -134,3 +143,45 @@ pub fallback : (structural-result.table ≡ child-offset) ×
     (seed-result.table ≡ wrong-seed) × (arithmetic-result.table ≡ wrong-arithmetic)
 fallback = (structural-result.fallback rejected.0, seed-result.fallback rejected.1,
     arithmetic-result.fallback rejected.2)
+
+-- The source reaches the changed instruction with operands 1 and 7.
+abbrev product-spec : S.Scoring
+product-spec = record N.spec {
+    score = λ x y a b. (a + x) * (b + y);
+    step-room = λ x y a b. Word (a + x) × Word (b + y) × Word ((a + x) * (b + y)) }
+
+abbrev product-rule : S.Rule product-spec
+product-rule = record {
+    one = N.one; many = wrong-score; one-pure = refl; many-pure = refl;
+    empty-word = N.rule.empty-word; one-word = N.rule.one-word;
+    step-word = λ _ _ _ _ _ _ _ _ h. h.2;
+    one-code = N.rule.one-code;
+    step-code = λ _ x y a b _ _ wa wb rx ry ra rb h.
+        Scalar.plus a x wa h.0 refl ra rx
+          (Scalar.plus b y wb h.1 refl rb ry
+          (Scalar.times (a + x) (b + y) h.0 h.2 refl refl refl
+          (Scalar.finish ((a + x) * (b + y)) h.2 refl refl))) }
+
+abbrev zero-arena : Arena
+zero-arena = initial [ 0, 0 ]
+
+abbrev zero-span : Span zero-arena.mem 0 [ 0, 0 ]
+zero-span = (refl, (refl, tt))
+
+pub arithmetic-counterexample :
+    Exact wrong-arithmetic 2 zero-arena 0 2 7 ×
+    S.Fits N.spec [ 0, 0 ] × (S.solve N.spec [ 0, 0 ] ≡ 8)
+arithmetic-counterexample =
+    let fit : S.Fits product-spec [ 0, 0 ] = ((omega, omega), tt, (omega, omega, omega)) in
+    let run = Src.run product-spec product-rule (L.canonical, refl) N.one wrong-score
+        (Src.from-rule product-spec product-rule) zero-arena 2 0 [ 0, 0 ] omega omega zero-span fit in
+    (run.1, ((omega, omega), tt, (omega, omega, omega)), refl)
+
+pub arithmetic-refutes : Src.Scores N.spec L.canonical N.one wrong-score → ⊥
+arithmetic-refutes score =
+    let expected = Src.checked N.spec N.rule (L.canonical, refl) N.one wrong-score score
+        zero-arena 0 [ 0, 0 ] omega zero-span arithmetic-counterexample.1 in
+    let actual = replay arithmetic-counterexample.0.path in
+    let value = (expected.only (num 7) (block zero-arena.bs) actual).0 in
+    let clash : num 7 ≡ num 8 = value ∙ ap num (expected.spec.1 ∙ arithmetic-counterexample.2) in
+    grind_qf
