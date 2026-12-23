@@ -15,11 +15,22 @@ fn readings(digits: &[u64], start: usize) -> u64 {
         return 1;
     }
 
-    let pair = first * 10 + digits[next];
+    // Check floor(u64::MAX / 10) before multiplying.
+    if first > 1844674407370955161u64 {
+        core::process::abort();
+    }
+    let pair = decode_checked_add(first * 10, digits[next]);
     let single = readings(digits, next);
     if pair <= 26 {
-        single + readings(digits, next + 1)
+        decode_checked_add(single, readings(digits, next + 1))
     } else {
         single
     }
+}
+
+fn decode_checked_add(left: u64, right: u64) -> u64 {
+    if right > 18446744073709551615u64 - left {
+        core::process::abort();
+    }
+    left + right
 }
