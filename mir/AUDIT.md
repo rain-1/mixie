@@ -1,5 +1,9 @@
 # RIV-49 · What does one change cost?
 
+The original measurements below cover ten programs. For the current
+eleven-program suite use the [clean checkout guide](WORKFLOW.md) and
+the [Bandwidth Blocks case study](#riv-55--adding-bandwidth-blocks).
+
 **First investment:** give authors a fast local check of the actual ten
 inputs and the installation proofs. Keep a clean, independent replay for
 release evidence. The checker already reuses unchanged modules effectively.
@@ -24,7 +28,7 @@ The other choices are `pipeline` and `development`.
 
 ### RIV-54 · Fast development checks
 
-Run `make -C mir ten-check` while editing. It checks all ten MIR inputs,
+Run `make -C mir ten-check` while editing. It checks all registered MIR inputs,
 the shared admission and installation terms and the altered Paths example.
 It trusts unchanged entries in `out/ten-check/cache` and writes only to
 the development directory. It does not publish an executable or check
@@ -87,6 +91,73 @@ manifest itself gives the wrong answer and the example is regenerated,
 AnTT must reject the proof of Paths. The audit also corrupts the Digits
 input, checks that Paths still works alone, and requires rejection of
 both Digits alone and the suite. All edits happen in a temporary copy.
+
+### RIV-55 · Adding Bandwidth Blocks
+
+The [eleventh challenge](ten/README.md#challenge-11--bandwidth-blocks)
+started from a clean clone of `12b5919`. The implementation in `4775853`
+changed 18 files, with 200 insertions and 37 deletions. The first working
+version touched 14 files, including one new MIR table. A second edit added
+boundary checks, documentation and support for generating negative
+overflow examples. No changes to the dependency analysis, DP emitter,
+memory invariant or generic loop proof were necessary.
+
+The first development check finished 88 seconds after starting the
+challenge in the clone. This included 17 seconds checking and one failed
+invocation before the new compiler binary existed. The first completed
+check needed no proof corrections. The first dual replay and native
+comparison finished at 186 seconds, including 80 seconds in that command.
+These are elapsed times for this assisted edit session. They exclude
+problem selection and setup. The first checks used the previously built
+pinned tools while a clean Rust build ran concurrently.
+
+Counting one handwritten proof equation per task case, including the
+two extended aggregate proofs, gives 21. Local helper branches are part
+of their enclosing equation. The generated examples are excluded.
+
+| Obligations | Equations |
+|---|---:|
+| Word bounds, decidable fit check and sufficient decimal domain | 7 |
+| Peak price lemma and three minimum-cost induction cases | 4 |
+| Singleton and two-branch score execution | 2 |
+| Source admission, exact proposal, call-free scan and source registration | 4 |
+| Individual and aggregate source and optimized contracts | 4 |
+
+Discovery remains automatic for this dependency pattern. Authorization
+still requires adding a proved source to [DPInstall](src/DPInstall.antt).
+The main remaining duplication is carrying the task through the closed
+family of proofs and restating the input as both MIR and AnTT. The
+manifest generates example statements, never the correctness argument.
+
+For the clean replay I cloned both repositories from local Git objects,
+checked out Rattle `3237c1496` and built both tools from scratch in
+9 min 28 s. The Rust toolchain, locked Cargo sources and Chez Debian
+package were already available locally. I extracted Chez into each fresh
+checkout. No AnTT cache or compiled binary was copied from the worktree.
+Both `12b5919` and `4775853` passed `make -C mir reproduce`. Regenerating
+the examples left Git clean. This tests a clean checkout with dependencies
+available, without testing their download on a new machine.
+
+| Same two-witness edit, seconds | RIV-49 | RIV-55 |
+|---|---:|---:|
+| Cold check | 10.385 | 8.791 |
+| Unchanged check | 0.115 | 0.096 |
+| Add both witnesses and recheck | 0.224 | 0.199 |
+| Recheck edited project in a fresh cache | 11.634 | 11.465 |
+| Replay with both kernels | 9.228 | 8.708 |
+
+I repeated the edits audit alone after the concurrent suite runs.
+These single observations are too close to infer a speedup. The new
+arithmetic proof uses six `R.plus` calls, each with a single scratch
+witness. With the earlier interface they would require 42 witnesses.
+
+Both kernels replayed 516 modules, with no axioms reported in the 64
+baseline and 100 optimized named conclusions. Both runs matched 14,292
+Scheme cases, including 1,369 for Bandwidth Blocks. The DP run also
+passed 84 stress cases. All ten previous optimized tables were identical
+byte for byte. On [1,…,14], both Bandwidth Blocks programs returned 69.
+The [statement counts](ten/DP.md) fell from 16,736 to 283, with 1,218
+recursive calls eliminated. Native comparisons and counts are empirical.
 
 ### Baseline before the fast command
 
