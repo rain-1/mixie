@@ -1,0 +1,13 @@
+def main(n, threshold):
+    i = 0
+    count = 0
+    while i < n:
+        value = mem[i]
+        if value < threshold:
+            mem[i] = 0
+        else:
+            reduced = value - threshold
+            mem[i] = reduced
+            count = count + 1
+        i = i + 1
+    return count

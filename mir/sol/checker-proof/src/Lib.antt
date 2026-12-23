@@ -1,0 +1,61 @@
+pub mod Model
+
+from SolCheckerProof.Model use kernel-scalar, residual, refusal-code
+from Prim.Native.Nat use ℕ, ◌<◌
+from std.Bool use Bool, cond, true, false
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌↔◌
+from std.Path use refl, ap, sym, ◌≡◌, ◌∙◌
+
+pub data Outcome : Type 0 where
+  returned : Outcome
+  refused : ℕ → Outcome
+
+abbrev want : Bool → Outcome → Outcome
+want true next = next
+want false _ = refused refusal-code
+
+-- Vector traversal visits the two elements in order. A failure at either
+-- visit stops the traversal before it can return normally.
+abbrev pub all-scalar : List ℕ → Outcome
+all-scalar [] = returned
+all-scalar (word ∷ rest) = want (kernel-scalar word) (all-scalar rest)
+
+abbrev pub accepted : Outcome → Bool
+accepted returned = true
+accepted (refused _) = false
+
+abbrev outcome : Bool → Outcome
+outcome true = returned
+outcome false = refused 19
+
+branches : (first second : Bool) →
+    want first (want second returned) ≡ outcome (cond first (cond second true false) false)
+branches false _ = refl
+branches true false = refl
+branches true true = refl
+
+-- Strong agreement identifies the result of the entire traversal, including
+-- its exact refusal constructor and code, for arbitrary unsigned inputs.
+pub agreement : (first second : ℕ) →
+    all-scalar (first ∷ second ∷ []) ≡ outcome (residual first second)
+agreement first second = branches (kernel-scalar first) (kernel-scalar second)
+
+outcome-accepted : (b : Bool) → accepted (outcome b) ≡ b
+outcome-accepted true = refl
+outcome-accepted false = refl
+
+pub success-iff : (first second : ℕ) →
+    (accepted (all-scalar (first ∷ second ∷ [])) ≡ true) ↔ (residual first second ≡ true)
+success-iff first second =
+    let eq = ap accepted (agreement first second) ∙ outcome-accepted (residual first second) in
+    (λ h. sym eq ∙ h, λ h. eq ∙ h)
+
+pub refusal-on-false : (first second : ℕ) →
+    residual first second ≡ false → all-scalar (first ∷ second ∷ []) ≡ refused 19
+refusal-on-false first second eq = agreement first second ∙ ap outcome eq
+
+pub unsigned-agreement : (first second : ℕ) →
+    first < 18446744073709551616 → second < 18446744073709551616 →
+    all-scalar (first ∷ second ∷ []) ≡ outcome (residual first second)
+unsigned-agreement first second _ _ = agreement first second
