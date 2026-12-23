@@ -1,6 +1,6 @@
 -- A feasible score is witnessed by an actual sequence of legal
 -- decisions. These predicates do not mention the solver or registers.
-from Mixer.TenSpec use houses, fees, pairs, products, pay, solve, high, low, gap
+from Mixer.TenSpec use houses, fees, pairs, products, pay, bandwidth, solve, high, low, gap
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
 from native.Nat use mul-le-mul_left
 from native.Bool use ltb
@@ -53,6 +53,13 @@ abbrev pub bills : List ℕ → Scores
 bills [] = unit 0
 bills (x ∷ []) = unit x
 bills (x ∷ y ∷ xs) = either (gain x (bills (y ∷ xs))) (gain (x - y + (y - x)) (bills xs))
+
+-- Cover the whole sequence by adjacent blocks of one or two.
+-- A pair pays the first price, any excess of the second, and a fee of two.
+abbrev pub plans : List ℕ → Scores
+plans [] = unit 0
+plans (x ∷ []) = unit x
+plans (x ∷ y ∷ xs) = either (gain x (plans (y ∷ xs))) (gain (2 + (x + (y - x))) (plans xs))
 
 abbrev pub Greatest : Scores → ℕ → Type 0
 Greatest p v = p v × ((s : ℕ) → p s → s ≤ v)
@@ -122,3 +129,16 @@ pair-or-pay [] = (refl, λ s h. omega)
 pair-or-pay (x ∷ []) = (refl, λ s h. omega)
 pair-or-pay (x ∷ y ∷ xs) = rw (distance x y)
     (least (charge x (pair-or-pay (y ∷ xs))) (charge (x - y + (y - x)) (pair-or-pay xs)))
+
+peak : (x y : ℕ) → high x y ≡ x + (y - x)
+peak x y = choose (ltb x y) refl
+  where
+    choose : (f : Bool) → ltb x y ≡ f → cond f y x ≡ x + (y - x)
+    choose true e = grind_qf
+    choose false e = grind_qf
+
+pub bandwidth-blocks : (xs : List ℕ) → Least (plans xs) (solve bandwidth xs)
+bandwidth-blocks [] = (refl, λ s h. omega)
+bandwidth-blocks (x ∷ []) = (refl, λ s h. omega)
+bandwidth-blocks (x ∷ y ∷ xs) = rw (peak x y)
+    (least (charge x (bandwidth-blocks (y ∷ xs))) (charge (2 + (x + (y - x))) (bandwidth-blocks xs)))

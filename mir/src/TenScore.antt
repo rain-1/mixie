@@ -3,7 +3,7 @@ use Mixer.FrameRules as Original
 use Mixer.DPScalar as R
 use Mixer.StageScalar as U
 from Mixer.TenRules use post
-from Mixer.TenSpec use Task, houses, fees, pairs, products, pay, bridge, tiles, digits, single, combine, room, gap
+from Mixer.TenSpec use Task, houses, fees, pairs, products, pay, bandwidth, bridge, tiles, digits, single, combine, room, gap, high
 from Mixer.TenMIR use last, score, main, table
 from Mixer.FrameArena use Arena
 from Mixer.StageBytes use Word
@@ -21,6 +21,7 @@ mod _ (l : Locals) (x : ℕ) (wx : Word x) (rx : Reads l (copy 5) x) where
   seed pairs = R.finish 0 omega refl refl
   seed products = R.finish x wx rx refl
   seed pay = R.finish x wx rx refl
+  seed bandwidth = R.finish x wx rx refl
   seed bridge = R.decide x 1 (eqb x 1) wx rx refl (U.equal _ _) refl
       (λ e. R.finish 0 omega refl (rw e refl))
       (λ e. R.finish 1 omega refl (rw e refl))
@@ -75,6 +76,26 @@ mod _ (l : Locals) (x : ℕ) (wx : Word x) (rx : Reads l (copy 5) x) where
            (R.plus x a wx h.0 refl rx ra
            (R.plus (x - y) b omega w refl refl rb
            (R.decide (x + a) (x - y + b) (ltb (x + a) (x - y + b)) h.0 refl refl (U.less _ _) refl
+             (λ f. R.finish _ h.0 refl (rw (g, f) refl))
+             (λ f. R.finish _ w refl (rw (g, f) refl))))))
+    combine-code bandwidth h =
+        R.decide x y (ltb x y) wx rx ry (U.less _ _) refl
+         (λ e.
+           let g : high x y ≡ y = rw e refl in
+           let w : Word (2 + y + b) = rw (← g) h.1 in
+           R.plus 2 y omega omega refl refl ry
+           (R.plus x a wx h.0 refl rx ra
+           (R.plus (2 + y) b omega w refl refl rb
+           (R.decide (x + a) (2 + y + b) (ltb (x + a) (2 + y + b)) h.0 refl refl (U.less _ _) refl
+             (λ f. R.finish _ h.0 refl (rw (g, f) refl))
+             (λ f. R.finish _ w refl (rw (g, f) refl))))))
+         (λ e.
+           let g : high x y ≡ x = rw e refl in
+           let w : Word (2 + x + b) = rw (← g) h.1 in
+           R.plus 2 x omega omega refl refl rx
+           (R.plus x a wx h.0 refl rx ra
+           (R.plus (2 + x) b omega w refl refl rb
+           (R.decide (x + a) (2 + x + b) (ltb (x + a) (2 + x + b)) h.0 refl refl (U.less _ _) refl
              (λ f. R.finish _ h.0 refl (rw (g, f) refl))
              (λ f. R.finish _ w refl (rw (g, f) refl))))))
     combine-code bridge h =

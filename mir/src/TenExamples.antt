@@ -5,7 +5,7 @@ use Mixer.TenRun as Run
 use Mixer.TenBounds as B
 use Mixer.TenGrid as G
 use Mixer.TenInputs as I
-from Mixer.TenSpec use Task, houses, fees, pairs, products, pay, bridge, tiles, digits, solve
+from Mixer.TenSpec use Task, houses, fees, pairs, products, pay, bandwidth, bridge, tiles, digits, solve
 from std.Path use refl, ◌≡◌
 from Mixer.TenFits use check, enough
 from Mixer.TenMIR use table
@@ -40,6 +40,12 @@ segment-products = example products [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
 
 pub pair-or-pay : Example I.pair-or-pay [ 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0 ] 7
 pair-or-pay = example pay [ 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0 ] refl
+
+pub bandwidth-blocks : Example I.bandwidth-blocks [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 ] 69
+bandwidth-blocks = example bandwidth [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 ] refl
+
+pub bandwidth-blocks-overflow : check bandwidth [ 18446744073709551614, 0 ] ≡ false
+bandwidth-blocks-overflow = refl
 
 pub broken-bridge : Example I.broken-bridge [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ] 1597
 broken-bridge = example bridge [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ] refl

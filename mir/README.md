@@ -4,8 +4,8 @@
 
 [Research infrastructure audit](AUDIT.md) · Build costs, proof boundaries and the next Rattle source experiment
 
-**Mixie eliminates recursion in [ten verified challenge programs](ten/README.md).**
-The [dynamic programming pass](ten/DP.md) derives eight reverse scans
+**Mixie eliminates recursion in [eleven verified challenge programs](ten/README.md).**
+The [dynamic programming pass](ten/DP.md) derives nine reverse scans
 and two rolling rows from the MIR. Both kernels check each generated
 table against its original contract. Run `make -C mir ten-dp` to generate
 the tables and compare work, or `make -C mir ten` for the recursive baseline.

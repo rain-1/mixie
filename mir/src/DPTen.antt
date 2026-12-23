@@ -7,7 +7,7 @@ use Mixer.TenChoices as C
 use Mixer.TenRoutes as T
 use Mixer.TenGrid as G
 use Mixer.TenBounds as B
-from Mixer.TenSpec use Task, houses, fees, pairs, products, pay, bridge, tiles, digits, Fits
+from Mixer.TenSpec use Task, houses, fees, pairs, products, pay, bandwidth, bridge, tiles, digits, Fits
 from Mixer.TenMIR use table
 from Mixer.TenRules use post
 from Mixer.FrameArena use Arena
@@ -42,6 +42,10 @@ mod _ (m : Arena) (i : ℕ) (xs : List ℕ) (cap : i + length xs ≤ 65536) (src
   pair-or-pay fit = Law.transfer (Law.array pay m i xs cap src fit) _
       (Original.pair-or-pay m i xs cap src fit)
 
+  pub bandwidth-blocks : Fits bandwidth xs → Solves bandwidth (C.Least (C.plans xs))
+  bandwidth-blocks fit = Law.transfer (Law.array bandwidth m i xs cap src fit) _
+      (Original.bandwidth-blocks m i xs cap src fit)
+
   pub broken-bridge : Fits bridge xs → Solves bridge (λ v. v ≡ length (T.crossings xs))
   broken-bridge fit = Law.transfer (Law.array bridge m i xs cap src fit) _
       (Original.broken-bridge m i xs cap src fit)
@@ -57,12 +61,14 @@ mod _ (m : Arena) (i : ℕ) (xs : List ℕ) (cap : i + length xs ≤ 65536) (src
   pub arrays : length xs ≤ 19 → B.Decimal xs →
       Solves houses (C.Greatest (C.loot xs)) × Solves fees (C.Least (C.costs xs)) ×
       Solves pairs (C.Greatest (C.matching xs)) × Solves products (C.Greatest (C.partition xs)) ×
-      Solves pay (C.Least (C.bills xs)) × Solves bridge (λ v. v ≡ length (T.crossings xs)) ×
+      Solves pay (C.Least (C.bills xs)) × Solves bandwidth (C.Least (C.plans xs)) ×
+      Solves bridge (λ v. v ≡ length (T.crossings xs)) ×
       Solves tiles (λ v. v ≡ length (T.coverings xs)) × Solves digits (λ v. v ≡ length (T.readings xs))
   arrays small h =
       let fits = λ (j : Task). (B.array j xs small h).0 in
       (nonadjacent (fits houses), stair-cost (fits fees), take-ends-of-pair (fits pairs),
-       segment-products (fits products), pair-or-pay (fits pay), broken-bridge (fits bridge),
+       segment-products (fits products), pair-or-pay (fits pay), bandwidth-blocks (fits bandwidth),
+       broken-bridge (fits bridge),
        tilings-with-holes (fits tiles), decode-digits h (fits digits))
 
 mod _ (m : Arena) (x y : ℕ) (size : x + y ≤ 40) where

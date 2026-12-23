@@ -1,4 +1,4 @@
-# Ten verified, naïve Rattle MIR programs
+# Eleven verified, naïve Rattle MIR programs
 
 Each link in the first column opens a complete recursive function table.
 Each program calls itself at slot 0. No memo table, rolling state or
@@ -17,6 +17,7 @@ programming](DP.md) and run `make -C mir ten-dp`.
 | [Nonadjacent](nonadjacent.mir) | Medium | Maximize loot with no adjacent houses | 8 | 115.2× |
 | [Stair Cost](stair-cost.mir) | Easy | Pay at the first stair, then minimize fees with jumps of one or two | 8 | 115.2× |
 | [Paths](paths.mir) | Medium | Count horizontal and vertical lattice paths | 12,870 | 81.2× |
+| [Bandwidth Blocks](bandwidth-blocks.mir) | Medium | Cover the sequence with singles and pairs at minimum cost | 69 | 30.1× |
 | [Broken Bridge](broken-bridge.mir) | Easy | Count ways to jump one or two squares without landing on a hole | 1,597 | 74.9× |
 | [Delannoy](delannoy.mir) | Medium | Count lattice paths when a diagonal step is also allowed | 8,989 | 68.5× |
 | [Tilings With Holes](tilings-with-holes.mir) | Easy | Tile the free squares with singles and dominoes | 987 | 62.5× |
@@ -31,13 +32,38 @@ always starts at index zero. Paths takes the two numbers of steps
 remaining. Its shared input is (8, 8), so it counts paths on a grid of
 9 by 9 vertices.
 
+## Challenge 11 · Bandwidth Blocks
+
+[The original problem](../../challenges/arena/schedules.scm#L8) bills a
+single at its price and a pair at its larger price plus two. On [4,9,9],
+pairing the first two costs 11 + 9 = 20. Taking the first alone and
+pairing the final two costs 4 + 11 = 15. Three singles cost 22.
+
+[The specification](../src/TenChoices.antt) constructs the set of costs
+of complete coverings. It uses the first price plus any excess of the
+second for the peak. The lemma `peak` proves that this agrees with the
+machine's comparison. The conclusion `Least (plans xs) v` supplies a
+legal covering with cost v and proves that every covering costs at least v.
+
+[The recursive input](bandwidth-blocks.mir) calls both suffixes. The
+[optimized theorem](../src/DPTen.antt) transfers the same minimum and
+memory guarantee to the reverse scan. Both require a valid slice and
+`Fits bandwidth xs`, which bounds both candidates at every suffix.
+A losing pair can still overflow. The generated examples reject
+[2⁶⁴ − 2, 0] for that reason. The native tests try [2⁶⁴ − 3, 0] in
+both orders, with a pair cost exactly equal to the largest u64.
+
+Run `make -C mir ten-dp CASE=bandwidth-blocks`. The output is in
+`out/ten-dp/single/bandwidth-blocks/bandwidth-blocks/optimized.mir`.
+The historical `ten` command names remain valid for the expanded suite.
+
 ## What is proved
 
 [Ten.antt](../src/Ten.antt) exports one theorem per program under its
 benchmark name. Each concludes a [Checked](../src/FrameOps.antt)
 contract for the actual MIR table, including a bounded successful Rattle
 machine execution, an invariant for reachable states, and a unique
-result and final memory for every successful replay. All ten programs
+result and final memory for every successful replay. All eleven programs
 leave the whole arena unchanged.
 
 * **Optimization tasks.** [TenChoices](../src/TenChoices.antt) defines
@@ -51,7 +77,7 @@ leave the whole arena unchanged.
   enumerates move strings. The computed number must equal the length of
   the corresponding enumeration. For example, 226 admits [2,2,6],
   [2,26] and [22,6]. A leading zero cannot start a letter.
-* **Execution.** [TenMIR](../src/TenMIR.antt) builds eight distinct MIR
+* **Execution.** [TenMIR](../src/TenMIR.antt) builds nine distinct MIR
   tables from a common recursion pattern. [TenRun](../src/TenRun.antt)
   proves both recursive calls, the memory reads and the return.
   [TenScore](../src/TenScore.antt) proves the branches and arithmetic.
@@ -59,7 +85,7 @@ leave the whole arena unchanged.
   programs. [TenInputs](../src/TenInputs.antt) separately proves that
   Mixie's MIR frontend accepts and reconstructs every table exactly.
 * **Concrete results.** [TenExamples](../src/TenExamples.antt) proves
-  all ten answers in the table at the original comparison inputs.
+  all eleven answers in the table at the original comparison inputs.
   The shared inputs for the product tasks include values above nine.
 
 ## Inputs and arithmetic
@@ -132,9 +158,9 @@ theorem dependencies for axioms.
 
 The separate native test builds shared libraries under
 `out/ten/<name>/mixie.so` and compares them with the
-[original Scheme definitions](reference.ss) on 12,923 cases. Those
+[original Scheme definitions](reference.ss) on 14,292 cases. Those
 include empty arrays, ties, zeros, nonzero offsets, slices at the end
-of the arena, grids with a zero dimension and all ten shared inputs.
+of the arena, grids with a zero dimension and all eleven shared inputs.
 The formal guarantee ends at MIR. The comparison tests the GCC builds
 and the correspondence with the historical Scheme implementations.
 

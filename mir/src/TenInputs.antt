@@ -2,7 +2,7 @@
 -- Check acceptance now, without invoking the optimizer.
 use Mixer.TenGrid as G
 use Mixer.MIRFront as F
-from Mixer.TenSpec use houses, fees, pairs, products, pay, bridge, tiles, digits
+from Mixer.TenSpec use houses, fees, pairs, products, pay, bandwidth, bridge, tiles, digits
 from Mixer.TenMIR use table
 from Mixer.StageProgram use Module
 from Mixer.ReflectCodec use encode
@@ -42,6 +42,11 @@ abbrev pub pair-or-pay : List Function
 pair-or-pay = table pay
 pub pair-or-pay-input : Ready pair-or-pay
 pair-or-pay-input = record { program = program pair-or-pay; parsed = refl; valid = refl; fed = refl; exact = refl }
+
+abbrev pub bandwidth-blocks : List Function
+bandwidth-blocks = table bandwidth
+pub bandwidth-blocks-input : Ready bandwidth-blocks
+bandwidth-blocks-input = record { program = program bandwidth-blocks; parsed = refl; valid = refl; fed = refl; exact = refl }
 
 abbrev pub broken-bridge : List Function
 broken-bridge = table bridge

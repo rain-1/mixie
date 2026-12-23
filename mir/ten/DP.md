@@ -1,4 +1,4 @@
-# Rolling dynamic programming for ten Rattle programs
+# Rolling dynamic programming for eleven Rattle programs
 
 Run the following command at the repository root with the [Rattle
 tools](../README.md#reproduce), Python 3.10+, Chez Scheme and GCC.
@@ -16,7 +16,7 @@ array or any other word of the arena.
 
 ## How Mixie chooses the algorithm
 
-The [driver](../mvp/ten.py) reads the [ten function tables](README.md).
+The [driver](../mvp/ten.py) reads the [eleven function tables](README.md).
 [DP.propose](../src/DP.antt) runs Mixie's existing [abstract interpreter](../src/AIProgram.antt)
 with budget 3, then [recovers](../src/MIRFront.antt) structured instructions.
 A second analysis tracks constants and expressions of the form
@@ -64,7 +64,7 @@ updates, plus row control and initialization of the fixed workspace.
 The same call graph can describe different arithmetic. An analysis
 proposal alone confers no guarantee. [DPInstall.optimize](../src/DPInstall.antt)
 requires a frontend admission proof and checks the **whole source**
-against the library of ten proved inputs. Equality of the encoded
+against the library of eleven proved inputs. Equality of the encoded
 images implies equality of the original MIR via both round trips.
 An unmatched admitted program is returned unchanged. The regression
 test replaces addition by multiplication in Paths. It proves that the
@@ -116,6 +116,7 @@ Mixie [shared inputs](../mvp/ten_cases.py), independent of CPU timing.
 | take-ends-of-pair | 1,972 | 24,135 | 261 | 92.5× |
 | segment-products | 1,218 | 15,518 | 257 | 60.4× |
 | pair-or-pay | 1,972 | 27,093 | 303 | 89.4× |
+| bandwidth-blocks | 1,218 | 16,736 | 283 | 59.1× |
 | broken-bridge | 3,192 | 39,441 | 265 | 148.8× |
 | tilings-with-holes | 1,972 | 25,121 | 275 | 91.3× |
 | decode-digits | 1,972 | 28,313 | 305 | 92.8× |
@@ -125,11 +126,11 @@ Mixie [shared inputs](../mvp/ten_cases.py), independent of CPU timing.
 ## Reproduction and limits
 
 The certificates live in `out/ten-dp/src/Lib.antt`. Both kernels
-recheck 92 named conclusions with no axioms in their dependencies,
+recheck 100 named conclusions with no axioms in their dependencies,
 using the project's native extensions for naturals, characters and strings.
 Negative tests also change the digit threshold and corrupt the answer
 rotation. The separate GCC builds are compared with the Scheme
-originals on 12,923 cases, then tested on all 82 grid boundary cases,
+originals on 14,292 cases, then tested on all 82 grid boundary cases,
 65,536 houses and a 90-digit decoding.
 
 This is a compile-time AnTT pass over Rattle MIR. The new dependency

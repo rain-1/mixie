@@ -4,7 +4,7 @@ use Mixer.DPArray as A
 use Mixer.DPGrid as D
 use Mixer.TenGrid as G
 use Mixer.TenMIR as M
-from Mixer.TenSpec use Task, houses, fees, pairs, products, pay, bridge, tiles, digits
+from Mixer.TenSpec use Task, houses, fees, pairs, products, pay, bandwidth, bridge, tiles, digits
 from Mixer.DP use propose, call-free
 from Mixer.TenInputs use Ready, program
 from RattleLanguage.Syntax use Function
@@ -18,6 +18,7 @@ array fees = refl
 array pairs = refl
 array products = refl
 array pay = refl
+array bandwidth = refl
 array bridge = refl
 array tiles = refl
 array digits = refl
@@ -35,6 +36,7 @@ scans fees = (record { program = program (A.table fees); parsed = refl; valid = 
 scans pairs = (record { program = program (A.table pairs); parsed = refl; valid = refl; fed = refl; exact = refl }, refl)
 scans products = (record { program = program (A.table products); parsed = refl; valid = refl; fed = refl; exact = refl }, refl)
 scans pay = (record { program = program (A.table pay); parsed = refl; valid = refl; fed = refl; exact = refl }, refl)
+scans bandwidth = (record { program = program (A.table bandwidth); parsed = refl; valid = refl; fed = refl; exact = refl }, refl)
 scans bridge = (record { program = program (A.table bridge); parsed = refl; valid = refl; fed = refl; exact = refl }, refl)
 scans tiles = (record { program = program (A.table tiles); parsed = refl; valid = refl; fed = refl; exact = refl }, refl)
 scans digits = (record { program = program (A.table digits); parsed = refl; valid = refl; fed = refl; exact = refl }, refl)

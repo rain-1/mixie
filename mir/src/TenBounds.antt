@@ -1,7 +1,7 @@
 -- Simple sufficient domains. No premise about an answer or execution
 -- is needed for arrays of up to 19 decimal values or these small grids.
-from Mixer.TenSpec use Task, houses, fees, pairs, products, pay, bridge, tiles, digits,
-    empty, single, combine, solve, Fits, room, gap
+from Mixer.TenSpec use Task, houses, fees, pairs, products, pay, bandwidth, bridge, tiles, digits,
+    empty, single, combine, solve, Fits, room, gap, high
 from Mixer.TenGrid use count
 from Mixer.StageBytes use Word
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
@@ -47,6 +47,9 @@ mod _ (x y a b r : ℕ) (u : x ≤ 9) (v : y ≤ 9) (ha : a ≤ 10 * r) (hb : b 
   step pay =
       let g : gap x y ≤ 9 = choose (y - x) (x - y) 9 omega omega in
       ((omega, omega), choose (x + a) (gap x y + b) (100 * r) omega omega)
+  step bandwidth =
+      let g : high x y ≤ 9 = choose y x 9 v u in
+      ((omega, omega), choose (x + a) (2 + high x y + b) (100 * r) omega omega)
   step bridge = (omega, choose 0 (a + b) (100 * r) omega omega)
   step tiles = (omega, choose a (cond (eqb y 1) a (a + b)) (100 * r) omega (choose a (a + b) (100 * r) omega omega))
   step digits = ((omega, omega, omega), choose 0 (cond (leb (10 * x + y) 26) (a + b) a) (100 * r) omega (choose (a + b) a (100 * r) omega omega))
@@ -57,6 +60,7 @@ base fees = omega
 base pairs = omega
 base products = omega
 base pay = omega
+base bandwidth = omega
 base bridge = omega
 base tiles = omega
 base digits = omega
@@ -67,6 +71,7 @@ last fees x h = omega
 last pairs x h = omega
 last products x h = omega
 last pay x h = omega
+last bandwidth x h = omega
 last bridge x h = choose 0 1 10 omega omega
 last tiles x h = omega
 last digits x h = choose 0 1 10 omega omega

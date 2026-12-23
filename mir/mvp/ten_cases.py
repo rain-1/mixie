@@ -1,4 +1,4 @@
-"""Shared fixtures for the ten MIR challenges. The solver never reads these."""
+"""Shared fixtures for the MIR challenges. The solver never reads these."""
 from dataclasses import dataclass
 import itertools
 from pathlib import Path
@@ -15,17 +15,27 @@ class Array:
     alphabet: tuple[int, ...] = (0, 1, 4, 9)
     limit: int = 5
     stress_ones: tuple[int, int] | None = None
+    boundary: tuple[tuple[int, ...], ...] = ()
+    overflow: tuple[int, ...] | None = None
 
     def samples(self):
         for n in range(self.limit + 1):
             yield from itertools.product(self.alphabet, repeat=n)
         yield (1,) * 19
+        yield from self.boundary
         yield self.shared
 
     def proof(self, name):
         xs = "[ " + ", ".join(map(str, self.shared)) + " ]"
-        return f"""pub {name} : Example I.{name} {xs} {self.answer}
+        proof = f"""pub {name} : Example I.{name} {xs} {self.answer}
 {name} = example {self.task} {xs} refl"""
+        if self.overflow is not None:
+            bad = "[ " + ", ".join(map(str, self.overflow)) + " ]"
+            proof += f"""
+
+pub {name}-overflow : check {self.task} {bad} ≡ false
+{name}-overflow = refl"""
+        return proof
 
 
 @dataclass(frozen=True)
@@ -57,6 +67,10 @@ CASES = {
     "take-ends-of-pair": Array("pairs", tuple(range(64, 49, -1)), 23254, DECISIONS),
     "segment-products": Array("products", tuple(range(1, 15)), 130767436800, DECISIONS),
     "pair-or-pay": Array("pay", (0, 1) * 7 + (0,), 7, "challenges/tiers/medium.scm"),
+    "bandwidth-blocks": Array(
+        "bandwidth", tuple(range(1, 15)), 69, "challenges/arena/schedules.scm",
+        # The losing pair costs exactly u64::MAX in either order. One more wraps.
+        boundary=((2**64 - 3, 0), (0, 2**64 - 3)), overflow=(2**64 - 2, 0)),
     "broken-bridge": Array("bridge", (0,) * 16, 1597, "challenges/tiers/easy.scm", (0, 1), 9),
     "tilings-with-holes": Array("tiles", (0,) * 15, 987, DECISIONS, (0, 1), 9),
     "decode-digits": Array("digits", (1,) * 15, 987, DECISIONS, (0, 1, 2, 6, 7),

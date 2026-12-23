@@ -10,7 +10,7 @@ use Mixer.AIProgram as AI
 use Mixer.ReflectCheck as Check
 from Mixer.ReflectCodec use Stream, encode
 from Mixer.DP use propose
-from Mixer.TenSpec use Task, houses, fees, pairs, products, pay, bridge, tiles, digits, Fits, solve
+from Mixer.TenSpec use Task, houses, fees, pairs, products, pay, bandwidth, bridge, tiles, digits, Fits, solve
 from Mixer.FrameArena use Arena
 from Mixer.ReflectMemory use Span
 from RattleLanguage.Syntax use Function
@@ -35,6 +35,7 @@ ready (array fees) = T.stair-cost-input
 ready (array pairs) = T.take-ends-of-pair-input
 ready (array products) = T.segment-products-input
 ready (array pay) = T.pair-or-pay-input
+ready (array bandwidth) = T.bandwidth-blocks-input
 ready (array bridge) = T.broken-bridge-input
 ready (array tiles) = T.tilings-with-holes-input
 ready (array digits) = T.decode-digits-input
@@ -42,8 +43,8 @@ ready (grid false) = T.paths-input
 ready (grid true) = T.delannoy-input
 
 abbrev library : List Family
-library = [ array houses, array fees, array pairs, array products, array pay, array bridge,
-    array tiles, array digits, grid false, grid true ]
+library = [ array houses, array fees, array pairs, array products, array pay, array bandwidth,
+    array bridge, array tiles, array digits, grid false, grid true ]
 
 abbrev image : List Function → Stream
 image fs = encode (T.program fs)

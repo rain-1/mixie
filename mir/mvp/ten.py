@@ -1,4 +1,4 @@
-"""Check the ten original or DP-optimized Rattle tables and compare them to the Scheme originals."""
+"""Check the original or DP-optimized Rattle tables and compare them to the Scheme originals."""
 import argparse
 import itertools
 import json
@@ -16,7 +16,7 @@ import tree_machine
 from compile import HEADER, MIR, function_table, project, run
 from frontend import need
 from stage import reject, reject_proof
-from ten_cases import CASES, Grid, examples
+from ten_cases import CASES, Array, Grid, examples
 
 HERE = MIR / "ten"
 GRIDS = {name for name, case in CASES.items() if isinstance(case, Grid)}
@@ -161,6 +161,8 @@ installed-{name} = rw exact-{name} (Install.checked {name} ready-{name} refl)
     claims += [f"Mixer.TenInputs.{n}-input" for n in tables]
     claims += [f"Mixer.Ten.{n}" for n in tables]
     claims += [f"Mixer.TenExamples.{n}" for n in tables]
+    claims += [f"Mixer.TenExamples.{n}-overflow" for n in tables
+               if isinstance(CASES[n], Array) and CASES[n].overflow is not None]
     claims += ["Mixer.TenExamples.overflow", "Mixer.TenFits.enough"]
     claims += ["Mixer.Ten.arrays", "Mixer.TenBounds.array", "Mixer.TenBounds.grid",
                "Mixer.TenGrid.checked", "Mixer.TenGrid.enumeration", "Mixer.TenRun.checked"]
