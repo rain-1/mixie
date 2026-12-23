@@ -1,0 +1,109 @@
+use Mixer.TenGrid as G
+use Mixer.TenBounds as B
+use Mixer.TenInputs as T
+use Mixer.DPProof as Proof
+use Mixer.DPLaw as Law
+from Mixer.DP use propose
+from Mixer.FrameOps use Checked
+from Mixer.TenRules use post
+use SolGridRule.Source as Source
+use SolGridRule.Install as I
+from SolGridRule.Schedule use Extra, constant, capacity, C, count, table, legacy, legacy-count, legacy-table
+from Mixer.StageBytes use Word
+from Mixer.FrameArena use Arena
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌≤◌
+from RattleLanguage.Syntax use add, wrapping
+from std.Bool use Bool, true, false
+from native.List use length
+from std.Path use refl, sym, subst, ◌≡◌, ◌∙◌
+
+abbrev legacy-ready : (b : Bool) → T.Ready (G.table b)
+legacy-ready false = T.paths-input
+legacy-ready true = T.delannoy-input
+
+abbrev pub lattice : (b : Bool) → I.Proved (legacy b)
+lattice b = record {
+    input = G.table b; ready = legacy-ready b; limit = 40; limit-word = omega;
+    word-at = λ i j h. rw (legacy-count b (i + j) i j) (B.grid b i j h);
+    source = λ m x y h. rw (legacy-count b (x + y) x y, ← G.enumeration b (x + y) x y)
+        (G.checked m b x y omega omega (B.grid b x y h));
+    output = subst Proof.Output (sym (legacy-table b)) (Proof.rows b) }
+
+-- Both old contracts follow from the same checked sweep. Matching the
+-- full emitted table ties the conclusion to the existing DP proposal.
+pub legacy-verified : (b : Bool) (m : Arena) (x y : ℕ) → x + y ≤ 40 →
+    Law.Verified (G.table b) (propose (G.table b)) (x + y) m x y (length (G.walks b (x + y) x y))
+legacy-verified b m x y size =
+    let p = lattice b in
+    let h = I.complete (legacy b) p x y omega size in
+    let result = I.installed (legacy b) p (G.table b) (add wrapping) x y p.ready h.0 h.1 m in
+    let selected = I.selected (legacy b) p (G.table b) (add wrapping) x y p.ready h.0 h.1 in
+    let exact = selected ∙ legacy-table b ∙ sym (Proof.grid b) in
+    let counted = legacy-count b (x + y) x y ∙ sym (G.enumeration b (x + y) x y) in
+    subst (λ v. Law.Verified (G.table b) (propose (G.table b)) (x + y) m x y v) counted
+        (subst (λ out. Law.Verified (G.table b) out (x + y) m x y (C (legacy b) x y)) exact result)
+
+pub paths : (m : Arena) (x y : ℕ) → x + y ≤ 40 →
+    Checked (propose (G.table false)) 0 m 0 x y (post m (length (G.walks false (x + y) x y)))
+paths m x y size = (legacy-verified false m x y size).target
+
+pub delannoy : (m : Arena) (x y : ℕ) → x + y ≤ 40 →
+    Checked (propose (G.table true)) 0 m 0 x y (post m (length (G.walks true (x + y) x y)))
+delannoy m x y size = (legacy-verified true m x y size).target
+
+-- Each interior cell can also start a new walk there, contributing one.
+abbrev pub restart : Extra
+restart = constant 1
+
+abbrev power : ℕ → ℕ
+power zero = 1
+power (suc d) = 2 * power d
+
+two : (d : ℕ) → 2 ≤ power (suc d)
+two zero = omega
+two (suc d) = omega (two d)
+
+grows : (d f : ℕ) → d ≤ f → power (suc d) ≤ power (suc f)
+grows zero zero _ = omega
+grows zero (suc f) _ = two (suc f)
+grows (suc d) zero h = absurd omega
+grows (suc d) (suc f) h = omega (grows d f omega)
+
+size : (d x y : ℕ) → suc (count restart d x y) ≤ power (suc d)
+size d zero _ = two d
+size d (suc _) zero = two d
+size zero (suc _) (suc _) = omega
+size (suc d) (suc x) (suc y) = omega (size d x (suc y), size d (suc x) y)
+
+pub restart-word : (x y : ℕ) → x + y ≤ 63 → Word (C restart x y)
+restart-word x y h = omega (size (x + y) x y, grows (x + y) 63 h)
+
+abbrev pub restart-grid : I.Proved restart
+restart-grid = record {
+    input = Source.table 1;
+    ready = record { program = T.program (Source.table 1); parsed = refl; valid = refl; fed = refl; exact = refl };
+    limit = 63; limit-word = omega; word-at = restart-word;
+    source = λ m x y h. Source.checked 1 m x y omega omega (restart-word x y h);
+    output = (record { program = T.program (table restart (add wrapping));
+        parsed = refl; valid = refl; fed = refl; exact = refl }, refl) }
+
+-- A separate result characterization in terms of the existing enumeration
+-- of ordinary lattice paths. At this fuel both recursions reach the axes.
+restart-form : (d x y : ℕ) → x + y ≤ d →
+    suc (count restart d x y) ≡ 2 * G.count false d x y
+restart-form _ zero _ _ = refl
+restart-form _ (suc _) zero _ = refl
+restart-form zero (suc _) (suc _) h = absurd omega
+restart-form (suc d) (suc x) (suc y) h =
+    omega (restart-form d x (suc y) omega, restart-form d (suc x) y omega)
+
+pub restart-count : (x y : ℕ) → suc (C restart x y) ≡ 2 * length (G.walks false (x + y) x y)
+restart-count x y = rw (G.enumeration false (x + y) x y) (restart-form (x + y) x y omega)
+
+pub restart-installed : (m : Arena) (x y : ℕ) → y ≤ capacity → x + y ≤ 63 →
+    Law.Verified (Source.table 1)
+      (I.optimize restart restart-grid (Source.table 1) (add wrapping) x y restart-grid.ready)
+      (x + y) m x y (C restart x y)
+restart-installed m x y width arithmetic =
+    let accepted = I.complete restart restart-grid x y width arithmetic in
+    I.installed restart restart-grid (Source.table 1) (add wrapping) x y restart-grid.ready accepted.0 accepted.1 m

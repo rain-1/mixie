@@ -1,0 +1,119 @@
+-- Admission of a particular invocation. A proved recurrence supplies
+-- its own arithmetic domain, independently of the rolling row capacity.
+use Mixer.DPLaw as Law
+use Mixer.DPProof as Proof
+use Mixer.DPInstall as Original
+use Mixer.MIRFront as Front
+use Mixer.AIProgram as AI
+use Mixer.ReflectCheck as Check
+use Mixer.TenInputs as T
+use SolGridRule.Run as Run
+from SolGridRule.Schedule use Extra, C, capacity, table
+from Mixer.FrameOps use Checked
+from Mixer.FrameArena use Arena
+from Mixer.StageBytes use Word
+from Mixer.TenRules use post
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from RattleLanguage.Syntax use Function, BinaryOp, add, wrapping
+from RattleLanguage.Options use bind
+from native.Bool use leb, leb-eq-true_iff
+from std.List use List
+from std.Bool use Bool, true, false
+from std.Option use Option, some, none
+from std.Path use refl, ap, sym, ◌≡◌, ◌∙◌
+
+pub record Proved (e : Extra) : Type 1 where
+  pub input : List Function
+  pub ready : T.Ready input
+  pub limit : ℕ
+  pub limit-word : Word limit
+  pub word-at : (i j : ℕ) → i + j ≤ limit → Word (C e i j)
+  pub source : (m : Arena) (x y : ℕ) → x + y ≤ limit →
+      Checked input (x + y) m 0 x y (post m (C e x y))
+  pub output : Proof.Output (table e (add wrapping))
+
+abbrev combine : (op : BinaryOp) → Option (op ≡ add wrapping)
+combine (add wrapping) = some refl
+combine _ = none
+
+abbrev decide : {A : Type 0} (b : Bool) → (b ≡ true → A) → Option A
+decide true witness = some (witness refl)
+decide false _ = none
+
+present : {A : Type 0} (b : Bool) (witness : b ≡ true → A) → b ≡ true →
+    (h : A) × (decide b witness ≡ some h)
+present true witness _ = (witness refl, refl)
+present false _ eq = absurd grind_qf
+
+abbrev within : (x y : ℕ) → Option (x ≤ y)
+within x y = decide (leb x y) (leb-eq-true_iff x y).0
+
+mod _ (e : Extra) (p : Proved e) (fs : List Function) where
+  abbrev identify-proof : T.Ready fs → Check.same (Original.image fs) (Original.image p.input) ≡ true →
+      fs ≡ p.input
+  identify-proof ready h = sym (Front.roundtrip fs (Original.image fs) ready) ∙
+      ap AI.load (Check.equal (Original.image fs) (Original.image p.input) h) ∙
+      Front.roundtrip p.input (Original.image p.input) p.ready
+
+  abbrev identify : T.Ready fs → Option (fs ≡ p.input)
+  identify ready = decide (Check.same (Original.image fs) (Original.image p.input)) (identify-proof ready)
+
+  mod _ (op : BinaryOp) (x y : ℕ) where
+    pub record Admission : Type 0 where
+      pub identity : fs ≡ p.input
+      pub operation : op ≡ add wrapping
+      pub width : y ≤ capacity
+      pub arithmetic : x + y ≤ p.limit
+
+    abbrev pub admit : T.Ready fs → Option Admission
+    admit ready = bind (combine op) (λ operation.
+        bind (within y capacity) (λ width.
+        bind (within (x + y) p.limit) (λ arithmetic.
+        bind (identify ready) (λ identity.
+        some (record { identity = identity; operation = operation; width = width; arithmetic = arithmetic })))))
+
+    abbrev pub accepted : T.Ready fs → Bool
+    accepted ready = elim (admit ready) [ none ↦ false | some _ ↦ true ]
+
+    -- Every failed obligation returns the original table.
+    pub refuse : (ready : T.Ready fs) → ¬ Admission → admit ready ≡ none
+    refuse ready impossible = inspect (admit ready) refl
+      where
+        inspect : (a : Option Admission) → admit ready ≡ a → admit ready ≡ none
+        inspect none eq = eq
+        inspect (some h) _ = absurd (impossible h)
+
+    abbrev pub optimize : T.Ready fs → List Function
+    optimize ready = elim (admit ready) [ none ↦ fs | some _ ↦ table e op ]
+
+    pub fallback : (ready : T.Ready fs) → admit ready ≡ none → optimize ready ≡ fs
+    fallback ready h = rw h refl
+
+    pub selected : (ready : T.Ready fs) (h : Admission) → admit ready ≡ some h →
+        optimize ready ≡ table e op
+    selected ready h accepted = rw accepted refl
+
+    verified : (m : Arena) → Admission → Law.Verified fs (table e op) (x + y) m x y (C e x y)
+    verified m h =
+        let size = h.arithmetic in let word-limit = p.limit-word in
+        record {
+          source = rw (h.identity) (p.source m x y size);
+          target = rw (h.operation)
+              (Run.checked e m x y h.width omega omega (λ i j a b. p.word-at i j omega));
+          output = rw (h.operation) p.output }
+
+    pub installed : (ready : T.Ready fs) (h : Admission) → admit ready ≡ some h → (m : Arena) →
+        Law.Verified fs (optimize ready) (x + y) m x y (C e x y)
+    installed ready h accepted m = rw accepted (verified m h)
+
+-- A registered source is accepted throughout its two stated bounds.
+pub complete : (e : Extra) (p : Proved e) (x y : ℕ) → y ≤ capacity → x + y ≤ p.limit →
+    (h : Admission e p p.input (add wrapping) x y) ×
+    (admit e p p.input (add wrapping) x y p.ready ≡ some h)
+complete e p x y width arithmetic =
+    let w = present (leb y capacity) (leb-eq-true_iff y capacity).0 ((leb-eq-true_iff y capacity).1 width) in
+    let d = present (leb (x + y) p.limit) (leb-eq-true_iff (x + y) p.limit).0
+        ((leb-eq-true_iff (x + y) p.limit).1 arithmetic) in
+    let image = Original.image p.input in
+    let s = present (Check.same image image) (identify-proof e p p.input p.ready) (Check.self image) in
+    rw (w.1, d.1, s.1) ((record { identity = s.0; operation = refl; width = w.0; arithmetic = d.0 }), refl)

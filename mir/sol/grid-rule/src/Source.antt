@@ -1,0 +1,70 @@
+-- Recursive source for a constant third input. The original Paths and
+-- Delannoy sources keep their existing independent enumeration proofs.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.MIRPrior as Pred
+from Mixer.FrameOps use Checked, check
+from Mixer.FrameArena use Arena
+from Mixer.StageBytes use Word
+from Mixer.StageRules use end, start
+from Mixer.TenRules use post, literal, child, exact, Exact
+from Mixer.TenMIR use done, calc, choose, recur
+from Mixer.Arena use num
+from Mixer.Words use word, make, imm
+from SolGridRule.Schedule use count, constant
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌
+from RattleLanguage.Syntax use Function, Statement, eq, add, sub, wrapping, copy, seq, skip
+from native.Bool use eqb
+from std.List use List, [], ◌∷◌
+from std.Bool use true
+from std.Path use refl
+
+abbrev pub main : ℕ → Function
+main k = make 7 (calc 3 eq (copy 1) (imm 0) (seq (Statement.cond (copy 3) skip
+    (choose eq (copy 2) (imm 0) (done (imm 1))
+      (calc 5 (sub wrapping) (copy 1) (imm 1)
+      (calc 6 (sub wrapping) (copy 2) (imm 1)
+      (recur 7 5 2 (recur 8 1 6 (calc 9 (add wrapping) (copy 7) (copy 8)
+        (calc 10 (add wrapping) (copy 9) (imm k) (done (copy 10))))))))))
+    (done (imm 1))))
+
+abbrev pub table : ℕ → List Function
+table k = [ main k ]
+
+mod _ (k : ℕ) (m : Arena) where
+  run : (d x y : ℕ) → x + y ≤ d → Word x → Word y → Word (count (constant k) d x y) →
+      Exact (table k) d m x y (count (constant k) d x y)
+  run d zero y dep wx wy w =
+      exact {m = m} {i = 0} {n = y} (R.begin {j = 0} (main k) 0 y refl refl refl refl refl refl wx wy
+       (R.decide 0 0 true wx refl refl refl refl refl
+        (λ _. R.pop {k = end} {r = done (imm 1)} (R.finish 1 omega refl (refl, refl)))
+        (λ e. absurd grind_qf)))
+  run d (suc x) zero dep wx wy w =
+      exact {m = m} {i = suc x} {n = 0} (R.begin {j = 0} (main k) (suc x) 0 refl refl refl refl refl refl wx wy
+       (R.decide (suc x) 0 (eqb (suc x) 0) wx refl refl refl (U.equal _ _) refl
+        (λ e. absurd grind_qf) (λ _. R.decide 0 0 true wy refl refl refl refl refl
+          (λ _. R.finish 1 omega refl (refl, refl)) (λ e. absurd grind_qf))))
+  run zero (suc x) (suc y) dep _ _ _ = absurd omega
+  run (suc d) (suc x) (suc y) dep wx wy w =
+      let a = count (constant k) d x (suc y) in let b = count (constant k) d (suc x) y in
+      let left = child {fs = table k} {d = d} {m = m} {i = x} {n = suc y} {v = a}
+          (run d x (suc y) omega omega wy omega) in
+      let right = child {fs = table k} {d = d} {m = m} {i = suc x} {n = y} {v = b}
+          (run d (suc x) y omega wx omega omega) in
+      exact {m = m} {i = suc x} {n = suc y}
+       (R.begin {j = 0} (main k) (suc x) (suc y) refl refl refl refl refl refl wx wy
+       (R.decide (suc x) 0 (eqb (suc x) 0) wx refl refl refl (U.equal _ _) refl
+        (λ e. absurd grind_qf) (λ _. R.decide (suc y) 0 (eqb (suc y) 0) wy refl refl refl (U.equal _ _) refl
+         (λ e. absurd grind_qf) (λ _.
+         R.calc (suc x) 1 (num x) word wx refl (U.typed x omega) refl refl (Pred.minus _ 0 x wx omega omega) refl
+         (R.calc (suc y) 1 (num y) word wy refl (U.typed y omega) refl refl (Pred.minus _ 0 y wy omega omega) refl
+         (R.invoke x (suc y) refl refl refl refl left omega
+         (R.invoke (suc x) y refl refl refl refl right omega
+         (R.plus a b omega omega refl refl refl
+         (R.plus (a + b) k omega w refl refl (literal (start (suc x) (suc y)) k omega)
+            (R.finish _ w refl (refl, refl)))))))))))
+
+  pub checked : (x y : ℕ) → Word x → Word y → Word (count (constant k) (x + y) x y) →
+      Checked (table k) (x + y) m 0 x y (post m (count (constant k) (x + y) x y))
+  checked x y wx wy w =
+      check (child {m = m} {i = x} {n = y} (run (x + y) x y omega wx wy w))

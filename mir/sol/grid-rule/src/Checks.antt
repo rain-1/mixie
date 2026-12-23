@@ -1,0 +1,76 @@
+use Mixer.DPLaw as Law
+use Mixer.TenGrid as G
+use Mixer.TenInputs as T
+use SolGridRule.Examples as E
+use SolGridRule.Install as I
+use SolGridRule.Source as Source
+from SolGridRule.Schedule use table, legacy
+from Mixer.DP use propose
+from Mixer.FrameArena use Arena
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Syntax use Function, BinaryOp, add, mul, strict, wrapping
+from std.List use List
+from std.Bool use Bool, false, true
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+pub paths-accepted : I.accepted (legacy false) (E.lattice false) T.paths (add wrapping) 2 2 T.paths-input ≡ true
+paths-accepted = refl
+
+pub delannoy-accepted :
+    I.accepted (legacy true) (E.lattice true) T.delannoy (add wrapping) 2 2 T.delannoy-input ≡ true
+delannoy-accepted = refl
+
+pub paths-installed :
+    I.optimize (legacy false) (E.lattice false) T.paths (add wrapping) 2 2 T.paths-input ≡ propose T.paths
+paths-installed = refl
+
+pub delannoy-installed :
+    I.optimize (legacy true) (E.lattice true) T.delannoy (add wrapping) 2 2 T.delannoy-input ≡ propose T.delannoy
+delannoy-installed = refl
+
+abbrev pub restart-accepted : BinaryOp → ℕ → ℕ → Bool
+restart-accepted op x y =
+    I.accepted E.restart E.restart-grid (Source.table 1) op x y E.restart-grid.ready
+
+abbrev pub restart-table : BinaryOp → ℕ → ℕ → List Function
+restart-table op x y =
+    I.optimize E.restart E.restart-grid (Source.table 1) op x y E.restart-grid.ready
+
+pub restart-at-bounds : restart-accepted (add wrapping) 23 40 ≡ true
+restart-at-bounds = refl
+
+pub restart-at-zero-width : restart-accepted (add wrapping) 63 0 ≡ true
+restart-at-zero-width = refl
+
+pub restart-installed : restart-table (add wrapping) 2 2 ≡ table E.restart (add wrapping)
+restart-installed = refl
+
+pub restart-sample : (m : Arena) →
+    let run = E.restart-installed m 2 2 omega omega in
+    (run.source.result ≡ 11) × (run.target.result ≡ 11) ×
+    (run.source.out ≡ m) × (run.target.out ≡ m)
+restart-sample m =
+    let run = E.restart-installed m 2 2 omega omega in
+    let agree = Law.same run in
+    (agree.0 ∙ run.target.spec.1, run.target.spec.1, agree.1 ∙ run.target.spec.0, run.target.spec.0)
+
+pub width-refused : (restart-accepted (add wrapping) 1 41 ≡ false) ×
+    (restart-table (add wrapping) 1 41 ≡ Source.table 1)
+width-refused = (refl, refl)
+
+pub arithmetic-refused : (restart-accepted (add wrapping) 24 40 ≡ false) ×
+    (restart-table (add wrapping) 24 40 ≡ Source.table 1)
+arithmetic-refused = (refl, refl)
+
+pub multiply-refused : (restart-accepted (mul wrapping) 2 2 ≡ false) ×
+    (restart-table (mul wrapping) 2 2 ≡ Source.table 1)
+multiply-refused = (refl, refl)
+
+pub strict-add-refused : (restart-accepted (add strict) 2 2 ≡ false) ×
+    (restart-table (add strict) 2 2 ≡ Source.table 1)
+strict-add-refused = (refl, refl)
+
+-- Same north/west call dependencies, different recursive source arithmetic.
+pub source-refused : (I.accepted E.restart E.restart-grid T.paths (add wrapping) 2 2 T.paths-input ≡ false) ×
+    (I.optimize E.restart E.restart-grid T.paths (add wrapping) 2 2 T.paths-input ≡ G.table false)
+source-refused = (refl, refl)
