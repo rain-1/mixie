@@ -1,0 +1,31 @@
+#![targets("x86_64-linux")]
+use std::io::Read;
+use optimizer::specialize;
+
+// Test driver. Only supply validated requests within the harness limits.
+#[unconfined]
+fn main() {
+    let mut bytes = Vec::new();
+    std::io::stdin().read_to_end(&mut bytes).unwrap();
+    let mut packet = [0u64; 16384];
+    assert!(bytes.len() % 8 == 0 && bytes.len() <= 131072);
+    let mut i = 0;
+    while i < bytes.len() {
+        packet[i / 8] |= (bytes[i] as u64) << ((i % 8) * 8);
+        i += 1;
+    }
+    let mut output = [0u64; 16384];
+    let mut staged = [0u64; 16384];
+    let mut memo = [0u64; 512];
+    let mut bindings = [0u64; 32];
+    let mut facts = [0u64; 4096];
+    let mut scratch = [0u64; 4096];
+    let (status, count) = specialize(packet[0], &packet[1..i / 8], &mut output, &mut staged,
+        &mut memo, &mut bindings, &mut facts, &mut scratch);
+    println!("{} {}", status, count);
+    i = 0;
+    while i < count {
+        println!("{}", output[i]);
+        i += 1;
+    }
+}

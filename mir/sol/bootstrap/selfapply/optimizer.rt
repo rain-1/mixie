@@ -1,0 +1,124 @@
+#![targets("x86_64-linux")]
+
+use emitter::emit_linked;
+
+// Inputs are checked images. Policy 0 refuses compilation, 1 folds both
+// comparisons and 2 folds equality alone. A B1 packet uses its own budgets.
+pub fn specialize(policy: u64, packet: &[u64], output: &mut [u64],
+                  staged: &mut [u64], memo: &mut [u64], bindings: &mut [u64],
+                  facts: &mut [u64], scratch: &mut [u64]) -> (u64, usize) {
+    if policy == 0 { return (5, 0); }
+    if packet.len() < 2 { return (1, 0); }
+    if packet[0] == 1 {
+        return emit_linked(packet, output, staged, memo, bindings, facts, scratch);
+    }
+    // A graph request contains the fixed word, fuel and complete image.
+    if packet.len() < 10 || packet[0] != 3 || packet[3] != 4 { return (1, 0); }
+    let fixed = packet[1];
+    let mut fuel = packet[2];
+    let size = packet.len() - 3;
+    let count = packet[4] as usize;
+    if count == 0 || count > (size - 6) / 4 { return (1, 0); }
+    if packet[5] != 0 && packet[6] != fixed { return (1, 0); }
+    if size > output.len() || size > staged.len() { return (3, 0); }
+    if count > scratch.len() / 2 { return (6, 0); }
+    if fuel < size as u64 { return (6, 0); }
+    fuel -= size as u64;
+    let mut i = 0;
+    while i < size {
+        staged[i] = packet[3 + i];
+        i += 1;
+    }
+    staged[2] = 1;
+    staged[3] = fixed;
+    // Mark jump targets. A test immediately after a comparison can use
+    // its result only when no other edge can enter at the test.
+    i = 0;
+    while i < count {
+        scratch[i] = 0;
+        i += 1;
+    }
+    i = 0;
+    while i < count {
+        let at = 6 + 4 * i;
+        let op = staged[at];
+        if op == 3 || op == 4 {
+            scratch[staged[at + 2] as usize] = 1;
+            if op == 3 { scratch[staged[at + 3] as usize] = 1; }
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < count {
+        let at = 6 + 4 * i;
+        let op = staged[at];
+        if op == 1 || op == 2 {
+            let mut fold = true;
+            if policy == 2 { fold = op == 1; }
+            if fold && staged[at + 2] == 0 {
+                let mut value = 0u64;
+                if (op == 1) == (fixed == staged[at + 3]) { value = 1; }
+                staged[at] = 5;
+                staged[at + 3] = value;
+                if i + 1 < count && scratch[i + 1] == 0 &&
+                   staged[at + 4] == 3 && staged[at + 5] == staged[at + 1] {
+                    if value == 0 { staged[at + 6] = staged[at + 7]; }
+                    staged[at + 4] = 4;
+                    staged[at + 5] = 0;
+                    staged[at + 7] = 0;
+                }
+            }
+        }
+        i += 1;
+    }
+    // Reachability after rewriting. Each PC enters the stack at most once.
+    i = 0;
+    while i < count {
+        scratch[i] = 0;
+        i += 1;
+    }
+    scratch[0] = 1;
+    scratch[count] = 0;
+    let mut pending = 1usize;
+    while pending != 0 {
+        if fuel == 0 { return (6, 0); }
+        fuel -= 1;
+        pending -= 1;
+        let pc = scratch[count + pending] as usize;
+        let at = 6 + pc * 4;
+        let op = staged[at];
+        let mut next = pc + 1;
+        if op == 3 || op == 4 { next = staged[at + 2] as usize; }
+        if op != 6 && op != 7 && next < count && scratch[next] == 0 {
+            scratch[next] = 1;
+            scratch[count + pending] = next as u64;
+            pending += 1;
+        }
+        if op == 3 {
+            let other = staged[at + 3] as usize;
+            if scratch[other] == 0 {
+                scratch[other] = 1;
+                scratch[count + pending] = other as u64;
+                pending += 1;
+            }
+        }
+    }
+    i = 0;
+    while i < count {
+        if scratch[i] == 0 {
+            let at = 6 + 4 * i;
+            staged[at] = 7;
+            staged[at + 1] = 0;
+            staged[at + 2] = 0;
+            staged[at + 3] = 0;
+        }
+        i += 1;
+    }
+    if fuel < size as u64 { return (6, 0); }
+    i = 0;
+    while i < size {
+        output[i] = staged[i];
+        i += 1;
+    }
+    (0, size)
+}
