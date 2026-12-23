@@ -1,0 +1,13 @@
+use nonadjacent_source::nonadjacent;
+
+fn main() -> u8 {
+    if nonadjacent(&[]) != 0 { return 1; }
+    if nonadjacent(&[8u64]) != 8 { return 2; }
+    if nonadjacent(&[2u64, 7, 9, 3, 1]) != 12 { return 3; }
+    if nonadjacent(&[5u64, 9, 5]) != 10 { return 4; }
+    if nonadjacent(&[9u64, 10]) != 10 { return 5; }
+    let limit = 18446744073709551615u64;
+    if nonadjacent(&[limit, limit]) != limit { return 6; }
+    if nonadjacent(&[limit - 1, 0, 1]) != limit { return 7; }
+    0
+}

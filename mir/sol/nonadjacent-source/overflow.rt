@@ -1,0 +1,6 @@
+use nonadjacent_source::nonadjacent;
+
+fn main() -> u8 {
+    let _result = nonadjacent(&[18446744073709551615u64, 0, 1]);
+    0
+}
