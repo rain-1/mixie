@@ -18,6 +18,7 @@ CLAIMS = {
         "successful", "offset-rejected", "offset-impossible", "bound-rejected",
         "bound-impossible", "offset-accepted", "offset-example", "empty-example",
         "singleton-example", "Scan.invariant", "Scan.safe", "same-as-slice",
+        "Borrow.element-address", "Borrow.span", "borrowed-run",
     )
 }
 

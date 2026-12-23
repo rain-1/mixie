@@ -1,4 +1,7 @@
 pub mod Scan
+pub mod Borrow
+
+use SolNonadjacentProof.Borrow as SharedSlice
 
 use SolNonadjacentProof.Scan as Production
 use Mixer.DPArray as ArrayScan
@@ -25,7 +28,7 @@ from Mixer.Arena use num
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from native.Bool use leb, leb-eq-true_iff
 from native.List use length
-from RattleLanguage.Value use Value
+from RattleLanguage.Value use Pointer, Value
 from RattleMemory.Memory use Memory
 from std.Bool use Bool, true, false, ◌&&◌
 from std.List use List, [], ◌∷◌
@@ -109,6 +112,27 @@ mod _ (m : Arena) (i : ℕ) (xs : List ℕ) where
        subst (λ v. Run m i xs (num v) (block m.bs)) score (exact-score m i xs cap span fit),
        λ v z run. let eq = r.only v z run in
            (eq.0 ∙ ap num (r.spec.1 ∙ score), eq.1 ∙ memory))
+
+abbrev pub BorrowedRun : Arena → ℕ → ℕ → Value → Memory → Type 1
+BorrowedRun m i count v z =
+    Runs (install Pass.arena optimized.table) (invoke 0 i count) (block m.bs) v z
+
+-- A read-only execution preserves the same live shared slice at return.
+pub borrowed-run : (m : Arena) (i : ℕ) (p : Pointer) (count : ℕ) (xs : List ℕ) →
+    SharedSlice.Layout m i p count xs → FitsCheck.check houses xs ≡ true →
+    Production.Safe xs × BorrowedRun m i count (num (Production.Loop xs).0) (block m.bs) ×
+    ((v : Value) → (z : Memory) → BorrowedRun m i count v z →
+        (v ≡ num (Production.Loop xs).0) × (z ≡ block m.bs) × SharedSlice.Shared z p count xs)
+borrowed-run m i p count xs layout fit =
+    let len = layout.shared.0 in
+    let cap : i + length xs ≤ 65536 = subst (λ n. i + n ≤ 65536) len layout.cap in
+    let ok : eligible i xs ≡ true = rw ((leb-eq-true_iff _ _).1 cap, fit) refl in
+    let result = same-as-slice m i xs (SharedSlice.span m i p count xs layout) ok in
+    (result.0,
+     subst (λ n. BorrowedRun m i n (num (Production.Loop xs).0) (block m.bs)) (sym len) result.1,
+     λ v z run.
+        let eq = result.2 v z (subst (λ n. BorrowedRun m i n v z) len run) in
+        (eq.0, eq.1, subst (λ memory. SharedSlice.Shared memory p count xs) (sym eq.1) layout.shared))
 
 pub offset-rejected : eligible 65535 [ 2, 7 ] ≡ false
 offset-rejected = refl

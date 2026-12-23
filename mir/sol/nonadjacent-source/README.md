@@ -45,6 +45,21 @@ and execute the export via Rattle's interpreter:
 The run directory contains the separate caller MIR files, the interpreter
 outcomes, and a report recording revisions and artifact digests.
 
-This is a compiler MIR export and executable regression. A source
-contract, production proof verdict, checked bridge to the arena ABI,
-and native execution are outside this run.
+## Library theorem
+
+Run `make -C mir nonadjacent-theorem` with the pinned sibling checkout
+and release AnTT tools. [The driver](prove.py) builds stock core contracts,
+then checks the annotated function's contracts, theorem and typing.
+[The invariant](proofs/Invariants.antt) relates both accumulators to
+`Scan.Loop` on the unprocessed suffix and uses the decreasing index as
+the termination measure. [The proofs](proofs/Lib.antt) establish the
+loop step and the addition bound from `Scan.Safe`. Both kernels replay
+the caches and check six named declarations for axiom dependencies.
+Returning `after_next` instead must fail the return obligation.
+Logs and digests are under `out/sol/nonadjacent-theorem/run-*/`.
+
+This is a library theorem against the stock core contracts. The
+[installed scan proof](../nonadjacent-proof/README.md) connects the
+same score to maximality and memory preservation under its arena layout
+and arithmetic premises. Native compilation of this library and a fresh
+proof of the core implementations are outside these checks.

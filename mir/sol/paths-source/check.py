@@ -119,8 +119,8 @@ def reference(work):
     compare(work, "reference", function[1])
 
 
-def logic_flags(work):
-    """Use the pin's ordered Linux logic, plus the same contract checked above."""
+def logic_flags(work, *, project_libraries=None):
+    """Use the pinned Linux logic in compiler order, then the requested project modules."""
     rattle = RATTLE / "rattle"
     bazel = (rattle / "bazel/BUILD.bazel").read_text()
     libraries = {}
@@ -139,8 +139,9 @@ def logic_flags(work):
             libraries[name] = folder / "src"
     libraries.update(
         RattleLanguageTests=rattle / "logic/semantics/language/tests/src",
-        Mixer=MIR / "src", SolPathsSource=PROJECT / "src",
+        Mixer=MIR / "src",
     )
+    libraries.update(project_libraries or {"SolPathsSource": PROJECT / "src"})
     hashes = work / "logic.hashes"
     flags = ["--logic-hashes", hashes]
     with hashes.open("w", encoding="utf-8") as log:
