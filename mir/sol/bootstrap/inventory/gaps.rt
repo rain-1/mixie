@@ -1,0 +1,48 @@
+#![targets("x86_64-linux")]
+
+pub enum Tag {
+    Empty,
+    Word(u64),
+}
+
+pub fn variant(x: Tag) -> u64 {
+    match x {
+        Tag::Empty => 0,
+        Tag::Word(value) => value,
+    }
+}
+
+pub fn construct(value: u64) -> Tag {
+    Tag::Word(value)
+}
+
+pub fn read(input: &[u64], index: usize) -> u64 {
+    input[index]
+}
+
+pub fn write(output: &mut [u64], index: usize, value: u64) {
+    output[index] = value;
+}
+
+pub fn checked_add(left: u64, right: u64) -> (u64, bool) {
+    left.overflowing_add(right)
+}
+
+pub fn cast(index: usize) -> u64 {
+    index as u64
+}
+
+pub fn storage(value: u64, index: usize) -> u64 {
+    let mut array = [0u64; 2];
+    array[index] = value;
+    array[0]
+}
+
+pub fn counted(mut n: u64) -> u64 {
+    while n != 0 { n -= 1; }
+    n
+}
+
+pub fn array_len(values: &[u64; 2]) -> usize {
+    values.len()
+}

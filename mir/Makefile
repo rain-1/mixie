@@ -343,3 +343,11 @@ next-check:
 	python3 -B sol/next/audit/check.py --clients --proofs
 	python3 -B sol/next/profile/check.py --runs 1
 	python3 -B sol/next/discovery/check.py
+
+.PHONY: source-bootstrap
+source-bootstrap:
+	python3 -B sol/bootstrap/semantics/check.py
+	python3 -B sol/bootstrap/linked/check.py
+	python3 -B sol/bootstrap/inventory/check.py
+	python3 -B sol/bootstrap/inventory/report.py
+	python3 -B sol/bootstrap/crosscheck/check.py

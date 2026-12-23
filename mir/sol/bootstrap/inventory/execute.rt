@@ -1,0 +1,64 @@
+#![targets("x86_64-linux")]
+
+#[derive(Clone, Copy)]
+pub enum Insn {
+    Branch(usize, usize, usize),
+    Const(usize, u64),
+    Load(usize, usize),
+    Add(usize, usize, usize),
+    Emit(usize),
+    Return(usize),
+    Refuse,
+    Jump(usize),
+}
+
+fn commit(staged: &[u64; 2], written: usize, output: &mut [u64]) {
+    let mut i = 0;
+    while i < written {
+        output[i] = staged[i];
+        i += 1;
+    }
+}
+
+// Mock ABI: exactly two registers, at most two staged words, and prevalidated
+// instruction operands. Rust-style borrowed slices enforce disjoint output.
+pub fn execute(code: &[Insn], input: &[u64], output: &mut [u64],
+               dynamic: u64, mut fuel: usize) -> (u64, u64, usize) {
+    let mut regs = [dynamic, 0];
+    let mut staged = [0, 0];
+    let mut written = 0;
+    let mut pc = 0;
+    while fuel != 0 && pc < code.len() {
+        fuel -= 1;
+        let insn = code[pc];
+        pc += 1;
+        match insn {
+            Insn::Branch(r, yes, no) => {
+                pc = if regs[r] != 0 { yes } else { no };
+            }
+            Insn::Const(r, value) => { regs[r] = value; }
+            Insn::Load(r, address) => {
+                let index = regs[address];
+                if index >= input.len() as u64 { return (2, 0, 0); }
+                regs[r] = input[index as usize];
+            }
+            Insn::Add(r, left, right) => {
+                let (value, overflow) = regs[left].overflowing_add(regs[right]);
+                if overflow { return (4, 0, 0); }
+                regs[r] = value;
+            }
+            Insn::Emit(r) => {
+                if written >= output.len() || written >= staged.len() { return (3, 0, 0); }
+                staged[written] = regs[r];
+                written += 1;
+            }
+            Insn::Return(r) => {
+                commit(&staged, written, output);
+                return (0, regs[r], written);
+            }
+            Insn::Refuse => { return (5, 0, 0); }
+            Insn::Jump(target) => { pc = target; }
+        }
+    }
+    if fuel == 0 { (6, 0, 0) } else { (1, 0, 0) }
+}

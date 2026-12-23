@@ -1,0 +1,7 @@
+pub fn entry(values: &[u64], choose_pair: bool) -> u64 {
+    if choose_pair && values.len() >= 2 {
+        linked_dep::score(linked_dep::Choice::Pair(values[0], values[1]))
+    } else {
+        linked_dep::score(linked_dep::Choice::Single(0))
+    }
+}

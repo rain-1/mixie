@@ -1,0 +1,42 @@
+// Independent decoding with the same libraries that write Rattle MIR.
+#![targets("x86_64-linux")]
+use base::{Name, ItemId};
+use mir::{Body, Statement, FunctionRef, PackedFunction, PackedDeclaration};
+use std::io::Read;
+
+#[unconfined]
+fn calls(body: Body<'_>) {
+    for s in body {
+        match s {
+            Statement::Call(_, FunctionRef::Function(id, _), _) => println!("call {}", id.to_bits()),
+            Statement::Cond(_, a, b) => { calls(a); calls(b); }
+            Statement::Loop(b) | Statement::Block(b) | Statement::WithStorage(_, _, b)
+                | Statement::WithWitness(_, _, _, _, b) => calls(b),
+            Statement::Switch(_, arms, otherwise) => {
+                for arm in arms { calls(arm.body); }
+                calls(otherwise);
+            }
+            _ => {}
+        }
+    }
+}
+
+#[unconfined]
+fn main() {
+    let mut bytes = Vec::new();
+    std::io::stdin().read_to_end(&mut bytes).unwrap();
+    let mut decoder = encoding::Decoder::new(encoding::strip_checksum(&bytes).unwrap());
+    let fs = decoder.read_list::<(ItemId, (Name, PackedFunction))>().unwrap();
+    let ds = decoder.read_list::<(ItemId, (Name, PackedDeclaration))>().unwrap();
+    let _foreign = decoder.read_list::<Name>().unwrap();
+    assert!(decoder.len() == 0);
+    for (id, (name, f)) in fs {
+        assert!(PackedFunction::new(&f.get()).is_same(&f));
+        println!("fn {} {:?}", id.to_bits(), name.as_str());
+        calls(f.get().body);
+    }
+    for (id, (name, d)) in ds {
+        assert!(PackedDeclaration::new(&d.get()).is_same(&d));
+        println!("decl {} {:?}", id.to_bits(), name.as_str());
+    }
+}
