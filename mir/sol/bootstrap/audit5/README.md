@@ -52,3 +52,13 @@ to the certificate requires loop invariants for image and request layout,
 worklist propagation, fact storage, emission and publication. See the
 [source proof boundaries](../producer6/README.md). The native executable
 continues to use the diagnostic build path.
+
+## Production execution proof
+
+The [seventh wave](../producer7/README.md) derives the specialization
+law for the pinned lowered producer. It uses symbolic execution of
+the loop bodies and a [written argument](../producer7/PROOF.md) for their
+composition. Both kernels check trace stability, entry inclusion and
+the final equality under the local premises. The premises about the
+production trace are discharged outside the kernels. The native driver
+is compared with the lowered machine on a finite corpus.

@@ -1,0 +1,181 @@
+-- Only successful transfers need a successor row. In particular a known
+-- overflowing sum may have no live fallthrough in the producer's table.
+abbrev on-success : Bool → Type 0 → Type 0
+on-success true p = p
+on-success false p = true ≡ true
+
+abbrev successors : List ℕ → Predicate → Op → Predicate
+successors args p (add x y z) pc r =
+    on-success (ltb (r y + r z) 18446744073709551616) (p (pc + 1) (put r x (r y + r z)))
+successors args p op pc r = children args op p pc r
+
+mod _ (arena : Memory) (rd len wr cap : ℕ) (args : List ℕ) where
+    abbrev eval : Op → Machine → Machine
+    eval = execute arena rd len wr cap args
+
+    select-pc : (b : Bool) (k : Machine) (y z : ℕ) (r : Memory) (n : ℕ) (buf : Pending) →
+        elim b [ true ↦ k z r n buf | false ↦ k y r n buf ] ≡
+        k (elim b [ true ↦ z | false ↦ y ]) r n buf
+    select-pc true k y z r n buf = refl
+    select-pc false k y z r n buf = refl
+
+    pub normalize : (op : Op) (k : Machine) (pc : ℕ) (r : Memory) (n : ℕ) (buf : Pending) →
+        eval op k pc r n buf ≡ eval (resolve args r op) k pc r n buf
+    normalize (constant x y) k pc r n buf = refl
+    normalize (static x y) k pc r n buf = refl
+    normalize (add x y z) k pc r n buf = refl
+    normalize (equal x y z) k pc r n buf = refl
+    normalize (load x y) k pc r n buf = refl
+    normalize (write x) k pc r n buf = refl
+    normalize (jump x) k pc r n buf = refl
+    normalize (split x y z) k pc r n buf = select-pc (eqb (r x) 0) k y z r n buf
+    normalize (return-word x) k pc r n buf = refl
+    normalize stop k pc r n buf = refl
+
+    mod _ (p : Predicate) (l k : Machine)
+          (ih : (pc : ℕ) (r : Memory) → p pc r → (n : ℕ) (buf : Pending) → l pc r n buf ≡ k pc r n buf) where
+        checked-sum : (b : Bool) (pc : ℕ) (r : Memory) (n : ℕ) (buf : Pending) →
+            on-success b (p pc r) →
+            elim b [ true ↦ l pc r n buf | false ↦ failed arena 4 ] ≡
+            elim b [ true ↦ k pc r n buf | false ↦ failed arena 4 ]
+        checked-sum true pc r n buf h = ih pc r h n buf
+        checked-sum false pc r n buf h = refl
+
+        pub advance : (op : Op) (pc : ℕ) (r : Memory) → successors args p op pc r →
+            (n : ℕ) (buf : Pending) → eval op l pc r n buf ≡ eval op k pc r n buf
+        advance (constant x y) pc r h n buf = ih _ _ h n buf
+        advance (static x y) pc r h n buf = ih _ _ h n buf
+        advance (add x y z) pc r h n buf =
+            checked-sum (ltb (r y + r z) 18446744073709551616) (pc + 1) (put r x (r y + r z)) n buf h
+        advance (equal x y z) pc r h n buf = ih _ _ h n buf
+        advance (load x y) pc r h n buf = λ i. elim (ltb (r y) len) [
+            true ↦ ih _ _ (h (arena (rd + r y))) n buf i | false ↦ failed arena 2 ]
+        advance (write x) pc r h n buf = λ i. elim (ltb n cap) [
+            true ↦ ih _ _ h (n + 1) (push n (r x) buf) i | false ↦ failed arena 3 ]
+        advance (jump x) pc r h n buf = ih _ _ h n buf
+        advance (split x y z) pc r h n buf = λ i. elim (eqb (r x) 0) [
+            true ↦ ih _ _ h.1 n buf i | false ↦ ih _ _ h.0 n buf i ]
+        advance (return-word x) pc r h n buf = refl
+        advance stop pc r h n buf = refl
+
+    mod _ (source target : List Op) (p : Predicate)
+          (local : (pc : ℕ) (r : Memory) → p pc r →
+              (resolve args r (get_or source pc stop) ≡ resolve args r (get_or target pc stop)) ×
+              successors args p (resolve args r (get_or source pc stop)) pc r) where
+        pub simulation : (f : std.Nat.ℕ) (pc : ℕ) (r : Memory) → p pc r →
+            (n : ℕ) (buf : Pending) →
+            run arena rd len wr cap args source f pc r n buf ≡ run arena rd len wr cap args target f pc r n buf
+        simulation zero pc r h n buf = refl
+        simulation (suc f) pc r h n buf =
+            let l = run arena rd len wr cap args source f in
+            let k = run arena rd len wr cap args target f in
+            let proof = local pc r h in
+            normalize (get_or source pc stop) l pc r n buf
+            ∙ advance p l k (simulation f) _ pc r proof.1 n buf
+            ∙ ap (λ op. eval op k pc r n buf) proof.0
+            ∙ sym (normalize (get_or target pc stop) k pc r n buf)
+
+        pub producer-law : (inputs : ℕ) (xs : Memory) →
+            p 0 (λ i. elim (ltb i inputs) [ true ↦ xs i | false ↦ 0 ]) →
+            (f : std.Nat.ℕ) →
+            direct target args inputs xs arena rd len wr cap f ≡ direct source args inputs xs arena rd len wr cap f
+        producer-law inputs xs entry f = sym (simulation f 0 _ entry 0 empty)
+
+-- A clean row has propagated every concrete successor it admits. This
+-- property survives growth of other rows, even on a backward edge.
+abbrev contains : Predicate → Predicate → Type 0
+contains p q = (pc : ℕ) (r : Memory) → p pc r → q pc r
+
+mod _ (p q : Predicate) (grow-row : contains p q) where
+    lift-guard : (b : Bool) (pc : ℕ) (r : Memory) →
+        on-success b (p pc r) → on-success b (q pc r)
+    lift-guard true pc r h = grow-row pc r h
+    lift-guard false pc r h = refl
+
+    pub lift-row : (args : List ℕ) (op : Op) (pc : ℕ) (r : Memory) →
+        successors args p op pc r → successors args q op pc r
+    lift-row args (constant x y) pc r h = grow-row _ _ h
+    lift-row args (static x y) pc r h = grow-row _ _ h
+    lift-row args (add x y z) pc r h =
+        lift-guard (ltb (r y + r z) 18446744073709551616) (pc + 1) (put r x (r y + r z)) h
+    lift-row args (equal x y z) pc r h = grow-row _ _ h
+    lift-row args (load x y) pc r h = λ v. grow-row _ _ (h v)
+    lift-row args (write x) pc r h = grow-row _ _ h
+    lift-row args (jump x) pc r h = grow-row _ _ h
+    lift-row args (split x y z) pc r h = (grow-row _ _ h.0, grow-row _ _ h.1)
+    lift-row args (return-word x) pc r h = refl
+    lift-row args stop pc r h = refl
+
+decide : (b : Bool) (a : Type 0) → (b ≡ false → a) → (b ≡ true → a) → a
+decide false a f g = f refl
+decide true a f g = g refl
+
+abbrev Flags : Type 0
+Flags = ℕ → Bool
+
+mod _ (source : List Op) (args : List ℕ) where
+    abbrev transfer : Predicate → Predicate
+    transfer p pc r = successors args p (resolve args r (get_or source pc stop)) pc r
+
+    abbrev Stable : Predicate → Flags → Type 0
+    Stable p dirty = (pc : ℕ) (r : Memory) → dirty pc ≡ false → p pc r → transfer p pc r
+
+    -- Each clean post-state row either inherits an already discharged
+    -- obligation or has had its successors propagated in this iteration.
+    pub preserve : (p q : Predicate) (before after processed : Flags) →
+        contains p q → Stable p before →
+        ((pc : ℕ) (r : Memory) → after pc ≡ false → q pc r → p pc r) →
+        ((pc : ℕ) → processed pc ≡ false → after pc ≡ false → before pc ≡ false) →
+        ((pc : ℕ) (r : Memory) → processed pc ≡ true → p pc r → transfer q pc r) →
+        Stable q after
+    preserve p q before after processed grow-row prior same clean sent pc r flag member =
+        let old = same pc r flag member in
+        let inherit = λ (no : processed pc ≡ false). lift-row p q grow-row args (resolve args r (get_or source pc stop))
+                              pc r (prior pc r (clean pc no flag) old) in
+        decide (processed pc) (transfer q pc r) inherit (λ yes. sent pc r yes old)
+
+    pub specialization : (target : List Op) (p : Predicate) (dirty : Flags) →
+        Stable p dirty → ((pc : ℕ) → dirty pc ≡ false) →
+        ((pc : ℕ) (r : Memory) → p pc r →
+            resolve args r (get_or source pc stop) ≡ resolve args r (get_or target pc stop)) →
+        (inputs : ℕ) → ((xs : Memory) → p 0 (λ i. elim (ltb i inputs) [ true ↦ xs i | false ↦ 0 ])) →
+        (xs mem : List ℕ) (rd len wr cap : ℕ) (f : std.Nat.ℕ) →
+        checked target args inputs xs mem rd len wr cap f ≡ checked source args inputs xs mem rd len wr cap f
+    specialization target p dirty stable empty-queue rewrite inputs entry xs mem rd len wr cap f =
+        ap (λ ok. elim (valid inputs xs mem rd len wr cap f) [
+            true ↦ ok | false ↦ failed (read-list mem) 1 ])
+           (producer-law (read-list mem) rd len wr cap args source target p
+              (λ pc r h. (rewrite pc r h, stable pc r (empty-queue pc) h))
+              inputs (read-list xs) (entry (read-list xs)) f)
+
+    -- A finite trace is extended by stuttering at its final state.
+    mod _ (rows : std.Nat.ℕ → Predicate) (flags popped : std.Nat.ℕ → Flags)
+          (initial : Stable (rows zero) (flags zero))
+          (grows : (t : std.Nat.ℕ) → contains (rows t) (rows (suc t)))
+          (unchanged : (t : std.Nat.ℕ) (pc : ℕ) (r : Memory) →
+              flags (suc t) pc ≡ false → rows (suc t) pc r → rows t pc r)
+          (cleared : (t : std.Nat.ℕ) (pc : ℕ) →
+              popped t pc ≡ false → flags (suc t) pc ≡ false → flags t pc ≡ false)
+          (propagate : (t : std.Nat.ℕ) (pc : ℕ) (r : Memory) →
+              popped t pc ≡ true → rows t pc r → transfer (rows (suc t)) pc r) where
+        pub trace-stable : (t : std.Nat.ℕ) → Stable (rows t) (flags t)
+        trace-stable zero = initial
+        trace-stable (suc t) =
+            preserve (rows t) (rows (suc t)) (flags t) (flags (suc t)) (popped t)
+                (grows t) (trace-stable t) (unchanged t) (cleared t) (propagate t)
+
+        pub trace-entry : (t : std.Nat.ℕ) (r : Memory) → rows zero 0 r → rows t 0 r
+        trace-entry zero r h = h
+        trace-entry (suc t) r h = grows t 0 r (trace-entry t r h)
+
+        pub successful-specialization : (t : std.Nat.ℕ) (target : List Op) →
+            ((pc : ℕ) → flags t pc ≡ false) →
+            ((pc : ℕ) (r : Memory) → rows t pc r →
+                resolve args r (get_or source pc stop) ≡ resolve args r (get_or target pc stop)) →
+            (inputs : ℕ) → ((xs : Memory) → rows zero 0
+                (λ i. elim (ltb i inputs) [ true ↦ xs i | false ↦ 0 ])) →
+            (xs mem : List ℕ) (rd len wr cap : ℕ) (f : std.Nat.ℕ) →
+            checked target args inputs xs mem rd len wr cap f ≡ checked source args inputs xs mem rd len wr cap f
+        successful-specialization t target done rewrite inputs entry =
+            specialization target (rows t) (flags t) (trace-stable t) done rewrite inputs
+                (λ xs. trace-entry t _ (entry xs))

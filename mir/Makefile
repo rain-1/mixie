@@ -413,3 +413,10 @@ source-law: source-futamura
 .PHONY: source-refinement
 source-refinement: source-law
 	python3 -B sol/bootstrap/producer6/prove.py
+
+.PHONY: source-producer
+source-producer: source-law
+	python3 -B sol/bootstrap/producer7/correspondence.py
+	PYTHONPATH=../out/sw7/deps python3 -B sol/bootstrap/producer7/check.py
+	PYTHONPATH=../out/sw7/deps python3 -B sol/bootstrap/producer7/mutations.py
+	python3 -B sol/bootstrap/producer7/kernel.py

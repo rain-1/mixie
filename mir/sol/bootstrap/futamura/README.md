@@ -70,5 +70,6 @@ buffers at measured boundaries.
 [Five AnTT claims](../composition/README.md) compose successful calls under
 a one-step specialization law and explicit readiness assumptions. Both
 kernels checked them with zero axioms. The comparisons above test concrete
-instances. A proof of the law for the emitted bytes, native toolchain
-correctness and general resource sufficiency remain open.
+instances. The [later specialization proof](../producer7/README.md) derives
+the packet and execution equations for the pinned lowered producer.
+Native toolchain correctness and general resource sufficiency remain open.

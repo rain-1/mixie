@@ -110,9 +110,20 @@ the [production Rattle checks](producer6/README.md). The [checked entry](checked
 now derives the B1 execution law by induction from local instruction
 checks (RIV-124). The [graph proof](graphlaw5/Entry.antt) executes the five
 projection entries with arbitrary slices and shared callee effects (RIV-125).
-The full producer theorem in RIV-126 remains open. See the
-[proof audit](audit5/README.md) for what each kernel checks.
+The [proof audit](audit5/README.md) describes the producer obligations
+left by these checks.
 
 The new emitter changes the third-wave graph. If an earlier local
 `out/sw3/stage-manifest.json` exists, archive it before rebuilding those
 stages. The binding check rejects the old manifest after a source change.
+
+## Seventh wave
+
+The [RIV-126 specialization proof](producer7/README.md) covers successful
+runs of the pinned lowered Rattle producer on word-only B1 interpreters
+and the two self-application stages. It handles cyclic control flow and
+proves the execution law without running a certificate search on the output.
+The proof combines Z3 checks of production MIR, a written composition
+argument and induction in both AnTT kernels. Source and native correspondence
+are checked separately. For dependencies and replay instructions see
+[`make -C mir source-producer`](producer7/README.md#replay).

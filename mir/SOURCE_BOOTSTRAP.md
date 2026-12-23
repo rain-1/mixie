@@ -6,9 +6,14 @@ specialization, and checks its own build evidence faster. Two unmodified
 kernels must be able to validate the evidence independently. Speed is a
 hypothesis until measured. Keep a working stock path at every milestone.
 
-See the [first six waves and reproduction commands](sol/bootstrap/README.md).
+See the [first seven waves and reproduction commands](sol/bootstrap/README.md).
 
 ## What already works
+
+* The [specialization proof](sol/bootstrap/producer7/README.md) relates
+  successful runs of the pinned lowered producer to B1 execution and the
+  second and third projections. Both kernels check the trace induction.
+  The connection to the production loops also uses Z3 and a written proof.
 
 * The [Words optimizer](sol/expanded/README.md) consumes its own 7,018-word
   image and reaches a byte fixed point on the reported run. Its small-client

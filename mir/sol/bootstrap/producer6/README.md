@@ -42,7 +42,11 @@ the standalone MIR bodies with the production modules, ignoring byte
 offsets. It checks the same bodies and their callers in the packaged
 specializer and checks for direct calls to each routine.
 
-## Remaining proof work
+## Remaining source-level proof work
+
+The [subsequent proof](../producer7/README.md) treats partial correctness
+at the lowered machine level. The following diagnostic tracks a separate
+goal of discharging the Rattle crate's own obligations.
 
 To inspect the complete unannotated analyzer, set WORK to the printed
 directory and run
