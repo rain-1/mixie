@@ -1,5 +1,8 @@
 # Rattle Mixie development roadmap
 
+The [source bootstrap and verifier plan](SOURCE_BOOTSTRAP.md) tracks the
+next six milestones and the first eight parallel assignments.
+
 **[A verified client demonstration](BITCOUNT.md) is complete.**
 Mixie optimizes its own MIR and specializes a runtime bit selector.
 The same input program yields a population counter and a zero counter.
