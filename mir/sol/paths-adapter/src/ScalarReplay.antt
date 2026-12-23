@@ -1,0 +1,60 @@
+-- Proof rules for effect trees with only frame reservations and direct
+-- calls. The witness runs at fixed memory. The inversion sees every
+-- successful upstream replay, including those supplied by a caller.
+use Mixer.FrameBudget as B
+use Mixer.StageObserve as O
+from Mixer.StageLink use Tree, frame
+from Mixer.Arena use num
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleDenotation.Operations use Invocation
+from RattleDenotation.Program use Program, enter
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from RattleTrees.Node use op
+from RattleTrees.Tree use node, pure
+from RattleTrees.Proofs.Tree use root-node
+from std.Logic use inr
+from std.Path use sym, ◌≡◌
+
+abbrev pub calling : Invocation → (Value → Tree) → Tree
+calling i k = node (op (inr i) k)
+
+mod _ (p : Program) where
+  pub record Exact (d : ℕ) (m : Memory) (t : Tree) (v : ℕ) : Type 1 where
+    pub path : B.Budget p d m t (num v) m
+    pub only : (n : ℕ) (a : Value) (z : Memory) → O.seen p n Value m t a z →
+        (a ≡ num v) × (z ≡ m)
+
+  mod _ {d : ℕ} {m : Memory} {v : ℕ} where
+    pub result : Exact d m (pure (num v)) v
+    result = record { path = B.finish m (num v); only = only }
+      where
+        only : (n : ℕ) (a : Value) (z : Memory) → O.seen p n Value m (pure (num v)) a z →
+            (a ≡ num v) × (z ≡ m)
+        only zero _ _ h = absurd h
+        only (suc _) _ _ h =
+            let e = simp root-node at h in (sym e.0, sym e.1)
+
+    pub reserve : {t : Tree} → Exact d m t v → Exact d m (frame t) v
+    reserve {t} h = record { path = B.frame (λ _. t) h.path; only = only }
+      where
+        only : (n : ℕ) (a : Value) (z : Memory) → O.seen p n Value m (frame t) a z →
+            (a ≡ num v) × (z ≡ m)
+        only zero _ _ r = absurd r
+        only (suc n) a z r = h.only n a z (simp root-node at r)
+
+    pub call : (i : Invocation) (k : Value → Tree) (w : ℕ) →
+        Exact d m (enter p i) w → Exact (suc d) m (k (num w)) v →
+        Exact (suc d) m (calling i k) v
+    call i k w child rest = record {
+        path = B.call i (num w) k child.path rest.path;
+        only = only;
+      }
+      where
+        only : (n : ℕ) (a : Value) (z : Memory) → O.seen p n Value m (calling i k) a z →
+            (a ≡ num v) × (z ≡ m)
+        only zero _ _ h = absurd h
+        only (suc n) a z h =
+            let invoke = simp root-node at h in
+            let eq = child.only n invoke.0 invoke.1.0 invoke.1.1.0 in
+            rest.only n a z (rw (eq.0, eq.1) at invoke.1.1.1)

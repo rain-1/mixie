@@ -1,0 +1,16 @@
+{
+  "name": "SolPathsAdapter",
+  "mounts": {
+    "Mixer": "../..",
+    "RattleGuarantees": "../../../../rattle/rattle/logic/guarantees",
+    "RattleLanguage": "../../../../rattle/rattle/logic/semantics/language",
+    "RattleDenotation": "../../../../rattle/rattle/logic/semantics/denotation",
+    "RattleIntegers": "../../../../rattle/rattle/logic/semantics/integers",
+    "RattleMemory": "../../../../rattle/rattle/logic/semantics/memory",
+    "RattleTrees": "../../../../rattle/rattle/logic/semantics/trees",
+    "SolPathsSource": "../paths-source",
+    "native": "../../../../rattle/rattle/antt/lib/native",
+    "std": "../../../../rattle/rattle/antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}

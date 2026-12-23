@@ -1,0 +1,133 @@
+-- Exact recognition of the production Paths entry. The compiler's
+-- function ID is a parameter and must agree at both recursive call sites.
+use Mixer.TenInputs as Ten
+use Mixer.MIRFront as Front
+from Mixer.Words use word, imm
+from RattleDenotation.Program use Program
+from RattleLanguage.Options use bind, ◌>>=◌
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use Function, Ty, Body, Operand, BinaryOp, Statement,
+    int, u32, u64, usize, unit, raw_pointer, non_null, copy, constant, seq, skip,
+    assign, binary, call, function, return, eq, add, sub, strict, ◌⨾◌
+from Prim.Native.Nat use ℕ, zero
+from native.Bool use eqb, eqb-eq-true_iff
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, true, false
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+abbrev pub axis : Body
+axis = return (imm 1) ⨾ skip
+
+abbrev pub guard : ℕ → ℕ → Body → Body
+guard input test rest =
+    assign test (binary eq word (copy input) (imm 0)) ⨾
+    M.Statement.cond (copy test) axis skip ⨾ rest
+
+abbrev pub total : Body
+total =
+    assign 2 (binary (add strict) word (copy 3) (copy 4)) ⨾
+    return (copy 2) ⨾ skip
+
+abbrev pub right : ℕ → Body
+right id =
+    assign 8 (binary (sub strict) word (copy 1) (imm 1)) ⨾
+    call 4 (function id []) [ copy 0, copy 8 ] ⨾ total
+
+abbrev pub interior : ℕ → Body
+interior id =
+    assign 7 (binary (sub strict) word (copy 0) (imm 1)) ⨾
+    call 3 (function id []) [ copy 7, copy 1 ] ⨾ right id
+
+abbrev pub emitted : ℕ → Function
+emitted id = record {
+    generics = record { parameter_count = 0; terms = [] };
+    parameters = [ word, word ];
+    result = word;
+    variables = [ word, word, word, Ty.bool, Ty.bool, word, word,
+                  non_null, non_null, usize, int u32, unit, raw_pointer, non_null, non_null ];
+    body = guard 0 5 (guard 1 6 (interior id));
+  }
+
+abbrev Match : Type 0 → Type 0
+Match A = (x y : A) → Option (x ≡ y)
+
+abbrev nat : Match ℕ
+nat x y = decide (eqb x y) refl
+  where
+    decide : (b : Bool) → eqb x y ≡ b → Option (x ≡ y)
+    decide true h = some ((eqb-eq-true_iff x y).0 h)
+    decide false _ = none
+
+abbrev operand : Match Operand
+operand (copy x) (copy y) = bind (nat x y) λ h. some (rw h refl)
+operand (constant (int u64) x) (constant (int u64) y) = bind (nat x y) λ h. some (rw h refl)
+operand _ _ = none
+
+abbrev operator : Match BinaryOp
+operator eq eq = some refl
+operator (sub strict) (sub strict) = some refl
+operator (add strict) (add strict) = some refl
+operator _ _ = none
+
+-- The returned equality covers the entire tree. All other effects and
+-- spellings fail closed, including stores in unreachable continuations.
+abbrev body : Match Body
+body skip skip = some refl
+body (seq (return a) p) (seq (return b) q) = do
+  h ← operand a b
+  t ← body p q
+  some (rw (h, t) refl)
+body (seq (assign i (binary op (int u64) a b)) p)
+     (seq (assign j (binary oq (int u64) c d)) q) = do
+  dst ← nat i j
+  code ← operator op oq
+  lhs ← operand a c
+  rhs ← operand b d
+  rest ← body p q
+  some (rw (dst, code, lhs, rhs, rest) refl)
+body (seq (call i (function f []) [ a, b ]) p)
+     (seq (call j (function g []) [ c, d ]) q) = do
+  dst ← nat i j
+  callee ← nat f g
+  lhs ← operand a c
+  rhs ← operand b d
+  rest ← body p q
+  some (rw (dst, callee, lhs, rhs, rest) refl)
+body (seq (M.Statement.cond a x y) p) (seq (M.Statement.cond b u v) q) = do
+  test ← operand a b
+  holds ← body x u
+  otherwise-eq ← body y v
+  rest ← body p q
+  some (rw (test, holds, otherwise-eq, rest) refl)
+body _ _ = none
+
+abbrev match : (id : ℕ) (f : Function) → Option (f ≡ emitted id)
+match id (record {
+    generics = record { parameter_count = zero; terms = [] };
+    parameters = [ int u64, int u64 ]; result = int u64;
+    variables = [ int u64, int u64, int u64, Ty.bool, Ty.bool, int u64, int u64,
+                  non_null, non_null, usize, int u32, unit, raw_pointer, non_null, non_null ];
+    body = b }) =
+    bind (body b (emitted id).body) λ h. some (rw h refl)
+match _ _ = none
+
+abbrev pub Matches : Program → ℕ → Type 0
+Matches p id = p.functions id ≡ some (emitted id)
+
+abbrev pub recognize : (p : Program) (id : ℕ) → Option (Matches p id)
+recognize p id = inspect (p.functions id) refl
+  where
+    inspect : (f : Option Function) → p.functions id ≡ f → Option (Matches p id)
+    inspect none _ = none
+    inspect (some f) h = bind (match id f) λ e. some (rw (h, e) refl)
+
+-- The target uses the existing exact recovery and full recompilation.
+abbrev pub input : List Function
+input = Ten.paths
+
+pub admitted : Ten.Ready input
+admitted = Ten.paths-input
+
+pub needs-normalization : (id : ℕ) → Front.recover [ emitted id ] ≡ none
+needs-normalization id = refl

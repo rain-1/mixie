@@ -1,0 +1,46 @@
+-- These names resolve against the fresh production verifier caches.
+-- The functions and declaration tables come directly from the verdict.
+"SolPathsVerdict.accepted" : Path "std.Bool.Bool"
+    ("SolPathsAdapter.Adapter.accepts" "RattleLinux.SystemCalls.linux_calls"
+        "Quoted-paths_source.code" (\nat 11582104213876096391))
+    "std.Bool.true"
+"SolPathsVerdict.accepted" = ⟨_⟩ "std.Bool.true"
+
+"SolPathsVerdict.certified" : "SolPathsAdapter.Adapter.Certified" "RattleLinux.SystemCalls.linux_calls"
+    "Quoted-paths_source.code" (\nat 11582104213876096391)
+"SolPathsVerdict.certified" =
+    "SolPathsAdapter.Adapter.certify" "RattleLinux.SystemCalls.linux_calls"
+        "Quoted-paths_source.code" (\nat 11582104213876096391) "SolPathsVerdict.accepted"
+
+"SolPathsVerdict.theorem-input" : "SolPathsAdapter.Adapter.Certified" "RattleLinux.SystemCalls.linux_calls"
+    ("Rattle-paths_source-crate-code.code" {0}) (\nat 11582104213876096391)
+"SolPathsVerdict.theorem-input" =
+    "SolPathsAdapter.Adapter.transport" "RattleLinux.SystemCalls.linux_calls"
+        ("Rattle-paths_source-crate-code.code" {0}) "Quoted-paths_source.code"
+        (\nat 11582104213876096391) "Program.paths_source-is_same" {0} "SolPathsVerdict.certified"
+
+"SolPathsVerdict.agrees" : (m : "Mixer.FrameArena.Arena") (x y : "Prim.Native.Nat.ℕ") →
+    "Prim.Native.Nat.◌≤◌" ("Prim.Native.Nat.◌+◌" x y) (\nat 40) →
+    "SolPathsAdapter.Adapter.Agreement" "RattleLinux.SystemCalls.linux_calls"
+        "Quoted-paths_source.code" (\nat 11582104213876096391) m x y
+"SolPathsVerdict.agrees" =
+    "SolPathsAdapter.Adapter.agreement" "RattleLinux.SystemCalls.linux_calls"
+        "Quoted-paths_source.code" (\nat 11582104213876096391) "SolPathsVerdict.certified"
+
+"SolPathsVerdict.rejects-operand" : Path "std.Bool.Bool"
+    ("SolPathsAdapter.Adapter.accepts" "RattleLinux.SystemCalls.linux_calls"
+        ("SolPathsAdapter.Checks.changed-operand" "Quoted-paths_source.code" (\nat 11582104213876096391))
+        (\nat 11582104213876096391)) "std.Bool.false"
+"SolPathsVerdict.rejects-operand" = ⟨_⟩ "std.Bool.false"
+
+"SolPathsVerdict.rejects-storage" : Path "std.Bool.Bool"
+    ("SolPathsAdapter.Adapter.accepts" "RattleLinux.SystemCalls.linux_calls"
+        ("SolPathsAdapter.Checks.added-storage" "Quoted-paths_source.code" (\nat 11582104213876096391))
+        (\nat 11582104213876096391)) "std.Bool.false"
+"SolPathsVerdict.rejects-storage" = ⟨_⟩ "std.Bool.false"
+
+"SolPathsVerdict.samples" : "SolPathsAdapter.Checks.Samples" "RattleLinux.SystemCalls.linux_calls"
+    "Quoted-paths_source.code" (\nat 11582104213876096391)
+"SolPathsVerdict.samples" =
+    "SolPathsAdapter.Checks.samples" "RattleLinux.SystemCalls.linux_calls"
+        "Quoted-paths_source.code" (\nat 11582104213876096391) "SolPathsVerdict.certified"

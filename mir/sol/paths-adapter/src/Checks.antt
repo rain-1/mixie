@@ -1,0 +1,63 @@
+-- Change the selected record in the actual quoted table. These
+-- transformations never replace it with a hand-written test function.
+use SolPathsAdapter.Adapter as A
+use SolPathsAdapter.Execution as Source
+from Mixer.Arena use num
+from Mixer.FrameBudget use Budget
+from Prim.Native.String use String
+from RattleDenotation.Platform use SystemCall
+from RattleDenotation.Program use enter
+from RattleMemory.Memory use Memory
+from std.Option use Option
+from RattleGuarantees.Crates use CrateCode
+from RattleLanguage.Syntax use Function, Body, assign, binary, constant, seq, skip, with_storage
+from Mixer.Words use word
+from Prim.Native.Nat use ℕ, suc
+from native.Bool use eqb
+from std.List use List, [], ◌∷◌
+from std.Bool use cond, true, false
+from std.Path use refl, ◌≡◌
+
+abbrev change : ℕ → (Function → Function) → List (ℕ × Function) → List (ℕ × Function)
+change id edit [] = []
+change id edit (entry ∷ rest) = cond (eqb entry.0 id)
+    ((entry.0, edit entry.1) ∷ rest) (entry ∷ change id edit rest)
+
+abbrev operand : Body → Body
+operand (seq (assign dst (binary op ty a (constant t n))) tail) =
+    seq (assign dst (binary op ty a (constant t (suc n)))) tail
+operand b = b
+
+abbrev pub changed-operand : CrateCode → ℕ → CrateCode
+changed-operand code id =
+    record code { functions = change id (λ f. record f { body = operand f.body }) code.functions }
+
+abbrev pub added-storage : CrateCode → ℕ → CrateCode
+added-storage code id =
+    record code { functions = change id
+        (λ f. record f { body = seq (with_storage 9 word skip) f.body }) code.functions }
+
+pub bound-edges :
+    (A.in-domain 0 0 ≡ true) ×
+    (A.in-domain 40 0 ≡ true) × (A.in-domain 0 40 ≡ true) ×
+    (A.in-domain 20 20 ≡ true) ×
+    (A.in-domain 41 0 ≡ false) × (A.in-domain 0 41 ≡ false) ×
+    (A.in-domain 20 21 ≡ false) ×
+    (A.in-domain 18446744073709551615 1 ≡ false)
+bound-edges = (refl, refl, refl, refl, refl, refl, refl, refl)
+
+mod _ (system : String → Option SystemCall) (code : CrateCode) (id : ℕ) where
+  abbrev sample : Memory → ℕ → ℕ → ℕ → ℕ → Type 1
+  sample m x y depth result =
+      let p = Source.linked system code in
+      Budget p depth m (enter p (Source.invoke id x y)) (num result) m
+
+  abbrev pub Samples : Type 1
+  Samples = (m : Memory) →
+      sample m 0 40 40 1 × sample m 40 0 40 1 × sample m 39 1 40 40 × sample m 2 3 5 10
+
+  pub samples : A.Certified system code id → Samples
+  samples h m = ((A.source system code id h m 0 40 omega).path,
+                 (A.source system code id h m 40 0 omega).path,
+                 (A.source system code id h m 39 1 omega).path,
+                 (A.source system code id h m 2 3 omega).path)
