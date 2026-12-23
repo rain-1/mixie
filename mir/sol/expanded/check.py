@@ -84,7 +84,8 @@ def exercise(engine, images, plans):
     arena = (bootstrap.Word * 65536)()
     arena[BANK:BANK + len(data)] = data
     results = {}
-    for name, source, expected in zip(NAMES, sources, images[1::2], strict=True):
+    for name, source, expected, plan in zip(NAMES, sources, images[1::2], plans, strict=True):
+        arena[BANK - 1] = plan
         arena[0] = len(expected)
         arena[1:1+len(source)] = source
         before = bytes(arena)

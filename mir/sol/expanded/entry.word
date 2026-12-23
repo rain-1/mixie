@@ -1,5 +1,5 @@
 # The small-module path uses a validated bank at [16384,32768).
-# Each record contains source length, output length, recipe length, source and recipe.
+# Each record contains source length, output length, schedule, recipe length, source and recipe.
 # The capacity in mem[0] limits writes to the high end of the block.
 def main(size, budget):
     if 16000 < size:
@@ -18,11 +18,16 @@ def main(size, budget):
         record = record + 1
         length = mem[record]
         record = record + 1
+        plan = mem[record]
+        record = record + 1
         span = mem[record]
         record = record + 1
         source = record
         recipe = source + count
         if size == count:
+            witness = mem[16383]
+            if witness != plan:
+                return 0
             capacity = mem[0]
             if capacity < length:
                 return 0

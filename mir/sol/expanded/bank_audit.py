@@ -21,7 +21,8 @@ def audit(engine, images, plans):
         cursor = engine(arena, size, budget)
         need(cursor == 0 and bytes(arena) == old, f"audit refusal failed for {case}")
 
-    for source, expected in pairs:
+    for (source, expected), plan in zip(pairs, plans, strict=True):
+        arena[BANK - 1] = plan
         size = len(source)
         arena[1:1 + size] = source
         start = WORDS - len(expected)
@@ -37,6 +38,11 @@ def audit(engine, images, plans):
             need(bytes(arena)[:8 * start] == before,
                  f"audit prefix changed for size {size} at budget {budget}")
 
+        for wrong in (0, 1, 2, 3, 4, 5, 2**64 - 1):
+            if wrong != plan:
+                arena[BANK - 1] = wrong
+                refuse(size, 3, f"invalid schedule {wrong} for size {size}")
+        arena[BANK - 1] = plan
         refuse(size - 1, 0, f"truncated source of size {size}")
         refuse(size + 1, 16, f"extended source of size {size}")
         arena[0] = 0

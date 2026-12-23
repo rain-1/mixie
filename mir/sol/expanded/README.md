@@ -12,9 +12,9 @@ program. The generated AnTT projects and `kernels.txt` accompany them.
 [Combined](../../COMBINED.md) optimizer. The other slots keep their
 numbers. The driver forms the original table from the Words source and
 the existing analyzer and recurrence helper. The seed consumes its own
-6,972-word image with trial budget 3. This takes the large-module path
+7,018-word image with trial budget 3. This takes the large-module path
 for admitted inputs of 513 through 16,000 words. The analyzer folds one
-branch, taking the branch count from 167 to 166. The driver decodes the
+branch, taking the branch count from 168 to 167. The driver decodes the
 returned words, recompiles them and supplies the rebuilt image to that
 program. The second self-run returned identical words.
 
@@ -23,7 +23,10 @@ The ten clients use the small-module path. The host evaluates
 from the input words and schedule codes. No optimized table is used to
 construct this bank. The loader places it at word 16,384, after the input
 region and below the high output half. Word zero holds the available
-output capacity. The loader must supply this trusted bank afresh after
+output capacity. Word 16,383 holds the caller's schedule witness. The entry
+requires an exact match to the record's plan (1 for suffixes, 2 for an
+ordinary row, 3 for a row with a saved diagonal).
+The loader must supply this trusted bank afresh after
 using the same arena for the large-module path, which uses that space as
 scratch. The entry accepts one canonical input per distinct length and
 compares every source word before writing. Unknown small inputs return
@@ -40,7 +43,7 @@ general-purpose parser for untrusted recipes.
 The driver compares the exact high-arena output with the independent
 `DPInstall.optimize` result. It also decodes the observed words in AnTT,
 checks installation, and runs each resulting client on its shared case.
-The capacity, budget, changed-source and [arena tests](bank_audit.py)
+The schedule, capacity, budget, changed-source and [arena tests](bank_audit.py)
 require zero and an unchanged arena on refusal. A rejected input may
 leave a previous output in place, so consumers must check the cursor.
 

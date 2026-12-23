@@ -71,6 +71,6 @@ def bank(sources, plans):
             length += repeat * width
             i += 2 + width
         need(i == len(recipe) and 0 < length <= 32768, "invalid expansion")
-        data.extend([n, length, len(recipe), *source, *recipe])
+        data.extend([n, length, plan, len(recipe), *source, *recipe])
     need(len(data) < 16384, "bank too large")
     return [*data, 0]
