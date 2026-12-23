@@ -1,0 +1,23 @@
+from Prim.Native.Nat use ℕ
+from RattleGuarantees.Crates use CrateCode
+from RattleLanguage.Syntax use Function, Body, seq, skip, assign, binary, add, mul, strict
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- The production addition follows the two calls in the outer sequence.
+-- Preserve both recursive calls, the guards, and the rest of the crate.
+abbrev multiply : Body → Body
+multiply (seq (assign dst (binary (add strict) ty a b)) tail) =
+    seq (assign dst (binary (mul strict) ty a b)) tail
+multiply (seq s tail) = seq s (multiply tail)
+multiply skip = skip
+
+abbrev change : ℕ → List (ℕ × Function) → List (ℕ × Function)
+change id [] = []
+change id (entry ∷ rest) = cond (eqb entry.0 id)
+    ((entry.0, record entry.1 { body = multiply entry.1.body }) ∷ rest)
+    (entry ∷ change id rest)
+
+abbrev pub recurrence : CrateCode → ℕ → CrateCode
+recurrence code id = record code { functions = change id code.functions }
