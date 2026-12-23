@@ -77,12 +77,12 @@ def edits(work):
     env = dict(os.environ, ANTT_CACHE_DIR=str(cache))
     times = {}
 
-    def check(label, *cmd, reject=None):
+    def check(label, *cmd, reject=None, reason=""):
         def execute():
             r = subprocess.run(cmd, env=env, cwd=root, text=True, capture_output=True)
             log = r.stdout + r.stderr
             if reject is not None:
-                if r.returncode != 1 or reject not in log:
+                if r.returncode != 1 or reject not in log or reason not in log:
                     raise RuntimeError(log[-2000:])
             elif r.returncode:
                 raise RuntimeError(log[-2000:])
@@ -105,18 +105,34 @@ def edits(work):
         raise ValueError("update the audit mutation for the current TenMIR")
     dep.write_text(original.replace(old, old.replace("copy 12", "copy 9")))
     check("invalid-dependency", "antt", "check", "src/TenExamples.antt", reject="TypeMismatch: in `combine-code`")
+    # Move the write AND its consumer. Local 5 is a word in both frames,
+    # but must survive the assignment even though this score never rereads it.
+    score = old + " (greatest (copy 9) (copy 13))"
+    if original.count(score) != 1:
+        raise ValueError("update the scratch relocation for the current TenMIR")
+    for label, slot, reason in (
+        ("free", 14, ""),
+        ("live", 5, "`true` ≟ `false`"),
+        ("boolean", 3, "`some bool` (left)"),
+        ("target-only", 16, "`none` (left)"),
+    ):
+        dep.write_text(original.replace(score, score.replace("13", str(slot))))
+        check("scratch-" + label, "antt", "check", "src/TenScore.antt",
+              reject="TypeMismatch: in `combine-code`" if reason else None, reason=reason)
     dep.write_text(original)
     check("restored", "antt", "check", "src")
     # Independently check the edited project in a fresh cache, excluding the failed probe.
     cache = work / "replay"
     env["ANTT_CACHE_DIR"] = str(cache)
     check("edited-cold", "antt", "check", "src")
+    names = ("Mixer.TenExamples.audit-houses", "Mixer.TenExamples.audit-paths",
+             "Mixer.DPScalar.plus", "Mixer.DPScalar.times", "Mixer.DPScalar.minus",
+             "Mixer.TenScore.combine-code")
     check("replay", "antt-core", "--kernel", "both", "--allow-native-ext", "nat,char,string",
-          "-j", "3", "--show", "Mixer.TenExamples.audit-houses",
-          "--show", "Mixer.TenExamples.audit-paths", cache)
+          "-j", "3", *[arg for name in names for arg in ("--show", name)], cache)
     roots = [s for s in (OUT / "replay.log").read_text().splitlines() if s.startswith("-- it rests on ")]
-    if len(roots) != 2 or not all(s.endswith("; axioms: none") for s in roots):
-        raise RuntimeError("expected both example conclusions with no axioms")
+    if len(roots) != len(names) or not all(s.endswith("; axioms: none") for s in roots):
+        raise RuntimeError("expected all example and arithmetic conclusions with no axioms")
     return times
 
 

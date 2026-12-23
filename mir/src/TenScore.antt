@@ -2,14 +2,12 @@
 use Mixer.FrameRules as Original
 use Mixer.DPScalar as R
 use Mixer.StageScalar as U
-from Mixer.TenRules use post, plus, minus, times
+from Mixer.TenRules use post
 from Mixer.TenSpec use Task, houses, fees, pairs, products, pay, bridge, tiles, digits, single, combine, room, gap
 from Mixer.TenMIR use last, score, main, table
 from Mixer.FrameArena use Arena
 from Mixer.StageBytes use Word
 from Mixer.StageRules use Reads, K
-from Mixer.Arena use num
-from Mixer.Words use word
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌
 from RattleLanguage.Syntax use copy, local_types
 from RattleDenotation.Expressions use Locals
@@ -36,26 +34,26 @@ mod _ (l : Locals) (x : ℕ) (wx : Word x) (rx : Reads l (copy 5) x) where
     pub combine-code : (j : Task) → room j x y a b →
         R.Computes (score j) l (combine j x y a b)
     combine-code houses h =
-        R.calc x b (num (x + b)) word wx (refl, refl, refl, refl, refl, refl, refl) (U.typed _ h) rx rb (plus _ _ h) refl
+        R.plus x b wx h refl rx rb
         (R.decide a (x + b) (ltb a (x + b)) wa ra refl (U.less _ _) refl
           (λ e. R.finish _ h refl (rw e refl))
           (λ e. R.finish a wa ra (rw e refl)))
     combine-code fees h =
-        R.calc x a (num (x + a)) word wx (refl, refl, refl, refl, refl, refl, refl) (U.typed _ h.0) rx ra (plus _ _ h.0) refl
-        (R.calc x b (num (x + b)) word wx (refl, refl, refl, refl, refl, refl, refl) (U.typed _ h.1) rx rb (plus _ _ h.1) refl
+        R.plus x a wx h.0 refl rx ra
+        (R.plus x b wx h.1 refl rx rb
         (R.decide (x + a) (x + b) (ltb (x + a) (x + b)) h.0 refl refl (U.less _ _) refl
           (λ e. R.finish _ h.0 refl (rw e refl))
           (λ e. R.finish _ h.1 refl (rw e refl))))
     combine-code pairs h =
-        R.calc x y (num (x * y)) word wx (refl, refl, refl, refl, refl, refl, refl) (U.typed _ h.0) rx ry (times _ _ h.0) refl
-        (R.calc (x * y) b (num (x * y + b)) word h.0 (refl, refl, refl, refl, refl, refl, refl) (U.typed _ h.1) refl rb (plus _ _ h.1) refl
+        R.times x y wx h.0 refl rx ry
+        (R.plus (x * y) b h.0 h.1 refl refl rb
         (R.decide a (x * y + b) (ltb a (x * y + b)) wa ra refl (U.less _ _) refl
           (λ e. R.finish _ h.1 refl (rw e refl))
           (λ e. R.finish a wa ra (rw e refl))))
     combine-code products h =
-        R.calc x y (num (x + y)) word wx (refl, refl, refl, refl, refl, refl, refl) (U.typed _ h.0) rx ry (plus _ _ h.0) refl
-        (R.calc x a (num (x * a)) word wx (refl, refl, refl, refl, refl, refl, refl) (U.typed _ h.1) rx ra (times _ _ h.1) refl
-        (R.calc (x + y) b (num ((x + y) * b)) word h.0 (refl, refl, refl, refl, refl, refl, refl) (U.typed _ h.2) refl rb (times _ _ h.2) refl
+        R.plus x y wx h.0 refl rx ry
+        (R.times x a wx h.1 refl rx ra
+        (R.times (x + y) b h.0 h.2 refl refl rb
         (R.decide (x * a) ((x + y) * b) (ltb (x * a) ((x + y) * b)) h.1 refl refl (U.less _ _) refl
           (λ e. R.finish _ h.2 refl (rw e refl))
           (λ e. R.finish _ h.1 refl (rw e refl)))))
@@ -64,40 +62,40 @@ mod _ (l : Locals) (x : ℕ) (wx : Word x) (rx : Reads l (copy 5) x) where
          (λ e.
            let g : gap x y ≡ y - x = rw e refl in
            let w : Word (y - x + b) = rw (← g) h.1 in
-           R.calc y x (num (y - x)) word wy (refl, refl, refl, refl, refl, refl, refl) (U.typed (y - x) omega) ry rx (minus y x wy grind_qf) refl
-           (R.calc x a (num (x + a)) word wx (refl, refl, refl, refl, refl, refl, refl) (U.typed _ h.0) rx ra (plus _ _ h.0) refl
-           (R.calc (y - x) b (num (y - x + b)) word omega (refl, refl, refl, refl, refl, refl, refl) (U.typed _ w) refl rb (plus _ _ w) refl
+           R.minus y x wy grind_qf refl ry rx
+           (R.plus x a wx h.0 refl rx ra
+           (R.plus (y - x) b omega w refl refl rb
            (R.decide (x + a) (y - x + b) (ltb (x + a) (y - x + b)) h.0 refl refl (U.less _ _) refl
              (λ f. R.finish _ h.0 refl (rw (g, f) refl))
              (λ f. R.finish _ w refl (rw (g, f) refl))))))
          (λ e.
            let g : gap x y ≡ x - y = rw e refl in
            let w : Word (x - y + b) = rw (← g) h.1 in
-           R.calc x y (num (x - y)) word wx (refl, refl, refl, refl, refl, refl, refl) (U.typed (x - y) omega) rx ry (minus x y wx grind_qf) refl
-           (R.calc x a (num (x + a)) word wx (refl, refl, refl, refl, refl, refl, refl) (U.typed _ h.0) rx ra (plus _ _ h.0) refl
-           (R.calc (x - y) b (num (x - y + b)) word omega (refl, refl, refl, refl, refl, refl, refl) (U.typed _ w) refl rb (plus _ _ w) refl
+           R.minus x y wx grind_qf refl rx ry
+           (R.plus x a wx h.0 refl rx ra
+           (R.plus (x - y) b omega w refl refl rb
            (R.decide (x + a) (x - y + b) (ltb (x + a) (x - y + b)) h.0 refl refl (U.less _ _) refl
              (λ f. R.finish _ h.0 refl (rw (g, f) refl))
              (λ f. R.finish _ w refl (rw (g, f) refl))))))
     combine-code bridge h =
         R.decide x 1 (eqb x 1) wx rx refl (U.equal _ _) refl
           (λ e. R.finish 0 omega refl (rw e refl))
-          (λ e. R.calc a b (num (a + b)) word wa (refl, refl, refl, refl, refl, refl, refl) (U.typed _ h) ra rb (plus _ _ h) refl
+          (λ e. R.plus a b wa h refl ra rb
               (R.finish _ h refl (rw e refl)))
     combine-code tiles h =
         R.decide x 1 (eqb x 1) wx rx refl (U.equal _ _) refl
           (λ e. R.finish a wa ra (rw e refl))
           (λ e. R.decide y 1 (eqb y 1) wy ry refl (U.equal _ _) refl
             (λ f. R.finish a wa ra (rw (e, f) refl))
-            (λ f. R.calc a b (num (a + b)) word wa (refl, refl, refl, refl, refl, refl, refl) (U.typed _ h) ra rb (plus _ _ h) refl
+            (λ f. R.plus a b wa h refl ra rb
               (R.finish _ h refl (rw (e, f) refl))))
     combine-code digits h =
         R.decide x 0 (eqb x 0) wx rx refl (U.equal _ _) refl
           (λ e. R.finish 0 omega refl (rw e refl))
-          (λ e. R.calc 10 x (num (10 * x)) word omega (refl, refl, refl, refl, refl, refl, refl) (U.typed _ h.0) refl rx (times _ _ h.0) refl
-            (R.calc (10 * x) y (num (10 * x + y)) word h.0 (refl, refl, refl, refl, refl, refl, refl) (U.typed _ h.1) refl ry (plus _ _ h.1) refl
+          (λ e. R.times 10 x omega h.0 refl refl rx
+            (R.plus (10 * x) y h.0 h.1 refl refl ry
             (R.decide (10 * x + y) 26 (leb (10 * x + y) 26) h.1 refl refl (U.below _ _) refl
-              (λ f. R.calc a b (num (a + b)) word wa (refl, refl, refl, refl, refl, refl, refl) (U.typed _ h.2) ra rb (plus _ _ h.2) refl
+              (λ f. R.plus a b wa h.2 refl ra rb
                 (R.finish _ h.2 refl (rw (e, f) refl)))
               (λ f. R.finish a wa ra (rw (e, f) refl)))))
 

@@ -39,6 +39,39 @@ of 12) and a changed digit limit (27 instead of 26) using the primed
 cache. Reverting the edits passed. Timings are in
 `out/audit/development.json`.
 
+### RIV-51 · Shared proofs for arithmetic temporaries
+
+[TenScore](src/TenScore.antt) now uses [DPScalar](src/DPScalar.antt)
+for 13 additions, four multiplications and two subtractions across all
+eight array scores. The two grid problems use a different execution proof.
+For example, the Nonadjacent addition used to require
+
+```antt
+R.calc x b (num (x + b)) word wx (refl, refl, refl, refl, refl, refl, refl) (U.typed _ h) rx rb (plus _ _ h) refl
+```
+
+The same step now reads
+
+```antt
+R.plus x b wx h refl rx rb
+```
+
+The single `refl` proves that the temporary has the right type in both
+frames and differs from locals 0, 1, 2, 5 and 9. The shared proof projects
+these seven facts from one equality. It uses them to justify a recursive
+return and a DP assignment followed by a continuation with the live
+locals preserved. The caller still proves operand reads and arithmetic
+bounds. Counting just handwritten scratch witnesses gives 133 → 19
+(114 fewer). This measures author effort in the score proofs, not kernel
+work or execution speed.
+
+The `edits` audit relocates the Nonadjacent write and its subsequent read
+together. Local 14 succeeds. Local 5 aliases a live word, 3 is Boolean
+and 16 exists only in the target. Each must fail for its specific reason.
+After restoring the input, both kernels replay the project in a fresh
+cache. The audit checks the dependency reports for `plus`, `times`,
+`minus`, `combine-code` and the two example claims for axioms.
+
 ### Baseline before the fast command
 
 One baseline run on an i7-1185G7, Linux x86-64, Python 3.13.5, Mixie
