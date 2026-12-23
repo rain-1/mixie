@@ -33,7 +33,7 @@ class ScorecardTests(unittest.TestCase):
         self.assertEqual(rows["edit-distance"]["Scheme outcome"], "win")
         self.assertEqual(rows["edit-distance"]["Admission"], "unsupported")
         self.assertIn("production Rattle", rows["paths"]["Proof"])
-        self.assertIn("link missing", rows["paths"]["Transformation"])
+        self.assertIn("outside RIV-48 snapshot", rows["paths"]["Transformation"])
         self.assertIn("word/exact differences", rows["segment-products"]["Performance"])
         self.assertIn("including the shared input", rows["suffix-products"]["Performance"])
         self.assertIn("natural-height legal-route minimum", rows["frog-energy"]["Proof"])

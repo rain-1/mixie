@@ -237,7 +237,7 @@ def proof_fields(name, summary, arena):
     if name == "delannoy":
         transform.append("DP then effect simplification (RIV-58)")
     if name == "paths":
-        transform.append("production MIR → arena DP link missing")
+        transform.append("production DP link outside RIV-48 snapshot (see RIV-39)")
     return tuple(" · ".join(field) or "unsupported" for field in (source, proof, admission, transform))
 
 
@@ -266,7 +266,7 @@ def performance(name, summary, arena, extra):
 
 def next_rule(name, group, summary, arena):
     if name == "paths":
-        return "ABI and execution bridge from production MIR to checked row admission"
+        return "see RIV-39 for production admission beyond this snapshot"
     if name == "frog-energy":
         return "third input lookahead and bounds for both candidate costs"
     if name == "climbing":

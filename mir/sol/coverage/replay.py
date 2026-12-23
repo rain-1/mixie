@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -229,7 +230,7 @@ def negative(work, source, cache):
     (work / "climbing-mutation.log").write_text(output)
     require(result.returncode == 1 and
             re.findall(r"TypeMismatch: in `([^`]+)`", output) == ["climbing-length"] and
-            "1 rejected, 0 with holes" in output, "expected just the false climbing length law to fail")
+            ", 1 rejected, 0 with holes;" in output, "expected just the false climbing length law to fail")
 
 
 def extra_evidence(work):
@@ -282,11 +283,34 @@ def collect(work):
     print(f"Coverage evidence written to {path.relative_to(ROOT)}", flush=True)
 
 
+def base_changed():
+    return git("diff", "--name-only", BASE, "--", ".", ":(exclude)mir/sol/coverage")
+
+
+def historical_replay(work, args):
+    """Run the historical evidence checks without mixing in newer proof inputs."""
+    checkout = work / "mixie"
+    command("git", "clone", "--quiet", "--shared", "--no-checkout", ROOT, checkout)
+    command("git", "checkout", "--quiet", "--detach", BASE, cwd=checkout)
+    (work / "rattle").symlink_to(RATTLE, target_is_directory=True)
+    (checkout / ".tools").symlink_to(ROOT / ".tools", target_is_directory=True)
+    project = checkout / "mir/sol/coverage"
+    shutil.copytree(HERE, project, ignore=shutil.ignore_patterns("__pycache__"))
+    # The inner preflight still checks every non-coverage file against BASE.
+    require(not git("-C", checkout, "diff", "--name-only", BASE, "--", ".",
+                    ":(exclude)mir/sol/coverage"), "unable to reproduce the pinned checkout")
+    mode = "--siblings-only" if args.siblings_only else "--prepare"
+    command(sys.executable, "-B", project / "replay.py", mode, cwd=checkout)
+    if not args.siblings_only:
+        evidence, = (checkout / "out/sol/coverage").glob("replay-*/evidence.json")
+        shutil.copyfile(evidence, work / "evidence.json")
+        print(f"Coverage evidence written to {work.relative_to(ROOT)}/evidence.json", flush=True)
+
+
 def preflight():
     require(git("-C", RATTLE, "rev-parse", "HEAD") == PIN and
             not git("-C", RATTLE, "status", "--porcelain"), "expected clean pinned Rattle")
-    require(not git("diff", "--name-only", BASE, "--", ".", ":(exclude)mir/sol/coverage"),
-            "checked-out inputs outside coverage differ from the base")
+    require(not base_changed(), "inputs differ from the historical base, rerun with --prepare")
     require(all(os.access(TOOLS / name, os.X_OK) for name in ("antt", "antt-core")),
             "missing pinned AnTT tools")
 
@@ -297,10 +321,13 @@ def main():
     parser.add_argument("--prepare", action="store_true",
                         help="also build the complete ten-dp, summary and stairs prerequisites")
     args = parser.parse_args()
-    preflight()
     OUT.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="replay-", dir=OUT))
     print(f"Evidence run {work.relative_to(ROOT)}", flush=True)
+    if (args.prepare or args.siblings_only) and base_changed():
+        historical_replay(work, args)
+        return
+    preflight()
     if args.siblings_only:
         snapshots(work)
         return
