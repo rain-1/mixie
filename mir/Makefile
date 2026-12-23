@@ -255,3 +255,7 @@ ten-dp:
 .PHONY: audit
 audit:
 	python3 -B mvp/audit.py
+
+.PHONY: ten-check
+ten-check:
+	python3 -B mvp/ten.py --check

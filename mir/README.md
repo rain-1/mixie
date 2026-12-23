@@ -10,6 +10,11 @@ and two rolling rows from the MIR. Both kernels check each generated
 table against its original contract. Run `make -C mir ten-dp` to generate
 the tables and compare work, or `make -C mir ten` for the recursive baseline.
 
+For the edit loop use `make -C mir ten-check`. This checks source equality,
+admission and installation using a local cache. Run `make -C mir ten-dp`
+before relying on a generated table. It independently checks the export
+with both kernels and runs the negative and native tests.
+
 **One 15-function Rattle MIR optimizer runs both passes on itself.**
 It folds one branch and reaches a fixed point. The rebuilt optimizer
 then converts [Climbing Stairs](STAIRS.md) from exponential recursion

@@ -3,6 +3,7 @@ import argparse
 import itertools
 import math
 import os
+import subprocess
 import tempfile
 from collections import Counter
 
@@ -10,7 +11,7 @@ import backend
 import bootstrap
 import reflect
 import tree_machine
-from compile import HEADER, MIR, function_table, run
+from compile import HEADER, MIR, function_table, project, run
 from frontend import need
 from stage import reject
 
@@ -55,9 +56,8 @@ def original(inputs):
     return list(map(int, run(*chez, "--script", HERE / "reference.ss", input=requests, cwd=MIR.parent).split()))
 
 
-def check_tables(env, dest, dp):
-    # First compare each checked-in .mir with the exact AnTT table.
-    # Then round-trip the normal-form printer before rendering native code.
+def table_module(dp):
+    """Share the exact input definitions and near-miss test across both workflows."""
     pre = HEADER + "use Mixer.TenInputs as T\nuse Mixer.Ten as Proof\nuse Mixer.TenExamples as Examples\n"
     pre += "from Prim.Native.Nat use ℕ\n"
     if dp:
@@ -105,6 +105,31 @@ bodies = map (λ fs. map (λ f. f.body) fs) programs
 abbrev pub layouts : List (List ℕ)
 layouts = map (λ fs. map (λ p. p.0) (T.program fs)) programs
 """
+    return pre, tables
+
+
+def quick_check(dest):
+    """Check the installed terms in place, without normalizing or publishing code."""
+    pre, tables = table_module(True)
+    for name in tables:
+        pre += f"""
+pub preview-{name} : Install.Installed {name} fast-{name}
+preview-{name} = Install.checked {name} ready-{name} refl
+"""
+    dest.mkdir(parents=True, exist_ok=True)
+    lib = project(dest, pre)
+    lib.write_text(pre)
+    # This cache may contain failed drafts. Never pass it to the release verifier.
+    env = dict(os.environ, ANTT_CACHE_DIR=str(dest / "cache"))
+    result = subprocess.run(["antt", "check", "--step-limit", str(reflect.LIMIT), lib.parent], env=env)
+    if result.returncode:
+        raise SystemExit(result.returncode)
+    print(f"Development check passed for {len(tables)} tables. "
+          "Run make -C mir ten-dp for fresh kernel replay, export and native tests.")
+
+
+def check_tables(env, dest, dp):
+    pre, tables = table_module(dp)
     # Keep the draft and deliberately rejected module out of the
     # published kernel cache. Only the complete certificates go there.
     with tempfile.TemporaryDirectory() as cache:
@@ -225,8 +250,14 @@ def compare(programs, originals, out, dp):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dp", action="store_true", help="derive and verify rolling DP programs")
-    dp = parser.parse_args().dp
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dp", action="store_true", help="derive and verify rolling DP programs")
+    mode.add_argument("--check", action="store_true", help="cached development check of DP installation")
+    args = parser.parse_args()
+    if args.check:
+        quick_check(MIR.parent / "out/ten-check")
+        return
+    dp = args.dp
     out = MIR.parent / "out" / ("ten-dp" if dp else "ten")
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as cache:

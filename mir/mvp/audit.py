@@ -5,6 +5,7 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from time import perf_counter
@@ -119,16 +120,59 @@ def edits(work):
     return times
 
 
+def development(work):
+    """Run the actual fast command across successive edits in a disposable checkout."""
+    root = work / "mixie/mir"
+    root.mkdir(parents=True)
+    (work / "rattle").symlink_to(RATTLE, target_is_directory=True)
+    for subdir in ("mvp", "src"):
+        shutil.copytree(MIR / subdir, root / subdir)
+    shutil.copy(MIR / "antt-project.json", root)
+    (root / "ten").mkdir()
+    for path in (MIR / "ten").glob("*.mir"):
+        shutil.copy(path, root / "ten")
+    times = {}
+
+    def run(label, reject=None):
+        result = timed(times, label, lambda: subprocess.run(
+            [sys.executable, "-B", "mvp/ten.py", "--check"], cwd=root,
+            capture_output=True, text=True))
+        log = result.stdout + result.stderr
+        (OUT / (label + ".log")).write_text(log)
+        if reject is None:
+            result.check_returncode()
+        elif not result.returncode or reject not in log:
+            raise RuntimeError(f"expected rejection of {reject}\n{log[-1000:]}")
+
+    run("dev-cold")
+    run("dev-warm")
+    examples = root / "src/TenExamples.antt"
+    edited = examples.read_text() + EXAMPLES
+    examples.write_text(edited)
+    run("dev-edit")
+    examples.write_text(edited.replace("3, 1 ] 12", "3, 1 ] 13"))
+    run("dev-wrong-answer", "TypeMismatch: in `audit-houses`")
+    examples.write_text(edited)
+    table = root / "ten/decode-digits.mir"
+    good = table.read_text()
+    table.write_text(good.replace("(constant (int u64) 26)", "(constant (int u64) 27)"))
+    run("dev-bad-table", "TypeMismatch: in `source-decode-digits`")
+    table.write_text(good)
+    run("dev-recovered")
+    return times
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--only", choices=["edits", "pipeline"])
+    tasks = (edits, pipeline, development)
+    parser.add_argument("--only", choices=[task.__name__ for task in tasks])
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
 
     def revision(path):
         return subprocess.check_output(["git", "-C", path, "rev-parse", "HEAD"], text=True).strip()
 
-    for task in (edits, pipeline):
+    for task in tasks:
         if args.only and args.only != task.__name__:
             continue
         report = dict(mixie=revision(MIR), rattle=revision(RATTLE), python=platform.python_version(),

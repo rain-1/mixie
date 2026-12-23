@@ -18,8 +18,28 @@ make -C mir audit
 absolute mounts pointing to the existing Rattle checkout, private caches
 and a temporary export directory. It leaves the working proofs and the
 normal ten-program outputs alone. Read `out/audit/{edits,pipeline}.json`
-and the individual edit logs. For a partial run, use `python3 -B mvp/audit.py
---only edits` or `--only pipeline` from mir with AnTT on PATH.
+and the individual edit logs. For a partial run, use
+`python3 -B mvp/audit.py --only edits` from mir with AnTT on PATH.
+The other choices are `pipeline` and `development`.
+
+### RIV-54 · Fast development checks
+
+Run `make -C mir ten-check` while editing. It checks all ten MIR inputs,
+the shared admission and installation terms and the altered Paths example.
+It trusts unchanged entries in `out/ten-check/cache` and writes only to
+the development directory. It does not publish an executable or check
+the printed tables. Use `make -C mir ten-dp` for those artifacts, two
+independent kernels, input and output mutation tests and native runs.
+That command continues to use fresh temporary caches.
+
+The development phase of the audit runs the real command in a disposable
+copy. One run took 5.291 s cold, 0.166 s unchanged and 0.248 s for the
+same two-example edit. It rejected a wrong Nonadjacent answer (13 instead
+of 12) and a changed digit limit (27 instead of 26) using the primed
+cache. Reverting the edits passed. Timings are in
+`out/audit/development.json`.
+
+### Baseline before the fast command
 
 One baseline run on an i7-1185G7, Linux x86-64, Python 3.13.5, Mixie
 `d93166a`, Rattle `3237c1496`. Times are elapsed seconds. Cold means an
