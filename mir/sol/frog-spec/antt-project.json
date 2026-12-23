@@ -1,0 +1,17 @@
+{
+  "name": "FrogSpec",
+  "mounts": {
+    "Mixer": "../..",
+    "RattleDenotation": "../../../../rattle/rattle/logic/semantics/denotation",
+    "RattleIeee": "../../../../rattle/rattle/logic/semantics/ieee",
+    "RattleIntegers": "../../../../rattle/rattle/logic/semantics/integers",
+    "RattleLanguage": "../../../../rattle/rattle/logic/semantics/language",
+    "RattleLanguageTests": "../../../../rattle/rattle/logic/semantics/language/tests",
+    "RattleMachine": "../../../../rattle/rattle/logic/semantics/machine",
+    "RattleMemory": "../../../../rattle/rattle/logic/semantics/memory",
+    "RattleTrees": "../../../../rattle/rattle/logic/semantics/trees",
+    "native": "../../../../rattle/antt/lib/native",
+    "std": "../../../../rattle/antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}

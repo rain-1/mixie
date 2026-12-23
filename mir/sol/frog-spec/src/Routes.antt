@@ -1,0 +1,28 @@
+from Prim.Native.Nat use ℕ, max, ◌+◌, ◌-◌, ◌≤◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- The list indexes the untraversed suffix, starting at the current stone.
+-- A jump must leave a nonempty suffix. Only the last stone permits stopping.
+pub data Route : List ℕ → Type 0 where
+  empty : Route []
+  last : {x : ℕ} → Route [ x ]
+  one : {x y : ℕ} {xs : List ℕ} → Route (y ∷ xs) → Route (x ∷ y ∷ xs)
+  two : {x y z : ℕ} {xs : List ℕ} → Route (z ∷ xs) → Route (x ∷ y ∷ z ∷ xs)
+
+-- For natural heights, truncating the negative difference to zero
+-- leaves the maximum of the two differences unchanged.
+abbrev pub distance : ℕ → ℕ → ℕ
+distance x y = max (x - y) (y - x)
+
+abbrev pub cost : {xs : List ℕ} → Route xs → ℕ
+cost empty = 0
+cost last = 0
+cost (one {x} {y} rest) = distance x y + cost rest
+cost (two {x} {y} {z} rest) = distance x z + cost rest
+
+abbrev pub Attains : List ℕ → ℕ → Type 0
+Attains xs n = (r : Route xs) × (cost r ≡ n)
+
+abbrev pub IsMinimum : List ℕ → ℕ → Type 0
+IsMinimum xs n = Attains xs n × ((r : Route xs) → n ≤ cost r)
