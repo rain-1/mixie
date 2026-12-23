@@ -1,0 +1,89 @@
+-- The generated Paths wrapper, including each full-width comparison.
+from Build.Counts use point0, point1, point2, point3, point4, point5
+use Build.Execution as E
+from Build.Execution use invoke, ticks
+from Mixer.Arena use num
+from Mixer.DPGrid use C
+from Mixer.StageLink use Tree, frame
+from native.Nat use zero-add, suc-add
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌
+from RattleDenotation.Operations use Invocation, call, for_frame, reserve
+from RattleDenotation.Program use Program, enter
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use Ty, u8
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, Pointer, int, no_provenance
+from RattleMachine.Thread use Caller, Thread, at_node, new_thread
+from RattleTrees.Node use Choice, choose, op, ret
+from RattleTrees.Proofs.Tree use node-bind, pure-bind, root-node
+from RattleTrees.Tree use pure, root
+from std.Bool use false
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, ◌≡◌
+
+abbrev pub p : Program
+p = E.p
+
+abbrev pub entry : Invocation
+entry = call (record { id = 0; generic_args = [] }) [] (scalar (Ty.int u8))
+
+abbrev pub status : ℕ
+status = 0
+
+abbrev pub answer : Value
+answer = int u8 (pos status)
+
+abbrev pub Good : ℕ → Thread → Type 0
+Good zero _ = ⊥
+Good (suc _) (at_node (ret v) []) = v ≡ answer
+Good (suc n) (at_node (ret v) (k ∷ ks)) = Good n (at_node (root (k v)) ks)
+Good (suc n) (at_node (op (inr i) k) ks) = Good n (at_node (root (enter p i)) (k ∷ ks))
+Good (suc n) (at_node (op (inl (reserve for_frame)) k) ks) = Good n (at_node (root (k tt)) ks)
+Good (suc n) (at_node (choose a k) ks) = (c : Choice a) → Good n (at_node (root (k c)) ks)
+Good (suc _) _ = ⊥
+
+abbrev null : Pointer
+null = record { address = 0; provenance = no_provenance }
+
+take-ticks : (x n : ℕ) (t : Tree) (ks : List Caller) → Good n (at_node (root t) ks) →
+    Good (x + n) (at_node (root (ticks x t)) ks)
+take-ticks zero n t ks h = simp zero-add h
+take-ticks (suc x) n t ks h = simp (suc-add, root-node) (λ _. take-ticks x n t ks h)
+
+take-call : (x y v n : ℕ) (k : Caller) (ks : List Caller) →
+    enter p (invoke null x y) ≡ frame (ticks x (pure (num v))) →
+    Good n (at_node (root (k (num v))) ks) →
+    Good (suc (suc (x + suc n))) (at_node (op (inr (invoke null x y)) k) ks)
+take-call x y v n k ks e h = rw e (simp root-node
+    (take-ticks x (suc n) (pure (num v)) (k ∷ ks) (simp root-node h)))
+
+-- There are 63 loop ticks, three steps for each of the six kernel calls,
+-- and four for the wrapper entry, frame, return, and final observation.
+abbrev pub fuel : ℕ
+fuel = 85
+
+counted : (x y v : ℕ) → x + y ≤ 40 → C false x y ≡ v →
+    enter p (invoke null x y) ≡ frame (ticks x (pure (num v)))
+counted x y v bound eq = rw (← eq) (E.executes null x y omega bound)
+
+take-frame : (n : ℕ) (t : Tree) (ks : List Caller) → Good n (at_node (root t) ks) →
+    Good (suc n) (at_node (root (frame t)) ks)
+take-frame n t ks h = simp root-node h
+
+pub initial : Good fuel (new_thread entry)
+initial =
+    let outer : enter p entry ≡ frame _ = refl in
+    rw outer (take-frame 83 _ [ pure ] (simp (root-node, pure-bind, node-bind)
+       (take-call 0 0 1 80 _ [ pure ] (counted 0 0 1 omega point0)
+        (simp (root-node, pure-bind, node-bind)
+         (take-call 0 40 1 77 _ [ pure ] (counted 0 40 1 omega point1)
+          (simp (root-node, pure-bind, node-bind)
+           (take-call 40 0 1 34 _ [ pure ] (counted 40 0 1 omega point2)
+            (simp (root-node, pure-bind, node-bind)
+             (take-call 1 1 2 30 _ [ pure ] (counted 1 1 2 omega point3)
+              (simp (root-node, pure-bind, node-bind)
+               (take-call 2 3 10 25 _ [ pure ] (counted 2 3 10 omega point4)
+                (simp (root-node, pure-bind, node-bind)
+                 (take-call 20 20 137846528820 2 _ [ pure ] (counted 20 20 137846528820 omega point5)
+                  (simp (root-node, pure-bind) (simp root-node refl)))))))))))))))
