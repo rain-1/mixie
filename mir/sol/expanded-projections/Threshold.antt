@@ -1,0 +1,153 @@
+-- Execution of the generated threshold program for an arbitrary word prefix.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.StageBytes as B
+from Mixer.Arena use num, index
+from Mixer.FrameOps use Checked, check
+from Mixer.FrameArena use Arena, put, other
+from Mixer.ReflectMemory use Span
+from Mixer.TenRules use minus
+from Mixer.TenMIR use calc, done
+from Mixer.DPArray use move
+from Mixer.StageAddress use pointer
+from Mixer.StageRules use Reads, end, more
+from Mixer.Words use word, make, imm
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌%◌, ◌≤◌, ◌<◌
+from RattleDenotation.Expressions use Locals, update
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Syntax use Function, Statement, Body, Ty, local_types, copy, seq, skip,
+    assign, bit_and, load, lt, store, loop, block, sub, add, wrapping, exit
+from RattleLanguage.Value use bool
+from native.List use length
+from native.Bool use ltb
+from std.Bool use true, cond
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, subst, ap, sym, ◌∙◌, ◌≡◌
+
+abbrev mask : Body → Body
+mask = calc 4 bit_and (copy 5) (imm 255)
+
+abbrev advance : Body
+advance = calc 5 (add wrapping) (copy 5) (imm 1) skip
+
+abbrev clear : Body
+clear = mask (seq (store (index 0 (copy 4)) (imm 0)) skip)
+
+abbrev subtract : Body
+subtract = calc 8 (sub wrapping) (copy 7) (copy 2)
+    (mask (seq (store (index 0 (copy 4)) (copy 8))
+        (calc 6 (add wrapping) (copy 6) (imm 1) skip)))
+
+abbrev step : Body
+step = mask (seq (assign 7 (load (index 0 (copy 4))))
+    (calc 3 lt (copy 7) (copy 2) (seq (Statement.cond (copy 3) clear subtract) advance)))
+
+abbrev test : Body
+test = calc 3 lt (copy 5) (copy 1)
+    (seq (Statement.cond (copy 3) step (seq (exit 1) skip)) skip)
+
+abbrev tail : Body
+tail = done (copy 6)
+
+abbrev main : Function
+main = make 4 (move 5 (imm 0) (move 6 (imm 0)
+    (seq (block (seq (loop test) skip)) tail)))
+
+abbrev pub table : List Function
+table = [ main ]
+
+abbrev ts : List Ty
+ts = local_types main
+
+-- Truncated natural subtraction maps every below-threshold word to zero.
+abbrev pub changed : List ℕ → ℕ → ℕ → Bytes → Bytes
+changed [] t i bs = bs
+changed (x ∷ xs) t i bs = changed xs t (i + 1) (B.update bs i (x - t))
+
+abbrev pub count : List ℕ → ℕ → ℕ → ℕ
+count [] t c = c
+count (x ∷ xs) t c = count xs t (cond (ltb x t) c (c + 1))
+
+abbrev pub Result : List ℕ → ℕ → ℕ → ℕ → Arena → R.Post
+Result xs t i c m z v = (z.bs ≡ changed xs t i m.bs) × (v ≡ count xs t c)
+
+pending : (xs : List ℕ) (i j x : ℕ) (w : B.Word x) (m : Arena) → i < j →
+    Span m.mem j xs → Span (put m i x w).mem j xs
+pending [] _ _ _ _ _ _ _ = tt
+pending (y ∷ ys) i j x w m ltj h =
+    (other m i x w j (λ e. absurd omega) ∙ h.0, pending ys i (j + 1) x w m omega h.1)
+
+masked : (i : ℕ) → i < 256 → U.Calc bit_and i 255 (num i)
+masked i h = U.mask8 i omega ∙ ap (λ n. some (num n)) (let e : i % 256 ≡ i = omega in e)
+
+abbrev again : Mixer.StageRules.K
+again = R.cycle ts test tail end
+
+mod _ (n t : ℕ) (size : n ≤ 256) (wt : B.Word t) where
+  abbrev Walk : List ℕ → ℕ → ℕ → Arena → Type 1
+  Walk xs i c m = (l : Locals) → l 0 ≡ some (pointer 65536) →
+      Reads l (copy 1) n → Reads l (copy 2) t → Reads l (copy 5) i → Reads l (copy 6) c →
+      R.Goal table 0 m ts test l again (Result xs t i c m)
+
+  resume : (xs : List ℕ) (i c : ℕ) (m : Arena) → i < n →
+      Walk xs (i + 1) c m → (l : Locals) → l 0 ≡ some (pointer 65536) →
+      Reads l (copy 1) n → Reads l (copy 2) t → Reads l (copy 5) i → Reads l (copy 6) c →
+      R.Goal table 0 m ts skip l (more ts advance (more ts skip again))
+        (Result xs t (i + 1) c m)
+  resume xs i c m h next l ptr len threshold idx acc =
+      R.pop {k = more ts skip again} {r = advance}
+        (R.plus i 1 omega omega refl idx refl
+        (R.pop {k = again} {r = skip}
+          (R.next {b = test} {r = tail} {k = end}
+            (next _ ptr len threshold refl acc))))
+
+  walk : (xs : List ℕ) (i c : ℕ) (m : Arena) → i + length xs ≡ n → c ≤ i →
+      Span m.mem i xs → Walk xs i c m
+  walk [] i c m len bound _ l ptr numel threshold idx acc =
+      R.decide i n (ltb i n) omega refl idx numel (U.less i n) refl
+        (λ f. absurd grind_qf)
+        (λ _. R.stop {b = test} {r = tail} {k = end}
+          (R.finish c omega acc (refl, refl)))
+  walk (x ∷ xs) i c m len bound span l ptr numel threshold idx acc =
+      let w : B.Word x = rw (← span.0) (m.ok i omega) in
+      let pre = update (update l 3 (bool true)) 4 (num i) in
+      let choice = calc 3 lt (copy 7) (copy 2) (seq (Statement.cond (copy 3) clear subtract) advance) in
+      let goal : ℕ → Type 1 = λ v. R.Goal table 0 m ts choice (update pre 7 (num v))
+          (more ts skip again) (Result (x ∷ xs) t i c m) in
+      let proof : goal x = R.decide x t (ltb x t) w refl refl threshold (U.less x t) refl
+          (λ low. R.calc i 255 (num i) word omega refl (U.typed i omega) idx refl (masked i omega) refl
+            (R.write i 0 omega omega ptr refl refl
+              (R.promote (resume xs i c _ omega
+                (walk xs (i + 1) c _ omega omega (pending xs i (i + 1) 0 omega m omega span.1))
+                _ ptr numel threshold idx acc)
+                (λ z v h. (rw (let e : x - t ≡ 0 = grind_qf in e) h.0, rw low h.1)))))
+          (λ high. R.calc x t (num (x - t)) word w refl (U.typed (x - t) omega) refl threshold
+            (minus x t w grind_qf) refl
+            (R.calc i 255 (num i) word omega refl (U.typed i omega) idx refl (masked i omega) refl
+            (R.write i (x - t) omega omega ptr refl refl
+            (R.plus c 1 omega omega refl acc refl
+              (R.promote (resume xs i (c + 1) _ omega
+                (walk xs (i + 1) (c + 1) _ omega omega (pending xs i (i + 1) (x - t) omega m omega span.1))
+                _ ptr numel threshold idx refl)
+                (λ z v h. (h.0, rw high h.1))))))) in
+      R.decide i n (ltb i n) omega refl idx numel (U.less i n) refl
+        (λ _. R.calc i 255 (num i) word omega refl (U.typed i omega) idx refl (masked i omega) refl
+          (R.fetch i omega refl ptr refl (subst goal (sym span.0) proof)))
+        (λ f. absurd grind_qf)
+
+  pub checked : (m : Arena) (xs : List ℕ) → length xs ≡ n → Span m.mem 0 xs →
+      Checked table 0 m 0 n t (Result xs t 0 0 m)
+  checked m xs len span =
+      check (R.begin {j = 0} main n t refl refl refl refl refl refl omega wt
+        (R.move 0 omega refl refl (R.move 0 omega refl refl
+          (R.start-loop {b = test} {r = tail}
+            (walk xs 0 0 m omega omega span _ refl refl refl refl refl)))))
+
+abbrev pub Specification : List Function → Type 1
+Specification fs = (n t : ℕ) → n ≤ 256 → B.Word t →
+    (m : Arena) (xs : List ℕ) → length xs ≡ n → Span m.mem 0 xs →
+    Checked fs 0 m 0 n t (Result xs t 0 0 m)
+
+pub transfer : (fs : List Function) → fs ≡ table → Specification fs
+transfer fs eq = rw eq checked

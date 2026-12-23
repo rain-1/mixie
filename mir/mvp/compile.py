@@ -122,7 +122,7 @@ bodies = {expr}
                 mir_bytes=len(printed.encode()), functions=len(program))
 
 
-def recheck(cache, destinations, extra=(), include=(), step_limit=None):
+def recheck(cache, destinations, extra=(), include=(), step_limit=None, *, axiom_free=False):
     # Checking a single AnTT file may cache only imports. Check the project
     # directory above and require that each emitted theorem can be found.
     names = [json.loads((d / "antt-project.json").read_text())["name"] for d in destinations]
@@ -136,6 +136,12 @@ def recheck(cache, destinations, extra=(), include=(), step_limit=None):
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     count = re.search(r"^checked: ([1-9]\d*) items", p.stdout, re.M)
     need(p.returncode == 0 and "passed" in p.stdout and count, p.stdout[-1400:])
+    if axiom_free:
+        reports = [line for line in p.stdout.splitlines() if line.startswith("-- it rests on ")]
+        need(len(reports) == len(show) // 2 and
+             all(line.endswith("; axioms: none") for line in reports),
+             "missing proof dependency report or unexpected axiom")
+        print(f"Checked {len(reports)} named conclusions without axioms.")
     noun = "certificate" if len(names) == 1 else "certificates"
     print(f"Both kernels checked {count[1]} items including {len(names)} generated {noun}.")
     return time.perf_counter() - start

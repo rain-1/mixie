@@ -1,6 +1,7 @@
 """Exercise the packed projection chain on a stateful Words client."""
 import ctypes
 import os
+import runpy
 from pathlib import Path
 import sys
 import tempfile
@@ -10,7 +11,7 @@ sys.path.insert(0, str(HERE.parents[1] / "mvp"))
 
 import backend
 import bootstrap
-from compile import FLAGS, MIR, recheck, run
+from compile import FLAGS, MIR, function_table, recheck, run
 from frontend import need
 from tree_machine import interpreter
 
@@ -23,6 +24,10 @@ CASES = (
     (4, 0, (0, 5, 2, 8, 77)),
     (3, 20, (1, 2, 3, 77)),
     (3, (1 << 64) - 1, (0, (1 << 64) - 1, 42, 77)),
+    (256, 1 << 63, ((1 << 63) - 1, 1 << 63, (1 << 63) + 1, (1 << 64) - 1)
+     * 64 + (37, 91)),
+    (255, 1 << 63, ((1 << 63) - 1, 1 << 63, (1 << 63) + 1, (1 << 64) - 1)
+     * 64 + (37, 91)),
 )
 
 
@@ -33,12 +38,13 @@ def compare(interpreted, residual):
         expected = memory[:]
         expected[:n] = [max(value - threshold, 0) for value in data[:n]]
         count = sum(value >= threshold for value in data[:n])
-        for run in (interpreted, residual):
+        for implementation, run in (("interpreter", interpreted), ("residual", residual)):
             copy = type(memory).from_buffer_copy(memory)
-            need(run(copy, n, threshold) == count and copy[:] == expected,
-                 f"stateful client disagrees on {(n, threshold, data)}")
-        print(f"n={n}, threshold={threshold}: return {count}, memory {expected[:len(data)]}",
-              flush=True)
+            actual_count = run(copy, n, threshold)
+            case = f"{implementation}, n={n}, threshold={threshold}"
+            need(actual_count == count, f"{case}: returned {actual_count}, expected {count}")
+            need(copy[:] == expected, f"{case}: memory differs from expected")
+        print(f"n={n}, threshold={threshold}: return {count}, memory matched", flush=True)
 
 
 def source_vm(dest, program, env):
@@ -78,10 +84,26 @@ def main():
     residual = bootstrap.native(root / "client", client.program, client.table)
     compare(source_vm(root / "client", client.program, env), residual)
 
+    chain = runpy.run_path(str(HERE.parent / "projection-chain/check.py"))
+    chain_claims = chain["extend"](root, evaluator, client, env)
+    # This additional equality pins the native differential test to the table
+    # read back from execution. It supplies no inputs to that execution.
+    proof = root / "chain/src/Lib.antt"
+    literal = function_table(client.program, client.table).split("output = ", 1)[1]
+    with proof.open("a") as out:
+        out.write(f"""
+pub native-table : compiled-client ≡ {literal.strip()}
+native-table = refl
+""")
+    run("antt", "check", "--step-limit", str(bootstrap.REPLAY_STEPS), proof.parent, env=env)
+    chain_claims += bootstrap.proof_names(root / "chain", ["native-table"])
     evaluator_claims = bootstrap.proof_names(root / "evaluator",
         ["matches", "universal", "series", "linked", "sound", "projections-upstream"])
     recheck(cache, [root / "evaluator", root / "client"],
-            extra=CLAIMS, include=evaluator_claims, step_limit=bootstrap.REPLAY_STEPS)
+            extra=CLAIMS, include=evaluator_claims + chain_claims,
+            step_limit=bootstrap.REPLAY_STEPS, axiom_free=True)
+    mutations = runpy.run_path(str(HERE.parent / "projection-chain/mutations.py"))
+    mutations["test"](root / "chain", env)
 
 
 if __name__ == "__main__":

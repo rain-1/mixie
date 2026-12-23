@@ -139,5 +139,5 @@ through the bootstrap backend, follow the [native replay](sol/paths-native/READM
 | --- | --- |
 | `make -C mir dp-producers` | Physical readback and refusal proofs for [reverse scans](sol/window-producer/README.md) and [rolling rows](sol/row-producer/README.md) |
 | `make -C mir expanded-self` | [Self-application](sol/expanded/README.md), reusable optimizer and ten decoded client installations |
-| `make -C mir expanded-projections` | [Packed compiler generation](sol/expanded-projections/README.md) with a stateful Words client |
+| `make -C mir expanded-projections` | [Packed compiler generation](sol/expanded-projections/README.md) with [four checked calls](sol/projection-chain/README.md) and a stateful Words client |
 | `make -C mir checker-trace` | [rustc MIR trace](sol/checker-trace/README.md), original kernel comparisons and [two-word agreement](sol/checker-proof/README.md) |

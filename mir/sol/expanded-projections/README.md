@@ -18,20 +18,23 @@ the independent C evaluator produces identical snapshots and arena bytes
 for both workloads.
 
 The client reads and updates an array in place. Its loop count, branch
-outcomes, and writes depend on runtime inputs. Five cases cover an empty
+outcomes, and writes depend on runtime inputs. Seven cases cover an empty
 range, both arms in a single loop, each arm alone, and the maximum
-unsigned threshold. For each case, the original bytecode VM and the native
+unsigned threshold, plus lengths 255 and 256 around 2^63. For each case, the original bytecode VM and the native
 rendering of the generated client must match the expected return value and
 every memory word.
 
-Both AnTT kernels check the generated certificates. The projection
-certificate for the full Words interpreter checks semantic agreement for
-host-captured packed results. The C execution and the original bytecode
-VM comparisons are differential checks. The proof of a Rattle execution
-from initial bytes in the small projection demo has a separate scope.
-This driver uses the Words interpreter as the compiler generator's
-input. Self-applying the expanded optimizer and proving a Rattle replay
-of a complete expanded projection chain remain separate milestones.
+The [projection replay](../projection-chain/README.md) starts from the
+packed inputs. It proves all four Rattle calls, the mode change and the
+meaning of their results. The table decoded from the compiler's output
+must equal the table used for native tests. [Threshold.antt](Threshold.antt)
+proves that for any unsigned 64-bit threshold and any prefix of up to
+256 words, the generated MIR counts words at least as large as the
+threshold and subtracts it from each prefix word, saturating at zero.
+It leaves the rest of the arena unchanged. The C and VM comparisons
+remain differential tests. Ordinary optimizer self-application is
+checked [separately](../expanded/README.md).
 
-Each run prints its output directory under `out/expanded-projections/`.
-It contains the evaluator and client proof projects and native libraries.
+Both AnTT kernels recheck the selected claims and require empty axiom
+lists. Each run prints its directory under `out/expanded-projections/`
+with evaluator, client, chain and native artifacts.

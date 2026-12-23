@@ -1,0 +1,90 @@
+abbrev boot : Option (Run.Result table 256 arena (table 0 mixie-root mixie-root))
+boot = Run.run 1200 table 256 arena (table 0 mixie-root mixie-root)
+
+pub booted-actual : Replay.succeeds boot ≡ true
+booted-actual = refl
+
+abbrev b : Run.Result table 256 arena (table 0 mixie-root mixie-root)
+b = Replay.extract boot booted-actual
+
+abbrev generation : Option (Run.Result table 256 (Run.clear b.next) (table 0 b.root words-root))
+generation = Run.run 1200 table 256 (Run.clear b.next) (table 0 b.root words-root)
+
+pub generated-actual : Replay.succeeds generation ≡ true
+generated-actual = refl
+
+abbrev c : Run.Result table 256 (Run.clear b.next) (table 0 b.root words-root)
+c = Replay.extract generation generated-actual
+
+abbrev compilation : Option (Run.Result table 256 c.next (table 0 c.root client-root))
+compilation = Run.run 1200 table 256 c.next (table 0 c.root client-root)
+
+pub compiled-actual : Replay.succeeds compilation ≡ true
+compiled-actual = refl
+
+abbrev q : Run.Result table 256 c.next (table 0 c.root client-root)
+q = Replay.extract compilation compiled-actual
+
+abbrev execution : Option (Run.Result table 256 q.next (table 0 q.root 8))
+execution = Run.run 1200 table 256 q.next (table 0 q.root 8)
+
+pub executed-actual : Replay.succeeds execution ≡ true
+executed-actual = refl
+
+pub checked-bootstrap : Run.InvocationProof output table arena 256 0 mixie-root mixie-root b
+checked-bootstrap = Run.invocation output table matches linked arena 256 0 mixie-root mixie-root omega omega omega b
+
+pub checked-generator : Run.InvocationProof output table (Run.clear b.next) 256 0 b.root words-root c
+checked-generator = Run.invocation output table matches linked (Run.clear b.next) 256 0 b.root words-root omega b.size omega c
+
+pub checked-compiler : Run.InvocationProof output table c.next 256 0 c.root client-root q
+checked-compiler = Run.invocation output table matches linked c.next 256 0 c.root client-root omega c.size omega q
+
+abbrev v : Run.Result table 256 q.next (table 0 q.root 8)
+v = Replay.extract execution executed-actual
+
+pub checked-residual : Run.InvocationProof output table q.next 256 0 q.root 8 v
+checked-residual = Run.invocation output table matches linked q.next 256 0 q.root 8 omega q.size omega v
+
+pub checked-mode : Trace.write b.next.bytes 1 0 ≡ some (Run.clear b.next).bytes
+checked-mode = Run.reset b.next
+
+pub meaning :
+    Trace.Holds start b.next.bytes b.root S.generator ×
+    (Trace.Holds start c.next.bytes c.root (S.compiler W.interpreter) ×
+    (Trace.Holds start q.next.bytes q.root (S.mix W.interpreter (W.encode client-code)) ×
+     Trace.Holds start v.next.bytes v.root (S.interpret W.interpreter (W.encode client-code) S.arg)))
+meaning = projections-upstream start arena.bytes b.next.bytes (Run.clear b.next).bytes
+    c.next.bytes q.next.bytes v.next.bytes mixie-root words-root client-root 8
+    b.root c.root q.root v.root W.interpreter (W.encode client-code) S.arg
+    arena.ok arena.at initial-arg initial-mixie refl initial-words initial-client initial-arg
+    checked-bootstrap.replay checked-mode checked-generator.replay checked-compiler.replay checked-residual.replay
+
+-- Read each node from the exact final arena certified by checked-compiler.
+abbrev read : ℕ → ℕ → Option S.Tree
+read zero _ = none
+read (suc n) h =
+    let children : ℕ → Option S.Tree = λ j. choose (ltb 7 j) (choose (ltb j h) (read n j) none) none in
+    choose (ltb 7 h) (elim (Trace.fetch q.next.bytes h) [
+      none ↦ none
+    | some w ↦ A.node (record { cells = A.empty; payloads = q.next.mem.pool }) children
+          (B.desc w) (B.left w) (B.right w) ]) none
+
+abbrev pub emitted : Option S.Tree
+emitted = read 128 q.root
+
+pub decoded-builder : emitted ≡ some (S.run W.generated (W.encode client-code))
+decoded-builder = refl
+
+abbrev pub compiled-client : List Function
+compiled-client = elim emitted [ some t ↦ [ make client-id (W.decode t) ] | none ↦ [] ]
+
+pub safe-client : Same (Pipeline.original [ (client-id, client-code) ]) compiled-client
+safe-client = Pipeline.checked [ (client-id, client-code) ] compiled-client refl
+    (ap (λ o. elim o [ some t ↦ [ make client-id (W.decode t) ] | none ↦ [] ]) (sym decoded-builder))
+
+pub dynamic-exact : compiled-client ≡ Threshold.table
+dynamic-exact = refl
+
+pub dynamic : Threshold.Specification compiled-client
+dynamic = Threshold.transfer compiled-client dynamic-exact
