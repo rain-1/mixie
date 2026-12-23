@@ -1,0 +1,22 @@
+#[total]
+pub fn paths(x: u64, y: u64) -> u64
+    requires { x + y ≤ 40 }
+    ensures { result ≡ specs.route_count x y }
+{
+    if x == 0 {
+        return 1;
+    }
+    if y == 0 {
+        return 1;
+    }
+    let left = paths(x - 1, y);
+    let right = paths(x, y - 1);
+    left + right
+}
+
+#[total]
+fn main() -> u8 {
+    // Keep Paths reachable in the closed verdict.
+    let _count = paths(2, 3);
+    0
+}

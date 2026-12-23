@@ -1,0 +1,105 @@
+-- Adapt existing scalar proofs and retain the original installation contracts.
+use Mixer.TenSpec as T
+use Mixer.TenMIR as M
+use Mixer.TenScore as S
+use Mixer.DPArray as A
+use Mixer.DPProof as P
+use Mixer.DPInstall as I
+use SolSuffixRule.Rule as R
+from SolSuffixRule.Verify use verify
+from Mixer.DP use propose
+from Prim.Native.Nat use ℕ
+from std.List use List, [], ◌∷◌
+from std.Bool use true
+from std.Path use refl, ◌≡◌
+
+mod _ (j : T.Task) where
+  abbrev spec : R.Scoring
+  spec = record {
+    empty = T.empty j; single = T.single j; score = T.combine j;
+    one-room = λ _. Unit; step-room = T.room j }
+
+abbrev one-pure : (j : T.Task) → R.pure (M.last j) ≡ true
+one-pure T.houses = refl
+one-pure T.fees = refl
+one-pure T.pairs = refl
+one-pure T.products = refl
+one-pure T.pay = refl
+one-pure T.bandwidth = refl
+one-pure T.bridge = refl
+one-pure T.tiles = refl
+one-pure T.digits = refl
+
+abbrev many-pure : (j : T.Task) → R.pure (M.score j) ≡ true
+many-pure T.houses = refl
+many-pure T.fees = refl
+many-pure T.pairs = refl
+many-pure T.products = refl
+many-pure T.pay = refl
+many-pure T.bandwidth = refl
+many-pure T.bridge = refl
+many-pure T.tiles = refl
+many-pure T.digits = refl
+
+mod _ (j : T.Task) where
+  abbrev rule : R.Rule (spec j)
+  rule = record {
+    one = M.last j; many = M.score j;
+    one-pure = one-pure j; many-pure = many-pure j;
+    empty-word = T.base j; one-word = λ x w _. T.lone j x w;
+    step-word = λ x y a b _ _ wa wb room. T.step j x y a b wa wb room;
+    one-code = λ l x w rx _. S.seed l x w rx j;
+    step-code = λ l x y a b wx wy wa wb rx ry ra rb room.
+        S.combine-code l x wx rx y a b wy wa wb ry ra rb j room }
+
+  value : (xs : List ℕ) → R.solve (spec j) xs ≡ T.solve j xs
+  value [] = refl
+  value (x ∷ []) = refl
+  value (x ∷ y ∷ xs) = rw (value (y ∷ xs), value xs) refl
+
+  fits : (xs : List ℕ) → T.Fits j xs → R.Fits (spec j) xs
+  fits [] _ = tt
+  fits (_ ∷ []) _ = tt
+  fits (x ∷ y ∷ xs) h =
+    (fits (y ∷ xs) h.0, fits xs h.1, rw (value (y ∷ xs), value xs) h.2)
+
+  pub source-exact : R.source (spec j) rule ≡ M.table j
+  source-exact = refl
+
+  pub target-exact : R.target (spec j) rule ≡ A.table j
+  target-exact = refl
+
+  abbrev pub Contract : Type 1
+  Contract = I.Contract (I.array j) (M.table j) (propose (M.table j))
+
+  pub challenge : Contract
+  challenge m i xs cap src fit =
+    rw (← value xs)
+      (verify (spec j) rule (P.array j) (P.scans j) m i xs cap src (fits xs fit))
+
+pub nonadjacent : Contract T.houses
+nonadjacent = challenge T.houses
+
+pub stair-cost : Contract T.fees
+stair-cost = challenge T.fees
+
+pub take-ends-of-pair : Contract T.pairs
+take-ends-of-pair = challenge T.pairs
+
+pub segment-products : Contract T.products
+segment-products = challenge T.products
+
+pub pair-or-pay : Contract T.pay
+pair-or-pay = challenge T.pay
+
+pub broken-bridge : Contract T.bridge
+broken-bridge = challenge T.bridge
+
+pub tilings-with-holes : Contract T.tiles
+tilings-with-holes = challenge T.tiles
+
+pub decode-digits : Contract T.digits
+decode-digits = challenge T.digits
+
+pub bandwidth-blocks : Contract T.bandwidth
+bandwidth-blocks = challenge T.bandwidth

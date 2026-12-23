@@ -1,0 +1,151 @@
+-- Execution of the reconstructed source. The slice and arithmetic
+-- contracts are the ones used by the generic suffix rule.
+use SolCertificates.Layout as L
+use SolCertificates.Shape as Shape
+use SolSuffixRule.Rule as S
+use Mixer.FrameRules as R
+use Mixer.FrameOps as O
+use Mixer.StageScalar as U
+use Mixer.MIRPrior as Pred
+from Mixer.TenRules use post, literal, child, exact, Exact
+from Mixer.TenMIR use done
+from Mixer.StageRules use Reads, start, end, K
+from Mixer.FrameArena use Arena
+from Mixer.ReflectMemory use Span
+from Mixer.StageBytes use Word
+from Mixer.Arena use num
+from Mixer.Words use word, imm
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Function, Body, copy
+from RattleLanguage.Value use bool
+from RattleDenotation.Expressions use Locals, update
+from native.List use length, get_elem?
+from native.Bool use eqb
+from std.List use List, [], ◌∷◌
+from std.Bool use true, false
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+-- Source scalar proofs are indexed by the exact input trees and by the
+-- physical registers read at their entry. The target uses the shared
+-- Rule obligations at the rolling row's fixed register interface.
+pub record Scores (s : S.Scoring) (n : L.Names) (one two : Body) : Type 1 where
+  pub single : (fs : List Function) (m : Arena) (d : ℕ) (l : Locals) (k : K) (x : ℕ) →
+      Word x → Reads l (copy n.head) x → s.one-room x →
+      R.Goal fs d m L.types one l k (post m (s.single x))
+  pub step : (fs : List Function) (m : Arena) (d : ℕ) (l : Locals) (k : K) (x y a b : ℕ) →
+      Word x → Word y → Word a → Word b →
+      Reads l (copy n.head) x → Reads l (copy n.second) y →
+      Reads l (copy n.first-call) a → Reads l (copy n.second-call) b →
+      s.step-room x y a b → R.Goal fs d m L.types two l k (post m (s.score x y a b))
+
+abbrev pub from-rule : (s : S.Scoring) (r : S.Rule s) → Scores s L.canonical r.one r.many
+from-rule s r = record {
+    single = λ fs m d l k x wx rx h. (r.one-code l x wx rx h).source fs d m k;
+    step = λ fs m d l k x y a b wx wy wa wb rx ry ra rb h.
+        (r.step-code l x y a b wx wy wa wb rx ry ra rb h).source fs d m k }
+
+mod _ (s : S.Scoring) (r : S.Rule s) (l : L.Layout) (one two : Body)
+    (score : Scores s l.0 one two) (m : Arena) where
+  abbrev n : L.Names
+  n = l.0
+
+  abbrev fs : List Function
+  fs = Shape.source n s.empty one two
+
+  abbrev Result : ℕ → ℕ → List ℕ → Type 1
+  Result d i xs = Word (S.solve s xs) × Exact fs d m i (length xs) (S.solve s xs)
+
+  typed : (i : ℕ) → i < 8 → get_elem? L.types (L.reg n i) ≡ some word
+  typed = L.slot l
+
+  fixed : (r i : ℕ) → i < 8 → r < 5 → eqb r (L.reg n i) ≡ false
+  fixed r i hi hr = L.fixed l i r hi hr
+
+  private : (i r : ℕ) → i < 8 → r < 5 → eqb (L.reg n i) r ≡ false
+  private = L.private l
+
+  before : (i j : ℕ) → i < j → j < 8 → eqb (L.reg n i) (L.reg n j) ≡ false
+  before = L.earlier l
+
+  self : (i : ℕ) → eqb (L.reg n i) (L.reg n i) ≡ true
+  self = L.self n
+
+  pub run : (d i : ℕ) (xs : List ℕ) → length xs ≤ d → i + length xs ≤ 65536 →
+      Span m.mem i xs → S.Fits s xs → Result d i xs
+  run d i [] _ cap _ _ =
+      (r.empty-word, exact {m = m} {i = i} {n = 0}
+        (R.begin {j = 0} (Shape.main n s.empty one two) i 0 refl refl refl refl refl refl omega omega
+        (R.decide 0 0 true omega refl refl refl refl refl
+          (λ _. R.pop {k = end} {r = done (imm s.empty)}
+            (R.finish s.empty r.empty-word (literal (update (start i 0) 3 (bool true)) _ r.empty-word) (refl, refl)))
+          (λ e. absurd grind_qf))))
+  run d i (x ∷ []) _ cap src fit =
+      let wx : Word x = rw (← src.0) (m.ok i omega) in
+      (r.one-word x wx fit, exact {m = m} {i = i} {n = 1}
+        (R.begin {j = 0} (Shape.main n s.empty one two) i 1 refl refl refl refl refl refl omega omega
+        (R.decide 1 0 false omega refl refl refl refl refl
+          (λ e. absurd grind_qf)
+          (λ _. R.mask i omega refl refl
+          (R.fetch i omega (typed 0 omega) refl refl
+          (R.decide 1 1 true omega refl (rw (fixed 2 0 omega omega) refl) refl refl refl
+           (λ _. score.single fs m d _ _ x wx
+             (rw (private 0 3 omega omega, self 0, ← src.0) refl) fit)
+           (λ e. absurd grind_qf)))))))
+  run zero i (x ∷ y ∷ xs) h _ _ _ = absurd omega
+  run (suc d) i (x ∷ y ∷ xs) dep cap src fit =
+      let len = length (x ∷ y ∷ xs) in let p = length (y ∷ xs) in let q = length xs in
+      let wx : Word x = rw (← src.0) (m.ok i omega) in
+      let wy : Word y = rw (← src.1.0) (m.ok (i + 1) omega) in
+      let a = S.solve s (y ∷ xs) in let b = S.solve s xs in
+      let left = run d (i + 1) (y ∷ xs) omega omega src.1 fit.0 in
+      let at : Span m.mem (i + 2) xs = rw (let e : i + 2 ≡ i + 1 + 1 = omega in e) src.1.1 in
+      let right = run d (i + 2) xs omega omega at fit.1 in
+      (r.step-word x y a b wx wy left.0 right.0 fit.2,
+       exact {m = m} {i = i} {n = len}
+       (R.begin {j = 0} (Shape.main n s.empty one two) i len refl refl refl refl refl refl omega omega
+       (R.decide len 0 (eqb len 0) omega refl refl refl (U.equal _ _) refl
+        (λ e. absurd grind_qf)
+        (λ _. R.mask i omega refl refl
+        (R.fetch i omega (typed 0 omega) refl refl
+        (R.decide len 1 (eqb len 1) omega refl (rw (fixed 2 0 omega omega) refl) refl (U.equal _ _) refl
+         (λ e. absurd grind_qf) (λ _.
+         R.plus i 1 omega omega (typed 1 omega) (rw (fixed 1 0 omega omega) refl) refl
+         (R.mask (i + 1) omega refl (rw (self 1) refl)
+         (R.fetch (i + 1) omega (typed 2 omega)
+           (rw (fixed 0 1 omega omega, fixed 0 0 omega omega) refl) refl
+         (R.calc len 1 (num p) word omega (typed 3 omega) (U.typed p omega)
+           (rw (fixed 2 2 omega omega, fixed 2 1 omega omega, fixed 2 0 omega omega) refl) refl
+           (Pred.minus len 0 p omega omega omega) refl
+         (R.invoke (i + 1) p (typed 4 omega)
+           (rw (fixed 0 3 omega omega, fixed 0 2 omega omega, fixed 0 1 omega omega,
+                fixed 0 0 omega omega) refl)
+           (rw (before 1 3 omega omega, before 1 2 omega omega, private 1 4 omega omega, self 1) refl)
+           (rw (self 3) refl)
+           (child {fs = fs} {d = d} {m = m} {i = i + 1} {n = p} {v = a} left.1) left.0
+         (R.plus i 2 omega omega (typed 5 omega)
+           (rw (fixed 1 4 omega omega, fixed 1 3 omega omega, fixed 1 2 omega omega,
+                fixed 1 1 omega omega, fixed 1 0 omega omega) refl) refl
+         (R.calc len 2 (num q) word omega (typed 6 omega) (U.typed q omega)
+           (rw (fixed 2 5 omega omega, fixed 2 4 omega omega, fixed 2 3 omega omega,
+                fixed 2 2 omega omega, fixed 2 1 omega omega, fixed 2 0 omega omega) refl)
+           refl (Pred.minus len 1 q omega omega omega) refl
+         (R.invoke (i + 2) q (typed 7 omega)
+           (rw (fixed 0 6 omega omega, fixed 0 5 omega omega, fixed 0 4 omega omega,
+                fixed 0 3 omega omega, fixed 0 2 omega omega, fixed 0 1 omega omega, fixed 0 0 omega omega) refl)
+           (rw (before 5 6 omega omega, self 5) refl) (rw (self 6) refl)
+           (child {fs = fs} {d = d} {m = m} {i = i + 2} {n = q} {v = b} right.1) right.0
+           (score.step fs m (suc d) _ _ x y a b wx wy left.0 right.0
+             (rw (before 0 7 omega omega, before 0 6 omega omega, before 0 5 omega omega,
+               before 0 4 omega omega, before 0 3 omega omega, before 0 2 omega omega,
+               private 0 4 omega omega, before 0 1 omega omega, private 0 3 omega omega, self 0, ← src.0) refl)
+             (rw (before 2 7 omega omega, before 2 6 omega omega, before 2 5 omega omega,
+               before 2 4 omega omega, before 2 3 omega omega, self 2, ← src.1.0) refl)
+             (rw (before 4 7 omega omega, before 4 6 omega omega, before 4 5 omega omega, self 4) refl)
+             (rw (self 7) refl) fit.2)))))))))))))))
+
+  pub checked : (i : ℕ) (xs : List ℕ) → i + length xs ≤ 65536 →
+      Span m.mem i xs → S.Fits s xs →
+      O.Checked fs (length xs) m 0 i (length xs) (post m (S.solve s xs))
+  checked i xs cap src fit = O.check (child {m = m} {i = i} {n = length xs}
+      (run (length xs) i xs omega cap src fit).1)

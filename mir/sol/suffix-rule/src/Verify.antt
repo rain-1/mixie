@@ -1,0 +1,24 @@
+-- Validate the actual proposal against the proved scan before transporting
+-- either run to the public optimizer contract.
+use SolSuffixRule.Recursive as Recursive
+use SolSuffixRule.Rolling as Rolling
+from SolSuffixRule.Rule use Scoring, Rule, source, target, solve, Fits
+from Mixer.DP use propose
+from Mixer.DPLaw use Verified
+from Mixer.DPProof use Output
+from Mixer.FrameArena use Arena
+from Mixer.ReflectMemory use Span
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from native.List use length
+from std.List use List
+from std.Path use ◌≡◌
+
+mod _ (s : Scoring) (r : Rule s) where
+  pub verify : propose (source s r) ≡ target s r → Output (target s r) →
+      (m : Arena) (i : ℕ) (xs : List ℕ) → i + length xs ≤ 65536 →
+      Span m.mem i xs → Fits s xs →
+      Verified (source s r) (propose (source s r)) (length xs) m i (length xs) (solve s xs)
+  verify exact output m i xs cap src fit = record {
+      source = Recursive.checked s r m i xs cap src fit;
+      target = rw exact (Rolling.checked s r m i xs cap src fit);
+      output = rw exact output }

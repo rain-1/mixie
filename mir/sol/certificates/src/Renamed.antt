@@ -1,0 +1,63 @@
+-- Nonadjacent with the input-word registers, both call destinations,
+-- and all coordinate temporaries permuted.
+use SolCertificates.Layout as L
+use SolCertificates.Shape as Shape
+use SolCertificates.Challenges as Challenge
+use SolCertificates.Install as I
+use SolCertificates.Recursive as Src
+use Mixer.TenSpec as T
+use Mixer.DPInstall as Original
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+from Mixer.DPProof use scans
+from Mixer.DPArray use table
+from Mixer.TenMIR use calc, choose, done
+from RattleLanguage.Syntax use Function, Body, copy, add, wrapping, lt
+from native.Bool use ltb
+from Prim.Native.Nat use ◌+◌
+from std.List use List
+from std.Bool use true, false
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev names : L.Names
+names = record { head = 6; next-index = 10; second = 5; next-count = 11;
+    first-call = 12; later-index = 7; later-count = 8; second-call = 9 }
+
+abbrev one : Body
+one = done (copy 6)
+
+abbrev many : Body
+many = calc 13 (add wrapping) (copy 6) (copy 9)
+    (choose lt (copy 12) (copy 13) (done (copy 13)) (done (copy 12)))
+
+abbrev pub source : List Function
+source = Shape.source names 0 one many
+
+abbrev score : Src.Scores (Challenge.spec T.houses) names one many
+score = record {
+    single = λ _ _ _ _ _ x wx rx _. R.finish x wx rx (refl, refl);
+    step = λ _ _ _ _ _ x _ a b wx _ wa _ rx _ ra rb h.
+        R.plus x b wx h refl rx rb
+        (R.decide a (x + b) (ltb a (x + b)) wa refl ra refl (U.less _ _) refl
+          (λ e. R.finish (x + b) h refl (refl, rw e refl))
+          (λ e. R.finish a wa ra (refl, rw e refl))) }
+
+abbrev pub installed : I.Result (Challenge.spec T.houses) source
+installed = I.optimize (Challenge.spec T.houses) source (some (record {
+    seed = refl; input = score; rule = Challenge.rule T.houses;
+    singleton = refl; recurrence = refl; output = scans T.houses }))
+
+pub accepted : installed.accepted ≡ true
+accepted = refl
+
+pub selected : installed.table ≡ table T.houses
+selected = refl
+
+pub formerly-rejected : Original.accepted source ≡ false
+formerly-rejected = refl
+
+pub contract : Original.Contract (Original.array T.houses) source installed.table
+contract m i xs cap src fit =
+    rw (← Challenge.value T.houses xs)
+      (installed.sound accepted m i xs cap src (Challenge.fits T.houses xs fit))

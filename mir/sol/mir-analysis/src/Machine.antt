@@ -1,0 +1,322 @@
+-- Straight-line word circuits. Lowering uses Rattle assignments and a
+-- scratch Boolean for each conditional word assignment.
+from Mixer.Arena use num
+from Mixer.Effects use T
+from Mixer.Emit use ctx
+from Mixer.StageBytes use Word
+from Mixer.StageLink use frame
+use Mixer.StageScalar as U
+from Mixer.Words use word, words, imm, link
+from Prim.Native.Nat use ℕ, zero, suc, max, ◌<◌, ◌≤◌
+from RattleDenotation.Denotation use Flow, and_then, finish_with, normally, or_fault,
+    returning, run_body, run_function, run_rvalue, can_start, check_result, goes_on, aborting
+from RattleDenotation.Expressions use Locals, evaluate, gives_in, read, update
+from RattleDenotation.Context use gives, have_types, type_layout
+from RattleDenotation.Operations use Invocation
+from RattleDenotation.Program use enter
+from RattleLanguage.Options use all, is_some
+from RattleLanguage.Operators use binary_mode
+from RattleLanguage.Types use scalar
+from RattleLanguage.Syntax use BinaryOp, Body, Function, Operand, Statement, Ty, assign,
+    binary, operand, copy, seq, skip, return, eq, lt, add, wrapping, type_overflow
+from RattleLanguage.Value use Value, bool
+from RattleTrees.Proofs.Tree use pure-bind
+from RattleTrees.Tree use pure, ◌>>=◌
+from native.Bool use eqb, ltb, ltb-eq-true_iff
+from native.List use length, get_elem?
+from std.Bool use Bool, cond, true, false, ◌&&◌, and-eq-true_iff
+from std.List use List, [], ◌∷◌, ◌++◌, map
+from std.Option use some, none
+from std.Path use ap, refl, ◌≡◌
+
+abbrev pub W : Type 0
+W = U.W
+
+pub data Arg : Type 0 where
+  slot : ℕ → Arg
+  lit : W → Arg
+
+abbrev pub k : (n : ℕ) → Word n → Arg
+k n p = lit (n, p)
+
+pub data Expr : Type 0 where
+  arg : Arg → Expr
+  sum : Arg → Arg → Expr
+  pick : Bool → Arg → Arg → Arg → Arg → Expr
+
+abbrev pub Code : Type 0
+Code = List (ℕ × Expr)
+
+abbrev pub Store : Type 0
+Store = ℕ → W
+
+abbrev pub at : Store → Arg → W
+at s (slot i) = s i
+at _ (lit x) = x
+
+abbrev compare : Bool → ℕ → ℕ → Bool
+compare q = cond q ltb eqb
+
+abbrev pub value : Store → Expr → W
+value s (arg a) = at s a
+value s (sum a b) = U.sum (at s a) (at s b)
+value s (pick lt? a b y n) = cond (compare lt? (at s a).0 (at s b).0) (at s y) (at s n)
+
+abbrev pub put : Store → ℕ → W → Store
+put s i v j = cond (eqb j i) v (s j)
+
+abbrev pub run : Code → Store → Store
+run [] s = s
+run ((i, x) ∷ xs) s = run xs (put s i (value s x))
+
+abbrev pub ok-arg : ℕ → Arg → Bool
+ok-arg w (slot i) = ltb i w
+ok-arg _ (lit _) = true
+
+abbrev ok-expr : ℕ → Expr → Bool
+ok-expr w (arg a) = ok-arg w a
+ok-expr w (sum a b) = ok-arg w a && ok-arg w b
+ok-expr w (pick _ a b y n) = ok-arg w a && (ok-arg w b && (ok-arg w y && ok-arg w n))
+
+abbrev pub scoped : ℕ → Code → Bool
+scoped _ [] = true
+scoped w ((i, x) ∷ xs) = ltb i w && (ok-expr w x && scoped w xs)
+
+abbrev pub params : ℕ → List Ty
+params w = Ty.bool ∷ words w
+
+abbrev lower-arg : Arg → Operand
+lower-arg (slot i) = copy (suc i)
+lower-arg (lit x) = imm x.0
+
+abbrev move : ℕ → Arg → Statement
+move i a = assign (suc i) (operand (lower-arg a))
+
+abbrev step : ℕ → Expr → Body → Body
+step i (arg a) tail = seq (move i a) tail
+step i (sum a b) tail = seq (assign (suc i) (binary (add wrapping) word (lower-arg a) (lower-arg b))) tail
+step i (pick lt? a b y n) tail =
+  seq (assign 0 (binary (cond lt? lt eq) word (lower-arg a) (lower-arg b)))
+    (seq (Statement.cond (copy 0) (seq (move i y) skip) (seq (move i n) skip)) tail)
+
+abbrev pub lower : Code → Arg → Body
+lower [] result = seq (return (lower-arg result)) skip
+lower ((i, x) ∷ xs) result = step i x (lower xs result)
+
+abbrev pub function : ℕ → Code → Arg → Function
+function w p result = record {
+  generics = record { parameter_count = 0; terms = [] };
+  parameters = params w; variables = []; result = word; body = lower p result
+}
+
+abbrev pub agree : ℕ → Store → Locals → Type 0
+agree w s l = (i : ℕ) → i < w → l (suc i) ≡ some (num (s i).0)
+
+word-slot : (w i : ℕ) → i < w → get_elem? (words w) i ≡ some word
+word-slot zero i h = let bad : ⊥ = omega in absurd bad
+word-slot (suc w) zero h = refl
+word-slot (suc w) (suc i) h = word-slot w i omega
+
+abbrev pub both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both a b = (and-eq-true_iff a b).0
+
+pub reads : (w : ℕ) (s : Store) (l : Locals) (a : Arg) →
+  agree w s l → ok-arg w a ≡ true → read ctx l (lower-arg a) ≡ some (num (at s a).0)
+reads w s l (slot i) h a = h i ((ltb-eq-true_iff _ _).0 a)
+reads _ _ _ (lit (v, sz)) _ _ = rw (U.valid v sz, (ltb-eq-true_iff v 18446744073709551616).1 sz, U.typed v sz) refl
+
+calc : (w : ℕ) (s : Store) (l : Locals) (o : BinaryOp) (a b : Arg) (v : Value) →
+    agree w s l → ok-arg w a ≡ true → ok-arg w b ≡ true →
+    U.Calc o (at s a).0 (at s b).0 v → gives_in (binary_mode o) v ≡ gives v →
+    run_rvalue ctx.declarations.target (binary o word (lower-arg a) (lower-arg b))
+      (evaluate ctx l (binary o word (lower-arg a) (lower-arg b))) ≡ pure v
+calc w s l o a b v h ha hb e mode =
+    rw (reads w s l a h ha, reads w s l b h hb, U.typed (at s a).0 (at s a).1, e, mode) refl
+
+changed : (w : ℕ) (s : Store) (l : Locals) (i : ℕ) (v : W) → agree w s l →
+  agree w (put s i v) (update l (suc i) (num v.0))
+changed w s l i v h j bound =
+  let same : eqb (suc j) (suc i) ≡ eqb j i = grind_qf in
+  rw same (test (eqb j i))
+  where
+  test : (b : Bool) → cond b (some (num v.0)) (l (suc j)) ≡
+      some (num (cond b v (s j)).0)
+  test true = refl
+  test false = h j bound
+
+scratch : (w : ℕ) (s : Store) (l : Locals) (b : Bool) → agree w s l →
+  agree w s (update l 0 (bool b))
+scratch w s l b h j bound =
+  let ne : eqb (suc j) 0 ≡ false = grind_qf in rw ne (h j bound)
+
+mod _ (w : ℕ) (i : ℕ) (dst : ltb i w ≡ true) (tail : Body) where
+  dst-type : get_elem? (params w) (suc i) ≡ some word
+  dst-type = word-slot w i ((ltb-eq-true_iff _ _).0 dst)
+
+  write : (l : Locals) (v : W) → finish_with ctx (params w) l (suc i) (num v.0) ≡
+      pure (normally (update l (suc i) (num v.0)))
+  write l (x, wx) = rw (dst-type, U.typed x wx) refl
+
+  moved : (s : Store) (l : Locals) (a : Arg) → agree w s l → ok-arg w a ≡ true →
+      run_body ctx (params w) (seq (move i a) skip) l ≡
+      pure (normally (update l (suc i) (num (at s a).0)))
+  moved s l a h ok =
+      rw (reads w s l a h ok, pure-bind (num (at s a).0) (finish_with ctx (params w) l (suc i)),
+          write l (at s a), pure-bind (normally (update l (suc i) (num (at s a).0))) _) refl
+
+  stepped : (x : Expr) (s : Store) (l : Locals) (want : T Flow) →
+      ok-expr w x ≡ true → agree w s l →
+      ((j : Locals) → agree w (put s i (value s x)) j → run_body ctx (params w) tail j ≡ want) →
+      run_body ctx (params w) (step i x tail) l ≡ want
+  stepped (arg a) s l want ok h next =
+      rw (reads w s l a h ok, pure-bind (num (at s a).0) (finish_with ctx (params w) l (suc i)),
+          write l (at s a), pure-bind (normally (update l (suc i) (num (at s a).0))) _)
+         (next _ (changed w s l i (at s a) h))
+  stepped (sum a b) s l want ok h next =
+      let ab = both _ _ ok in
+      rw (calc w s l (add wrapping) a b _ h ab.0 ab.1 (U.plus (at s a).0 (at s b).0) refl,
+          pure-bind (num (value s (sum a b)).0) (finish_with ctx (params w) l (suc i)),
+          write l (value s (sum a b)), pure-bind (normally (update l (suc i) (num (value s (sum a b)).0))) _)
+         (next _ (changed w s l i (value s (sum a b)) h))
+  stepped (pick less? a b y n) s l want ok h next =
+      let aa = both _ _ ok in
+      let bb = both _ _ aa.1 in
+      let yn = both _ _ bb.1 in
+      let x = at s a in let z = at s b in
+      let chosen = compare less? x.0 z.0 in
+      let m = update l 0 (bool chosen) in
+      let test : run_rvalue ctx.declarations.target
+            (binary (cond less? lt eq) word (lower-arg a) (lower-arg b))
+            (evaluate ctx l (binary (cond less? lt eq) word (lower-arg a) (lower-arg b))) ≡ pure (bool chosen) =
+          comparison less? s l a b h aa.0 bb.0 in
+      rw (test, pure-bind (bool chosen) (finish_with ctx (params w) l 0),
+          pure-bind (normally m) _) (select chosen (scratch w s l chosen h) yn next)
+    where
+    comparison : (q : Bool) (s : Store) (l : Locals) (a b : Arg) →
+        agree w s l → ok-arg w a ≡ true → ok-arg w b ≡ true →
+        run_rvalue ctx.declarations.target (binary (cond q lt eq) word (lower-arg a) (lower-arg b))
+          (evaluate ctx l (binary (cond q lt eq) word (lower-arg a) (lower-arg b))) ≡
+        pure (bool (compare q (at s a).0 (at s b).0))
+    comparison true s l a b h ha hb = calc w s l lt a b _ h ha hb (U.less _ _) refl
+    comparison false s l a b h ha hb = calc w s l eq a b _ h ha hb (U.equal _ _) refl
+
+    select : (chosen : Bool) →
+        agree w s (update l 0 (bool chosen)) →
+        (ok-arg w y ≡ true) × (ok-arg w n ≡ true) →
+        ((j : Locals) → agree w (put s i (cond chosen (at s y) (at s n))) j →
+          run_body ctx (params w) tail j ≡ want) →
+        run_body ctx (params w)
+          (seq (Statement.cond (copy 0) (seq (move i y) skip) (seq (move i n) skip)) tail)
+          (update l 0 (bool chosen)) ≡ want
+    select true valid yn cont =
+        rw (pure-bind true _, moved s (update l 0 (bool true)) y valid yn.0, pure-bind (normally (update (update l 0 (bool true)) (suc i) (num (at s y).0))) (and_then (run_body ctx (params w) tail)))
+           (cont _ (changed w s (update l 0 (bool true)) i (at s y) valid))
+    select false valid yn cont =
+        rw (pure-bind false _, moved s (update l 0 (bool false)) n valid yn.1, pure-bind (normally (update (update l 0 (bool false)) (suc i) (num (at s n).0))) (and_then (run_body ctx (params w) tail)))
+           (cont _ (changed w s (update l 0 (bool false)) i (at s n) valid))
+
+pub body-law : (w : ℕ) (p : Code) (r : Arg) →
+  scoped w p ≡ true → ok-arg w r ≡ true →
+  (s : Store) (l : Locals) → agree w s l →
+  run_body ctx (params w) (lower p r) l ≡ pure (returning (num (at (run p s) r).0))
+body-law w [] r _ ok s l h =
+  rw (reads w s l r h ok, pure-bind (returning (num (at s r).0)) _) refl
+body-law w ((i, x) ∷ xs) r ok good s l h =
+  let a = both _ _ ok in
+  let b = both _ _ a.1 in
+  stepped w i a.0 (lower xs r) x s l _ b.0 h
+    (λ j q. body-law w xs r b.1 good (put s i (value s x)) j q)
+
+abbrev pub input : List W → List Value
+input xs = bool false ∷ map (λ v. num v.0) xs
+
+abbrev pub from-input : List W → Store
+from-input xs i = elim (get_elem? xs i) [ some v ↦ v | none ↦ (0, omega) ]
+
+typed-input : (xs : List W) → have_types ctx (input xs) (params (length xs)) ≡ true
+typed-input xs = words-ok xs
+  where
+  words-ok : (xs : List W) → have_types ctx (map (λ v. num v.0) xs) (words (length xs)) ≡ true
+  words-ok [] = refl
+  words-ok ((v, sz) ∷ rest) = rw (U.typed v sz, words-ok rest) refl
+
+initial : (xs : List W) → agree (length xs) (from-input xs) (get_elem? (input xs))
+initial [] i h = let bad : ⊥ = omega in absurd bad
+initial ((v, sz) ∷ xs) zero _ = refl
+initial (_ ∷ xs) (suc i) h = initial xs i omega
+
+append-empty : {A : Type 0} (xs : List A) → xs ++ [] ≡ xs
+append-empty [] = refl
+append-empty (x ∷ xs) = ap (λ ys. x ∷ ys) (append-empty xs)
+
+pub executes : (p : Code) (r : Arg) (xs : List W) →
+  scoped (length xs) p ≡ true → ok-arg (length xs) r ≡ true →
+  run_function ctx (function (length xs) p r) (input xs) ≡
+    pure (num (at (run p (from-input xs)) r).0)
+executes p r xs ok good =
+  let v = at (run p (from-input xs)) r in
+  rw (typed-input xs,
+      pure-bind (get_elem? (input xs)) _,
+      append-empty (params (length xs)),
+      body-law (length xs) p r ok good (from-input xs) (get_elem? (input xs)) (initial xs),
+      pure-bind (returning (num v.0)) _, U.typed v.0 v.1) refl
+
+abbrev need-arg : Arg → ℕ
+need-arg (slot i) = suc i
+need-arg (lit _) = zero
+
+abbrev need-expr : Expr → ℕ
+need-expr (arg a) = need-arg a
+need-expr (sum a b) = max (need-arg a) (need-arg b)
+need-expr (pick _ a b y n) = max (need-arg a) (max (need-arg b) (max (need-arg y) (need-arg n)))
+
+abbrev need-code : Code → ℕ
+need-code [] = zero
+need-code ((i, x) ∷ xs) = max (suc i) (max (need-expr x) (need-code xs))
+
+abbrev pub width : Code → Arg → ℕ
+width p r = max (need-code p) (need-arg r)
+
+arg-scope : (w : ℕ) (a : Arg) → need-arg a ≤ w → ok-arg w a ≡ true
+arg-scope w (slot i) h = (ltb-eq-true_iff i w).1 omega
+arg-scope w (lit _) h = refl
+
+expr-scope : (w : ℕ) (e : Expr) → need-expr e ≤ w → ok-expr w e ≡ true
+expr-scope w (arg a) h = arg-scope w a h
+expr-scope w (sum a b) h = rw (arg-scope w a omega, arg-scope w b omega) refl
+expr-scope w (pick q a b y n) h =
+    rw (arg-scope w a omega, arg-scope w b omega, arg-scope w y omega, arg-scope w n omega) refl
+
+code-scope : (w : ℕ) (p : Code) → need-code p ≤ w → scoped w p ≡ true
+code-scope w [] h = refl
+code-scope w ((i, x) ∷ xs) h =
+  rw ((ltb-eq-true_iff i w).1 omega, expr-scope w x omega, code-scope w xs omega) refl
+
+pub well-formed : (p : Code) (r : Arg) (w : ℕ) → width p r ≤ w →
+      (scoped w p ≡ true) × (ok-arg w r ≡ true)
+well-formed p r w h = (code-scope w p omega, arg-scope w r omega)
+
+pub result-slot : (p : Code) (i : ℕ) → i < width p (slot i)
+result-slot p i = omega
+
+word-layouts : (w : ℕ) → all (λ ty. is_some (type_layout ctx ty)) (words w) ≡ true
+word-layouts zero = refl
+word-layouts (suc w) = rw (word-layouts w) refl
+
+pub ready : (w : ℕ) (p : Code) (r : Arg) → can_start ctx (function w p r) ≡ true
+ready w p r = rw (append-empty (words w), word-layouts w) refl
+
+abbrev pub invocation : List W → Invocation
+invocation xs = Invocation.call (record { id = 0; generic_args = [] }) (input xs) (scalar word)
+
+pub entry : (w : ℕ) (p : Code) (r : Arg) (xs : List W) →
+    enter (link [ function w p r ]) (invocation xs) ≡
+      frame (run_function ctx (function w p r) (input xs))
+entry w p r xs =
+  let f = function w p r in
+  let body : (pure ctx >>= λ c.
+      cond (goes_on c f (input xs) (scalar word))
+        (or_fault (check_result c f (scalar word)) >>= λ _. run_function c f (input xs))
+        (aborting type_overflow)) ≡ run_function ctx f (input xs) =
+      simp pure-bind (rw (ready w p r) refl) in
+  rw body refl

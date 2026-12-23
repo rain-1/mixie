@@ -1,0 +1,101 @@
+use SolPathsAdapter.Execution as Source
+use SolPathsAdapter.Shape as Shape
+use SolPathsAdapter.ScalarReplay as S
+use SolPathsSource.Contract as Count
+use Mixer.DPLaw as D
+use Mixer.TenInputs as Ten
+use Mixer.StageObserve as O
+from Mixer.Arena use num
+from Mixer.FrameArena use Arena
+from Mixer.FrameBudget use replay
+from Mixer.MIRReuse use Runs
+from Mixer.StageLink use invoke
+from Mixer.StageBytes use block
+from Mixer.Words use link
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌≤◌
+from Prim.Native.String use String
+from RattleDenotation.Platform use SystemCall
+from RattleDenotation.Program use Program, enter
+from RattleGuarantees.Crates use CrateCode
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from native.Bool use leb, leb-eq-true_iff
+from std.Bool use Bool, true, false
+from std.Logic use ◌↔◌
+from std.Option use Option, some, none
+from std.Path use refl, subst, ◌≡◌
+
+abbrev pub in-domain : ℕ → ℕ → Bool
+in-domain x y = leb (x + y) 40
+
+pub domain : (x y : ℕ) → (in-domain x y ≡ true) ↔ (x + y ≤ 40)
+domain x y = leb-eq-true_iff (x + y) 40
+
+mod _ (system : String → Option SystemCall) (code : CrateCode) (id : ℕ) where
+  abbrev source-program : Program
+  source-program = Source.linked system code
+
+  pub record Certified : Type 0 where
+    pub selected : Shape.Matches source-program id
+    pub admitted : Ten.Ready Shape.input
+
+  abbrev pub adapt : Option Certified
+  adapt = elim (Shape.recognize source-program id) [
+    none ↦ none
+    | some h ↦ some (record { selected = h; admitted = Shape.admitted }) ]
+
+  abbrev pub accepts : Bool
+  accepts = elim adapt [ none ↦ false | some _ ↦ true ]
+
+  pub certify : accepts ≡ true → Certified
+  certify h = unwrap adapt refl
+    where
+      unwrap : (c : Option Certified) → adapt ≡ c → Certified
+      unwrap (some c) _ = c
+      unwrap none e = let bad : false ≡ true = rw e at h in absurd grind_qf
+
+  mod _ (m : Arena) (x y : ℕ) where
+    abbrev initial : Memory
+    initial = block m.bs
+
+    abbrev SourceRun : Value → Memory → Type 1
+    SourceRun = Runs source-program (Source.invoke id x y) initial
+
+    abbrev ArenaRun : Value → Memory → Type 1
+    ArenaRun = Runs (link Shape.input) (invoke 0 x y) initial
+
+    abbrev pub Agreement : Type 1
+    Agreement = (v : Value) (z : Memory) →
+        (SourceRun v z → ArenaRun v z) × (ArenaRun v z → SourceRun v z)
+
+  mod _ (h : Certified) where
+    pub source : (m : Memory) (x y : ℕ) → x + y ≤ 40 →
+        S.Exact source-program (x + y) m (enter source-program (Source.invoke id x y))
+            (Count.route_count x y)
+    source = Source.executes system code id h.selected
+
+    mod _ (m : Arena) (x y : ℕ) (size : x + y ≤ 40) where
+      -- The argument adapter changes the invocation. This theorem uses
+      -- successful replay on each side, with the same result and memory.
+      pub agreement : Agreement m x y
+      agreement v z =
+          let compiled = source (initial m x y) x y size in
+          let arena = (D.grid false m x y size).source in
+          let forward : SourceRun m x y v z → ArenaRun m x y v z = λ r.
+              let n = suc (O.cost source-program r) in
+              let eq = compiled.only n v z (O.expose source-program n r omega) in
+              let canonical : ArenaRun m x y (num arena.result) (initial m x y) =
+                  subst (λ a. ArenaRun m x y (num arena.result) (block a.bs)) arena.spec.0
+                      (replay arena.exact.path) in
+              rw (eq.0, eq.1, Count.enumerates x y, ← arena.spec.1) canonical in
+          let backward : ArenaRun m x y v z → SourceRun m x y v z = λ r.
+              let eq = arena.only v z r in
+              rw (eq.0, eq.1, arena.spec.0, arena.spec.1, ← Count.enumerates x y)
+                 (replay compiled.path) in
+          (forward, backward)
+
+-- Carry admission back across the verdict's equality to the theorem's
+-- crate, with the original verifier program and function ID intact.
+pub transport : (system : String → Option SystemCall) (before after : CrateCode) (id : ℕ) →
+    before ≡ after → Certified system after id → Certified system before id
+transport system before after id e c = rw e c

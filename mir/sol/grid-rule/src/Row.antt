@@ -1,0 +1,147 @@
+-- Generalization of Mixer.DPRow.Window. The position partitions the
+-- rolling row into fresh west and old north cells. Register 6 retains
+-- the previous north cell for schedules that read the diagonal.
+use Mixer.DPRow as Old
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.DPGrid as Layout
+use Mixer.TenBounds as Bounds
+from Mixer.DPGrid use reg
+from Mixer.DPRow use ts
+from Mixer.TenRules use literal, plus
+from Mixer.StageBytes use Word
+from Mixer.StageRules use Reads, K, more
+from Mixer.FrameArena use Arena
+from Mixer.Arena use num
+from Mixer.Words use word
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌, ◌<◌
+from RattleLanguage.Syntax use Body, add, wrapping, copy, skip
+from RattleLanguage.Value use bool
+from RattleDenotation.Expressions use Locals, update
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false
+from std.Path use refl, ◌≡◌, ◌∙◌, ap, sym
+from std.Option use some
+from SolGridRule.Schedule use Extra, constant, diagonal, capacity, C, law, third, operand,
+    cell, sweep, table, legacy, legacy-count, legacy-sweep, legacy-table
+
+-- Arithmetic evidence covers every cell in the live rectangle. The
+-- prefix sum and literal operand are bounded by the final sum in step.
+abbrev pub Room : Extra → ℕ → ℕ → Type 0
+Room e x y = (i j : ℕ) → i ≤ x → j ≤ y → Word (C e i j)
+
+read-third : (e : Extra) (d : ℕ) (l : Locals) → Word (third e d) →
+    Reads l (copy 6) d → Reads l (operand e) (third e d)
+read-third (constant k) _ l w _ = literal l k w
+read-third diagonal _ _ _ h = h
+
+abbrev pub Row : Extra → ℕ → ℕ → Locals → Type 0
+Row e i y l = (q : ℕ) → q < y → Reads l (copy (reg q)) (C e i (suc q))
+
+mod _ (e : Extra) (i y n : ℕ) where
+  pub record Window (j : ℕ) (l : Locals) : Type 0 where
+    pub x : Reads l (copy 1) n
+    pub width : Reads l (copy 2) y
+    pub left : Reads l (copy 5) (C e (suc i) j)
+    pub diagonal : Reads l (copy 6) (C e i j)
+    pub fresh : (q : ℕ) → q < j → Reads l (copy (reg q)) (C e (suc i) (suc q))
+    pub old : (q : ℕ) → j ≤ q → q < y → Reads l (copy (reg q)) (C e i (suc q))
+
+  abbrev pub End : Locals → Type 0
+  End l = Reads l (copy 1) n × Reads l (copy 2) y × Reads l (copy 5) (C e (suc i) y) × Row e (suc i) y l
+
+  done : (j : ℕ) (l : Locals) → j ≡ y → Window j l → End l
+  done j l e h = (h.x, h.width, rw (← e) h.left, λ q a. h.fresh q omega)
+
+  abbrev start : Locals → Locals
+  start l = update l 3 (bool true)
+
+  abbrev save : Locals → ℕ → ℕ → ℕ → Locals
+  save l a s r = update (update (update (start l) 7 (num a)) 8 (num s)) 5 (num r)
+
+  advance : (j : ℕ) (l : Locals) → j < y → Window j l →
+      let a = C e i (suc j) in let r = C e (suc i) (suc j) in
+      Window (suc j) (update (update (save l a (a + C e (suc i) j) r) (reg j) (num r)) 6 (num a))
+  advance j l active h =
+      let a = C e i (suc j) in let r = C e (suc i) (suc j) in
+      let u = save l a (a + C e (suc i) j) r in
+      record {
+        x = rw (let e : eqb 1 (reg j) ≡ false = grind_qf in e) h.x;
+        width = rw (let e : eqb 2 (reg j) ≡ false = grind_qf in e) h.width;
+        left = rw (let e : eqb 5 (reg j) ≡ false = grind_qf in e) refl;
+        diagonal = refl;
+        fresh = λ q p. rw (let e : eqb (reg q) 6 ≡ false = grind_qf in e)
+          (new j l h q p (eqb q j) refl);
+        old = λ q p z. rw (let e : eqb (reg q) 6 ≡ false = grind_qf in e)
+          (Old.keep u j r q _ (λ e. absurd omega)
+             (rw (let e : eqb (reg q) 5 ≡ false = grind_qf in e,
+                  let e : eqb (reg q) 8 ≡ false = grind_qf in e,
+                  let e : eqb (reg q) 7 ≡ false = grind_qf in e,
+                  let e : eqb (reg q) 3 ≡ false = grind_qf in e) (h.old q omega z))) }
+    where
+      new : (j : ℕ) (l : Locals) → Window j l → (q : ℕ) → q < suc j → (f : Bool) → eqb q j ≡ f →
+          let a = C e i (suc j) in let r = C e (suc i) (suc j) in
+          Reads (update (save l a (a + C e (suc i) j) r) (reg j) (num r)) (copy (reg q)) (C e (suc i) (suc q))
+      new j l h q p true e = rw (let t : q ≡ j = grind_qf in t) (rw (let t : eqb (reg j) (reg j) ≡ true = grind_qf in t) refl)
+      new j l h q p false e = rw (let t : eqb (reg q) (reg j) ≡ false = grind_qf in t,
+          let t : eqb (reg q) 5 ≡ false = grind_qf in t, let t : eqb (reg q) 8 ≡ false = grind_qf in t,
+          let t : eqb (reg q) 7 ≡ false = grind_qf in t, let t : eqb (reg q) 3 ≡ false = grind_qf in t)
+          (h.fresh q grind_qf)
+
+  mod _ (m : Arena) (P : R.Post) (x : ℕ) (height : suc i ≤ x)
+        (width : y ≤ capacity) (room : Room e x y) where
+    step : (j : ℕ) (l : Locals) (r : Body) (k : K) → j < y → Window j l →
+        ((u : Locals) → Window (suc j) u → R.Goal (table e (add wrapping)) 0 m ts r u k P) →
+        R.Goal (table e (add wrapping)) 0 m ts (cell e (add wrapping) j r) (start l) k P
+    step j l r k active h next =
+        let a = C e i (suc j) in let t = C e (suc i) j in let d = C e i j in
+        let v = C e (suc i) (suc j) in let w = room (suc i) (suc j) height omega in
+        let fits : Word (a + t + third e d) = rw (← law e i j) w in
+        let wa = room i (suc j) omega omega in
+        R.move a wa refl (rw (let e : eqb (reg j) 3 ≡ false = grind_qf in e) (h.old j omega active))
+        (R.plus a t wa omega refl refl h.left
+        (R.calc (a + t) (third e d) (num v) word omega refl (U.typed v w) refl
+           (read-third e d (update (update (start l) 7 (num a)) 8 (num (a + t))) omega h.diagonal)
+           (plus _ _ fits ∙ ap (λ x. some (num x)) (sym (law e i j))) refl
+        (R.move v w (Old.typed j omega) refl
+        (R.move a wa refl (rw (let e : eqb 7 (reg j) ≡ false = grind_qf in e) refl)
+           (next _ (advance j l active h))))))
+
+    pub run : (d j : ℕ) → j ≤ y → y ≤ j + d → (l : Locals) → Window j l → (k : K) →
+        ((u : Locals) → End u → R.Goal (table e (add wrapping)) 0 m ts skip u k P) →
+        R.Goal (table e (add wrapping)) 0 m ts (sweep e (add wrapping) d j) l k P
+    run zero j p q l h k next = next l (done j l omega h)
+    run (suc d) j p q l h k next =
+        R.decide j y (ltb j y) omega refl (literal l j omega) h.width (U.less _ _) refl
+        (λ f. step j l (sweep e (add wrapping) d (suc j)) (more ts skip k) grind_qf h
+          (λ u w. run d (suc j) grind_qf omega u w (more ts skip k)
+              (λ v e. R.pop {k = k} {r = skip} (next v e))))
+        (λ f. R.pop {k = k} {r = skip} (next (update l 3 (bool false))
+          (h.x, h.width, rw (let e : y ≡ j = grind_qf in e) h.left,
+           λ z a. rw (let e : eqb (reg z) 3 ≡ false = grind_qf in e) (h.fresh z grind_qf))))
+
+-- Embed a legacy Window directly into the shared rule. This states the
+-- relation on the same locals, including the fresh/old split.
+pub from-legacy : (b : Bool) (i y n j : ℕ) (l : Locals) →
+    Old.Window b i y n j l → Window (legacy b) i y n j l
+from-legacy b i y n j l h = record {
+    x = h.x; width = h.width;
+    left = rw (legacy-count b (suc i + j) (suc i) j) h.left;
+    diagonal = rw (legacy-count b (i + j) i j) h.diagonal;
+    fresh = λ q p. rw (legacy-count b (suc i + suc q) (suc i) (suc q)) (h.fresh q p);
+    old = λ q p z. rw (legacy-count b (i + suc q) i (suc q)) (h.old q p z) }
+
+-- Existing clients can pass a DPRow.Window to the shared sweep and use
+-- its original End continuation, on the exact original function table.
+pub legacy-run : (b : Bool) (i y n : ℕ) (m : Arena) (P : R.Post) → suc i + y ≤ capacity →
+    (d j : ℕ) → j ≤ y → y ≤ j + d → (l : Locals) → Old.Window b i y n j l → (k : K) →
+    ((u : Locals) → Old.End b i y n u → R.Goal (Layout.table b) 0 m ts skip u k P) →
+    R.Goal (Layout.table b) 0 m ts (Layout.sweep b d j) l k P
+legacy-run b i y n m P size d j before finish l h k next =
+    rw (← legacy-table b, ← legacy-sweep b d j)
+        (run (legacy b) i y n m P (suc i) omega omega
+          (λ a t ha ht. rw (legacy-count b (a + t) a t) (Bounds.grid b a t omega))
+          d j before finish l (from-legacy b i y n j l h) k
+          (λ u z. rw (legacy-table b) (next u
+            (z.0, z.1, rw (← legacy-count b (suc i + y) (suc i) y) z.2,
+             λ q hz. rw (← legacy-count b (suc i + suc q) (suc i) (suc q)) (z.3 q hz)))))

@@ -1,0 +1,109 @@
+-- North and west are mandatory. The third input is a literal or the
+-- previous row's west cell. Both axes have value one.
+use Mixer.DPGrid as Legacy
+use Mixer.TenGrid as G
+from Mixer.DPArray use move
+from Mixer.TenMIR use calc, choose
+from Mixer.Words use make, imm
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌
+from RattleLanguage.Syntax use Function, Body, Operand, BinaryOp, add, sub, wrapping,
+    copy, seq, skip, lt, ne, loop, block, exit
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, false, true
+from std.Path use refl, ◌≡◌
+
+pub data Extra : Type 0 where
+  constant : ℕ → Extra
+  diagonal : Extra
+
+abbrev pub third : Extra → ℕ → ℕ
+third (constant k) _ = k
+third diagonal d = d
+
+abbrev pub operand : Extra → Operand
+operand (constant k) = imm k
+operand diagonal = copy 6
+
+abbrev pub total : Extra → ℕ → ℕ → ℕ → ℕ
+total e a t d = a + t + third e d
+
+-- Fuel makes both predecessor recursions structural. At i+j the cutoff
+-- is unreachable. The rolling invariant uses C, with the fuel removed.
+abbrev pub count : Extra → ℕ → ℕ → ℕ → ℕ
+count _ _ zero _ = 1
+count _ _ (suc _) zero = 1
+count _ zero (suc _) (suc _) = 0
+count e (suc d) (suc i) (suc j) =
+    total e (count e d i (suc j)) (count e d (suc i) j) (count e d i j)
+
+abbrev pub C : Extra → ℕ → ℕ → ℕ
+C e i j = count e (i + j) i j
+
+mod _ (e : Extra) where
+  stable : (i j d f : ℕ) → i + j ≤ d → i + j ≤ f → count e d i j ≡ count e f i j
+  stable zero _ _ _ _ _ = refl
+  stable (suc _) zero _ _ _ _ = refl
+  stable (suc _) (suc _) zero _ h _ = absurd omega
+  stable (suc _) (suc _) (suc _) zero _ h = absurd omega
+  stable (suc i) (suc j) (suc d) (suc f) a b =
+      rw (stable i (suc j) d f omega omega, stable (suc i) j d f omega omega,
+          stable i j d f omega omega) refl
+
+  pub border : (i : ℕ) → C e i 0 ≡ 1
+  border zero = refl
+  border (suc _) = refl
+
+  pub law : (i j : ℕ) → C e (suc i) (suc j) ≡ total e (C e i (suc j)) (C e (suc i) j) (C e i j)
+  law i j = let d = i + suc j in
+      rw (stable (suc i) (suc j) (suc i + suc j) (suc d) omega omega,
+          stable (suc i) j d (suc i + j) omega omega, stable i j d (i + j) omega omega) refl
+
+abbrev pub capacity : ℕ
+capacity = 40
+
+-- The raw emitter takes the proposed combine operation. The installer
+-- must validate it before using the add-specific machine proof.
+abbrev pub cell : Extra → BinaryOp → ℕ → Body → Body
+cell e op j r = move 7 (copy (Legacy.reg j))
+    (calc 8 (add wrapping) (copy 7) (copy 5)
+    (calc 5 op (copy 8) (operand e)
+    (move (Legacy.reg j) (copy 5) (move 6 (copy 7) r))))
+
+abbrev pub sweep : Extra → BinaryOp → ℕ → ℕ → Body
+sweep _ _ zero _ = skip
+sweep e op (suc k) j = choose lt (imm j) (copy 2) (cell e op j (sweep e op k (suc j))) skip
+
+abbrev pub test : Extra → BinaryOp → Body
+test e op = choose ne (copy 1) (imm 0)
+    (calc 1 (sub wrapping) (copy 1) (imm 1)
+      (move 5 (imm 1) (move 6 (imm 1) (sweep e op capacity 0))))
+    (seq (exit 1) skip)
+
+abbrev pub main : Extra → BinaryOp → Function
+main e op = make (5 + capacity) (Legacy.init capacity (move 5 (imm 1)
+    (seq (block (seq (loop (test e op)) skip)) Legacy.tail)))
+
+abbrev pub table : Extra → BinaryOp → List Function
+table e op = [ main e op ]
+
+abbrev pub legacy : Bool → Extra
+legacy false = constant 0
+legacy true = diagonal
+
+pub legacy-count : (b : Bool) (d x y : ℕ) → count (legacy b) d x y ≡ G.count b d x y
+legacy-count _ _ zero _ = refl
+legacy-count _ _ (suc _) zero = refl
+legacy-count _ zero (suc _) (suc _) = refl
+legacy-count false (suc d) (suc x) (suc y) =
+    rw (legacy-count false d x (suc y), legacy-count false d (suc x) y) omega
+legacy-count true (suc d) (suc x) (suc y) =
+    rw (legacy-count true d x (suc y), legacy-count true d (suc x) y, legacy-count true d x y) refl
+
+pub legacy-table : (b : Bool) → table (legacy b) (add wrapping) ≡ Legacy.table b
+legacy-table false = refl
+legacy-table true = refl
+
+pub legacy-sweep : (b : Bool) (d j : ℕ) → sweep (legacy b) (add wrapping) d j ≡ Legacy.sweep b d j
+legacy-sweep _ zero _ = refl
+legacy-sweep false (suc d) j = rw (legacy-sweep false d (suc j)) refl
+legacy-sweep true (suc d) j = rw (legacy-sweep true d (suc j)) refl

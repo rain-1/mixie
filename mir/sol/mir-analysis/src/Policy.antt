@@ -1,0 +1,160 @@
+-- Interpret the compact edge accumulator against an ordered list of
+-- mathematical dependency classes.
+use MIRAnalysis.Analysis as A
+use MIRAnalysis.Reference as R
+from Mixer.StageMachine use wide
+use Mixer.StageScalar as U
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, ltb, ltb-eq-true_iff, ltb-eq-false_iff
+from std.Bool use Bool, cond, true, false, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, ◌≡◌, ◌∙◌
+
+pub data Edge : Type 0 where
+  next next-two left above diagonal unknown : Edge
+
+abbrev pub number : Edge → ℕ
+number next = 1
+number next-two = 2
+number left = 3
+number above = 4
+number diagonal = 5
+number unknown = 6
+
+pub interval : (e : Edge) → (1 ≤ number e) × (number e ≤ 6)
+interval next = (omega, omega)
+interval next-two = (omega, omega)
+interval left = (omega, omega)
+interval above = (omega, omega)
+interval diagonal = (omega, omega)
+interval unknown = (omega, omega)
+
+abbrev pub select : List Edge → ℕ
+select [ a, b ] =
+    cond (eqb (number a) 1 && eqb (number b) 2) 1
+      (cond (eqb (number a) 3 && eqb (number b) 4) 2 0)
+select [ a, b, c ] =
+    cond (eqb (number a) 3 && (eqb (number b) 4 && eqb (number c) 5)) 3 0
+select _ = 0
+
+abbrev pub digit : ℕ → Edge → ℕ
+digit h e = cond (ltb h 64) (8 * h + number e) 512
+
+abbrev pub accumulate : ℕ → List Edge → ℕ
+accumulate h [] = h
+accumulate h (e ∷ es) = accumulate (digit h e) es
+
+abbrev pub classify : ℕ → ℕ
+classify m = A.plan A.numbers 0 0 (record { edges = m; blocked = 0; overflow = 0 })
+
+pub append-digit : (h : ℕ) (e : Edge) →
+  (A.progress A.numbers 5 (number e) (wide (8 * h)) 0
+    (record { edges = h; blocked = 0; overflow = 0 })).edges ≡ digit h e
+append-digit h e = test (ltb h 64) refl
+  where
+  test : (b : Bool) → ltb h 64 ≡ b →
+      cond b (wide (wide (8 * h) + number e)) 512 ≡ cond b (8 * h + number e) 512
+  test false _ = refl
+  test true good =
+    let size = (ltb-eq-true_iff _ _).0 good in let e-size = interval e in
+    rw (U.truncate (8 * h) omega, U.truncate (8 * h + number e) omega) refl
+
+saturated : (es : List Edge) → accumulate 512 es ≡ 512
+saturated [] = refl
+saturated (_ ∷ es) = saturated es
+
+pair-spec : (a b : Edge) → classify (8 * number a + number b) ≡ select [ a, b ]
+pair-spec a b = let ab = interval a in let bb = interval b in grind_qf
+
+triple-spec : (a b c : Edge) → classify (8 * (8 * number a + number b) + number c) ≡ select [ a, b, c ]
+triple-spec a b c =
+    let ab = interval a in let bb = interval b in let cb = interval c in grind_qf
+
+small : (a : ℕ) (b : Edge) → a < 64 → digit a b ≡ 8 * a + number b
+small a b h = rw ((ltb-eq-true_iff a 64).1 h) refl
+
+one : (a : Edge) → digit 0 a ≡ number a
+one a = grind_qf
+
+two : (a b : Edge) → digit (digit 0 a) b ≡ 8 * number a + number b
+two a b = let ab = interval a in ap (λ n. digit n b) (one a) ∙ small (number a) b omega
+
+three : (a b c : Edge) → digit (digit (digit 0 a) b) c ≡ 8 * (8 * number a + number b) + number c
+three a b c =
+  let ab = interval a in let bb = interval b in
+  ap (λ n. digit n c) (two a b) ∙ small (8 * number a + number b) c omega
+
+pub agrees : (es : List Edge) → classify (accumulate 0 es) ≡ select es
+agrees [] = refl
+agrees [ a ] = let h = interval a in ap classify (one a) ∙ grind_qf
+agrees [ a, b ] = ap classify (two a b) ∙ pair-spec a b
+agrees [ a, b, c ] = ap classify (three a b c) ∙ triple-spec a b c
+agrees (a ∷ b ∷ c ∷ d ∷ es) =
+    let h = interval a in let j = interval b in let k = interval c in
+    let m = 8 * (8 * number a + number b) + number c in
+    let over : ltb m 64 ≡ false = (ltb-eq-false_iff m 64).1 omega in
+    let d4 : digit (digit (digit (digit 0 a) b) c) d ≡ 512 = ap (λ n. digit n d) (three a b c) ∙ rw over refl in
+    ap (λ n. classify (accumulate n es)) d4 ∙ ap classify (saturated es)
+
+abbrev pub Bound : A.Fact ℕ → Type 0
+Bound x = (x.up < 4294967296) × (x.down < 4294967296)
+
+-- The reference class specifies the offsets independently of the order
+-- of the numeric circuit's tests.
+abbrev pub difference : A.Fact ℕ → ℕ → ℕ → Bool
+difference x p m = eqb (x.up + m) (x.down + p)
+
+abbrev pub dependency : A.Fact ℕ → A.Fact ℕ → Edge
+dependency x y = cond (eqb x.tag 2 && eqb y.tag 3)
+    (cond (difference x 1 0 && difference y 0 1) next
+      (cond (difference x 2 0 && difference y 0 2) next-two
+        (cond (difference x 0 1 && difference y 0 0) left
+          (cond (difference x 0 0 && difference y 0 1) above
+            (cond (difference x 0 1 && difference y 0 1) diagonal unknown)))))
+    unknown
+
+digit-cond : (b : Bool) (x y : Edge) → number (cond b x y) ≡ cond b (number x) (number y)
+digit-cond true x y = refl
+digit-cond false x y = refl
+
+pub edge-law : (x y : A.Fact ℕ) → Bound x → Bound y →
+    A.edge A.numbers x y ≡ number (dependency x y)
+edge-law x y hx hy =
+  simp digit-cond
+    (rw (U.truncate (x.up + 1) omega, U.truncate (x.down + 1) omega, U.truncate (x.down + 2) omega,
+         U.truncate (y.up + 1) omega, U.truncate (y.up + 2) omega)
+      grind_qf)
+
+abbrev pub Bounds : List (ℕ × A.Fact ℕ) → Type 0
+Bounds [] = Unit
+Bounds ((_, f) ∷ xs) = Bound f × Bounds xs
+
+lookup-bound : (ref : ℕ) (xs : List (ℕ × A.Fact ℕ)) → Bounds xs → Bound (A.lookup A.numbers ref xs)
+lookup-bound ref [] _ = (omega, omega)
+lookup-bound ref ((i, x) ∷ xs) h = split (eqb ref (wide i)) h.0 (lookup-bound ref xs h.1)
+  where
+  split : (b : Bool) → Bound x → Bound (A.lookup A.numbers ref xs) →
+      (cond b x.up (A.lookup A.numbers ref xs).up < 4294967296) ×
+      (cond b x.down (A.lookup A.numbers ref xs).down < 4294967296)
+  split true a _ = a
+  split false _ b = b
+
+abbrev left-fact : R.State → A.Row ℕ → A.Fact ℕ
+left-fact s r = A.lookup A.numbers r.lhs s.history
+
+abbrev right-fact : R.State → A.Row ℕ → A.Fact ℕ
+right-fact s r = A.lookup A.numbers r.rhs s.history
+
+times-eight : (h : ℕ) → h ≤ 512 →
+    wide (wide (wide (h + h) + wide (h + h)) + wide (wide (h + h) + wide (h + h))) ≡ wide (8 * h)
+times-eight h bound = grind_qf
+
+pub step-digit : (s : R.State) (r : A.Row ℕ) → Bounds s.history → s.progress.edges ≤ 512 →
+    (R.step s r).progress.edges ≡
+      cond (eqb r.op 5) (digit s.progress.edges (dependency (left-fact s r) (right-fact s r))) s.progress.edges
+step-digit s r well bound =
+    let x = left-fact s r in let y = right-fact s r in
+    let eq = edge-law x y (lookup-bound r.lhs s.history well) (lookup-bound r.rhs s.history well) in
+    let h = s.progress.edges in let e = dependency x y in
+    rw (eq, times-eight h bound)
+       (ap (λ t. cond (eqb r.op 5) t h) (append-digit h e))

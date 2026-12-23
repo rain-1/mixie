@@ -59,8 +59,8 @@ else
     status=$?
     cat "$work/negative.log"
     test "$status" -eq 1
-    rg -q 'TypeMismatch: in `wrong-sample-is-30`' "$work/negative.log"
-    rg -q '1 rejected, 0 with holes' "$work/negative.log"
+    grep -Fq 'TypeMismatch: in `wrong-sample-is-30`' "$work/negative.log"
+    grep -Fq ', 1 rejected, 0 with holes;' "$work/negative.log"
 fi
 
 chez=(chezscheme)

@@ -1,0 +1,266 @@
+-- Proof that the bounded circuit implements the numeric tape reference.
+use MIRAnalysis.Analysis as A
+use MIRAnalysis.Circuit as C
+use MIRAnalysis.Machine as M
+use MIRAnalysis.Reference as R
+from Mixer.Arena use num
+from Mixer.Emit use ctx
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from RattleDenotation.Denotation use run_function
+from RattleTrees.Tree use pure
+from native.List use length
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+pub record World : Type 0 where
+  pub next : ℕ
+  pub local : M.Store
+
+abbrev pub Good : World → C.Term → ℕ → Type 0
+Good w e n = C.Safe w.next e × (C.val w.local e ≡ n)
+
+abbrev pub Extends : World → World → Type 0
+Extends w v = (w.next ≤ v.next) × C.Below w.next w.local v.local
+
+pub trans : (w v u : World) → Extends w v → Extends v u → Extends w u
+trans w v u h j = (omega, λ i hi. h.1 i hi ∙ j.1 i omega)
+
+pub lift : (w v : World) (e : C.Term) (n : ℕ) → Extends w v → Good w e n → Good v e n
+lift w v e n ext h =
+  (weaken w.next v.next e h.0 ext.0, sym (C.stable w.next w.local v.local e h.0 ext.1) ∙ h.1)
+  where
+  weaken : (i j : ℕ) (e : C.Term) → C.Safe i e → i ≤ j → C.Safe j e
+  weaken i j (C.atom (M.slot k)) h le = omega
+  weaken i j (C.atom (M.lit x)) h le = tt
+  weaken i j (C.add a b) h le = (weaken i j a h.0 le, weaken i j b h.1 le)
+  weaken i j (C.select q a b y n) h le =
+    (weaken i j a h.0 le, (weaken i j b h.1.0 le,
+      (weaken i j y h.1.1.0 le, weaken i j n h.1.1.1 le)))
+
+abbrev pub Fact : World → A.Fact C.Term → A.Fact ℕ → Type 0
+Fact w e n = Good w e.tag n.tag × (Good w e.up n.up × Good w e.down n.down)
+
+abbrev pub Progress : World → A.Progress C.Term → A.Progress ℕ → Type 0
+Progress w e n = Good w e.edges n.edges × (Good w e.blocked n.blocked × Good w e.overflow n.overflow)
+
+abbrev pub Row : World → A.Row C.Term → A.Row ℕ → Type 0
+Row w e n = Good w e.op n.op × (Good w e.lhs n.lhs × (Good w e.rhs n.rhs × Good w e.literal n.literal))
+
+abbrev pub History : World → List (ℕ × A.Fact C.Term) → List (ℕ × A.Fact ℕ) → Type 0
+History _ [] [] = Unit
+History w ((i, f) ∷ xs) ((j, g) ∷ ys) = (i ≡ j) × (Fact w f g × History w xs ys)
+History _ _ _ = ⊥
+
+pub lift-fact : (w v : World) (e : A.Fact C.Term) (n : A.Fact ℕ) → Extends w v → Fact w e n → Fact v e n
+lift-fact w v e n ext f =
+  (lift w v _ _ ext f.0, (lift w v _ _ ext f.1.0, lift w v _ _ ext f.1.1))
+
+pub lift-progress : (w v : World) (e : A.Progress C.Term) (n : A.Progress ℕ) →
+    Extends w v → Progress w e n → Progress v e n
+lift-progress w v e n ext p =
+  (lift w v _ _ ext p.0, (lift w v _ _ ext p.1.0, lift w v _ _ ext p.1.1))
+
+pub lift-row : (w v : World) (e : A.Row C.Term) (n : A.Row ℕ) → Extends w v → Row w e n → Row v e n
+lift-row w v e n ext r =
+  (lift w v _ _ ext r.0, (lift w v _ _ ext r.1.0, (lift w v _ _ ext r.1.1.0, lift w v _ _ ext r.1.1.1)))
+
+pub lift-history : (w v : World) (es : List (ℕ × A.Fact C.Term)) (ns : List (ℕ × A.Fact ℕ)) →
+    Extends w v → History w es ns → History v es ns
+lift-history w v [] [] ext h = tt
+lift-history w v ((i, e) ∷ es) ((j, n) ∷ ns) ext h =
+  (h.0, (lift-fact w v e n ext h.1.0, lift-history w v es ns ext h.1.1))
+lift-history w v [] (_ ∷ _) ext h = absurd h
+lift-history w v (_ ∷ _) [] ext h = absurd h
+
+record Claim (w : World) : Type 0 where
+  term : C.Term
+  number : ℕ
+  good : Good w term number
+
+mod _ (w : World) where
+  abbrev claim : (e : C.Term) (n : ℕ) → Good w e n → Claim w
+  claim e n h = record { term = e; number = n; good = h }
+
+  choose : (q : Bool) (a b y n : Claim w) → Good w
+    (C.select q a.term b.term y.term n.term)
+    (A.numbers.select q a.number b.number y.number n.number)
+  choose q a b y n =
+    ((a.good.0, (b.good.0, (y.good.0, n.good.0))), rw (a.good.1, b.good.1, y.good.1, n.good.1) refl)
+
+  abbrev ops : A.Ops (Claim w)
+  ops = record {
+    lit = λ n. claim (A.terms.lit n) (A.numbers.lit n) (tt, refl);
+    plus = λ a b. claim (C.add a.term b.term) (A.numbers.plus a.number b.number)
+        ((a.good.0, b.good.0), rw (a.good.1, b.good.1) refl);
+    select = λ q a b y n. claim (C.select q a.term b.term y.term n.term)
+        (A.numbers.select q a.number b.number y.number n.number) (choose q a b y n)
+  }
+
+  abbrev in-fact : (e : A.Fact C.Term) (n : A.Fact ℕ) → Fact w e n → A.Fact (Claim w)
+  in-fact e n f = record { tag = claim e.tag n.tag f.0; up = claim e.up n.up f.1.0;
+    down = claim e.down n.down f.1.1 }
+
+  abbrev in-progress : (e : A.Progress C.Term) (n : A.Progress ℕ) → Progress w e n → A.Progress (Claim w)
+  in-progress e n p = record { edges = claim e.edges n.edges p.0; blocked = claim e.blocked n.blocked p.1.0;
+    overflow = claim e.overflow n.overflow p.1.1 }
+
+  abbrev in-row : (e : A.Row C.Term) (n : A.Row ℕ) → Row w e n → A.Row (Claim w)
+  in-row e n r = record { op = claim e.op n.op r.0; lhs = claim e.lhs n.lhs r.1.0;
+    rhs = claim e.rhs n.rhs r.1.1.0; literal = claim e.literal n.literal r.1.1.1 }
+
+  step-fact : (r : A.Row C.Term) (rn : A.Row ℕ) (x y : A.Fact C.Term) (xn yn : A.Fact ℕ) →
+    Row w r rn → Fact w x xn → Fact w y yn →
+    Fact w (A.result-fact A.terms r x y) (A.result-fact A.numbers rn xn yn)
+  step-fact r rn x y xn yn vr vx vy =
+    let f = A.result-fact ops (in-row r rn vr) (in-fact x xn vx) (in-fact y yn vy) in
+    (f.tag.good, (f.up.good, f.down.good))
+
+  step-progress : (r : A.Row C.Term) (rn : A.Row ℕ) (x y : A.Fact C.Term) (xn yn : A.Fact ℕ)
+    (p : A.Progress C.Term) (pn : A.Progress ℕ) →
+    Row w r rn → Fact w x xn → Fact w y yn → Progress w p pn →
+    Progress w (A.result-progress A.terms r x y p) (A.result-progress A.numbers rn xn yn pn)
+  step-progress r rn x y xn yn p pn vr vx vy vp =
+    let f = A.result-progress ops (in-row r rn vr) (in-fact x xn vx) (in-fact y yn vy) (in-progress p pn vp) in
+    (f.edges.good, (f.blocked.good, f.overflow.good))
+
+  mux : (ref : C.Term) (refn i : ℕ) (a b : A.Fact C.Term) (an bn : A.Fact ℕ) →
+      Good w ref refn → Fact w a an → Fact w b bn →
+      Fact w (A.mux A.terms ref i a b) (A.mux A.numbers refn i an bn)
+  mux ref refn i a b an bn h aa bb =
+    let m = A.mux ops (claim ref refn h) i (in-fact a an aa) (in-fact b bn bb) in
+    (m.tag.good, (m.up.good, m.down.good))
+
+  lookup : (ref : C.Term) (refn : ℕ) (es : List (ℕ × A.Fact C.Term)) (ns : List (ℕ × A.Fact ℕ)) →
+      Good w ref refn → History w es ns →
+      Fact w (A.lookup A.terms ref es) (A.lookup A.numbers refn ns)
+  lookup ref refn [] [] h hs = ((tt, refl), ((tt, refl), (tt, refl)))
+  lookup ref refn ((i, e) ∷ es) ((j, n) ∷ ns) h hs =
+    let tail = lookup ref refn es ns h hs.1.1 in
+    rw (← hs.0) (mux ref refn i e (A.lookup A.terms ref es) n (A.lookup A.numbers refn ns) h hs.1.0 tail)
+  lookup ref refn [] (_ ∷ _) h hs = absurd hs
+  lookup ref refn (_ ∷ _) [] h hs = absurd hs
+
+  done : (used : C.Term) (usedn cap : ℕ) (p : A.Progress C.Term) (pn : A.Progress ℕ) →
+      Good w used usedn → Progress w p pn →
+      Good w (A.plan A.terms used (A.terms.lit cap) p) (A.plan A.numbers usedn (A.numbers.lit cap) pn)
+  done used usedn cap p pn hu hp =
+    (A.plan ops (claim used usedn hu) (ops.lit cap) (in-progress p pn hp)).good
+
+pub record Verified (w : World) (p : C.Script) (n : ℕ) : Type 0 where
+  pub scope : C.checked w.next p ≡ true
+  pub output : C.eval w.next p w.local ≡ n
+
+freeze : (w : World) (e : C.Term) (n : ℕ) (h : Good w e n) (k : C.Term → C.Script) (ans : ℕ) →
+    ((v : World) (j : Extends w v) (r : C.Term) → Good v r n → Verified v (k r) ans) →
+    Verified w (C.let-word e k) ans
+freeze w e n h k ans cont =
+  let v : World = record { next = suc w.next; local = M.put w.local w.next (C.evaluated e w.local) } in
+  let ext : Extends w v = (omega, λ i hi. sym (C.kept w.local w.next (C.evaluated e w.local) i hi)) in
+  let fresh : Good v (C.reg w.next) n = (omega, C.written w.local w.next (C.evaluated e w.local) ∙ h.1) in
+  let tail = cont v ext (C.reg w.next) fresh in
+  record { scope = rw (C.safe-ok w.next e h.0, tail.scope) refl; output = tail.output }
+
+freeze-three : (w : World) (a b c : C.Term) (x y z : ℕ) →
+    Good w a x → Good w b y → Good w c z →
+    (k : C.Term → C.Term → C.Term → C.Script) (ans : ℕ) →
+    ((v : World) (ext : Extends w v) (a' b' c' : C.Term) →
+      Good v a' x → Good v b' y → Good v c' z → Verified v (k a' b' c') ans) →
+    Verified w (C.let-word a λ a'. C.let-word b λ b'. C.let-word c λ c'. k a' b' c') ans
+freeze-three w a b c x y z ha hb hc k ans cont =
+  freeze w a x ha _ ans λ v ev a' ga.
+  freeze v b y (lift w v b y ev hb) _ ans λ u eu b' gb.
+  let wu = trans w v u ev eu in
+  freeze u c z (lift w u c z wu hc) _ ans λ s es c' gc.
+  let vs = trans v u s eu es in
+  cont s (trans w u s wu es) a' b' c' (lift v s a' x vs ga) (lift u s b' y es gb) gc
+
+freeze-fact : (w : World) (f : A.Fact C.Term) (fn : A.Fact ℕ) → Fact w f fn →
+    (k : A.Fact C.Term → C.Script) (ans : ℕ) →
+    ((v : World) (ext : Extends w v) (f' : A.Fact C.Term) → Fact v f' fn → Verified v (k f') ans) →
+    Verified w (A.bind-fact f k) ans
+freeze-fact w f fn h k ans cont =
+  freeze-three w f.tag f.up f.down fn.tag fn.up fn.down h.0 h.1.0 h.1.1
+    (λ a b c. k (record { tag = a; up = b; down = c })) ans
+    (λ v ext a b c ha hb hc. cont v ext (record { tag = a; up = b; down = c }) (ha, (hb, hc)))
+
+freeze-progress : (w : World) (p : A.Progress C.Term) (pn : A.Progress ℕ) → Progress w p pn →
+    (k : A.Progress C.Term → C.Script) (ans : ℕ) →
+    ((v : World) (ext : Extends w v) (p' : A.Progress C.Term) → Progress v p' pn → Verified v (k p') ans) →
+    Verified w (A.bind-progress p k) ans
+freeze-progress w p pn h k ans cont =
+  freeze-three w p.edges p.blocked p.overflow pn.edges pn.blocked pn.overflow h.0 h.1.0 h.1.1
+    (λ a b c. k (record { edges = a; blocked = b; overflow = c })) ans
+    (λ v ext a b c ha hb hc. cont v ext (record { edges = a; blocked = b; overflow = c }) (ha, (hb, hc)))
+
+pub process : (w : World) (r : A.Row C.Term) (rn : A.Row ℕ)
+    (xs : List (ℕ × A.Fact C.Term)) (ys : List (ℕ × A.Fact ℕ))
+    (p : A.Progress C.Term) (pn : A.Progress ℕ) →
+    Row w r rn → History w xs ys → Progress w p pn →
+    (k : A.Fact C.Term → A.Progress C.Term → C.Script) (ans : ℕ) →
+    ((v : World) → Extends w v → (f : A.Fact C.Term) (next : A.Progress C.Term) →
+      Fact v f (R.advance rn ys pn).0 → Progress v next (R.advance rn ys pn).1 → Verified v (k f next) ans) →
+    Verified w (A.process r xs p k) ans
+process w r rn xs ys p pn vr hist vp k ans cont =
+  let xn = A.lookup A.numbers rn.lhs ys in
+  let yn = A.lookup A.numbers rn.rhs ys in
+  let x = lookup w r.lhs rn.lhs xs ys vr.1.0 hist in
+  let y = lookup w r.rhs rn.rhs xs ys vr.1.1.0 hist in
+  freeze-fact w (A.lookup A.terms r.lhs xs) xn x _ ans λ v ev a va.
+  freeze-fact v (A.lookup A.terms r.rhs xs) yn (lift-fact w v _ _ ev y) _ ans λ u eu b ub.
+  let wu = trans w v u ev eu in
+  let ur = lift-row w u r rn wu vr in
+  let ua = lift-fact v u _ _ eu va in
+  let up = lift-progress w u p pn wu vp in
+  let f = step-fact u r rn a b xn yn ur ua ub in
+  let next = step-progress u r rn a b xn yn p pn ur ua ub up in
+  freeze-fact u (A.result-fact A.terms r a b) (R.advance rn ys pn).0 f _ ans λ d ed out dout.
+  freeze-progress d (A.result-progress A.terms r a b p) (R.advance rn ys pn).1
+    (lift-progress u d (A.result-progress A.terms r a b p) (R.advance rn ys pn).1 ed next) _ ans λ z ez progress zp.
+  let uz = trans u d z ed ez in
+  cont z (trans w u z wu uz) out progress (lift-fact d z _ _ ez dout) zp
+
+abbrev input-row : (ℕ → ℕ) → ℕ → A.Row ℕ
+input-row at i = record { op = at i; lhs = at (i + 1); rhs = at (i + 2); literal = at (i + 3) }
+
+abbrev Source : World → ℕ → (ℕ → ℕ) → Type 0
+Source w q at = (i : ℕ) → i < q → Good w (C.reg i) (at i)
+
+raise-source : (w v : World) (q : ℕ) (at : ℕ → ℕ) →
+    Extends w v → Source w q at → Source v q at
+raise-source w v q at ext h i hi = lift w v (C.reg i) (at i) ext (h i hi)
+
+pub walk : (w : World) (capacity left i id width : ℕ) (at : ℕ → ℕ)
+    (xs : List (ℕ × A.Fact C.Term)) (ys : List (ℕ × A.Fact ℕ))
+    (p : A.Progress C.Term) (pn : A.Progress ℕ) →
+    0 < width → i + 4 * left ≤ width →
+    Source w width at → History w xs ys → Progress w p pn →
+    Verified w (A.walk capacity left i id xs p) (R.walk capacity left i id at ys pn)
+walk w capacity zero i id width at xs ys p pn nonzero fits input hist inv =
+  let h = done w (C.reg 0) (at 0) capacity p pn (input 0 nonzero) inv in
+  record { scope = C.safe-ok w.next (A.plan A.terms (C.reg 0) (A.terms.lit capacity) p) h.0; output = h.1 }
+walk w capacity (suc left) i id width at xs ys p pn nonzero fits input hist inv =
+  let r = input-row at i in
+  let h : Row w (A.row i) r = (input i omega, (input (i + 1) omega, (input (i + 2) omega, input (i + 3) omega))) in
+  let step = R.advance r ys pn in
+  process w (A.row i) r xs ys p pn h hist inv _ _ λ v ext f p' hf hp.
+    walk v capacity left (i + 4) (suc id) width at ((id, f) ∷ xs) ((id, step.0) ∷ ys) p' step.1
+      nonzero omega (raise-source w v width at ext input)
+      (refl, (hf, lift-history w v xs ys ext hist)) hp
+
+pub reference : (n : ℕ) (s : M.Store) →
+    Verified (record { next = A.first-temp n; local = s }) (A.script n) (R.plan n (λ i. (s i).0))
+reference n s =
+  let w : World = record { next = A.first-temp n; local = s } in
+  walk w n n 1 3 (A.first-temp n) (λ i. (s i).0) (A.seeds A.terms) (A.seeds A.numbers)
+    (A.start A.terms) (A.start A.numbers) omega omega (λ i h. (h, refl))
+    (refl, (((tt, refl), ((tt, refl), (tt, refl))),
+      (refl, (((tt, refl), ((tt, refl), (tt, refl))),
+        (refl, (((tt, refl), ((tt, refl), (tt, refl))), tt)))))) ((tt, refl), ((tt, refl), (tt, refl)))
+
+pub universal : (n : ℕ) (xs : List M.W) → length xs ≡ A.width n →
+  run_function ctx (A.analyzer n) (M.input xs) ≡
+      pure (num (R.plan n (λ i. (M.from-input xs i).0)))
+universal n xs len =
+  let verified = reference n (M.from-input xs) in
+  A.actual-agreement n xs len verified.scope ∙ rw verified.output refl

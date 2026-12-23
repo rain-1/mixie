@@ -1,0 +1,89 @@
+-- Independent score: empty = 7, single x = 2*x + 1,
+-- step x y a b = (a+x) + (b+y).
+use SolCertificates.Layout as L
+use SolCertificates.Shape as Shape
+use SolCertificates.Install as I
+use SolCertificates.Recursive as Src
+use SolSuffixRule.Rule as S
+use Mixer.DPScalar as Scalar
+use Mixer.DPInstall as Original
+use Mixer.TenInputs as T
+from Mixer.DPProof use Output
+from Mixer.StageBytes use Word
+from Mixer.TenMIR use calc, done
+from Mixer.Words use imm
+from RattleLanguage.Syntax use Function, Body, copy, add, mul, wrapping
+from Prim.Native.Nat use ◌+◌, ◌*◌
+from std.List use List, [], ◌∷◌
+from std.Bool use true, false
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev pub spec : S.Scoring
+spec = record {
+    empty = 7;
+    single = λ x. 2 * x + 1;
+    score = λ x y a b. (a + x) + (b + y);
+    one-room = λ x. Word (2 * x) × Word (2 * x + 1);
+    step-room = λ x y a b. Word (a + x) × Word (b + y) × Word ((a + x) + (b + y)) }
+
+abbrev pub one : Body
+one = calc 13 (mul wrapping) (imm 2) (copy 5)
+    (calc 13 (add wrapping) (copy 13) (imm 1) (done (copy 13)))
+
+abbrev pub many : Body
+many = calc 13 (add wrapping) (copy 9) (copy 5)
+    (calc 14 (add wrapping) (copy 12) (copy 6)
+    (calc 13 (add wrapping) (copy 13) (copy 14) (done (copy 13))))
+
+abbrev pub rule : S.Rule spec
+rule = record {
+    one = one; many = many; one-pure = refl; many-pure = refl;
+    empty-word = omega;
+    one-word = λ _ _ h. h.1;
+    step-word = λ _ _ _ _ _ _ _ _ h. h.2;
+    one-code = λ _ x _ rx h.
+        Scalar.times 2 x omega h.0 refl refl rx
+          (Scalar.plus (2 * x) 1 h.0 h.1 refl refl refl
+          (Scalar.finish (2 * x + 1) h.1 refl refl));
+    step-code = λ _ x y a b _ _ wa wb rx ry ra rb h.
+        Scalar.plus a x wa h.0 refl ra rx
+          (Scalar.plus b y wb h.1 refl rb ry
+          (Scalar.plus (a + x) (b + y) h.0 h.2 refl refl refl
+          (Scalar.finish ((a + x) + (b + y)) h.2 refl refl))) }
+
+abbrev pub source : List Function
+source = Shape.source L.canonical spec.empty one many
+
+abbrev output : Output (S.target spec rule)
+output = (record { program = T.program (S.target spec rule);
+    parsed = refl; valid = refl; fed = refl; exact = refl }, refl)
+
+abbrev pub installed : I.Result spec source
+installed = I.optimize spec source (some (record {
+    seed = refl; input = Src.from-rule spec rule; rule = rule; singleton = refl;
+    recurrence = refl; output = output }))
+
+pub accepted : installed.accepted ≡ true
+accepted = refl
+
+pub selected : installed.table ≡ S.target spec rule
+selected = refl
+
+pub formerly-rejected : Original.accepted source ≡ false
+formerly-rejected = refl
+
+pub contract : I.Contract spec source installed.table
+contract = installed.sound accepted
+
+pub sample : S.solve spec [ 3, 4, 5 ] ≡ 45
+sample = refl
+
+pub sample-fits : S.Fits spec [ 3, 4, 5 ]
+sample-fits = (((omega, omega), tt, (omega, omega, omega)), (omega, omega), (omega, omega, omega))
+
+pub singleton-overflow : S.Fits spec [ 9223372036854775808 ] → ⊥
+singleton-overflow h = let bound = h.0 in omega
+
+pub final-overflow : S.Fits spec [ 18446744073709551608, 0 ] → ⊥
+final-overflow h = let bound = h.2.2 in omega

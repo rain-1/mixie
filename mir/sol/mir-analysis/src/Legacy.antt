@@ -1,0 +1,209 @@
+-- Reference engine over the existing DP fact type and explicit edge
+-- lists. It does not evaluate expressions, gates, or register programs.
+use MIRAnalysis.Analysis as A
+use MIRAnalysis.Facts as F
+use MIRAnalysis.Policy as P
+use MIRAnalysis.Reference as R
+use Mixer.DP as D
+from Mixer.StageMachine use wide
+from Prim.Native.Nat use ℕ, zero, suc, ◌≤◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, true, false
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+abbrev History : Type 0
+History = List (ℕ × D.Fact)
+
+abbrev lookup : ℕ → History → D.Fact
+lookup id [] = D.unknown
+lookup id ((i, x) ∷ xs) = cond (eqb id (wide i)) x (lookup id xs)
+
+pub record State : Type 0 where
+  pub next : ℕ
+  pub facts : History
+  pub edges : List P.Edge
+  pub blocked : Bool
+
+abbrev pub start : State
+start = record { next = 3; facts = [ (0, D.unknown), (1, D.shift 1 0 0), (2, D.shift 2 0 0) ];
+  edges = []; blocked = false }
+
+abbrev left : State → A.Row ℕ → D.Fact
+left s r = lookup r.lhs s.facts
+
+abbrev right : State → A.Row ℕ → D.Fact
+right s r = lookup r.rhs s.facts
+
+abbrev result : State → A.Row ℕ → D.Fact
+result s r = F.result r (left s r) (right s r)
+
+abbrev pub step : State → A.Row ℕ → State
+step s r = record {
+  next = suc s.next; facts = (s.next, result s r) ∷ s.facts;
+  edges = cond (eqb r.op 5) (s.edges ++ [ F.class (left s r, right s r) ]) s.edges;
+  blocked = cond (ltb r.op 7) s.blocked true
+}
+
+abbrev finish : State → ℕ
+finish s = cond s.blocked 4 (P.select s.edges)
+
+abbrev pub walk : ℕ → List (A.Row ℕ) → State → ℕ
+walk zero rs s = finish s
+walk (suc n) [] s = finish s
+walk (suc n) (r ∷ rs) s =
+    let w = R.words r in
+    cond (F.fitting (result s w)) (walk n rs (step s w)) 5
+
+abbrev pub reference : ℕ → ℕ → List (A.Row ℕ) → ℕ
+reference n used rs = cond (ltb (wide n) used) 5 (walk n rs start)
+
+abbrev Encoded : List (ℕ × A.Fact ℕ) → History → Type 0
+Encoded [] [] = Unit
+Encoded ((i, x) ∷ xs) ((j, y) ∷ ys) = (i ≡ j) × ((x ≡ F.encode y) × (F.Fits y × Encoded xs ys))
+Encoded _ _ = ⊥
+
+lookup-law : (ref : ℕ) (xs : List (ℕ × A.Fact ℕ)) (ys : History) → Encoded xs ys →
+    (A.lookup A.numbers ref xs ≡ F.encode (lookup ref ys)) × F.Fits (lookup ref ys)
+lookup-law ref [] [] _ = (refl, tt)
+lookup-law ref [] (_ ∷ _) h = absurd h
+lookup-law ref (_ ∷ _) [] h = absurd h
+lookup-law ref ((i, x) ∷ xs) ((j, y) ∷ ys) h =
+    let tail = lookup-law ref xs ys h.1.1.1 in
+    rw (h.0, h.1.0, tail.0)
+      (split (eqb ref (wide j)) h.1.1.0 tail.1)
+  where
+  split : (b : Bool) → F.Fits y → F.Fits (lookup ref ys) →
+    (record { tag = cond b (F.encode y).tag (F.encode (lookup ref ys)).tag;
+              up = cond b (F.encode y).up (F.encode (lookup ref ys)).up;
+              down = cond b (F.encode y).down (F.encode (lookup ref ys)).down }
+      ≡ F.encode (cond b y (lookup ref ys))) × F.Fits (cond b y (lookup ref ys))
+  split true a _ = (refl, a)
+  split false _ b = (refl, b)
+
+record Agree (s : R.State) (t : State) : Type 0 where
+  id : s.next ≡ t.next
+  facts : Encoded s.history t.facts
+  edges : s.progress.edges ≡ P.accumulate 0 t.edges
+  blocked : s.progress.blocked ≡ F.bit t.blocked
+  clean : s.progress.overflow ≡ 0
+
+accumulate-append : (i : ℕ) (x y : List P.Edge) →
+    P.accumulate i (x ++ y) ≡ P.accumulate (P.accumulate i x) y
+accumulate-append i [] y = refl
+accumulate-append i (r ∷ rs) y = accumulate-append (P.digit i r) rs y
+
+signature-bound : (i : ℕ) (es : List P.Edge) → i ≤ 512 → P.accumulate i es ≤ 512
+signature-bound i [] h = h
+signature-bound i (a ∷ es) h = signature-bound (P.digit i a) es
+    (let bounds = P.interval a in grind_qf)
+
+to-bounds : (xs : List (ℕ × A.Fact ℕ)) (ys : History) → Encoded xs ys → P.Bounds xs
+to-bounds [] [] _ = tt
+to-bounds [] (_ ∷ _) h = absurd h
+to-bounds (_ ∷ _) [] h = absurd h
+to-bounds ((i, x) ∷ xs) ((j, y) ∷ ys) h =
+    (rw (h.1.0) (lift y h.1.1.0), to-bounds xs ys h.1.1.1)
+  where
+  lift : (f : D.Fact) → F.Fits f → P.Bound (F.encode f)
+  lift D.unknown _ = (omega, omega)
+  lift (D.literal n) h = (h, omega)
+  lift (D.shift i p m) h = h.1
+
+next-edges : (s : R.State) (t : State) (r : A.Row ℕ) → Agree s t →
+  (R.step s r).progress.edges ≡ P.accumulate 0 (step t r).edges
+next-edges s t r h =
+    let x = lookup-law r.lhs s.history t.facts h.facts in
+    let y = lookup-law r.rhs s.history t.facts h.facts in
+    let bounded : s.progress.edges ≤ 512 = rw h.edges (signature-bound 0 t.edges omega) in
+    P.step-digit s r (to-bounds s.history t.facts h.facts) bounded ∙
+      rw (x.0, y.0, F.class-law (left t r) (right t r), h.edges) (trace (eqb r.op 5))
+  where
+  trace : (take : Bool) →
+    cond take (P.digit (P.accumulate 0 t.edges) (F.class (left t r, right t r))) (P.accumulate 0 t.edges) ≡
+      P.accumulate 0 (cond take (t.edges ++ [ F.class (left t r, right t r) ]) t.edges)
+  trace true = sym (accumulate-append 0 t.edges [ F.class (left t r, right t r) ])
+  trace false = refl
+
+next-blocked : (s : R.State) (t : State) (r : A.Row ℕ) → Agree s t →
+    (R.step s r).progress.blocked ≡ F.bit (step t r).blocked
+next-blocked s t r h = rw h.blocked (choose (ltb r.op 7))
+  where
+  choose : (b : Bool) → cond b (F.bit t.blocked) 1 ≡ F.bit (cond b t.blocked true)
+  choose true = refl
+  choose false = refl
+
+exceeded : (s : R.State) (t : State) (r : A.Row ℕ) → Agree s t →
+    (R.step s r).progress.overflow ≡ cond (F.fitting (result t r)) 0 1
+exceeded s t r h =
+    let x = lookup-law r.lhs s.history t.facts h.facts in
+    let y = lookup-law r.rhs s.history t.facts h.facts in
+    rw (x.0, y.0, F.on-overflow r (left t r) (right t r) x.1 y.1, h.clean)
+      (choose (F.fitting (result t r)))
+  where
+  choose : (b : Bool) → cond {A = ℕ} (eqb (cond b 0 1) 1) 1 0 ≡ cond b 0 1
+  choose true = refl
+  choose false = refl
+
+advance : (s : R.State) (t : State) (r : A.Row ℕ) → Agree s t →
+    F.fitting (result t r) ≡ true → Agree (R.step s r) (step t r)
+advance s t r h good =
+    let x = lookup-law r.lhs s.history t.facts h.facts in
+    let y = lookup-law r.rhs s.history t.facts h.facts in
+    let exact : (R.advance r s.history s.progress).0 ≡ F.encode (result t r) = rw (x.0, y.0) (F.on-result r (left t r) (right t r) x.1 y.1 good) in
+    record { id = ap suc h.id;
+      facts = (h.id, (exact, (F.fitting-fits (result t r) good, h.facts)));
+      edges = next-edges s t r h;
+      blocked = next-blocked s t r h; clean = exceeded s t r h ∙ rw good refl }
+
+sticky-step : (s : R.State) (r : A.Row ℕ) → s.progress.overflow ≡ 1 → (R.step s r).progress.overflow ≡ 1
+sticky-step s r e = rw e (choose (eqb (A.too-large A.numbers r (A.lookup A.numbers r.lhs s.history)
+                                          (A.lookup A.numbers r.rhs s.history)) 1))
+  where
+  choose : (b : Bool) → cond {A = ℕ} b 1 1 ≡ 1
+  choose true = refl
+  choose false = refl
+
+sticky : (n : ℕ) (rs : List (A.Row ℕ)) (s : R.State) → s.progress.overflow ≡ 1 →
+    (R.visit n rs s).progress.overflow ≡ 1
+sticky zero _ s e = e
+sticky (suc n) [] s e = e
+sticky (suc n) (r ∷ rs) s e =
+    sticky n rs (R.step s (R.words r)) (sticky-step s (R.words r) e)
+
+close : (n used : ℕ) (s : R.State) (t : State) → Agree s t →
+    R.finish n used s ≡ cond (ltb (wide n) used) 5 (finish t)
+close n used s t h =
+    rw (h.clean, h.blocked, h.edges)
+      (ap (λ q. cond (ltb (wide n) used) 5 q)
+        (blocked (t.blocked) (P.agrees t.edges)))
+  where
+  blocked : (b : Bool) → P.classify (P.accumulate 0 t.edges) ≡ P.select t.edges →
+    cond (eqb (F.bit b) 1) 4 (P.classify (P.accumulate 0 t.edges)) ≡ cond b 4 (P.select t.edges)
+  blocked true _ = refl
+  blocked false q = q
+
+equivalent : (capacity n used : ℕ) (rs : List (A.Row ℕ)) (s : R.State) (t : State) → Agree s t →
+    R.finish capacity used (R.visit n rs s) ≡ cond (ltb (wide capacity) used) 5 (walk n rs t)
+equivalent capacity zero used rs s t h = close capacity used s t h
+equivalent capacity (suc n) used [] s t h = close capacity used s t h
+equivalent capacity (suc n) used (r ∷ rs) s t h =
+    check (F.fitting (result t (R.words r))) refl
+      (λ good. equivalent capacity n used rs (R.step s (R.words r)) (step t (R.words r))
+        (advance s t (R.words r) h good))
+  where
+  check : (b : Bool) → F.fitting (result t (R.words r)) ≡ b →
+      (F.fitting (result t (R.words r)) ≡ true →
+         R.finish capacity used (R.visit n rs (R.step s (R.words r))) ≡
+          cond (ltb (wide capacity) used) 5 (walk n rs (step t (R.words r)))) →
+      R.finish capacity used (R.visit n rs (R.step s (R.words r))) ≡
+        cond (ltb (wide capacity) used) 5 (cond b (walk n rs (step t (R.words r))) 5)
+  check true e go = go e
+  check false e _ =
+    let overflow = sticky n rs (R.step s (R.words r)) (exceeded s t (R.words r) h ∙ rw e refl) in
+    rw overflow refl
+
+pub agrees : (n used : ℕ) (rs : List (A.Row ℕ)) → R.events n used rs ≡ reference n used rs
+agrees n used rs = equivalent n n used rs R.start start
+  (record { id = refl; facts = (refl, (refl, (tt, (refl, (refl, ((omega, (omega, omega)),
+    (refl, (refl, ((omega, (omega, omega)), tt))))))))); edges = refl; blocked = refl; clean = refl })

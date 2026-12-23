@@ -1,0 +1,129 @@
+-- Register numbers in order of their first definition in the source.
+from Mixer.Words use make, word, words
+from RattleLanguage.Syntax use Ty, local_types, skip
+from Prim.Native.Nat use ℕ, zero, suc, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb, ltb, eqb-eq-true_iff, leb-eq-true_iff, ltb-eq-true_iff
+from native.List use length, get_elem?
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, true, false, not, ◌&&◌
+from std.Option use Option, some, none
+from std.Path use refl, sym, ◌≡◌
+from Mixer.ReflectCodec use both
+
+pub record Names : Type 0 where
+  pub head : ℕ
+  pub next-index : ℕ
+  pub second : ℕ
+  pub next-count : ℕ
+  pub first-call : ℕ
+  pub later-index : ℕ
+  pub later-count : ℕ
+  pub second-call : ℕ
+
+abbrev order : Names → List ℕ
+order n = [ n.head, n.next-index, n.second, n.next-count, n.first-call,
+            n.later-index, n.later-count, n.second-call ]
+
+abbrev nth : List ℕ → ℕ → ℕ
+nth [] _ = 0
+nth (x ∷ _) zero = x
+nth (_ ∷ xs) (suc j) = nth xs j
+
+abbrev allowed : ℕ → Bool
+allowed i = leb 5 i && ltb i 16
+
+abbrev avoids : ℕ → List ℕ → Bool
+avoids _ [] = true
+avoids i (x ∷ xs) = not (eqb i x) && avoids i xs
+
+abbrev valid : List ℕ → Bool
+valid [] = true
+valid (x ∷ xs) = allowed x && (avoids x xs && valid xs)
+
+abbrev pub Layout : Type 0
+Layout = (n : Names) × (valid (order n) ≡ true)
+
+abbrev pub reg : Names → ℕ → ℕ
+reg n = nth (order n)
+
+abbrev pub types : List Ty
+types = local_types (make 11 skip)
+
+abbrev pub when-true : (b : Bool) → Option (b ≡ true)
+when-true true = some refl
+when-true false = none
+
+abbrev pub check : (n : Names) → Option (valid (order n) ≡ true)
+check n = when-true (valid (order n))
+
+at : (xs : List ℕ) (i : ℕ) → i < length xs → valid xs ≡ true → allowed (nth xs i) ≡ true
+at [] _ h _ = absurd omega
+at (_ ∷ _) zero _ h = (both h).0
+at (_ ∷ xs) (suc i) h ok = at xs i omega (both (both ok).1).1
+
+word-at : (i : ℕ) → allowed i ≡ true → get_elem? types i ≡ some word
+word-at i h =
+    let lo = (leb-eq-true_iff 5 i).0 (both h).0 in
+    let hi = (ltb-eq-true_iff i 16).0 (both h).1 in
+    locate i lo hi
+  where
+    word-list : (n i : ℕ) → i < n → get_elem? (words n) i ≡ some word
+    word-list zero _ h = absurd omega
+    word-list (suc _) zero _ = refl
+    word-list (suc n) (suc i) h = word-list n i omega
+
+    locate : (j : ℕ) → 5 ≤ j → j < 16 → get_elem? types j ≡ some word
+    locate zero lo _ = absurd omega
+    locate (suc zero) lo _ = absurd omega
+    locate (suc (suc zero)) lo _ = absurd omega
+    locate (suc (suc (suc zero))) lo _ = absurd omega
+    locate (suc (suc (suc (suc zero)))) lo _ = absurd omega
+    locate (suc (suc (suc (suc (suc k))))) _ hi = word-list 11 k omega
+
+pub slot : (l : Layout) (i : ℕ) → i < 8 → get_elem? types (reg l.0 i) ≡ some word
+slot l i h = word-at _ (at (order l.0) i h l.1)
+
+negated : (b : Bool) → not b ≡ true → b ≡ false
+negated false _ = refl
+negated true h = absurd grind_qf
+
+pub unequal : (i j : ℕ) → (i ≡ j → ⊥) → eqb i j ≡ false
+unequal i j h = test (eqb i j) refl
+  where
+    test : (b : Bool) → eqb i j ≡ b → b ≡ false
+    test false _ = refl
+    test true e = absurd (h ((eqb-eq-true_iff i j).0 e))
+
+pub fixed : (l : Layout) (i j : ℕ) → i < 8 → j < 5 → eqb j (reg l.0 i) ≡ false
+fixed l i j hi hj =
+    let bound = (leb-eq-true_iff 5 (reg l.0 i)).0 (both (at (order l.0) i hi l.1)).0 in
+    unequal _ _ λ e. omega
+
+pub private : (l : Layout) (i j : ℕ) → i < 8 → j < 5 → eqb (reg l.0 i) j ≡ false
+private l i j hi hj =
+    unequal _ _ λ e. let h = fixed l i j hi hj in
+      let yes : eqb j (reg l.0 i) ≡ true = (eqb-eq-true_iff _ _).1 (sym e) in
+      grind_qf
+
+absent : (x : ℕ) (xs : List ℕ) (i : ℕ) → i < length xs →
+    avoids x xs ≡ true → eqb x (nth xs i) ≡ false
+absent _ [] _ h _ = absurd omega
+absent x (y ∷ _) zero _ h = negated (eqb x y) (both h).0
+absent x (_ ∷ xs) (suc i) h ok = absent x xs i omega (both ok).1
+
+before : (xs : List ℕ) (i j : ℕ) → i < j → j < length xs →
+    valid xs ≡ true → eqb (nth xs i) (nth xs j) ≡ false
+before [] _ _ _ h _ = absurd omega
+before (_ ∷ _) _ zero h _ _ = absurd omega
+before (x ∷ xs) zero (suc j) _ h ok = absent x xs j omega (both (both ok).1).0
+before (_ ∷ xs) (suc i) (suc j) lo hi ok = before xs i j omega omega (both (both ok).1).1
+
+pub earlier : (l : Layout) (i j : ℕ) → i < j → j < 8 → eqb (reg l.0 i) (reg l.0 j) ≡ false
+earlier l i j lo hi = before (order l.0) i j lo hi l.1
+
+pub self : (n : Names) (i : ℕ) → eqb (reg n i) (reg n i) ≡ true
+self n i = (eqb-eq-true_iff _ _).1 refl
+
+abbrev pub canonical : Names
+canonical = record { head = 5; next-index = 7; second = 6; next-count = 8; first-call = 9;
+    later-index = 10; later-count = 11; second-call = 12 }

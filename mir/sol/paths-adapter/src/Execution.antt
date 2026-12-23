@@ -1,0 +1,210 @@
+use SolPathsAdapter.Shape as Shape
+use SolPathsAdapter.ScalarReplay as S
+use SolPathsSource.Contract as Count
+use Mixer.StageScalar as U
+from Mixer.StageBytes use Word
+from Mixer.StageLink use Tree, frame
+from Mixer.Arena use num
+from Mixer.Words use word, imm
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleDenotation.Context use Context
+from RattleDenotation.Denotation use
+    aborting, and_then, finish_with, Flow, normally, or_fault, returned_value, returning,
+    check_result, goes_on, run_rvalue, run_body, run_function
+from RattleDenotation.Expressions use Locals, update, evaluate, read
+from RattleDenotation.Operations use Invocation
+from RattleDenotation.Platform use SystemCall
+from RattleDenotation.Program use Program, enter
+from RattleGuarantees.Crates use CrateCode, link
+from RattleIntegers.Integer use difference, pos
+from RattleLanguage.Syntax use Function, Body, BinaryOp, Operand, local_types, Ty, Statement,
+    assign, seq, binary, call, function, return, skip, copy, add, sub, strict, type_overflow
+from RattleLanguage.Target use x86_64
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, bool
+from RattleMemory.Memory use Memory
+from RattleTrees.Tree use pure, ◌>>=◌
+from RattleTrees.Proofs.Tree use pure-bind, node-bind
+from Prim.Native.String use String
+from native.Bool use eqb, leb
+from native.List use get_elem?
+from std.Bool use Bool, cond, true, false
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some
+from std.Path use ap, refl, subst, ◌≡◌, ◌∙◌
+
+abbrev pub linked : (String → Option SystemCall) → CrateCode → Program
+linked system code = link x86_64 (record { max_type_depth = 128 }) system [ code ]
+
+abbrev pub invoke : ℕ → ℕ → ℕ → Invocation
+invoke id x y = Invocation.call (record { id = id; generic_args = [] }) [ num x, num y ] (scalar word)
+
+strict-add : (x y : ℕ) → Word (x + y) → U.Calc (add strict) x y (num (x + y))
+strict-add x y w = rw (U.valid _ w) refl
+
+strict-sub : (x : ℕ) → Word x → 0 < x → U.Calc (sub strict) x 1 (num (x - 1))
+strict-sub x w positive =
+    let yes : leb 1 x ≡ true = grind_qf in
+    let eq : difference x 1 ≡ pos (x - 1) = rw yes refl in
+    rw (eq, U.valid (x - 1) omega) refl
+
+mod _ (system : String → Option SystemCall) (code : CrateCode) (id : ℕ) where
+  abbrev p : Program
+  p = linked system code
+
+  abbrev ctx : Context
+  ctx = record { declarations = p.declarations; environment = [] }
+
+  abbrev f : Function
+  f = Shape.emitted id
+
+  abbrev args : ℕ → ℕ → Locals
+  args x y = get_elem? [ num x, num y ]
+
+  abbrev tree : Body → Locals → Tree
+  tree b l = run_body ctx (local_types f) b l >>= λ flow.
+      or_fault (returned_value ctx word flow)
+
+  abbrev Reads : Locals → Operand → ℕ → Type 0
+  Reads l a x = read ctx l a ≡ some (num x)
+
+  -- The whole function record, including the compiler's scratch types,
+  -- is used to establish the Rattle prologue and the argument checks.
+  entry : (h : Shape.Matches p id) (x y : ℕ) → Word x → Word y →
+      enter p (invoke id x y) ≡ frame (tree f.body (args x y))
+  entry h x y wx wy = rw h inner
+    where
+      values : List Value
+      values = [ num x, num y ]
+
+      next : Context → Tree
+      next c = cond (goes_on c f values (scalar word))
+          (or_fault (check_result c f (scalar word)) >>= λ _. run_function c f values)
+          (aborting type_overflow)
+
+      inner : frame (pure ctx >>= next) ≡ frame (tree f.body (args x y))
+      inner =
+          let types : RattleDenotation.Context.have_types ctx values f.parameters ≡ true =
+              rw (U.valid x wx, U.valid y wy) refl in
+          let loaded : run_function ctx f values ≡ tree f.body (args x y) =
+              rw types (pure-bind (args x y) _) in
+          let checked : next ctx ≡ (pure tt >>= λ _. run_function ctx f values) = refl in
+          ap frame (pure-bind ctx next ∙ checked ∙ pure-bind tt _ ∙ loaded)
+
+  calc : {d : ℕ} {a b : Operand} {op : BinaryOp} {l : Locals} {r : Body}
+      (ty : Ty) (v : Value) (x y : ℕ) → Word x → get_elem? (local_types f) d ≡ some ty →
+      RattleDenotation.Context.has_type ctx v ty ≡ true →
+      Reads l a x → Reads l b y → U.Calc op x y v →
+      RattleDenotation.Expressions.gives_in (RattleLanguage.Operators.binary_mode op) v
+          ≡ RattleDenotation.Context.gives v →
+      tree (seq (assign d (binary op word a b)) r) l ≡ tree r (update l d v)
+  calc {d} {a} {b} {op} {l} {r} ty v x y w dst good ha hb e mode =
+      let eq : run_rvalue x86_64 (binary op word a b) (evaluate ctx l (binary op word a b))
+              ≡ pure v = rw (ha, hb, U.valid x w, e, mode) refl in
+      rw (eq, pure-bind v (finish_with ctx (local_types f) l d), dst, good,
+          pure-bind (normally (update l d v)) (and_then (run_body ctx (local_types f) r))) refl
+
+  guard : {i test : ℕ} (x : ℕ) (b : Bool) (r : Body) (l : Locals) →
+      Word x → Reads l (copy i) x → get_elem? (local_types f) test ≡ some Ty.bool →
+      eqb x 0 ≡ b → tree (Shape.guard i test r) l ≡
+          cond b (pure (num 1)) (tree r (update l test (bool false)))
+  guard {i} {test} x b r l w src slot bit =
+      rw (calc Ty.bool (bool b) x 0 w slot refl src refl (rw (← bit) (U.equal x 0)) refl)
+         (branch b)
+    where
+      branch : (c : Bool) →
+          tree (seq (Statement.cond (copy test) Shape.axis skip) r) (update l test (bool c)) ≡
+          cond c (pure (num 1)) (tree r (update l test (bool false)))
+      branch true = let local : eqb test test ≡ true = grind_qf in rw local (simp pure-bind)
+      branch false = let local : eqb test test ≡ true = grind_qf in rw local (simp pure-bind)
+
+  direct : {d : ℕ} {a b : Operand} {l : Locals} {r : Body}
+      (x y : ℕ) → get_elem? (local_types f) d ≡ some word → Reads l a x → Reads l b y →
+      (k : Value → Tree) ×
+      ((tree (seq (call d (function id []) [ a, b ]) r) l ≡ S.calling (invoke id x y) k) ×
+       ((v : ℕ) → Word v → k (num v) ≡ tree r (update l d (num v))))
+  direct {d} {a} {b} {l} {r} x y dst ha hb =
+      (k, (rw (ha, hb, dst) (simp (pure-bind, node-bind) refl),
+           λ v w. rw (dst, U.valid v w,
+             pure-bind (normally (update l d (num v))) (and_then (run_body ctx (local_types f) r))) refl))
+    where
+      k : Value → Tree
+      k v = finish_with ctx (local_types f) l d v >>= and_then (run_body ctx (local_types f) r)
+          >>= λ flow. or_fault (returned_value ctx word flow)
+
+  mod _ (h : Shape.Matches p id) (m : Memory) where
+    run : (d x y : ℕ) → x + y ≤ d → x + y ≤ 40 →
+        S.Exact p d m (enter p (invoke id x y)) (Count.route_count x y)
+    run d zero y depth size =
+        rw (entry h 0 y omega omega, guard {i = 0} {test = 5} 0 true
+              (Shape.guard 1 6 (Shape.interior id)) (args 0 y) omega refl refl refl)
+           (S.reserve p (S.result p))
+    run d (suc x) zero depth size =
+        let l = args (suc x) 0 in let l' = update l 5 (bool false) in
+        let nonzero : eqb (suc x) 0 ≡ false = grind_qf in
+        rw (entry h (suc x) 0 omega omega,
+            guard {i = 0} {test = 5} (suc x) false
+                (Shape.guard 1 6 (Shape.interior id)) l omega refl refl nonzero,
+            guard {i = 1} {test = 6} 0 true (Shape.interior id) l' omega refl refl refl)
+           (S.reserve p (S.result p))
+    run zero (suc x) (suc y) depth _ = absurd omega
+    run (suc d) (suc x) (suc y) depth size =
+        let x' = suc x in let y' = suc y in
+        let l = args x' y' in
+        let l1 = update l 5 (bool false) in
+        let l2 = update l1 6 (bool false) in
+        let l3 = update l2 7 (num x) in
+        let a = Count.route_count x y' in
+        let b = Count.route_count x' y in
+        let l4 = update l3 3 (num a) in
+        let l5 = update l4 8 (num y) in
+        let l6 = update l5 4 (num b) in
+        let px : x' - 1 ≡ x = omega in
+        let py : y' - 1 ≡ y = omega in
+        let count : Count.route_count x' y' ≡ a + b =
+            Count.step x' y' omega omega ∙
+            ap (λ t. Count.route_count t y' + Count.route_count x' (y' - 1)) px ∙
+            ap (λ t. a + Count.route_count x' t) py in
+        let sum : Word (a + b) = subst Word count (Count.fits x' y' size) in
+        let done : tree (seq (return (copy 2)) skip) (update l6 2 (num (a + b))) ≡ pure (num (a + b)) =
+            let v = num (a + b) in
+            let k : Flow → Tree = λ flow. or_fault (returned_value ctx word flow) in
+            ap (λ t. t >>= k)
+                (pure-bind (returning v) (and_then (run_body ctx (local_types f) skip))) ∙
+            pure-bind (returning v) k ∙ rw (U.typed _ sum) refl in
+        let final : S.Exact p (suc d) m (tree Shape.total l6) (a + b) =
+            rw (calc {d = 2} {a = copy 3} {b = copy 4} {op = add strict} {l = l6}
+                    {r = seq (return (copy 2)) skip}
+                    word (num (a + b)) a b (Count.fits x y' omega) refl (U.typed _ sum)
+                    refl refl (strict-add a b sum) refl)
+               (rw done (S.result p)) in
+        let right-call = direct {d = 4} {a = copy 0} {b = copy 8} {l = l5} {r = Shape.total}
+              x' y refl refl refl in
+        let right : S.Exact p (suc d) m (tree (Shape.right id) l4) (a + b) =
+            rw (calc {d = 8} {a = copy 1} {b = imm 1} {op = sub strict} {l = l4}
+                    {r = seq (call 4 (function id []) [ copy 0, copy 8 ]) Shape.total}
+                    word (num y) y' 1 omega refl (U.typed y omega) refl refl
+                    (subst (λ v. U.Calc (sub strict) y' 1 (num v)) py (strict-sub y' omega omega)) refl,
+                right-call.1.0)
+                (S.call p (invoke id x' y) right-call.0 b (run d x' y omega omega)
+                   (rw (right-call.1.1 b (Count.fits x' y omega)) final)) in
+        let left-call = direct {d = 3} {a = copy 7} {b = copy 1} {l = l3} {r = Shape.right id}
+              x y' refl refl refl in
+        let inside : S.Exact p (suc d) m (tree (Shape.interior id) l2) (a + b) =
+            rw (calc {d = 7} {a = copy 0} {b = imm 1} {op = sub strict} {l = l2}
+                    {r = seq (call 3 (function id []) [ copy 7, copy 1 ]) (Shape.right id)}
+                    word (num x) x' 1 omega refl (U.typed x omega) refl refl
+                    (subst (λ v. U.Calc (sub strict) x' 1 (num v)) px (strict-sub x' omega omega)) refl,
+                left-call.1.0)
+                (S.call p (invoke id x y') left-call.0 a (run d x y' omega omega)
+                   (rw (left-call.1.1 a (Count.fits x y' omega)) right)) in
+        rw (entry h x' y' omega omega,
+            guard {i = 0} {test = 5} x' false (Shape.guard 1 6 (Shape.interior id)) l
+                omega refl refl grind_qf,
+            guard {i = 1} {test = 6} y' false (Shape.interior id) l1 omega refl refl grind_qf,
+            count)
+           (S.reserve p inside)
+
+    pub executes : (x y : ℕ) → x + y ≤ 40 →
+        S.Exact p (x + y) m (enter p (invoke id x y)) (Count.route_count x y)
+    executes x y bound = run (x + y) x y omega bound

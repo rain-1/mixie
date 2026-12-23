@@ -1,0 +1,24 @@
+-- List-model transcription of challenges/climbing.scm. Element values are ignored.
+-- This connects that recurrence to the numerical input of the separate Words demo.
+use Mixer.StairSpec as Stairs
+from Prim.Native.Nat use ℕ, ◌+◌
+from std.List use List, [], ◌∷◌
+from native.List use length
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub list-ways : List ℕ → ℕ
+list-ways [] = 1
+list-ways (_ ∷ []) = 1
+list-ways (_ ∷ (y ∷ ys)) = list-ways (y ∷ ys) + list-ways ys
+
+pub climbing-length : (xs : List ℕ) → list-ways xs ≡ Stairs.ways (length xs)
+climbing-length [] = refl
+climbing-length (_ ∷ []) = refl
+climbing-length (_ ∷ (y ∷ ys)) =
+    ap (λ a. a + list-ways ys) (climbing-length (y ∷ ys))
+    ∙ ap (λ b. Stairs.ways (length (y ∷ ys)) + b) (climbing-length ys)
+    ∙ sym (Stairs.stairs.2 (length ys))
+
+-- Cost of the Words demo's constructed paths at the historical shared length.
+pub climbing-shared-work : (Stairs.ways 16 ≡ 1597) × (Stairs.before 16 ≡ 9580) × (Stairs.after 16 ≡ 20)
+climbing-shared-work = (refl, refl, refl)

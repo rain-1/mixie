@@ -1,0 +1,136 @@
+-- Change one source ingredient at a time. Several mutations keep
+-- DP.analyze's suffix plan, so schedule discovery alone cannot admit them.
+use SolCertificates.Layout as L
+use SolCertificates.Shape as Shape
+use SolCertificates.Propose as P
+use SolCertificates.Install as I
+use SolCertificates.Novel as N
+use Mixer.DP as DP
+use Mixer.MIRFront as F
+from Mixer.Arena use index
+from Mixer.TenMIR use calc, choose, done
+from Mixer.Words use make, imm
+from RattleLanguage.Syntax use Function, Body, copy, load, assign, seq, skip,
+    add, sub, mul, wrapping, bit_and, eq, Statement, function, store
+from Prim.Native.Nat use ℕ
+from std.List use List, [], ◌∷◌
+from std.Bool use false
+from std.Option use some, none
+from std.Path use refl, ◌≡◌
+
+abbrev read : ℕ → ℕ → ℕ → Body → Body
+read mask d offset k = calc mask bit_and (copy offset) (imm 65535)
+    (seq (assign d (load (index 0 (copy 4)))) k)
+
+record Knobs : Type 0 where
+  empty-guard : ℕ
+  singleton-guard : ℕ
+  mask-dest : ℕ
+  child-inc : ℕ
+  child-dec : ℕ
+  child-target : ℕ
+  child-dest : ℕ
+
+abbrev normal : Knobs
+normal = record { empty-guard = 0; singleton-guard = 1; mask-dest = 4;
+    child-inc = 2; child-dec = 2; child-target = 0; child-dest = 12 }
+
+abbrev altered : Knobs → Body → List Function
+altered k score =
+    let second = seq (Statement.call k.child-dest (function k.child-target []) [ copy 0, copy 10, copy 11 ]) score in
+    let children = calc 7 (add wrapping) (copy 1) (imm 1)
+      (read 4 6 7 (calc 8 (sub wrapping) (copy 2) (imm 1)
+        (seq (Statement.call 9 (function 0 []) [ copy 0, copy 7, copy 8 ])
+          (calc 10 (add wrapping) (copy 1) (imm k.child-inc)
+            (calc 11 (sub wrapping) (copy 2) (imm k.child-dec) second))))) in
+    [ make 11 (calc 3 eq (copy 2) (imm k.empty-guard)
+      (seq (Statement.cond (copy 3) skip
+        (read k.mask-dest 5 1 (choose eq (copy 2) (imm k.singleton-guard) N.one children)))
+        (done (imm N.spec.empty)))) ]
+
+pub control : altered normal N.many ≡ N.source
+control = refl
+
+abbrev pub child-offset : List Function
+child-offset = altered (record normal { child-inc = 3 }) N.many
+
+abbrev pub child-length : List Function
+child-length = altered (record normal { child-dec = 1 }) N.many
+
+abbrev pub child-callee : List Function
+child-callee = altered (record normal { child-target = 1 }) N.many
+
+abbrev pub child-alias : List Function
+child-alias = altered (record normal { child-dest = 9 }) N.many
+
+abbrev pub empty-guard : List Function
+empty-guard = altered (record normal { empty-guard = 1 }) N.many
+
+abbrev pub singleton-guard : List Function
+singleton-guard = altered (record normal { singleton-guard = 2 }) N.many
+
+abbrev pub mask-dest : List Function
+mask-dest = altered (record normal { mask-dest = 8 }) N.many
+
+abbrev write : Body → Body
+write k = calc 4 bit_and (copy 1) (imm 65535)
+    (seq (store (index 0 (copy 4)) (imm 123)) k)
+
+abbrev pub live-write : List Function
+live-write = altered normal (write N.many)
+
+abbrev pub dead-write : List Function
+dead-write = altered normal (choose eq (imm 0) (imm 0) N.many (write N.many))
+
+abbrev pub wrong-frame : List Function
+wrong-frame = [ make 12 (Shape.body L.canonical N.spec.empty N.one N.many) ]
+
+abbrev shipped : List (List Function)
+shipped = [ child-offset, child-length, child-callee, child-alias, empty-guard,
+            singleton-guard, mask-dest, wrong-frame, live-write, dead-write ]
+
+abbrev pub plan : List Function → DP.Plan
+plan fs = elim (F.recover fs) [ some [ (_, c) ] ↦ DP.analyze c | _ ↦ DP.decline ]
+
+pub schedule-alone : (plan empty-guard ≡ DP.suffix) × (plan singleton-guard ≡ DP.suffix) ×
+    (plan mask-dest ≡ DP.suffix) × (plan child-alias ≡ DP.suffix) × (plan wrong-frame ≡ DP.suffix)
+schedule-alone = (refl, refl, refl, refl, refl)
+
+abbrev Rejects : List (List Function) → Type 0
+Rejects [] = Unit
+Rejects (fs ∷ rest) = (P.propose fs ≡ none) × Rejects rest
+
+pub structural-rejections : Rejects shipped
+structural-rejections =
+    (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, tt))))))))))
+
+abbrev pub wrong-seed : List Function
+wrong-seed = Shape.source L.canonical 8 N.one N.many
+
+abbrev pub wrong-score : Body
+wrong-score = calc 13 (add wrapping) (copy 9) (copy 5)
+    (calc 14 (add wrapping) (copy 12) (copy 6)
+    (calc 13 (mul wrapping) (copy 13) (copy 14) (done (copy 13))))
+
+abbrev pub wrong-arithmetic : List Function
+wrong-arithmetic = altered normal wrong-score
+
+-- These still form suffix recurrences. The original seed and arithmetic
+-- certificates cannot be used. The missing witness declines installation.
+abbrev pub seed-result : I.Result N.spec wrong-seed
+seed-result = I.optimize N.spec wrong-seed none
+
+abbrev pub arithmetic-result : I.Result N.spec wrong-arithmetic
+arithmetic-result = I.optimize N.spec wrong-arithmetic none
+
+abbrev pub structural-result : I.Result N.spec child-offset
+structural-result = I.optimize N.spec child-offset tt
+
+pub rejected : (structural-result.accepted ≡ false) ×
+    (seed-result.accepted ≡ false) × (arithmetic-result.accepted ≡ false)
+rejected = (refl, refl, refl)
+
+pub fallback : (structural-result.table ≡ child-offset) ×
+    (seed-result.table ≡ wrong-seed) × (arithmetic-result.table ≡ wrong-arithmetic)
+fallback = (structural-result.fallback rejected.0, seed-result.fallback rejected.1,
+    arithmetic-result.fallback rejected.2)

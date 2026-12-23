@@ -1,0 +1,128 @@
+-- A syntax-directed view of the recursive prologue. The view retains
+-- both scalar bodies and proves how to rebuild the original MIR.
+use SolCertificates.Layout as L
+from Mixer.Arena use index
+from Mixer.TenMIR use calc, choose, done, recur
+from Mixer.Words use make, imm
+from Prim.Native.Nat use ℕ, zero
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use Function, Body, Ty, assign, binary, load,
+    add, sub, wrapping, bit_and, eq, seq, skip, copy, constant, return, Statement,
+    int, u64, raw_pointer, deref, further, function
+from native.Bool use eqb, eqb-eq-true_iff
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+abbrev read : ℕ → ℕ → Body → Body
+read d a k = calc 4 bit_and (copy a) (imm 65535) (seq (assign d (load (index 0 (copy 4)))) k)
+
+abbrev calls : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Body → Body
+calls p q a r s b tail =
+    calc q (sub wrapping) (copy 2) (imm 1)
+      (recur a p q (calc r (add wrapping) (copy 1) (imm 2)
+      (calc s (sub wrapping) (copy 2) (imm 2) (recur b r s tail))))
+
+abbrev many : L.Names → Body → Body
+many n tail =
+    calc n.next-index (add wrapping) (copy 1) (imm 1)
+      (read n.second n.next-index
+        (calls n.next-index n.next-count n.first-call n.later-index n.later-count n.second-call tail))
+
+abbrev branch : L.Names → Body → Body → Body
+branch n one two = read n.head 1 (choose eq (copy 2) (imm 1) one (many n two))
+
+abbrev pub body : L.Names → ℕ → Body → Body → Body
+body n seed one two =
+    calc 3 eq (copy 2) (imm 0)
+      (seq (Statement.cond (copy 3) skip (branch n one two)) (done (imm seed)))
+
+abbrev pub main : L.Names → ℕ → Body → Body → Function
+main n seed one two = make 11 (body n seed one two)
+
+abbrev pub source : L.Names → ℕ → Body → Body → List Function
+source n seed one two = [ main n seed one two ]
+
+abbrev number : (a b : ℕ) → Option (a ≡ b)
+number a b = bind (L.when-true (eqb a b)) λ h. some ((eqb-eq-true_iff a b).0 h)
+
+abbrev Read : Body → Type 0
+Read t = (d : ℕ) × (a : ℕ) × (k : Body) × (t ≡ read d a k)
+
+abbrev read-view : (t : Body) → Option (Read t)
+read-view (seq (assign mask (binary bit_and (int u64) (copy a) (constant (int u64) size)))
+    (seq (assign d (load (further (deref (copy ptr) (int u64)) (copy offset)))) k)) =
+    bind (number mask 4) λ hm. bind (number size 65535) λ hs.
+    bind (number ptr 0) λ hp. bind (number offset 4) λ ho.
+    some (d, a, k, rw (hm, hs, hp, ho) refl)
+read-view _ = none
+
+abbrev Calls : ℕ → Body → Type 0
+Calls p t =
+    (q : ℕ) × (a : ℕ) × (r : ℕ) × (s : ℕ) × (b : ℕ) × (k : Body) ×
+      (t ≡ calls p q a r s b k)
+
+abbrev call-view : (p : ℕ) (t : Body) → Option (Calls p t)
+call-view p
+    (seq (assign q (binary (sub wrapping) (int u64) (copy n1) (constant (int u64) dec1)))
+     (seq (Statement.call a (function j []) [ copy ptr1, copy p1, copy q1 ])
+      (seq (assign r (binary (add wrapping) (int u64) (copy i2) (constant (int u64) inc2)))
+       (seq (assign s (binary (sub wrapping) (int u64) (copy n2) (constant (int u64) dec2)))
+        (seq (Statement.call b (function l []) [ copy ptr2, copy r2, copy s2 ]) k))))) =
+    bind (number n1 2) λ hn1. bind (number dec1 1) λ hd1.
+    bind (number j 0) λ hj. bind (number ptr1 0) λ hp1.
+    bind (number p1 p) λ hx. bind (number q1 q) λ hy.
+    bind (number i2 1) λ hi. bind (number inc2 2) λ hh.
+    bind (number n2 2) λ hn2. bind (number dec2 2) λ hd2.
+    bind (number l 0) λ hl. bind (number ptr2 0) λ hp2.
+    bind (number r2 r) λ hr. bind (number s2 s) λ hs.
+    some (q, a, r, s, b, k, rw (hn1, hd1, hj, hp1, hx, hy,
+                                 hi, hh, hn2, hd2, hl, hp2, hr, hs) refl)
+call-view _ _ = none
+
+abbrev Many : ℕ → Body → Type 0
+Many x t = (n : L.Names) × (k : Body) × (n.head ≡ x) × (t ≡ many n k)
+
+abbrev many-view : (x : ℕ) (t : Body) → Option (Many x t)
+many-view x (seq (assign p (binary (add wrapping) (int u64) (copy i) (constant (int u64) step))) rest) =
+    bind (number i 1) λ hi. bind (number step 1) λ hs.
+    bind (read-view rest) λ ld. bind (number ld.1 p) λ ha.
+    bind (call-view p ld.2) λ c.
+    let n : L.Names = record {
+        head = x; next-index = p; second = ld.0; next-count = c.0; first-call = c.1;
+        later-index = c.2; later-count = c.3; second-call = c.4 } in
+    some (n, c.5, refl, rw (ld.3, c.6, hi, hs, ha) refl)
+many-view _ _ = none
+
+abbrev Branch : Body → Type 0
+Branch t = (n : L.Names) × (one : Body) × (two : Body) × (t ≡ branch n one two)
+
+abbrev cases : (t : Body) (ld : Read t) → Option (Branch t)
+cases t (x, a, seq (assign flag (binary eq (int u64) (copy count) (constant (int u64) one)))
+    (seq (Statement.cond (copy guard) left right) skip), e) =
+    bind (number a 1) λ ha. bind (number flag 3) λ hf.
+    bind (number count 2) λ hc. bind (number one 1) λ ho.
+    bind (number guard 3) λ hg.
+    bind (many-view x right) λ view.
+    some (view.0, left, view.1, rw (e, ha, hf, hc, ho, hg, view.3, view.2) refl)
+cases _ _ = none
+
+abbrev pub View : List Function → Type 0
+View fs =
+    (n : L.Names) × (seed : ℕ) × (one : Body) × (two : Body) × (fs ≡ source n seed one two)
+
+abbrev pub parse : (fs : List Function) → Option (View fs)
+parse [ record {
+    generics = record { parameter_count = zero; terms = [] };
+    parameters = [ raw_pointer, int u64, int u64 ];
+    variables = [ Ty.bool, int u64, int u64, int u64, int u64, int u64, int u64,
+                  int u64, int u64, int u64, int u64, int u64, int u64 ];
+    result = int u64;
+    body = seq (assign flag (binary eq (int u64) (copy count) (constant (int u64) zero-test)))
+      (seq (Statement.cond (copy guard) skip nonempty)
+        (seq (return (constant (int u64) seed)) skip)) } ] =
+    bind (number flag 3) λ hf. bind (number count 2) λ hc.
+    bind (number zero-test 0) λ hz. bind (number guard 3) λ hg.
+    bind (read-view nonempty) λ ld. bind (cases nonempty ld) λ view.
+    some (view.0, seed, view.1, view.2, rw (hf, hc, hz, hg, view.3) refl)
+parse _ = none

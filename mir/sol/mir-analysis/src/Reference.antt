@@ -1,0 +1,111 @@
+-- Mathematical fold over a tape. This evaluator has no physical scratch
+-- addresses, circuit evaluator, MIR or bounds on its host data structures.
+use MIRAnalysis.Analysis as A
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from native.Nat use add-zero, add_assoc
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub advance : A.Row ℕ → List (ℕ × A.Fact ℕ) → A.Progress ℕ →
+    A.Fact ℕ × A.Progress ℕ
+advance r facts p =
+    let x = A.lookup A.numbers r.lhs facts in
+    let y = A.lookup A.numbers r.rhs facts in
+    (A.result-fact A.numbers r x y, A.result-progress A.numbers r x y p)
+
+abbrev pub walk : ℕ → ℕ → ℕ → ℕ → (ℕ → ℕ) →
+    List (ℕ × A.Fact ℕ) → A.Progress ℕ → ℕ
+walk capacity zero input id at history p = A.plan A.numbers (at 0) (A.numbers.lit capacity) p
+walk capacity (suc left) input id at history p =
+    let r : A.Row ℕ = record { op = at input; lhs = at (input + 1);
+      rhs = at (input + 2); literal = at (input + 3) } in
+    let state = advance r history p in
+    walk capacity left (input + 4) (suc id) at ((id, state.0) ∷ history) state.1
+
+abbrev pub plan : ℕ → (ℕ → ℕ) → ℕ
+plan n at = walk n n 1 3 at (A.seeds A.numbers) (A.start A.numbers)
+
+pub same-input : (capacity left i id width : ℕ) (at by : ℕ → ℕ)
+    (xs : List (ℕ × A.Fact ℕ)) (p : A.Progress ℕ) →
+    0 < width → i + 4 * left ≤ width →
+    ((j : ℕ) → j < width → at j ≡ by j) →
+    walk capacity left i id at xs p ≡ walk capacity left i id by xs p
+same-input capacity zero i id width at by xs p nz valid same = rw (same 0 nz) refl
+same-input capacity (suc left) i id width at by xs p nz valid same =
+  let r : A.Row ℕ = record { op = by i; lhs = by (i + 1);
+    rhs = by (i + 2); literal = by (i + 3) } in
+  let step = advance r xs p in
+  let tail = same-input capacity left (i + 4) (suc id) width at by
+      ((id, step.0) ∷ xs) step.1 nz omega same in
+  rw (same i omega, same (i + 1) omega, same (i + 2) omega, same (i + 3) omega) tail
+
+pub excess : (capacity left i id : ℕ) (at : ℕ → ℕ) (xs : List (ℕ × A.Fact ℕ)) (p : A.Progress ℕ) →
+    ltb (A.numbers.lit capacity) (at 0) ≡ true → walk capacity left i id at xs p ≡ 5
+excess capacity zero i id at xs p h = rw h refl
+excess capacity (suc left) i id at xs p h = excess capacity left (i + 4) (suc id) at _ _ h
+
+-- A second interface uses a sequence of typed events rather than word
+-- offsets. It scores exactly the visited events; zero rows are padding.
+abbrev pub padding : A.Row ℕ
+padding = record { op = 0; lhs = 0; rhs = 0; literal = 0 }
+
+abbrev pub words : A.Row ℕ → A.Row ℕ
+words r = record { op = A.numbers.lit r.op; lhs = A.numbers.lit r.lhs;
+  rhs = A.numbers.lit r.rhs; literal = A.numbers.lit r.literal }
+
+pub record State : Type 0 where
+  pub next : ℕ
+  pub history : List (ℕ × A.Fact ℕ)
+  pub progress : A.Progress ℕ
+
+abbrev pub start : State
+start = record { next = 3; history = A.seeds A.numbers; progress = A.start A.numbers }
+
+abbrev pub step : State → A.Row ℕ → State
+step s r =
+  let h = advance r s.history s.progress in
+  record { next = suc s.next; history = (s.next, h.0) ∷ s.history; progress = h.1 }
+
+abbrev pub visit : ℕ → List (A.Row ℕ) → State → State
+visit zero _ s = s
+visit (suc n) [] s = s
+visit (suc n) (r ∷ rs) s = visit n rs (step s (words r))
+
+abbrev pub finish : ℕ → ℕ → State → ℕ
+finish capacity used s = A.plan A.numbers used (A.numbers.lit capacity) s.progress
+
+abbrev pub events : ℕ → ℕ → List (A.Row ℕ) → ℕ
+events capacity used rs = finish capacity used (visit capacity rs start)
+
+padding-walk : (capacity left i id used : ℕ) (at : ℕ → ℕ) (xs : List (ℕ × A.Fact ℕ)) (p : A.Progress ℕ) →
+    at 0 ≡ used → ((k : ℕ) → k < 4 * left → at (i + k) ≡ 0) →
+    walk capacity left i id at xs p ≡ A.plan A.numbers used (A.numbers.lit capacity) p
+padding-walk capacity zero i id used at xs p h _ = rw h refl
+padding-walk capacity (suc left) i id used at xs p h empty =
+  let a : at i ≡ 0 = rw (add-zero i) at (empty 0 omega) in
+  let row = advance padding xs p in
+  let rest : (k : ℕ) → k < 4 * left → at (i + 4 + k) ≡ 0 =
+      λ k hk. rw (add_assoc i 4 k) (empty (4 + k) omega) in
+  rw a
+    (padding-walk capacity left (i + 4) (suc id) used at ((id, row.0) ∷ xs) p h rest)
+
+-- This relation describes physical packet reads independently of their
+-- contents, and pads short tapes with zero rows.
+abbrev pub Layout : ℕ → ℕ → (ℕ → ℕ) → List (A.Row ℕ) → Type 0
+Layout zero i at rs = Unit
+Layout (suc n) i at [] = (k : ℕ) → k < 4 * suc n → at (i + k) ≡ 0
+Layout (suc n) i at (r ∷ rs) =
+    (at i ≡ (words r).op) × ((at (i + 1) ≡ (words r).lhs) ×
+      ((at (i + 2) ≡ (words r).rhs) × ((at (i + 3) ≡ (words r).literal) ×
+        Layout n (i + 4) at rs)))
+
+pub packed : (capacity left i used : ℕ) (at : ℕ → ℕ) (rs : List (A.Row ℕ)) (s : State) →
+    at 0 ≡ used → Layout left i at rs →
+    walk capacity left i s.next at s.history s.progress ≡ finish capacity used (visit left rs s)
+packed capacity zero i used at rs s h _ = rw h refl
+packed capacity (suc n) i used at [] s h zeroed = padding-walk capacity (suc n) i s.next used at s.history s.progress h zeroed
+packed capacity (suc n) i used at (r ∷ rs) s h eq =
+    rw (eq.1.0, eq.1.1.0, eq.1.1.1.0, eq.0)
+      (packed capacity n (i + 4) used at rs (step s (words r)) h eq.1.1.1.1)

@@ -1,0 +1,16 @@
+-- Quote the actual installed tables for the executable regressions.
+use SolCertificates.Renamed as A
+use SolCertificates.Novel as B
+from Mixer.TenInputs use program
+from RattleLanguage.Syntax use Function, Body
+from Prim.Native.Nat use ℕ
+from std.List use List, [], ◌∷◌, map
+
+abbrev tables : List (List Function)
+tables = [ A.source, A.installed.table, B.source, B.installed.table ]
+
+abbrev pub bodies : List (List Body)
+bodies = map (λ fs. map (λ f. f.body) fs) tables
+
+abbrev pub layouts : List (List ℕ)
+layouts = map (λ fs. map (λ p. p.0) (program fs)) tables
