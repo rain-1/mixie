@@ -263,3 +263,16 @@ ten-check:
 .PHONY: ten-examples
 ten-examples:
 	python3 -B mvp/ten.py --write-examples
+
+.PHONY: doctor reproduce
+doctor:
+	python3 -B mvp/doctor.py
+
+# Run each stage in order even when make was invoked with -j.
+reproduce: tools
+	$(MAKE) doctor
+	$(MAKE) ten-check CASE=
+	$(MAKE) ten CASE=
+	$(MAKE) ten-dp CASE=
+	$(MAKE) verify
+	$(MAKE) audit

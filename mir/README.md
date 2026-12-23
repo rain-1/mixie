@@ -185,6 +185,9 @@ function, including its signature.
 
 ## Reproduce
 
+Start with the [clean checkout guide](WORKFLOW.md) for the challenge suite,
+worked example, failure diagnostics and evidence to record in Linear.
+
 Use the [Rattle checkout](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
 at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56` next to the Mixie
 checkout. The [project file](antt-project.json) mounts its semantics and
