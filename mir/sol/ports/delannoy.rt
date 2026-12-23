@@ -1,0 +1,12 @@
+pub fn delannoy(x: u64, y: u64) -> u64 {
+    if x == 0 {
+        1
+    } else if y == 0 {
+        1
+    } else {
+        let left = delannoy(x - 1, y);
+        let up = delannoy(x, y - 1);
+        let diagonal = delannoy(x - 1, y - 1);
+        (left + up) + diagonal
+    }
+}
