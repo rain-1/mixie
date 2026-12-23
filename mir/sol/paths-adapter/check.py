@@ -20,6 +20,10 @@ OUT = ROOT / "out/sol/paths-adapter"
 BRIDGE = PROJECT / "Verdict.core.antt"
 VERDICT = "paths.verdict.mir"
 QUOTE = "Quoted-paths_source"
+# Reproduced together by the pinned RIV-33 production builds. These identify
+# the whole artifact pair. The kernels still check the actual quotation.
+BINARY_SHA256 = "a86e7ea080c5481524a47e4f6cfaa6df339f7e76adedf871c088e9bab1d7ab06"
+QUOTE_SHA256 = "181232ff706faa245007ade80031685e15361f354cae1755fb76afbf9f6dadfc"
 BASE_FLAGS = ("--allow-native-ext", "nat,char,string", "-j", "3")
 STOCK_AXIOMS = ("--allow-axioms", "Prim.Axiom.ac,Prim.Axiom.lem")
 
@@ -105,6 +109,12 @@ def refuse_mutation(inputs, work, case):
     print(f"Kernel rejected attempted admission of the {case} mutation.", flush=True)
 
 
+def check_artifacts(binary, quote):
+    for path, digest in ((binary, BINARY_SHA256), (quote, QUOTE_SHA256)):
+        require(hashlib.sha256(path.read_bytes()).hexdigest() == digest,
+                f"{path.name} differs from the pinned production artifact pair")
+
+
 def production_inputs(source):
     require(source.is_relative_to(ROOT / "out/sol/paths-source"),
             "use a production run from this worktree's paths-source driver")
@@ -116,6 +126,7 @@ def production_inputs(source):
     require(not (source / f"{VERDICT}.axioms").exists(), "verdict has an axiom sidecar")
     caches = [source / f"{name}.cache" for name in ("paths.contracts", "paths.theorem", VERDICT)]
     require((caches[-1] / f"{QUOTE}.oantt").is_file(), "missing original verdict quotation")
+    check_artifacts(source / VERDICT, caches[-1] / f"{QUOTE}.oantt")
     return caches, revisions
 
 

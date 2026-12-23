@@ -83,6 +83,15 @@ specialized to the quote include (0,40) and (40,0) returning 1,
 The production driver ran on Mixie base
 `94330702367b6f06aeb02f5bac6ee2bd646a0234`. Its binary verdict SHA-256 was
 `a86e7ea080c5481524a47e4f6cfaa6df339f7e76adedf871c088e9bab1d7ab06`.
+The adapter checks that digest together with the SHA-256 of the entire
+`Quoted-paths_source.oantt` from the same production runs,
+`181232ff706faa245007ade80031685e15361f354cae1755fb76afbf9f6dadfc`.
+A changed binary beside a valid cache, or a stale quotation beside the
+expected binary, fails before admission. This identity check pins the
+artifact pair to the reviewed build. It still trusts Rattle's serializer.
+A different build that changes either file requires a new comparison of
+the paired outputs before updating the pins.
+
 The fresh adapter run admitted 60 declarations with zero holes. It replayed
 11 named standalone declarations and 13 named bridge and production
 declarations in both kernels, each with `axioms: none`. The two attempted
