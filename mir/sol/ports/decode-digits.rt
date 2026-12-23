@@ -1,0 +1,25 @@
+pub fn decode_digits(digits: &[u64]) -> u64 {
+    readings(digits, 0)
+}
+
+fn readings(digits: &[u64], start: usize) -> u64 {
+    if start == digits.len() {
+        return 1;
+    }
+    let first = digits[start];
+    if first == 0 {
+        return 0;
+    }
+    let next = start + 1;
+    if next == digits.len() {
+        return 1;
+    }
+
+    let pair = first * 10 + digits[next];
+    let single = readings(digits, next);
+    if pair <= 26 {
+        single + readings(digits, next + 1)
+    } else {
+        single
+    }
+}
