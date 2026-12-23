@@ -1,0 +1,71 @@
+-- Refinement of the reference pass at the analyzer's physical return
+-- boundary. No execution fuel or proposed residual is an assumption.
+use Mixer.StairPass as DP
+use Mixer.Pattern as A
+use Mixer.PatternRead as Read
+use Mixer.PatternWrite as Write
+use Mixer.FrameRules as R
+use Mixer.FrameOps as O
+use Mixer.ReflectMemory as M
+use Mixer.MIRWitness as W
+use Mixer.MIRProducer as P
+from Mixer.FrameArena use Arena, Outside
+from Mixer.PatternMIR use table
+from Mixer.ReflectCodec use encode, domain
+from Mixer.StageBytes use Word
+from Mixer.StageProgram use Module
+from Prim.Native.Nat use ℕ, ◌+◌
+from native.List use length
+from std.List use map
+from std.Bool use Bool, true, false
+from std.Path use refl, subst, ap, sym, ◌≡◌, ◌∙◌
+
+mod _ (ps : Module) (m : Arena) (p : ℕ) where
+  pub record Result (z : Arena) (v : ℕ) : Type 0 where
+    pub image : W.Written (encode (DP.optimize ps)) z v
+    pub keep : Outside m z A.dest 65536
+    pub fallback : DP.matches ps ≡ false → (z ≡ m) × (v ≡ p)
+
+  mod _ (dom : domain ps ≡ true) (input : W.Written (encode ps) m p) where
+    span : M.Span m.mem p (encode ps)
+    span = (M.stored _ p m.mem m.bs (encode ps) (omega input.high) m.ok m.at input.bytes).1
+
+    missed : ¬ (A.Hit m p) → Result m p
+    missed bad = decide (DP.matches ps) refl
+      where
+        decide : (b : Bool) → DP.matches ps ≡ b → Result m p
+        decide false e = record { image = rw e input; keep = λ j _. refl; fallback = λ _. (refl, refl) }
+        decide true e =
+            let h = DP.sound ps e in let s = DP.seeds ps in
+            let eq : p + 92 ≡ 65536 = subst (λ q. p + length (encode q) ≡ 65536) h.0 input.high in
+            absurd (bad (A.complete s.0 s.1 h.1 h.2 m p eq
+                (subst (λ q. M.Span m.mem p (encode q)) h.0 span)))
+
+    hit : A.Hit m p → (z : Arena) (v : ℕ) → Write.Written m m A.target A.dest z v → Result z v
+    hit h z v w =
+        let s = A.sound ps dom m p input.high span h in
+        let a = A.left m in let b = A.right m in
+        let c = A.captures m p h in
+        let eq : map (A.cell m) A.target ≡ encode (DP.optimize ps) =
+            ap (λ f. map f A.target) c.2 ∙ (A.layout a b).1 ∙
+            ap encode (sym (ap DP.optimize s ∙ DP.fires a b c.0 c.1)) in
+        let bytes : W.Written (map (A.cell m) A.target) z A.dest = record {
+              low = omega; high = omega;
+              bytes = M.readback _ A.dest z.mem z.bs omega z.ok z.at w.span } in
+        record { image = subst (λ xs. W.Written xs z v) eq
+                   (subst (W.Written _ z) (sym w.pointer-out) bytes);
+                 keep = w.keep; fallback = λ e. absurd (reject a b s c.0 c.1 e) }
+      where
+        reject : (a b : ℕ) → ps ≡ DP.recursive a b → Word a → Word b → DP.matches ps ≡ false → ⊥
+        reject a b s wa wb e =
+            let u : DP.optimize ps ≡ ps = rw e refl in
+            let k : DP.rolling a b ≡ DP.recursive a b =
+                sym (DP.fires a b wa wb) ∙ sym (ap DP.optimize s) ∙ u ∙ s in
+            let clash : 75 ≡ 92 = ap (λ q. length (encode q)) k in absurd omega
+
+    pub execute : (y : ℕ) → Word y → O.Checked table 0 m 0 p y Result
+    execute y w = O.check (Read.run m p (omega input.high) Result missed hit y w)
+
+    pub produce : (y : ℕ) → Word y → P.Run table m p y 0 (encode (DP.optimize ps))
+    produce y w = O.check (R.weaken (Read.run m p (omega input.high) Result missed hit y w)
+        (λ z v r. r.image))

@@ -12,7 +12,10 @@ from Mixer.StairSpec use ways, before, after
 from Mixer.StairResult use Comparison, climbing
 from Mixer.Climbs use Climb, rank, unique, range, covers
 from Prim.Native.Nat use ◌<◌
-from Mixer.StageBytes use Word
+from Mixer.StageBytes use Word, block as memory
+from Mixer.Arena use num
+from Mixer.FrameBudget use replay as witness
+from std.Path use subst
 from Prim.Native.Nat use ℕ, ◌≤◌
 from RattleLanguage.Bytes use Bytes
 from RattleLanguage.Value use Value
@@ -20,8 +23,40 @@ from RattleMemory.Memory use Memory
 from native.List use length
 from std.Option use some, none
 
+use Execution.Pattern as Pattern
+use Execution.RunPattern as Build
+use Mixer.PatternMIR as Rec
+use Mixer.PatternChain as Chain
+use Mixer.FrameOps as O
+-- IMAGE
+
+-- The self-optimized analyzer rebuilt the compiler pass itself.
+pub fixed : (Pattern.raw ≡ Rec.table) × (Pattern.installed ≡ Rec.table) ×
+    (Pattern.returned ≡ Pattern.supplied)
+fixed = (refl, refl, refl)
+
+pub rebuilt : (v : Value) (z : Memory) →
+    P.Returns Analyzer.output (W.initial (0 ∷ Pattern.supplied))
+      (length Pattern.supplied) Pattern.budget v z → P.decode v z ≡ Rec.table
+rebuilt v z path =
+    rw (P.read Analyzer.output (W.initial (0 ∷ Pattern.supplied))
+        (length Pattern.supplied) Pattern.budget 206 Pattern.returned Build.checked.second v z path) refl
+
+-- Feed the pass its own image in the analyzer's output block.
+pub self : O.Checked Pattern.installed 0 Build.checked.second.out 0 Build.checked.second.result 0
+    (λ z v. (z ≡ Build.checked.second.out) × (v ≡ Build.checked.second.result))
+self = Chain.skip Build.checked.second (λ e. absurd omega)
+
+-- "returned" is proposed by executing the rebuilt MIR, then checked
+-- against the machine proof before it can become the residual program.
 abbrev program : Pipeline.Module
-program = DP.optimize Client.program
+program = elim (Check.decode returned) [ some ps ↦ ps | none ↦ [] ]
+
+pub executed : P.Run Pattern.installed Run.checked.second.out Run.checked.second.result 0 0 returned
+executed = Chain.follow Run.checked.second Client.program Client.decoded
+
+pub decoded : Check.decode returned ≡ some program
+decoded = refl
 
 abbrev pub bodies : List Body
 bodies = Pipeline.bodies program
@@ -34,25 +69,30 @@ pub recognized : (Client.raw ≡ Pipeline.compiled (DP.recursive 1 1)) ×
     (DP.matches Client.program ≡ true)
 recognized = (refl, refl, refl, refl)
 
-abbrev pub from-memory : Value → Memory → List Function
-from-memory v z = elim (P.extract v z)
-    [ none ↦ [] | some xs ↦ elim (Check.decode xs)
-        [ none ↦ [] | some ps ↦ Pipeline.compiled (DP.optimize ps) ] ]
-
 pub generated : (v : Value) (z : Memory) →
-    P.Returns Analyzer.output (W.initial (0 ∷ Client.supplied))
-      (length Client.supplied) Client.budget v z →
-    from-memory v z ≡ Pipeline.compiled program
-generated v z path =
-    rw (P.read Analyzer.output (W.initial (0 ∷ Client.supplied))
-        (length Client.supplied) Client.budget 8 Client.returned Run.checked.second v z path) refl
+    P.Returns Pattern.installed Run.checked.second.out Run.checked.second.result 0 v z →
+    P.decode v z ≡ Pipeline.compiled program
+generated v z path = rw (P.read Pattern.installed Run.checked.second.out
+    Run.checked.second.result 0 0 returned executed v z path) refl
 
 pub replay : (v : Value) (z : Memory) →
-    P.Returns Analyzer.output (W.initial (0 ∷ Client.supplied))
-      (length Client.supplied) Client.budget v z →
+    P.Returns Pattern.installed Run.checked.second.out Run.checked.second.result 0 v z →
     (bs : Bytes) (n y : ℕ) → n ≤ 45 → Word y →
-    Comparison Client.raw (from-memory v z) bs n y (ways n)
+    Comparison Client.raw (P.decode v z) bs n y (ways n)
 replay v z path bs n y h w = rw (generated v z path) (climbing bs n y h w)
+
+-- Recover the executable pass from the actual analyzer execution.
+-- Connect its successful execution to the function table it produced.
+abbrev pub engine : List Function
+engine = P.decode (num Build.checked.second.result) (memory Build.checked.second.out.bs)
+
+pub live : P.Run engine Run.checked.second.out Run.checked.second.result 0 0 returned
+live = subst (λ fs. P.Run fs Run.checked.second.out Run.checked.second.result 0 0 returned)
+    (sym (rebuilt _ _ (witness Build.checked.second.exact.path))) executed
+
+pub installed : P.decode (num live.result) (memory live.out.bs) ≡ Pipeline.compiled program
+installed = rw (P.read engine Run.checked.second.out Run.checked.second.result 0 0 returned
+    live _ _ (witness live.exact.path)) refl
 
 -- The common result is exactly the number of ordered climbs.
 pub counting : (n : ℕ) →

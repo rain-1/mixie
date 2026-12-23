@@ -1,0 +1,64 @@
+-- Chain a successful producer directly into the recurrence pass, on
+-- the same arena, with no repacking between the two machine executions.
+use Mixer.MIRProducer as P
+use Mixer.MIRWitness as W
+use Mixer.ReflectCheck as C
+use Mixer.PatternResult as R
+use Mixer.PatternRead as Read
+use Mixer.FrameOps as O
+use Mixer.StairPass as DP
+from Mixer.StairResult use Comparison, correct
+from Mixer.StairSpec use value
+from Mixer.PatternMIR use table
+from Mixer.ReflectCodec use Stream, both, encode
+from Mixer.FrameArena use Arena
+from Mixer.StageBytes use Word
+from Mixer.StageProgram use Module, compiled
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from native.Bool use ltb-eq-true_iff
+from native.List use length
+from std.List use List
+from std.Bool use true, false, Bool
+from std.Option use some
+from std.Path use refl, subst, ◌≡◌
+
+-- Every accepted module stays acceptable, including arbitrary seeds.
+pub valid : (ps : Module) → C.valid ps ≡ true → C.valid (DP.optimize ps) ≡ true
+valid ps h = decide (DP.matches ps) refl
+  where
+    good : (a b : ℕ) → Word a → Word b → C.valid (DP.rolling a b) ≡ true
+    good a b x y = rw ((ltb-eq-true_iff _ _).1 x, (ltb-eq-true_iff _ _).1 y) refl
+    decide : (b : Bool) → DP.matches ps ≡ b → C.valid (DP.optimize ps) ≡ true
+    decide false e = rw e h
+    decide true e = let t = DP.sound ps e in rw e (good _ _ t.1 t.2)
+
+mod _ {fs : List Function} {m : Arena} {x y d : ℕ} {xs : Stream}
+      (first : P.Run fs m x y d xs) where
+  -- In particular, running the pass on its own much larger image is
+  -- a verified identity, including all of the producer's scratch cells.
+  pub skip : ¬ (length xs ≡ 92) →
+      O.Checked table 0 first.out 0 first.result 0 (λ z v. (z ≡ first.out) × (v ≡ first.result))
+  skip wrong = O.check (Read.run first.out first.result (omega first.spec.high) _
+      (λ _. (refl, refl)) (λ h _ _ _. absurd (wrong (omega (h.0, first.spec.high)))) 0 omega)
+
+  mod _ (ps : Module) (admit : C.decode xs ≡ some ps) where
+    pub follow : P.Run table first.out first.result 0 0 (encode (DP.optimize ps))
+    follow = let h = C.sound xs ps admit in
+        R.produce ps first.out first.result (both h.0).0
+          (subst (λ ys. W.Written ys first.out first.result) h.1 first.spec) 0 omega
+
+    pub read : (v : Value) (z : Memory) → P.Returns table first.out first.result 0 v z →
+        P.decode v z ≡ compiled (DP.optimize ps)
+    read v z path = rw (P.read table first.out first.result 0 0 (encode (DP.optimize ps)) follow v z path,
+        C.complete (DP.optimize ps) (valid ps (C.sound xs ps admit).0)) refl
+
+    pub compare : DP.matches ps ≡ true →
+        (v : Value) (z : Memory) → P.Returns table first.out first.result 0 v z →
+        (bs : Bytes) (n k : ℕ) → Word n → Word k →
+        Comparison (compiled ps) (P.decode v z) bs n k (value (DP.seeds ps).0 (DP.seeds ps).1 n)
+    compare h v z path bs n k wn wk =
+        rw (read v z path) (correct ps h bs n k wn wk)

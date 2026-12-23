@@ -107,7 +107,7 @@ def export(lib, env):
     return "[\n  " + ",\n  ".join(records) + "\n]"
 
 
-def run(root, env, clients, fuel):
+def run(root, env, clients, fuel, *, imports=""):
     projects = []
     names = ["Mixer.MIRLayout.inverse", "Mixer.MIRLayout.runs", "Mixer.MIREmit.emit",
              "Mixer.MIRRetry.decide", "Mixer.MIRRetry.exhaust", "Mixer.MIRSkip.skip-tree",
@@ -128,7 +128,7 @@ def run(root, env, clients, fuel):
         return fn, image, front.table(root / name)
 
     def import_table(name, expression, fn):
-        text = PRE + "abbrev raw : List Function\nraw = " + expression + "\n" + WIRE
+        text = PRE + imports + "abbrev raw : List Function\nraw = " + expression + "\n" + WIRE
         lib = reflect.prepare(root / (name + "-wire"), text, env)
         wire = list(map(int, backend.decode(reflect.normal(lib, "wire", env))))
         result = invoke(fn, wire)

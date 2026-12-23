@@ -1,0 +1,111 @@
+-- Packed recurrence templates. The four markers stand for the high and
+-- low fields of the two literal base cases. Layout lemmas below check
+-- their positions against the ordinary codec for every pair of seeds.
+use Mixer.StairPass as DP
+use Mixer.ReflectMemory as M
+from Mixer.ReflectCodec use Stream, encode, field, domain, roundtrip, parse
+from Mixer.FrameArena use Arena, get
+from Mixer.StageBytes use Word
+from Mixer.StageProgram use Module
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌%◌, ◌/◌, ◌≤◌, ◌<◌
+from native.Bool use eqb
+from native.List use length, get_or
+from std.List use [], ◌∷◌, List, map
+from std.Bool use true, cond
+from std.Option use some-injective
+from std.Path use subst, ap, sym, refl, ◌≡◌, ◌∙◌
+
+pub data Atom : Type 0 where
+  fixed : ℕ → Atom
+  ah al bh bl : Atom
+
+abbrev mark : ℕ → Atom
+mark x = cond (eqb x 108) ah (cond (eqb x 109) al
+    (cond (eqb x 110) bh (cond (eqb x 111) bl (fixed x))))
+
+abbrev pub source : List Atom
+source = map mark (encode (DP.recursive (100 * 4294967296 + 101) (102 * 4294967296 + 103)))
+
+abbrev pub target : List Atom
+target = map mark (encode (DP.rolling (100 * 4294967296 + 101) (102 * 4294967296 + 103)))
+
+abbrev pub start : ℕ
+start = 65444
+abbrev pub dest : ℕ
+dest = 65461
+
+abbrev pub fill : ℕ → ℕ → ℕ → ℕ → Atom → ℕ
+fill _ _ _ _ (fixed x) = x
+fill a _ _ _ ah = a
+fill _ a _ _ al = a
+fill _ _ b _ bh = b
+fill _ _ _ b bl = b
+
+abbrev pub cell : Arena → Atom → ℕ
+cell m = fill (get m 65519) (get m 65520) (get m 65500) (get m 65501)
+
+abbrev pub valid : ℕ → Type 0
+valid x = (8 ≤ x) × (x < 4294967304)
+
+abbrev pub Hit : Arena → ℕ → Type 0
+Hit m p = (p ≡ start) × valid (cell m ah) × valid (cell m al) × valid (cell m bh) ×
+    valid (cell m bl) × M.Span m.mem start (map (cell m) source)
+
+abbrev halves : ℕ → ℕ → Atom → ℕ
+halves a b = fill (field (a / 4294967296)) (field (a % 4294967296))
+    (field (b / 4294967296)) (field (b % 4294967296))
+
+pub layout : (a b : ℕ) → (map (halves a b) source ≡ encode (DP.recursive a b)) ×
+    (map (halves a b) target ≡ encode (DP.rolling a b))
+layout a b = (refl, refl)
+
+abbrev join : ℕ → ℕ → ℕ
+join h l = (h - 8) * 4294967296 + (l - 8)
+
+abbrev pub left : Arena → ℕ
+left m = join (cell m ah) (cell m al)
+abbrev pub right : Arena → ℕ
+right m = join (cell m bh) (cell m bl)
+
+expand : (h l : ℕ) → valid h → valid l →
+    Word (join h l) × (h ≡ field (join h l / 4294967296)) × (l ≡ field (join h l % 4294967296))
+expand h l a b = (omega, omega, omega)
+
+pub captures : (m : Arena) (p : ℕ) → Hit m p →
+    Word (left m) × Word (right m) × (cell m ≡ halves (left m) (right m))
+captures m p h = let a = expand _ _ h.1 h.2 in let b = expand _ _ h.3 h.4 in
+    (a.0, b.0, λ i. fill (a.1 i) (a.2 i) (b.1 i) (b.2 i))
+
+unique : (m : Arena) (i : ℕ) (xs ys : Stream) → length xs ≡ length ys →
+    M.Span m.mem i xs → M.Span m.mem i ys → xs ≡ ys
+unique m i [] [] _ _ _ = refl
+unique m i [] (_ ∷ _) e _ _ = absurd omega
+unique m i (_ ∷ _) [] e _ _ = absurd omega
+unique m i (x ∷ xs) (y ∷ ys) e a b =
+    λ j. (sym a.0 ∙ b.0) j ∷ unique m (i + 1) xs ys omega a.1 b.1 j
+
+pub sound : (ps : Module) → domain ps ≡ true → (m : Arena) (p : ℕ) →
+    p + length (encode ps) ≡ 65536 → M.Span m.mem p (encode ps) → Hit m p →
+    ps ≡ DP.recursive (left m) (right m)
+sound ps d m p size span h =
+    let q = DP.recursive (left m) (right m) in
+    let eq = unique m start (encode ps) (map (cell m) source) (omega h.0)
+          (rw (← h.0) span) h.5 ∙ ap (λ f. map f source) (captures m p h).2 ∙ (layout _ _).0 in
+    some-injective ps q (sym (roundtrip ps d) ∙ ap parse eq ∙ roundtrip q refl)
+
+at : (m : Arena) (i j : ℕ) (xs : Stream) → M.Span m.mem i xs → j < length xs →
+    get m (i + j) ≡ get_or xs j 0
+at m i j [] _ e = absurd omega
+at m i zero (x ∷ xs) h _ = ap (get m) (let e : i + 0 ≡ i = omega in e) ∙ h.0
+at m i (suc j) (x ∷ xs) h e =
+    ap (get m) (let s : i + suc j ≡ i + 1 + j = omega in s) ∙ at m (i + 1) j xs h.1 omega
+
+pub complete : (a b : ℕ) → Word a → Word b → (m : Arena) (p : ℕ) →
+    p + 92 ≡ 65536 → M.Span m.mem p (encode (DP.recursive a b)) → Hit m p
+complete a b wa wb m p size h =
+    let e : p ≡ start = omega in
+    let xs = encode (DP.recursive a b) in
+    let r : M.Span m.mem start xs = subst (λ k. M.Span m.mem k xs) e h in
+    let f : cell m ≡ halves a b = λ j. fill (at m start 75 xs r omega j) (at m start 76 xs r omega j)
+        (at m start 56 xs r omega j) (at m start 57 xs r omega j) in
+    subst (λ g. (p ≡ start) × valid (g ah) × valid (g al) × valid (g bh) × valid (g bl) × M.Span m.mem start (map g source)) (sym f) (e, (omega, omega), (omega, omega), (omega, omega), (omega, omega), r)

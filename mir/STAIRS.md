@@ -26,42 +26,84 @@ Inspect these files under `out/stairs/` after success.
 | File | Contents |
 |---|---|
 | `client/optimized.mir` | Recursive MIR after the existing branch pass |
+| `pattern/optimized.mir` | Rebuilt executable recurrence optimizer |
 | `rolling.mir` | Function table emitted by the recurrence pass |
 | `execution/src/StairDemo.antt` | Proof tying the analyzed input, returned bytes and exported table together |
 | `client/compiled.c`, `compiled.c` | Native test renderings before and after the rewrite |
 | `result.txt` | Counts from the checked formulas and native test summary |
 
-## What Mixie changes
+## How the executable rewrite works
 
-The following pseudocode restores local names and omits the unused second
-argument. Both base values come from the input. For this problem both are 1.
+The self-optimized 13-function analyzer leaves both dynamic branches in
+the [Words input](mvp/abstract/stairs.word) in place. It also processes
+the [recurrence pass](src/PatternMIR.antt) as a client. The resulting MIR
+function takes the analyzer's return cursor and the same memory block.
+Its second word argument is unused.
+
+Here are the first four statements of `pattern/optimized.mir`, with the
+enclosing `seq` nodes omitted. Local 1 holds the cursor. Local 0 points
+to the block. The comparison rejects an unexpected length before any
+loads. The next two statements fetch the high field of the first seed.
 
 ```text
-Input                               Generated
-ways(n)                             ways(n)
-  if n == 0 return A                  a = A
-  if n == 1 return B                  b = B
-  x = ways(n - 1)                     while n != 0
-  y = ways(n - 2)                       t = b + a
-  return x + y                          a = b
-                                        b = t
-                                        n = n - 1
-                                      return a
+(assign 3 (binary ne (int u64) (copy 1) (constant (int u64) 65444)))
+(cond (copy 3) (seq (return (copy 1)) skip) skip)
+(assign 4 (binary bit_and (int u64) (constant (int u64) 65519) (constant (int u64) 65535)))
+(assign 5 (load (further (deref (copy 0) (int u64)) (copy 4))))
 ```
 
-The existing 13-function MIR analyzer leaves both dynamic branches in
-place. The new [AnTT pass](src/StairPass.antt) runs on its decoded output.
-It extracts two candidate seeds, checks their word bounds and compares
-the entire canonical module against the recurrence schema. The operand
-domain check and codec round trip turn stream equality into module
-equality. Only a match enables code generation. Everything else returns
-unchanged. The regression checks mutate addition, the second decrement
-and a forwarded argument, and require identity in each case.
+Packed images end at word 65,536. The new function handles three cases.
 
-This is a narrow rule for one function, a fixed register layout and a
-specific call pattern. It applies to other initial conditions, including
-Fibonacci with seeds 0 and 1. General recurrence discovery and running
-this new pass inside the self-applicable MIR analyzer remain open.
+| Input | Effect | Return cursor |
+|---|---|---|
+| Length differs from 92 words | Preserve the entire arena | Original |
+| Invalid seed field or any mismatch | Preserve the entire arena | Original |
+| Exact recurrence match | Overwrite the last 75 words with the loop | 65,461 |
+
+[Pattern](src/Pattern.antt) derives both templates by encoding the
+reference functions with distinct 32-bit seed halves 100 through 103.
+The codec adds eight to each numeric field. Replacing the four markers
+108 through 111 with variables gives a template. The layout theorem
+checks that filling the variables reproduces each ordinary encoding for
+**every** pair of seeds. The executable checks each captured field is in
+the interval `[8, 2^32 + 8)`. The fixed words cover the whole module,
+including all operands, selectors, calls and register assignments.
+
+| Seed | Input cells | Saved locals | Output cells |
+|---|---|---|---|
+| Height 0 | 65519, 65520 | 5, 6 | 65526, 65527 |
+| Height 1 | 65500, 65501 | 7, 8 | 65516, 65517 |
+
+The output overlaps the input. [The read proof](src/PatternRead.antt)
+establishes that all fields are checked before any write.
+[The write proof](src/PatternWrite.antt) relates each store to the
+original captured value even after its input cell has been overwritten.
+The pass needs no second buffer.
+
+The [reference pass](src/StairPass.antt) remains the specification.
+[PatternResult.execute](src/PatternResult.antt) constructs a returning
+machine path for every codec-supported module stored in the producer's
+output region. The result bytes encode exactly the reference output.
+A miss preserves the whole arena. A hit preserves everything outside
+the output. [PatternChain](src/PatternChain.antt) composes that result
+with any verified producer returning an admitted module, proves strict
+decoding succeeds again and transfers the execution and cost comparison
+to the program read back from memory.
+
+### Self-application and its limits
+
+Mixie imports the recurrence pass from 3,135 MIR event words and returns
+the same 3,533 packed program words after optimization. The rebuilt pass
+then runs on that image. Its length guard returns immediately, preserving
+the entire block. On the 92-word client it emits a different program.
+The seed values and input height are dynamic. The supported recurrence
+shape and register layout are fixed.
+
+This demonstrates a pass that can process its own representation and
+operate on another pass's output. It does not improve its own matching
+algorithm. General recurrence discovery and a single MIR entry point
+for both passes remain open. The Python driver sequences the two calls
+and the proof composes their executions at the shared memory boundary.
 
 ## What is proved
 
@@ -77,12 +119,14 @@ this new pass inside the self-applicable MIR analyzer remain open.
    word and leaves the block unchanged. Both use wrapping addition.
    [StairSpec.exact](src/StairSpec.antt) proves agreement with natural
    numbers for seeds 1 and 1 throughout heights 0 through 45.
-3. **The code that ran.** [StairDemo.generated](mvp/abstract/StairDemo.antt)
-   uses the importer and analyzer execution certificate. Every successful
-   analyzer replay on this input supplies the same program for the pass.
-   The driver normalizes the generated bodies, prints an independent MIR
-   table and checks equality again. The final theorem compares the raw
-   input with that exported table.
+3. **The code that ran.** [StairDemo](mvp/abstract/StairDemo.antt)
+   recovers the pass from the analyzer's successful execution, applies
+   it to the analyzer's client output and decodes the resulting program.
+   The driver supplies the words from native execution as a candidate.
+   The kernels check those words, the exported MIR and the final
+   comparison against the raw client. The driver also mutates each
+   fixed word, tries malformed seed halves and cursors, and checks
+   Fibonacci and full-width seed substitutions.
 4. **The work.** [StairRun](src/StairRun.antt) follows both recursive
    children. For the loop it tracks adjacent terms at indices `i` and
    `i + 1` with `n` iterations left. The result remains the term at

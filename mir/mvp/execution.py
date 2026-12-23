@@ -162,7 +162,7 @@ corrupt = refl
 """
 
 
-def prepare(root, custom, *, bitcount=False):
+def prepare(root, custom, *, bitcount=False, extra_clients=None):
     work = root / "execution"
     work.mkdir(exist_ok=True)
     lib = project(work, "MIR execution")
@@ -181,6 +181,9 @@ def prepare(root, custom, *, bitcount=False):
               "Analyzer": "analyzer", "Importer": "importer",
               "Client": "client" if custom else "relocated"}
     clients = ["Client"]
+    if extra_clients:
+        tables.update(extra_clients)
+        clients.extend(extra_clients)
     if bitcount:
         tables.update(Client="generic", Ones="ones", Zeros="zeros")
         clients.extend(["Ones", "Zeros"])

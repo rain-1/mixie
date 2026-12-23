@@ -1,0 +1,53 @@
+-- Residualize the two packed templates as a single Rattle MIR function.
+-- x is the cursor returned by the analyzer, y is unused. On any failure
+-- return x without writing. Capture the four halves before the first
+-- store because the 75 output cells overlap the 92 input cells.
+from Mixer.Pattern use Atom, fixed, ah, al, bh, bl, source, target, start, dest
+from Mixer.Arena use index
+from Mixer.Words use make, word, imm
+from Prim.Native.Nat use ℕ, ◌+◌
+from RattleLanguage.Syntax use Function, Body, Operand, Statement, BinaryOp, assign,
+    seq, skip, binary, copy, load, store, return, lt, ne, le, bit_and
+from std.List use List, [], ◌∷◌
+
+abbrev pub arg : Atom → Operand
+arg (fixed x) = imm x
+arg ah = copy 5
+arg al = copy 6
+arg bh = copy 7
+arg bl = copy 8
+
+abbrev pub address : ℕ → Statement
+address i = assign 4 (binary bit_and word (imm i) (imm 65535))
+
+abbrev pub read : ℕ → ℕ → Body → Body
+read i d r = seq (address i) (seq (assign d (load (index 0 (copy 4)))) r)
+
+abbrev pub guard : BinaryOp → Operand → Operand → Body → Body
+guard op x y r = seq (assign 3 (binary op word x y))
+    (seq (Statement.cond (copy 3) (seq (return (copy 1)) skip) skip) r)
+
+abbrev pub range : Atom → Body → Body
+range a r = guard lt (arg a) (imm 8) (guard le (imm 4294967304) (arg a) r)
+
+abbrev pub compare : List Atom → ℕ → Body → Body
+compare [] _ r = r
+compare (x ∷ xs) i r = read i 9 (guard ne (copy 9) (arg x) (compare xs (i + 1) r))
+
+abbrev pub write : List Atom → ℕ → Body
+write [] _ = seq (return (imm dest)) skip
+write (x ∷ xs) i = seq (address i)
+    (seq (store (index 0 (copy 4)) (arg x)) (write xs (i + 1)))
+
+abbrev pub match : Body
+match = range ah (range al (range bh (range bl (compare source start (write target dest)))))
+
+abbrev pub body : Body
+body = guard ne (copy 1) (imm start)
+    (read 65519 5 (read 65520 6 (read 65500 7 (read 65501 8 match))))
+
+abbrev pub code : Function
+code = make 5 body
+
+abbrev pub table : List Function
+table = [ code ]

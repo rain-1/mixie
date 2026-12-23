@@ -1,0 +1,66 @@
+-- Prove the generated stores for any list of template atoms. Their
+-- values are always taken from the entry arena, even after overlap.
+use Mixer.FrameRules as R
+use Mixer.StageScalar as U
+use Mixer.ReflectMemory as M
+from Mixer.FrameArena use Arena, put, here, other, Outside
+from Mixer.Pattern use Atom, fixed, ah, al, bh, bl, cell, dest
+from Mixer.PatternMIR use arg, table, write
+from Mixer.StageBytes use Word
+from Mixer.StageRules use Reads, end
+from Mixer.StageAddress use pointer
+from Mixer.Words use imm, make
+from Prim.Native.Nat use ℕ, ◌+◌
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Syntax use Body, copy, skip, local_types, Ty
+from native.Bool use ltb-eq-true_iff
+from native.List use length
+from std.List use List, [], ◌∷◌, map
+from std.Option use some
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+abbrev pub ts : List Ty
+ts = local_types (make 5 skip)
+
+abbrev pub Goal : Arena → Body → Locals → R.Post → Type 1
+Goal m b l = R.Goal table 0 m ts b l end
+
+abbrev pub Live : Arena → ℕ → Locals → Type 0
+Live m p l = (l 0 ≡ some (pointer 65536)) × Reads l (copy 1) p ×
+    Reads l (copy 5) (cell m ah) × Reads l (copy 6) (cell m al) ×
+    Reads l (copy 7) (cell m bh) × Reads l (copy 8) (cell m bl)
+
+pub literal : (l : Locals) (x : ℕ) → Word x → Reads l (imm x) x
+literal l x w = rw ((ltb-eq-true_iff x _).1 w, U.decode x w, U.typed x w) refl
+
+abbrev pub Fits : Arena → List Atom → Type 0
+Fits m [] = Unit
+Fits m (x ∷ xs) = Word (cell m x) × Fits m xs
+
+pub operand : (m : Arena) (p : ℕ) (l : Locals) → Live m p l → (x : Atom) →
+    Word (cell m x) → Reads l (arg x) (cell m x)
+operand m p l h (fixed x) w = literal l x w
+operand m p l h ah _ = h.2
+operand m p l h al _ = h.3
+operand m p l h bh _ = h.4
+operand m p l h bl _ = h.5
+
+pub record Written (orig m : Arena) (xs : List Atom) (i : ℕ) (z : Arena) (v : ℕ) : Type 0 where
+  pub pointer-out : v ≡ dest
+  pub span : M.Span z.mem i (map (cell orig) xs)
+  pub keep : Outside m z i 65536
+
+mod _ (orig : Arena) (p : ℕ) where
+  pub emit : (xs : List Atom) (i : ℕ) → i + length xs ≡ 65536 → Fits orig xs →
+      (m : Arena) (l : Locals) → Live orig p l → Goal m (write xs i) l (Written orig m xs i)
+  emit [] i _ _ m l h = R.finish dest omega refl
+      record { pointer-out = refl; span = tt; keep = λ j _. refl }
+  emit (x ∷ xs) i e w m l h =
+      let v = cell orig x in let u = put m i v w.0 in
+      R.mask i omega refl (literal l i omega)
+        (R.write i v w.0 omega h.0 refl (operand orig p _ (h.0, h.1, h.2, h.3, h.4, h.5) x w.0)
+         (R.promote (emit xs (i + 1) omega w.1 u _ (h.0, h.1, h.2, h.3, h.4, h.5))
+           (λ z r a. record { pointer-out = a.pointer-out;
+             span = (a.keep i (λ lo hi. absurd omega) ∙ here m i v w.0, a.span);
+             keep = λ j away. a.keep j (λ lo hi. away omega hi) ∙
+                 other m i v w.0 j (λ eq. away omega omega) })))
