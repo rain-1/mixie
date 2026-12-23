@@ -1,0 +1,3 @@
+from SolPathsSource.Contract use left_axis, right_axis, step, addition_fits, left_decreases, right_decreases
+
+pub ruleset default_tactic = (left_axis, right_axis, step, addition_fits, left_decreases, right_decreases)
