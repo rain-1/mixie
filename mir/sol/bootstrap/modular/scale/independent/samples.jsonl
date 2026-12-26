@@ -1,0 +1,12 @@
+{"binaries": {"antt": "be9ada23bb0a9af483c06be207f536ea835bbaa9b09f9311433f66bed7923874", "antt-core": "e1fddd9ab23163e8a35fa482f68299d50a880d64c9c90d61f548045730f10f31"}, "protocol": "c025fc5ed7e61965b6689cda3f5ee54fc03db9f4d121eef635e7c2dc63dd969e"}
+{"round": 0, "arm": "stock-a", "modules": 147, "items": ["10383"], "wall_s": 8.47, "cpu_s": 8.42, "rss_kib": 123812}
+{"round": 0, "arm": "stock-b", "modules": 147, "items": ["10383"], "wall_s": 8.75, "cpu_s": 8.67, "rss_kib": 123772}
+{"round": 0, "arm": "residual", "modules": 147, "items": ["10386"], "wall_s": 9.49, "cpu_s": 9.33, "rss_kib": 124532}
+{"round": 1, "arm": "stock-b", "modules": 147, "items": ["10383"], "wall_s": 9.38, "cpu_s": 9.32, "rss_kib": 123536}
+{"round": 1, "arm": "residual", "modules": 147, "items": ["10386"], "wall_s": 9.43, "cpu_s": 9.37, "rss_kib": 123724}
+{"round": 1, "arm": "stock-a", "modules": 147, "items": ["10383"], "wall_s": 9.42, "cpu_s": 9.36, "rss_kib": 123804}
+{"round": 2, "arm": "residual", "modules": 147, "items": ["10386"], "wall_s": 9.36, "cpu_s": 9.29, "rss_kib": 124108}
+{"round": 2, "arm": "stock-a", "modules": 147, "items": ["10383"], "wall_s": 9.31, "cpu_s": 9.25, "rss_kib": 123712}
+{"round": 2, "arm": "stock-b", "modules": 147, "items": ["10383"], "wall_s": 9.44, "cpu_s": 9.37, "rss_kib": 123824}
+{"metric": "wall_s", "median_gain": -0.0031914893617020594, "gains": [-0.10220673635307792, -0.0031914893617020594, 0.0016000000000000606], "stock_gaps": [0.03252032520325196, 0.004255319148936079, 0.01386666666666656]}
+{"metric": "cpu_s", "median_gain": -0.003211991434689439, "gains": [-0.09186658864833237, -0.003211991434689439, 0.002148227712137441], "stock_gaps": [0.029256875365710942, 0.004282655246252586, 0.012889366272824837]}
