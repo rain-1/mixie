@@ -7,13 +7,7 @@
          (count-form name (car term)) (count-form name (cdr term)))
       0))
 
-(define dynamic
-  '(lam xs (List Nat)
-     (fold 4 (lam x Nat (lam a Nat (+ x (* 10 a))))
-       (fold (empty Nat)
-             (lam x Nat (lam ys (List Nat)
-               (cons (app (lam v Nat (+ v 7)) x) ys)))
-             xs))))
+(define dynamic (read-one "mini-antt/fusion/example.scm"))
 (define captured
   '(lam k Nat (lam xs (List Nat)
      (fold k (lam x Nat (lam a Nat (+ (* k x) (* 10 a))))
@@ -44,6 +38,9 @@
 
 (define (unchanged source)
   (assert (equal? (resolve source '()) (fuse-fold-map source))))
+;; The two stuck folds in this type are extensionally equal, but their
+;; neutral normal forms differ. Refuse to change the exported type.
+(unchanged `(lam xs (List Nat) (lam ys (Vec Nat ,(cadddr dynamic)) ys)))
 (unchanged
  '(lam xs (List Nat)
     (fold 0 (lam x Nat (lam a Nat (+ x a)))

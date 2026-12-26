@@ -1,4 +1,5 @@
 (load "mini-antt/compiler.ss")
+(load "mini-antt/emit.ss")
 
 ;; Manual translation of InstrTable.Bytes.value-le, with the recursive call
 ;; supplied as the accumulator of a right fold.
@@ -7,6 +8,10 @@
      (fold 0 (lam b Nat (lam a Nat (+ b (* 256 a)))) xs)))
 (define-values (term type) (elaborate source))
 (assert (equal? type '(pi (List Nat) Nat)))
+(call-with-output-file "out/mini-antt/value-le.antt"
+  (lambda (p)
+    (fprintf p "~%abbrev decoded : List ℕ → ℕ~%decoded = ~a~%" (antt term '())))
+  'replace)
 (define raw (compile-core term))
 (define interpreted (evaluate term '()))
 (define residual ((run raw) '()))

@@ -47,4 +47,10 @@
                        (suc n))))
          'projected (lambda (n) (* 2 n)))
 
+;; A positive bound need not reduce definitionally in an open type.
+(define indexed-type
+  `(lam n Nat (lam xs (Vec Nat ,(cadddr (fixed '(+ n 1) 'i))) xs)))
+(let-values ([(term reasons) (project-vector-heads indexed-type)])
+  (assert (equal? term (resolve indexed-type '())))
+  (assert (equal? reasons '(type-recheck-failed))))
 (display "PASS checked vector head projection\n")

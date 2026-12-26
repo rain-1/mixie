@@ -5,12 +5,38 @@ SCHEME ?= $(if $(BOOT),$(LOCAL)/bin/chezscheme -b "$(CURDIR)/$(BOOT)",chezscheme
 
 # The small Scheme experiment has no dependency on a Rattle checkout.
 .PHONY: mini-antt mini-cross mini-bench mini-rattle mini-time-nf mini-results
+.PHONY: mini-suite mini-public mini-proofs mini-corpus-bench mini-verify
 MINI_ANTT_ROOT ?= $(abspath ../rattle/antt)
 MINI_NF_TIMER ?= $(abspath out/mini-antt/timed-antt/target/release/antt)
 mini-antt:
 	@mkdir -p out/mini-antt
 	@$(SCHEME) --script mini-antt/test.ss
 	@$(SCHEME) --script mini-antt/replay.ss
+	@$(SCHEME) --script mini-antt/lists.ss
+
+mini-suite: mini-antt
+	@set -e; for suite in corpus demand fusion open modules proofs; do \
+		$(SCHEME) --script mini-antt/$$suite/test.ss; \
+	done
+
+mini-public: mini-suite
+	@$(SCHEME) --script mini-antt/corpus/emit.ss
+
+mini-proofs: mini-public
+	@$(SCHEME) --script mini-antt/fusion/emit.ss
+	@PATH="$(MINI_ANTT_ROOT)/target/release:$$PATH" python3 -B mini-antt/cross.py --corpus
+	@PATH="$(MINI_ANTT_ROOT)/target/release:$$PATH" MINI_ANTT_ROOT="$(MINI_ANTT_ROOT)" python3 -B mini-antt/proofs/check.py
+
+mini-verify: mini-cross mini-proofs mini-rattle mini-results
+	@set -e; for artifact in answers.tsv compiler.scm generator.scm terms.antt checked.antt \
+		corpus.antt list-checks.antt value-le.tsv compiled.rt; do \
+		cmp mini-antt/results/$$artifact out/mini-antt/$$artifact; \
+	done
+	@echo "PASS regenerated programs, equations and example outputs match the archive"
+
+mini-corpus-bench: mini-public
+	@$(SCHEME) --script mini-antt/corpus/bench.ss
+	@python3 -B mini-antt/corpus/report.py out/mini-antt
 
 mini-cross: mini-antt
 	@PATH="$(MINI_ANTT_ROOT)/target/release:$$PATH" python3 -B mini-antt/cross.py
@@ -28,6 +54,7 @@ mini-time-nf: mini-antt
 
 mini-results:
 	@python3 -B mini-antt/results.py
+	@python3 -B mini-antt/corpus/report.py mini-antt/results
 
 .PHONY: demo test repl asm
 demo:

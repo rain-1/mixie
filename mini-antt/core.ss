@@ -126,3 +126,21 @@
 (define (normalize e)
   (let-values ([(t type) (elaborate e)])
     (normal (evaluate t '()) 0)))
+
+;; The two optional rewrites work on checked, nameless syntax. A binder
+;; scopes over the body only. Depth counts intervening binders, which also
+;; matter when a term appears in an annotation or a dependent index.
+(define (map-core-children term depth visit)
+  (cond [(not (pair? term)) term]
+        [(memq (car term) '(var U)) term]
+        [(memq (car term) '(lam pi))
+         (list (car term) (visit (cadr term) depth)
+               (visit (caddr term) (+ depth 1)))]
+        [else (cons (car term) (map (lambda (x) (visit x depth)) (cdr term)))]))
+
+;; A rewrite may preserve values but invalidate a definitional equality.
+;; Refuse a changed type, and surface unexpected errors in the pass.
+(define (preserves-core-type? candidate type)
+  (guard (condition [(and (who-condition? condition)
+                          (eq? (condition-who condition) 'infer)) #f])
+    (equal? (normal (infer candidate '() '()) 0) type)))

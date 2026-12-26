@@ -1,4 +1,14 @@
 #[total]
+pub fn shadow(n: u64) -> u128
+    ensures { result ≡ specs.shadow n }
+{
+    let v0 = n as u128;
+    let v1 = v0 * 3;
+    let v2 = 7u128;
+    v2 + v1
+}
+
+#[total]
 pub fn indexed(n: u64) -> u128
     ensures { result ≡ specs.indexed n }
 {

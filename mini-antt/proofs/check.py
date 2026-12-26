@@ -1,4 +1,4 @@
-"""Check the generated value-le answers against the parser's AnTT declaration."""
+"""Check two generated list programs and the stock byte reader with both kernels."""
 import json
 import os
 from pathlib import Path
@@ -7,10 +7,12 @@ import tempfile
 
 OUT = Path("out/mini-antt")
 BYTES = Path("mir/sol/bootstrap/instrtable/src/Bytes.antt")
-STDLIB = Path("../rattle/antt/lib")
-IMPORTS = """from InstrTable.Bytes use value-le
-from std.List use [], ◌∷◌
-from std.Path use refl, ◌≡◌
+STDLIB = Path(os.environ.get("MINI_ANTT_ROOT", "../rattle/antt")) / "lib"
+IMPORTS = "from InstrTable.Bytes use value-le\n"
+DECODE_LAW = """
+pub decoded-agrees : (xs : List ℕ) → decoded xs ≡ value-le xs
+decoded-agrees [] = refl
+decoded-agrees (b ∷ bs) = ap (λ a. b + 256 * a) (decoded-agrees bs)
 """
 
 
@@ -54,23 +56,30 @@ def check(work):
     names = [f"answer-{row[0]}" for row in rows]
     if len(names) != 9 or len(set(names)) != 9:
         raise ValueError("expected nine distinct cases")
-    source.write_text(IMPORTS + "".join(
+    prelude = IMPORTS + Path("mini-antt/ListLaws.antt").read_text()
+    fusion = (OUT / "fusion.antt").read_text()
+    decoded = (OUT / "value-le.antt").read_text()
+    source.write_text(prelude + fusion + decoded + DECODE_LAW + "".join(
         equation(name, int(answer), list(map(int, values)))
         for name, (_, answer, *values) in zip(names, rows)
     ))
+    (OUT / "list-checks.antt").write_text(source.read_text())
+    names.extend(["fold-map", "same", "decoded-agrees"])
     cache = work / "cache"
     command(cache, "antt", "check", "-j", "1", source.parent)
     show = [flag for name in names for flag in ("--show", f"ValueLE.{name}")]
     audit = command(cache, "antt-core", "--kernel", "both", "--allow-native-ext",
                     "nat", "-j", "1", *show, cache).stdout
-    deps = [line for line in audit.splitlines() if line.startswith("-- it rests on ")]
-    if not (audit.rstrip().endswith("passed") and len(deps) == len(names)
-            and all(line.endswith("; axioms: none") for line in deps)):
-        raise ValueError(f"incomplete audit\n{audit}")
+    lines = audit.splitlines()
+    audited = [lines[i-1].split('"')[1] for i, line in enumerate(lines)
+               if line.startswith("-- it rests on ") and line.endswith("; axioms: none")]
+    if not (audit.rstrip().endswith("passed") and "kernel: new" in audit
+            and "kernel: proved" in audit and sorted(audited) == sorted(f"ValueLE.{n}" for n in names)):
+        raise ValueError(f"incomplete list audit, got {audited}")
     (OUT / "value-le-audit.txt").write_text(audit)
 
     _, answer, *values = next(row for row in rows if row[0] == "low-first")
-    source.write_text(IMPORTS + equation("wrong-result", int(answer) + 1, list(map(int, values))))
+    source.write_text(prelude + equation("wrong-result", int(answer) + 1, list(map(int, values))))
     rejected = command(cache, "antt", "check", "--no-cache", "-j", "1", source, status=1)
     diagnostic = rejected.stderr + rejected.stdout
     mismatch = (f"TypeMismatch: in `wrong-result`: computed as far as they go, "
@@ -80,6 +89,16 @@ def check(work):
         raise ValueError(f"wrong-result failed unexpectedly\n{diagnostic}")
     print("PASS 9 imported value-le equations with both AnTT kernels, no axioms")
     print("PASS wrong-result rejected with the expected path endpoint mismatch")
+    print("PASS generic fold-map, emitted fusion example and byte-reader law for all lists")
+
+    before, after = fusion.split("\nafter = ")
+    if after.count("foldL 4 ") != 1:
+        raise ValueError("unexpected fused base")
+    source.write_text(prelude + before + "\nafter = " + after.replace("foldL 4 ", "foldL 5 "))
+    rejected = command(cache, "antt", "check", "--no-cache", "-j", "1", source, status=1)
+    if "TypeMismatch: in `same`" not in rejected.stderr + rejected.stdout:
+        raise ValueError(f"unexpected fusion diagnostic\n{rejected.stderr}{rejected.stdout}")
+    print("PASS wrong fused base rejected in the all-lists theorem")
 
 
 if __name__ == "__main__":

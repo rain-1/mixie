@@ -1,0 +1,6 @@
+(lam xs (List Nat)
+     (fold 4 (lam x Nat (lam a Nat (+ x (* 10 a))))
+       (fold (empty Nat)
+             (lam x Nat (lam ys (List Nat)
+               (cons (app (lam v Nat (+ v 7)) x) ys)))
+             xs)))

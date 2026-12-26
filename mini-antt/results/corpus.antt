@@ -1,0 +1,357 @@
+
+abbrev pub shifted-remainder : ℕ → ℕ
+shifted-remainder = (λ (v0 : ℕ). (((7 * v0) + 5) % (suc v0)))
+
+pub check-shifted-remainder-0 : (i : 𝕀) → ℕ [ i = 0 ↦ shifted-remainder 0 | i = 1 ↦ 0 ]
+check-shifted-remainder-0 = λ i. 0
+
+pub check-shifted-remainder-1 : (i : 𝕀) → ℕ [ i = 0 ↦ shifted-remainder 1 | i = 1 ↦ 0 ]
+check-shifted-remainder-1 = λ i. 0
+
+pub check-shifted-remainder-2 : (i : 𝕀) → ℕ [ i = 0 ↦ shifted-remainder 2 | i = 1 ↦ 1 ]
+check-shifted-remainder-2 = λ i. 1
+
+pub check-shifted-remainder-3 : (i : 𝕀) → ℕ [ i = 0 ↦ shifted-remainder 3 | i = 1 ↦ 2 ]
+check-shifted-remainder-3 = λ i. 2
+
+pub check-shifted-remainder-7 : (i : 𝕀) → ℕ [ i = 0 ↦ shifted-remainder 7 | i = 1 ↦ 6 ]
+check-shifted-remainder-7 = λ i. 6
+
+pub check-shifted-remainder-11 : (i : 𝕀) → ℕ [ i = 0 ↦ shifted-remainder 11 | i = 1 ↦ 10 ]
+check-shifted-remainder-11 = λ i. 10
+
+pub check-shifted-remainder-64 : (i : 𝕀) → ℕ [ i = 0 ↦ shifted-remainder 64 | i = 1 ↦ 63 ]
+check-shifted-remainder-64 = λ i. 63
+
+pub check-shifted-remainder-257 : (i : 𝕀) → ℕ [ i = 0 ↦ shifted-remainder 257 | i = 1 ↦ 256 ]
+check-shifted-remainder-257 = λ i. 256
+
+pub check-shifted-remainder-1180591620717411303424 : (i : 𝕀) → ℕ [ i = 0 ↦ shifted-remainder 1180591620717411303424 | i = 1 ↦ 1180591620717411303423 ]
+check-shifted-remainder-1180591620717411303424 = λ i. 1180591620717411303423
+
+abbrev pub zero-divisor : ℕ → ℕ
+zero-divisor = (λ (v0 : ℕ). ((v0 + 9) % v0))
+
+pub check-zero-divisor-0 : (i : 𝕀) → ℕ [ i = 0 ↦ zero-divisor 0 | i = 1 ↦ 9 ]
+check-zero-divisor-0 = λ i. 9
+
+pub check-zero-divisor-1 : (i : 𝕀) → ℕ [ i = 0 ↦ zero-divisor 1 | i = 1 ↦ 0 ]
+check-zero-divisor-1 = λ i. 0
+
+pub check-zero-divisor-2 : (i : 𝕀) → ℕ [ i = 0 ↦ zero-divisor 2 | i = 1 ↦ 1 ]
+check-zero-divisor-2 = λ i. 1
+
+pub check-zero-divisor-3 : (i : 𝕀) → ℕ [ i = 0 ↦ zero-divisor 3 | i = 1 ↦ 0 ]
+check-zero-divisor-3 = λ i. 0
+
+pub check-zero-divisor-7 : (i : 𝕀) → ℕ [ i = 0 ↦ zero-divisor 7 | i = 1 ↦ 2 ]
+check-zero-divisor-7 = λ i. 2
+
+pub check-zero-divisor-9 : (i : 𝕀) → ℕ [ i = 0 ↦ zero-divisor 9 | i = 1 ↦ 0 ]
+check-zero-divisor-9 = λ i. 0
+
+pub check-zero-divisor-10 : (i : 𝕀) → ℕ [ i = 0 ↦ zero-divisor 10 | i = 1 ↦ 9 ]
+check-zero-divisor-10 = λ i. 9
+
+pub check-zero-divisor-64 : (i : 𝕀) → ℕ [ i = 0 ↦ zero-divisor 64 | i = 1 ↦ 9 ]
+check-zero-divisor-64 = λ i. 9
+
+pub check-zero-divisor-1180591620717411303424 : (i : 𝕀) → ℕ [ i = 0 ↦ zero-divisor 1180591620717411303424 | i = 1 ↦ 9 ]
+check-zero-divisor-1180591620717411303424 = λ i. 9
+
+abbrev pub square-gap : ℕ → ℕ
+square-gap = (λ (v0 : ℕ). (((suc v0) * (suc v0)) % ((2 * v0) + 1)))
+
+pub check-square-gap-0 : (i : 𝕀) → ℕ [ i = 0 ↦ square-gap 0 | i = 1 ↦ 0 ]
+check-square-gap-0 = λ i. 0
+
+pub check-square-gap-1 : (i : 𝕀) → ℕ [ i = 0 ↦ square-gap 1 | i = 1 ↦ 1 ]
+check-square-gap-1 = λ i. 1
+
+pub check-square-gap-2 : (i : 𝕀) → ℕ [ i = 0 ↦ square-gap 2 | i = 1 ↦ 4 ]
+check-square-gap-2 = λ i. 4
+
+pub check-square-gap-3 : (i : 𝕀) → ℕ [ i = 0 ↦ square-gap 3 | i = 1 ↦ 2 ]
+check-square-gap-3 = λ i. 2
+
+pub check-square-gap-7 : (i : 𝕀) → ℕ [ i = 0 ↦ square-gap 7 | i = 1 ↦ 4 ]
+check-square-gap-7 = λ i. 4
+
+pub check-square-gap-11 : (i : 𝕀) → ℕ [ i = 0 ↦ square-gap 11 | i = 1 ↦ 6 ]
+check-square-gap-11 = λ i. 6
+
+pub check-square-gap-64 : (i : 𝕀) → ℕ [ i = 0 ↦ square-gap 64 | i = 1 ↦ 97 ]
+check-square-gap-64 = λ i. 97
+
+pub check-square-gap-257 : (i : 𝕀) → ℕ [ i = 0 ↦ square-gap 257 | i = 1 ↦ 129 ]
+check-square-gap-257 = λ i. 129
+
+pub check-square-gap-1180591620717411303424 : (i : 𝕀) → ℕ [ i = 0 ↦ square-gap 1180591620717411303424 | i = 1 ↦ 1770887431076116955137 ]
+check-square-gap-1180591620717411303424 = λ i. 1770887431076116955137
+
+abbrev pub sum-odd : ℕ → ℕ
+sum-odd = (λ (v0 : ℕ). (foldN (λ (v1 : ℕ). ℕ) 0 (λ (v1 : ℕ). (λ (v2 : ℕ). (v2 + (suc (2 * v1))))) v0))
+
+pub check-sum-odd-0 : (i : 𝕀) → ℕ [ i = 0 ↦ sum-odd 0 | i = 1 ↦ 0 ]
+check-sum-odd-0 = λ i. 0
+
+pub check-sum-odd-1 : (i : 𝕀) → ℕ [ i = 0 ↦ sum-odd 1 | i = 1 ↦ 1 ]
+check-sum-odd-1 = λ i. 1
+
+pub check-sum-odd-2 : (i : 𝕀) → ℕ [ i = 0 ↦ sum-odd 2 | i = 1 ↦ 4 ]
+check-sum-odd-2 = λ i. 4
+
+pub check-sum-odd-3 : (i : 𝕀) → ℕ [ i = 0 ↦ sum-odd 3 | i = 1 ↦ 9 ]
+check-sum-odd-3 = λ i. 9
+
+pub check-sum-odd-7 : (i : 𝕀) → ℕ [ i = 0 ↦ sum-odd 7 | i = 1 ↦ 49 ]
+check-sum-odd-7 = λ i. 49
+
+pub check-sum-odd-11 : (i : 𝕀) → ℕ [ i = 0 ↦ sum-odd 11 | i = 1 ↦ 121 ]
+check-sum-odd-11 = λ i. 121
+
+pub check-sum-odd-31 : (i : 𝕀) → ℕ [ i = 0 ↦ sum-odd 31 | i = 1 ↦ 961 ]
+check-sum-odd-31 = λ i. 961
+
+pub check-sum-odd-64 : (i : 𝕀) → ℕ [ i = 0 ↦ sum-odd 64 | i = 1 ↦ 4096 ]
+check-sum-odd-64 = λ i. 4096
+
+pub check-sum-odd-257 : (i : 𝕀) → ℕ [ i = 0 ↦ sum-odd 257 | i = 1 ↦ 66049 ]
+check-sum-odd-257 = λ i. 66049
+
+abbrev pub weighted-triangle : ℕ → ℕ
+weighted-triangle = (λ (v0 : ℕ). (foldN (λ (v1 : ℕ). ℕ) 1 (λ (v1 : ℕ). (λ (v2 : ℕ). (v2 + (3 * (suc v1))))) v0))
+
+pub check-weighted-triangle-0 : (i : 𝕀) → ℕ [ i = 0 ↦ weighted-triangle 0 | i = 1 ↦ 1 ]
+check-weighted-triangle-0 = λ i. 1
+
+pub check-weighted-triangle-1 : (i : 𝕀) → ℕ [ i = 0 ↦ weighted-triangle 1 | i = 1 ↦ 4 ]
+check-weighted-triangle-1 = λ i. 4
+
+pub check-weighted-triangle-2 : (i : 𝕀) → ℕ [ i = 0 ↦ weighted-triangle 2 | i = 1 ↦ 10 ]
+check-weighted-triangle-2 = λ i. 10
+
+pub check-weighted-triangle-3 : (i : 𝕀) → ℕ [ i = 0 ↦ weighted-triangle 3 | i = 1 ↦ 19 ]
+check-weighted-triangle-3 = λ i. 19
+
+pub check-weighted-triangle-7 : (i : 𝕀) → ℕ [ i = 0 ↦ weighted-triangle 7 | i = 1 ↦ 85 ]
+check-weighted-triangle-7 = λ i. 85
+
+pub check-weighted-triangle-11 : (i : 𝕀) → ℕ [ i = 0 ↦ weighted-triangle 11 | i = 1 ↦ 199 ]
+check-weighted-triangle-11 = λ i. 199
+
+pub check-weighted-triangle-31 : (i : 𝕀) → ℕ [ i = 0 ↦ weighted-triangle 31 | i = 1 ↦ 1489 ]
+check-weighted-triangle-31 = λ i. 1489
+
+pub check-weighted-triangle-64 : (i : 𝕀) → ℕ [ i = 0 ↦ weighted-triangle 64 | i = 1 ↦ 6241 ]
+check-weighted-triangle-64 = λ i. 6241
+
+pub check-weighted-triangle-257 : (i : 𝕀) → ℕ [ i = 0 ↦ weighted-triangle 257 | i = 1 ↦ 99460 ]
+check-weighted-triangle-257 = λ i. 99460
+
+abbrev pub radix-run : ℕ → ℕ
+radix-run = (λ (v0 : ℕ). (foldN (λ (v1 : ℕ). ℕ) 0 (λ (v1 : ℕ). (λ (v2 : ℕ). (2 + (3 * v2)))) v0))
+
+pub check-radix-run-0 : (i : 𝕀) → ℕ [ i = 0 ↦ radix-run 0 | i = 1 ↦ 0 ]
+check-radix-run-0 = λ i. 0
+
+pub check-radix-run-1 : (i : 𝕀) → ℕ [ i = 0 ↦ radix-run 1 | i = 1 ↦ 2 ]
+check-radix-run-1 = λ i. 2
+
+pub check-radix-run-2 : (i : 𝕀) → ℕ [ i = 0 ↦ radix-run 2 | i = 1 ↦ 8 ]
+check-radix-run-2 = λ i. 8
+
+pub check-radix-run-3 : (i : 𝕀) → ℕ [ i = 0 ↦ radix-run 3 | i = 1 ↦ 26 ]
+check-radix-run-3 = λ i. 26
+
+pub check-radix-run-7 : (i : 𝕀) → ℕ [ i = 0 ↦ radix-run 7 | i = 1 ↦ 2186 ]
+check-radix-run-7 = λ i. 2186
+
+pub check-radix-run-11 : (i : 𝕀) → ℕ [ i = 0 ↦ radix-run 11 | i = 1 ↦ 177146 ]
+check-radix-run-11 = λ i. 177146
+
+pub check-radix-run-31 : (i : 𝕀) → ℕ [ i = 0 ↦ radix-run 31 | i = 1 ↦ 617673396283946 ]
+check-radix-run-31 = λ i. 617673396283946
+
+pub check-radix-run-64 : (i : 𝕀) → ℕ [ i = 0 ↦ radix-run 64 | i = 1 ↦ 3433683820292512484657849089280 ]
+check-radix-run-64 = λ i. 3433683820292512484657849089280
+
+pub check-radix-run-257 : (i : 𝕀) → ℕ [ i = 0 ↦ radix-run 257 | i = 1 ↦ 417025357131434198294819360368983909342656552425587413974814473290108217889299307823005307462328828565434996621646698306562 ]
+check-radix-run-257 = λ i. 417025357131434198294819360368983909342656552425587413974814473290108217889299307823005307462328828565434996621646698306562
+
+abbrev pub function-iterate : ℕ → ℕ
+function-iterate = (λ (v0 : ℕ). ((foldN (λ (v1 : ℕ). ((v2 : ℕ) → ℕ)) (λ (v1 : ℕ). v1) (λ (v1 : ℕ). (λ (v2 : ((v2 : ℕ) → ℕ)). (λ (v3 : ℕ). (v2 (v3 + 4))))) v0) 3))
+
+pub check-function-iterate-0 : (i : 𝕀) → ℕ [ i = 0 ↦ function-iterate 0 | i = 1 ↦ 3 ]
+check-function-iterate-0 = λ i. 3
+
+pub check-function-iterate-1 : (i : 𝕀) → ℕ [ i = 0 ↦ function-iterate 1 | i = 1 ↦ 7 ]
+check-function-iterate-1 = λ i. 7
+
+pub check-function-iterate-2 : (i : 𝕀) → ℕ [ i = 0 ↦ function-iterate 2 | i = 1 ↦ 11 ]
+check-function-iterate-2 = λ i. 11
+
+pub check-function-iterate-3 : (i : 𝕀) → ℕ [ i = 0 ↦ function-iterate 3 | i = 1 ↦ 15 ]
+check-function-iterate-3 = λ i. 15
+
+pub check-function-iterate-7 : (i : 𝕀) → ℕ [ i = 0 ↦ function-iterate 7 | i = 1 ↦ 31 ]
+check-function-iterate-7 = λ i. 31
+
+pub check-function-iterate-11 : (i : 𝕀) → ℕ [ i = 0 ↦ function-iterate 11 | i = 1 ↦ 47 ]
+check-function-iterate-11 = λ i. 47
+
+pub check-function-iterate-31 : (i : 𝕀) → ℕ [ i = 0 ↦ function-iterate 31 | i = 1 ↦ 127 ]
+check-function-iterate-31 = λ i. 127
+
+pub check-function-iterate-64 : (i : 𝕀) → ℕ [ i = 0 ↦ function-iterate 64 | i = 1 ↦ 259 ]
+check-function-iterate-64 = λ i. 259
+
+pub check-function-iterate-257 : (i : 𝕀) → ℕ [ i = 0 ↦ function-iterate 257 | i = 1 ↦ 1031 ]
+check-function-iterate-257 = λ i. 1031
+
+abbrev pub captured-doubling : ℕ → ℕ
+captured-doubling = (λ (v0 : ℕ). ((λ (v1 : ((v1 : ℕ) → ℕ)). (v1 (v1 2))) (λ (v1 : ℕ). (v0 + (2 * v1)))))
+
+pub check-captured-doubling-0 : (i : 𝕀) → ℕ [ i = 0 ↦ captured-doubling 0 | i = 1 ↦ 8 ]
+check-captured-doubling-0 = λ i. 8
+
+pub check-captured-doubling-1 : (i : 𝕀) → ℕ [ i = 0 ↦ captured-doubling 1 | i = 1 ↦ 11 ]
+check-captured-doubling-1 = λ i. 11
+
+pub check-captured-doubling-2 : (i : 𝕀) → ℕ [ i = 0 ↦ captured-doubling 2 | i = 1 ↦ 14 ]
+check-captured-doubling-2 = λ i. 14
+
+pub check-captured-doubling-3 : (i : 𝕀) → ℕ [ i = 0 ↦ captured-doubling 3 | i = 1 ↦ 17 ]
+check-captured-doubling-3 = λ i. 17
+
+pub check-captured-doubling-7 : (i : 𝕀) → ℕ [ i = 0 ↦ captured-doubling 7 | i = 1 ↦ 29 ]
+check-captured-doubling-7 = λ i. 29
+
+pub check-captured-doubling-11 : (i : 𝕀) → ℕ [ i = 0 ↦ captured-doubling 11 | i = 1 ↦ 41 ]
+check-captured-doubling-11 = λ i. 41
+
+pub check-captured-doubling-64 : (i : 𝕀) → ℕ [ i = 0 ↦ captured-doubling 64 | i = 1 ↦ 200 ]
+check-captured-doubling-64 = λ i. 200
+
+pub check-captured-doubling-257 : (i : 𝕀) → ℕ [ i = 0 ↦ captured-doubling 257 | i = 1 ↦ 779 ]
+check-captured-doubling-257 = λ i. 779
+
+pub check-captured-doubling-1180591620717411303424 : (i : 𝕀) → ℕ [ i = 0 ↦ captured-doubling 1180591620717411303424 | i = 1 ↦ 3541774862152233910280 ]
+check-captured-doubling-1180591620717411303424 = λ i. 3541774862152233910280
+
+abbrev pub polymorphic-function : ℕ → ℕ
+polymorphic-function = (λ (v0 : ℕ). (((((λ (v1 : (Type 0)). (λ (v2 : v1). (λ (v3 : v1). v2))) ((v1 : ℕ) → ℕ)) (λ (v1 : ℕ). (v1 * v1))) (λ (v1 : ℕ). 99)) v0))
+
+pub check-polymorphic-function-0 : (i : 𝕀) → ℕ [ i = 0 ↦ polymorphic-function 0 | i = 1 ↦ 0 ]
+check-polymorphic-function-0 = λ i. 0
+
+pub check-polymorphic-function-1 : (i : 𝕀) → ℕ [ i = 0 ↦ polymorphic-function 1 | i = 1 ↦ 1 ]
+check-polymorphic-function-1 = λ i. 1
+
+pub check-polymorphic-function-2 : (i : 𝕀) → ℕ [ i = 0 ↦ polymorphic-function 2 | i = 1 ↦ 4 ]
+check-polymorphic-function-2 = λ i. 4
+
+pub check-polymorphic-function-3 : (i : 𝕀) → ℕ [ i = 0 ↦ polymorphic-function 3 | i = 1 ↦ 9 ]
+check-polymorphic-function-3 = λ i. 9
+
+pub check-polymorphic-function-7 : (i : 𝕀) → ℕ [ i = 0 ↦ polymorphic-function 7 | i = 1 ↦ 49 ]
+check-polymorphic-function-7 = λ i. 49
+
+pub check-polymorphic-function-11 : (i : 𝕀) → ℕ [ i = 0 ↦ polymorphic-function 11 | i = 1 ↦ 121 ]
+check-polymorphic-function-11 = λ i. 121
+
+pub check-polymorphic-function-64 : (i : 𝕀) → ℕ [ i = 0 ↦ polymorphic-function 64 | i = 1 ↦ 4096 ]
+check-polymorphic-function-64 = λ i. 4096
+
+pub check-polymorphic-function-257 : (i : 𝕀) → ℕ [ i = 0 ↦ polymorphic-function 257 | i = 1 ↦ 66049 ]
+check-polymorphic-function-257 = λ i. 66049
+
+abbrev pub indexed-last-square : ℕ → ℕ
+indexed-last-square = (λ (v0 : ℕ). (head (foldN (λ (v1 : ℕ). (Vec ℕ v1)) (empty ℕ) (λ (v1 : ℕ). (λ (v2 : (Vec ℕ v1)). (push (v1 * v1) v2))) (suc v0))))
+
+pub check-indexed-last-square-0 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-last-square 0 | i = 1 ↦ 0 ]
+check-indexed-last-square-0 = λ i. 0
+
+pub check-indexed-last-square-1 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-last-square 1 | i = 1 ↦ 1 ]
+check-indexed-last-square-1 = λ i. 1
+
+pub check-indexed-last-square-2 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-last-square 2 | i = 1 ↦ 4 ]
+check-indexed-last-square-2 = λ i. 4
+
+pub check-indexed-last-square-3 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-last-square 3 | i = 1 ↦ 9 ]
+check-indexed-last-square-3 = λ i. 9
+
+pub check-indexed-last-square-7 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-last-square 7 | i = 1 ↦ 49 ]
+check-indexed-last-square-7 = λ i. 49
+
+pub check-indexed-last-square-11 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-last-square 11 | i = 1 ↦ 121 ]
+check-indexed-last-square-11 = λ i. 121
+
+pub check-indexed-last-square-31 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-last-square 31 | i = 1 ↦ 961 ]
+check-indexed-last-square-31 = λ i. 961
+
+pub check-indexed-last-square-64 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-last-square 64 | i = 1 ↦ 4096 ]
+check-indexed-last-square-64 = λ i. 4096
+
+pub check-indexed-last-square-257 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-last-square 257 | i = 1 ↦ 66049 ]
+check-indexed-last-square-257 = λ i. 66049
+
+abbrev pub indexed-accumulated-head : ℕ → ℕ
+indexed-accumulated-head = (λ (v0 : ℕ). (head (foldN (λ (v1 : ℕ). (Vec ℕ (suc v1))) (push 7 (empty ℕ)) (λ (v1 : ℕ). (λ (v2 : (Vec ℕ (suc v1))). (push ((head v2) + (2 * v1)) v2))) v0)))
+
+pub check-indexed-accumulated-head-0 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-accumulated-head 0 | i = 1 ↦ 7 ]
+check-indexed-accumulated-head-0 = λ i. 7
+
+pub check-indexed-accumulated-head-1 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-accumulated-head 1 | i = 1 ↦ 7 ]
+check-indexed-accumulated-head-1 = λ i. 7
+
+pub check-indexed-accumulated-head-2 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-accumulated-head 2 | i = 1 ↦ 9 ]
+check-indexed-accumulated-head-2 = λ i. 9
+
+pub check-indexed-accumulated-head-3 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-accumulated-head 3 | i = 1 ↦ 13 ]
+check-indexed-accumulated-head-3 = λ i. 13
+
+pub check-indexed-accumulated-head-7 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-accumulated-head 7 | i = 1 ↦ 49 ]
+check-indexed-accumulated-head-7 = λ i. 49
+
+pub check-indexed-accumulated-head-11 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-accumulated-head 11 | i = 1 ↦ 117 ]
+check-indexed-accumulated-head-11 = λ i. 117
+
+pub check-indexed-accumulated-head-31 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-accumulated-head 31 | i = 1 ↦ 937 ]
+check-indexed-accumulated-head-31 = λ i. 937
+
+pub check-indexed-accumulated-head-64 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-accumulated-head 64 | i = 1 ↦ 4039 ]
+check-indexed-accumulated-head-64 = λ i. 4039
+
+pub check-indexed-accumulated-head-257 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-accumulated-head 257 | i = 1 ↦ 65799 ]
+check-indexed-accumulated-head-257 = λ i. 65799
+
+abbrev pub indexed-empty-branch : ℕ → ℕ
+indexed-empty-branch = (λ (v0 : ℕ). (head (foldN (λ (v1 : ℕ). (Vec ℕ 1)) (push 19 (empty ℕ)) (λ (v1 : ℕ). (λ (v2 : (Vec ℕ 1)). (push ((2 * v1) + 1) (empty ℕ)))) v0)))
+
+pub check-indexed-empty-branch-0 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-empty-branch 0 | i = 1 ↦ 19 ]
+check-indexed-empty-branch-0 = λ i. 19
+
+pub check-indexed-empty-branch-1 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-empty-branch 1 | i = 1 ↦ 1 ]
+check-indexed-empty-branch-1 = λ i. 1
+
+pub check-indexed-empty-branch-2 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-empty-branch 2 | i = 1 ↦ 3 ]
+check-indexed-empty-branch-2 = λ i. 3
+
+pub check-indexed-empty-branch-3 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-empty-branch 3 | i = 1 ↦ 5 ]
+check-indexed-empty-branch-3 = λ i. 5
+
+pub check-indexed-empty-branch-7 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-empty-branch 7 | i = 1 ↦ 13 ]
+check-indexed-empty-branch-7 = λ i. 13
+
+pub check-indexed-empty-branch-11 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-empty-branch 11 | i = 1 ↦ 21 ]
+check-indexed-empty-branch-11 = λ i. 21
+
+pub check-indexed-empty-branch-31 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-empty-branch 31 | i = 1 ↦ 61 ]
+check-indexed-empty-branch-31 = λ i. 61
+
+pub check-indexed-empty-branch-64 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-empty-branch 64 | i = 1 ↦ 127 ]
+check-indexed-empty-branch-64 = λ i. 127
+
+pub check-indexed-empty-branch-257 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed-empty-branch 257 | i = 1 ↦ 513 ]
+check-indexed-empty-branch-257 = λ i. 513

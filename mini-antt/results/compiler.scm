@@ -137,18 +137,79 @@
                                                                           (cadr
                                                                             x))
                                                                         '()))
-                                                                    (cons
-                                                                      'error
-                                                                      (cons
-                                                                        (list
-                                                                          'quote
-                                                                          'mini)
+                                                                    (if (eq? (car x)
+                                                                             'List)
                                                                         (cons
-                                                                          (list
-                                                                            'quote
-                                                                            '"unknown term")
+                                                                          'list
                                                                           (cons
                                                                             (list
                                                                               'quote
-                                                                              x)
-                                                                            '()))))))))))))))))))))))
+                                                                              'List)
+                                                                            (cons
+                                                                              (loop
+                                                                                (cadr
+                                                                                  x))
+                                                                              '())))
+                                                                        (if (eq? (car x)
+                                                                                 'empty)
+                                                                            (cons
+                                                                              'list
+                                                                              (cons
+                                                                                (list
+                                                                                  'quote
+                                                                                  'empty)
+                                                                                (cons
+                                                                                  (loop
+                                                                                    (cadr
+                                                                                      x))
+                                                                                  '())))
+                                                                            (if (eq? (car x)
+                                                                                     'cons)
+                                                                                (cons
+                                                                                  'list
+                                                                                  (cons
+                                                                                    (list
+                                                                                      'quote
+                                                                                      'cons)
+                                                                                    (cons
+                                                                                      (loop
+                                                                                        (cadr
+                                                                                          x))
+                                                                                      (cons
+                                                                                        (loop
+                                                                                          (caddr
+                                                                                            x))
+                                                                                        '()))))
+                                                                                (if (eq? (car x)
+                                                                                         'fold)
+                                                                                    (cons
+                                                                                      'list-fold
+                                                                                      (cons
+                                                                                        (loop
+                                                                                          (cadr
+                                                                                            x))
+                                                                                        (cons
+                                                                                          (loop
+                                                                                            (caddr
+                                                                                              x))
+                                                                                          (cons
+                                                                                            (loop
+                                                                                              (cadr
+                                                                                                (cddr
+                                                                                                  x)))
+                                                                                            '()))))
+                                                                                    (cons
+                                                                                      'error
+                                                                                      (cons
+                                                                                        (list
+                                                                                          'quote
+                                                                                          'mini)
+                                                                                        (cons
+                                                                                          (list
+                                                                                            'quote
+                                                                                            '"unknown term")
+                                                                                          (cons
+                                                                                            (list
+                                                                                              'quote
+                                                                                              x)
+                                                                                            '()))))))))))))))))))))))))))

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import statistics
 import subprocess
@@ -37,27 +38,44 @@ answer-{name}-{n} = λ i. {expected}
 """
 
 
-def test(work, timing):
+def check_claims(work, project, terms, names, report):
     (work/"src").mkdir()
     (work/"antt-project.json").write_text(json.dumps(
-        {"name": "Mini", "native-extensions": ["nat"]}))
+        {"name": project, "native-extensions": ["nat"]}))
     source = work/"src/Lib.antt"
     cache = work/"cache"
-    terms = (HERE/"Prelude.antt").read_text() + (OUT/"terms.antt").read_text()
-    answers = [line.split() for line in (OUT/"answers.tsv").read_text().splitlines()]
-    names = ["Mini.answer-" + name + "-" + n for name, n, _ in answers]
-    require(len(names) == len(set(names)) == 68, "incomplete answers")
-    source.write_text(terms + "".join(proof(*row) for row in answers))
-    (OUT/"checked.antt").write_text(source.read_text())
+    source.write_text(terms)
     command("antt", "check", "-j", "1", source.parent, cache=cache)
     flags = [x for name in names for x in ("--show", name)]
     audit = command("antt-core", "--kernel", "both", "--allow-native-ext", "nat",
                     "-j", "1", *flags, cache, cache=cache).stdout
-    deps = [r for r in audit.splitlines() if r.startswith("-- it rests on ")]
-    require(audit.rstrip().endswith("passed") and len(deps) == len(names)
-            and all(r.endswith("; axioms: none") for r in deps), "incomplete audit")
-    (OUT/"audit.txt").write_text(audit)
+    lines = audit.splitlines()
+    audited = [lines[i-1].split('"')[1] for i, line in enumerate(lines)
+               if line.startswith("-- it rests on ") and line.endswith("; axioms: none")]
+    require(audit.rstrip().endswith("passed") and "kernel: new" in audit
+            and "kernel: proved" in audit and sorted(audited) == sorted(names), "incomplete audit")
+    (OUT/report).write_text(audit)
     print(f"PASS {len(names)} equations with both AnTT kernels, no axioms", flush=True)
+    return source, cache
+
+
+def corpus(work):
+    terms = (HERE/"Prelude.antt").read_text() + (OUT/"corpus.antt").read_text()
+    rows = re.findall(r"^pub (check-(.+)-(\d+)) : ", terms, re.M)
+    names = ["PublicCorpus." + name for name, _, _ in rows]
+    require(len(names) == len(set(names)) == 107 and len({name for _, name, _ in rows}) == 12,
+            "unexpected development corpus")
+    check_claims(work, "PublicCorpus", terms, names, "corpus-audit.txt")
+
+
+def test(work, timing):
+    terms = (HERE/"Prelude.antt").read_text() + (OUT/"terms.antt").read_text()
+    answers = [line.split() for line in (OUT/"answers.tsv").read_text().splitlines()]
+    names = ["Mini.answer-" + name + "-" + n for name, n, _ in answers]
+    require(len(names) == len(set(names)) == 68, "incomplete answers")
+    checked = terms + "".join(proof(*row) for row in answers)
+    (OUT/"checked.antt").write_text(checked)
+    source, cache = check_claims(work, "Mini", checked, names, "audit.txt")
 
     def rejected(text, label):
         source.write_text(text)
@@ -97,7 +115,12 @@ def test(work, timing):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--timer", type=Path)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--timer", type=Path)
+    group.add_argument("--corpus", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=OUT) as work:
-        test(Path(work), args.timer.resolve() if args.timer else None)
+        if args.corpus:
+            corpus(Path(work))
+        else:
+            test(Path(work), args.timer.resolve() if args.timer else None)

@@ -1,14 +1,20 @@
 # Mini-AnTT in Scheme
 
 Mixie's original [specializer](../mix.scm) turned a
-[23-line evaluator](evaluator.scm) into a [compiler](results/compiler.scm)
+[Scheme evaluator](evaluator.scm) into a [compiler](results/compiler.scm)
 for a small dependent type theory. The compiler takes a checked term and
 returns Scheme. The argument to that term can stay unknown until execution.
 
-On four recursive programs at input 4,096, the raw output ran **2.06–2.38×**
-as fast as interpretation in Chez Scheme. A separate lowering pass made a
-larger difference. Two generated Rattle functions also passed the production
-verifier against AnTT renderings of their inputs for **every** `u64` argument.
+On [12 public programs](corpus/README.md) at input 64, raw Mixie output ran
+a median **2.20×** as fast as interpretation in Chez Scheme. Both stock AnTT
+kernels checked [the list fold for a real byte reader](results/list-checks.antt)
+against the project's imported definition for every input list. Three
+[generated Rattle functions](results/compiled.rt) passed the production
+verifier for every `u64` argument.
+
+The [eight workstreams](ROADMAP.md) track how far these results extend.
+Run `make mini-suite` for the Scheme experiments or `make mini-verify` to
+include AnTT, the Rattle verifier and the archived results.
 
 ## Try it
 
@@ -68,8 +74,11 @@ inputs. The driver validates that boundary.
   Open applications and eliminations can remain stuck.
 * `(rec P z step n)` has type `P n`. The motive P maps naturals into one
   universe. The base z has type `P 0` and step takes an index i and a value
-  of type `P i` to a value of type `P (suc i)`. This is the only recursion
-  primitive. There is no unrestricted fixed point.
+  of type `P i` to a value of type `P (suc i)`. There is no unrestricted fixed point.
+* `(List A)` has constructors `(empty A)` and `(cons x xs)`. The right fold
+  `(fold z step xs)` returns a value of the type B of z. The step has type
+  `A → B → B`. A fold over an unknown list can remain neutral. See the
+  [list examples](lists.ss) and the [byte reader](proofs/test.ss).
 * `(Vec A n)` carries the length in its type. `(nil A)` has length zero.
   `(push x xs)` puts x at the front. `(head xs)` needs a provably positive
   length. Try changing the final `(suc n)` to `n` in the
@@ -107,14 +116,14 @@ the generator and regenerates the compiler with the evaluator as data.
 It loads neither the original specializer nor the type checker.
 
 [Lowering](lower.ss) is an extra, hand-written pass over the residual
-program for closed Nat → Nat terms. It replaces environments with lexical
+program for checked terms with an appropriate runtime representation. It replaces environments with lexical
 variables, drops annotations and motives, uses ordinary Scheme functions,
 and lowers induction to a loop. The raw speedup excludes all of this.
 
 ### What we learned from Rust
 
 The indexed program constructs a vector of length n+1 and asks for its head.
-Rust AnTT's normalizer took about 85 μs at each of 64, 1,024 and 4,096.
+Rust AnTT's normalizer took 77–80 μs across inputs 64, 1,024 and 4,096.
 The eager Scheme loop was still building every preceding element. The
 result depends only on the last step. Compare the three outputs.
 
@@ -134,22 +143,52 @@ reads the previous vector. For this specific program [the AnTT law](Laws.antt)
 proves `indexed n ≡ n + n` by reflexivity for every natural. The general
 Scheme rewrite has no mechanized correctness proof.
 
+### Two further transformations
+
+[Demand analysis](demand/README.md) can also project a head from a fold
+whose count is a positive literal or a sum with a positive literal. It
+explains each refusal and checks references under binders. [Fusion](fusion/README.md)
+turns a fold over a map into a single fold. For the [dynamic example](fusion/example.scm)
+the residual goes from two traversals to one and stops allocating the mapped list.
+Both passes are opt-in. If the rewrite changes a dependent type's normal
+form, the pass keeps the original term.
+
+The [open-term interface](open/README.md) stages one term under an ordered
+context and checks each substitution. The [module prototype](modules/README.md)
+compiles each definition separately. In a 100-definition chain, an unchanged
+rebuild compiled zero definitions and a change to the shared root invalidated
+all 100. A separate diamond test kept an unrelated definition cached. The
+cache lasts one process and each export has type Nat → Nat.
+
 ## Measurements on kbld.uk
+
+The [public corpus](corpus/cases.ss) covers arithmetic, recursion, higher-order
+functions and indexed vectors. All 107 inputs agreed across the four execution
+paths and the handwritten references. Both kernels also checked the corresponding
+[107 equations](results/corpus.antt). At input 64, the ratio of interpreter to raw
+Mixie median CPU time ranged from 1.66× to 3.07×. The median of those twelve
+ratios was **2.20×**. Each mode used 12 [rotated batches](results/corpus.tsv).
+These development cases were known during implementation. They give no estimate
+of generalization to unseen families.
+
+The handwritten formulas sometimes use a better algorithm. Summing odd numbers
+took about 194 ns after lowering, whereas computing n² directly took about 5 ns.
+Eliminating interpreter dispatch still leaves that arithmetic optimization open.
 
 Median CPU microseconds per Scheme call with input 4,096. The last column
 compares the interpreter with raw specialization.
 
 | Program | Interpreted | Raw Mixie | Lowered, before projection | Raw speedup |
 | --- | ---: | ---: | ---: | ---: |
-| Sum from 1 to n | 256.40 | 119.68 | 10.60 | 2.14× |
-| Modular recurrence | 371.61 | 180.69 | 68.61 | 2.06× |
-| Indexed vector head | 399.32 | 167.45 | 12.25 | 2.38× |
-| Higher-order iteration | 438.16 | 206.13 | 18.57 | 2.13× |
+| Sum from 1 to n | 240.07 | 108.74 | 10.10 | 2.21× |
+| Modular recurrence | 341.08 | 162.50 | 65.55 | 2.10× |
+| Indexed vector head | 379.99 | 151.42 | 9.57 | 2.51× |
+| Higher-order iteration | 392.94 | 182.47 | 16.73 | 2.15× |
 
-With projection the indexed case took about 4.6 ns per call at all three
+With projection the indexed case took about 3.9 ns per call at all three
 sizes, close to the harness cost. The important change is that the loop is
 gone. Generating residual code, lowering it and compiling it in Chez took
-a combined median of 300–369 μs for these four examples before projection.
+a combined median of 272–345 μs for these four examples before projection.
 That excludes checking, generating the compiler and starting the process.
 Short or single-use calls may never repay compilation.
 
@@ -166,10 +205,10 @@ same Scheme run and the [Rust normalizer probe](results/rust.json).
 
 | Input 4,096 | Scheme interpreter | Raw Mixie | Lowered | AnTT nf |
 | --- | ---: | ---: | ---: | ---: |
-| Sum | 257.25 | 120.03 | 10.65 | 6,229.92 |
-| Modular recurrence | 372.16 | 180.98 | 68.69 | 6,010.85 |
-| Indexed vector head | 400.01 | 167.88 | 12.30 | 86.49 |
-| Higher-order iteration | 439.80 | 206.83 | 18.64 | 4,660.35 |
+| Sum | 240.45 | 108.93 | 10.11 | 5,074.62 |
+| Modular recurrence | 341.60 | 162.74 | 65.69 | 5,102.27 |
+| Indexed vector head | 380.70 | 151.75 | 9.59 | 76.94 |
+| Higher-order iteration | 393.65 | 182.97 | 16.76 | 4,028.54 |
 
 These columns have different responsibilities. A Scheme call returns an
 integer. The Rust probe measures the existing `normal_form_keeping_proofs`
@@ -187,16 +226,24 @@ with both stock kernels and compares 18 stock normal forms. Wrong expected
 output and a wrong vector length must be rejected. This tests the bridge on
 concrete cases. It leaves the general meaning-preservation question open.
 
-[The Rattle emitter](rattle.ss) accepts the modular loop shape and the exact
-projected sum. [The generated crate](results/compiled.rt) promises equality
-to `MiniProgram.walk` and `MiniProgram.indexed` for every `u64` input. The
+The [list checks](results/list-checks.antt) include a generic fold-map law,
+its application to the exact rendered before and after terms, and an induction
+proof for the rendered byte reader against `InstrTable.Bytes.value-le`.
+The [test](proofs/check.py) rejects a changed fold seed and a wrong byte result.
+These laws cover the rendered AnTT terms. The link to the executing Scheme
+program is tested by examples.
+
+[The Rattle emitter](rattle.ss) accepts a modular loop shape and exact residuals
+for a projected sum and lexical shadowing. [The generated crate](results/compiled.rt)
+promises equality to `MiniProgram.walk`, `MiniProgram.indexed` and
+`MiniProgram.shadow` for every `u64` input. The
 loop invariant relates the current accumulator to the original recurrence
-and bounds it below 65,521. The sum widens to `u128` before addition.
+and bounds it below 65,521. The other functions widen to `u128` before arithmetic.
 [Verification](verify.py) runs contracts, theorem and verdict, then independently
 replays the caches. The replay permits the stock classical declarations to
-load. [All 11 audited claims](results/verdict.json) report zero axiom
+load. [All 15 audited claims](results/verdict.json) report zero axiom
 dependencies. Changing the increment from 3 to 4 fails invariant preservation.
-This verifies two outputs against the translated terms. The Scheme checker,
+Changing 7 to 8 in the shadowing case fails its return goal. The Scheme checker,
 translation, compiler and general backend remain outside those proofs.
 
 For the optional checks use [the pinned sibling checkout](../mir/WORKFLOW.md)
@@ -208,7 +255,11 @@ From the Mixie root run the desired targets.
 
 ```sh
 make mini-antt       # Scheme tests and fresh-process replay
-make mini-cross      # stock AnTT checks
+make mini-suite      # Scheme pilots including corpus and modules
+make mini-cross      # original stock AnTT checks
+make mini-proofs     # corpus, emitted fold-map and imported byte reader
+make mini-verify     # all checks including production Rattle and archive
+make mini-corpus-bench  # public cases at 64, including handwritten formulas
 make mini-rattle     # production verdict, dual replay and wrong-update control
 make mini-bench      # Scheme evaluation and compilation samples
 make mini-time-nf    # builds a timed CLI in scratch space, runs the same probes
