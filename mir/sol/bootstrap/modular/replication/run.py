@@ -74,7 +74,7 @@ def main():
                     lines = [line for line in report.splitlines() if line.startswith("-- it rests on ")]
                     if len(lines) != len(CLAIMS) or not all(line.endswith("; axioms: none") for line in lines):
                         raise ValueError("missing or nonempty kernel audit")
-                    private_body = f{PROJECT}.successors = 
+                    private_body = chr(34) + PROJECT + ".successors" + chr(34) + " = "
                     public = "\n".join(line for line in report.splitlines()
                                        if not line.startswith(private_body))
                     if verified.setdefault(mode, public) != public:
