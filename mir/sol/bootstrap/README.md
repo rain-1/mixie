@@ -4,6 +4,12 @@ The [roadmap](../../SOURCE_BOOTSTRAP.md) tracks two experiments. Can an
 ordinary Rattle specializer process its own source after lowering? Which
 parts of checking the resulting evidence cost enough to optimize?
 
+The [generated AnTT definitions experiment](derive/README.md) recovered
+96% or more of the hand-directed replay savings in four comparisons.
+Preparation costs kept the net gain below the adoption threshold.
+See the [independent memory trial](derive/independent/README.md) for a
+case where batching increased CPU time.
+
 ## Run the first wave
 
 Use the [pinned Rattle toolchain](../../WORKFLOW.md) and its sibling
