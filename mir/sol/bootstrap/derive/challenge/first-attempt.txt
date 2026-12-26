@@ -1,0 +1,17 @@
+Elaboration valid unsupported source: exit 0
+Replay valid unsupported source: exit 0
+passed
+Generation double-count width 3: unsupported fold, passing source through
+Elaboration supported source: exit 0
+Replay supported source: exit 0
+passed
+Traceback (most recent call last):
+  File "/home/riverdragon/mixie-antt-next/agent5/mir/sol/bootstrap/derive/challenge/check.py", line 100, in <module>
+    main()
+    ~~~~^^
+  File "/home/riverdragon/mixie-antt-next/agent5/mir/sol/bootstrap/derive/challenge/check.py", line 70, in main
+    first = generate(path, "subsequence-weight", 3, supported=True)
+  File "/home/riverdragon/mixie-antt-next/agent5/mir/sol/bootstrap/derive/challenge/check.py", line 33, in generate
+    print(f"Generation {name} width {width}: {result.stderr.decode().strip() or generated}")
+                                                                                ^^^^^^^^^
+NameError: name 'generated' is not defined. Did you mean: 'generate'?

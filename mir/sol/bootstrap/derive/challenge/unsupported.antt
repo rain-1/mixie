@@ -1,0 +1,3 @@
+abbrev pub double-count : List ℕ → ℕ
+double-count [] = 1
+double-count (head ∷ tail) = (double-count tail) + (double-count tail)
