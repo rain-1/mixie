@@ -62,10 +62,16 @@
            [else (bad r)]))]
       [(list)
        (case (literal (cadr r))
-         [(Vec) #f]
-         [(nil) (arity 2) ''()]
-         [(push) (arity 3) `(cons ,@(map sub (cddr r)))]
+         [(Vec List) #f]
+         [(nil empty) (arity 2) ''()]
+         [(push cons) (arity 3) `(cons ,@(map sub (cddr r)))]
          [else (bad r)])]
+      [(list-fold)
+       (arity 3)
+       (let ([base (sub (cadr r))] [step (sub (caddr r))] [xs (sub (cadddr r))])
+         `(let ([initial ,base] [step ,step] [items ,xs])
+            (let next ([tail items])
+              (if (null? tail) initial ((step (car tail)) (next (cdr tail)))))))]
       [(vector-head)
        (arity 1)
        (or (and shortcut? (project (cadr r) env)) `(car ,(sub (cadr r))))]

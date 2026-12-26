@@ -36,8 +36,9 @@
         (list (car e) (go (caddr e)) (resolve (cadddr e) (cons (cadr e) ctx)))]
        [else
         (unless (= (length e) (case (car e)
-                                [(suc nil head) 2]
-                                [(+ * % app Vec push) 3]
+                                [(suc nil head List empty) 2]
+                                [(+ * % app Vec push cons) 3]
+                                [(fold) 4]
                                 [(rec) 5]
                                 [else (bad)]))
           (bad))
@@ -77,6 +78,19 @@
           ((caddr f) (value (caddr t))))]
        [(suc) (check (cadr t) 'Nat) 'Nat]
        [(+ * %) (check (cadr t) 'Nat) (check (caddr t) 'Nat) 'Nat]
+       [(List) (list 'U (universe (cadr t)))]
+       [(empty) (universe (cadr t)) (list 'List (value (cadr t)))]
+       [(cons)
+        (let ([xs (expect-tag (go (caddr t)) 'List)])
+          (check (cadr t) (cadr xs))
+          xs)]
+       [(fold)
+        (let* ([element (cadr (expect-tag (go (cadddr t)) 'List))]
+               [result (go (cadr t))])
+          (check (caddr t)
+                 (list 'pi element
+                       (lambda (_) (list 'pi result (lambda (_) result)))))
+          result)]
        [(Vec)
         (let ([level (universe (cadr t))])
           (check (caddr t) 'Nat)

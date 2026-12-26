@@ -28,6 +28,12 @@
     [else (list 'rec motive base step n)]))
 (define (vector-head v)
   (if (tag? v 'push) (cadr v) (list 'head v)))
+(define (list-fold base step xs)
+  (cond
+    [(tag? xs 'empty) base]
+    [(tag? xs 'cons)
+     (apply-fn (apply-fn step (cadr xs)) (list-fold base step (caddr xs)))]
+    [else (list 'fold base step xs)]))
 
 ;; Reify a value using de Bruijn levels for fresh variables and indices
 ;; for output. No host expression or generated symbol enters the result.
