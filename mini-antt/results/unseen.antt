@@ -1,0 +1,409 @@
+from std.List use List, [], ◌∷◌
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌%◌
+
+pub data Vec (A : Type 0) : ℕ → Type 0 where
+    vnil : Vec A zero
+    push : {n : ℕ} → A → Vec A n → Vec A (suc n)
+
+abbrev empty : (A : Type 0) → Vec A zero
+empty A = vnil
+
+abbrev head : {A : Type 0} {n : ℕ} → Vec A (suc n) → A
+head (push a _) = a
+
+abbrev foldN : (P : ℕ → Type 0) → P zero →
+    ((i : ℕ) → P i → P (suc i)) → (n : ℕ) → P n
+foldN P z step zero = z
+foldN P z step (suc n) = step n (foldN P z step n)
+
+abbrev emptyL : (A : Type 0) → List A
+emptyL A = []
+
+abbrev foldL : {A B : Type 0} → B → (A → B → B) → List A → B
+foldL z step [] = z
+foldL z step (x ∷ xs) = step x (foldL z step xs)
+
+
+abbrev pub alternating-checksum : ℕ → ℕ
+alternating-checksum = (λ (v0 : ℕ). (foldL 0 (λ (v1 : ℕ). (λ (v2 : ℕ). ((v1 + (2 * v2)) % 97))) (foldN (λ (v1 : ℕ). (List ℕ)) (emptyL ℕ) (λ (v1 : ℕ). (λ (v2 : (List ℕ)). ((((v1 * v1) + 3) % 11) ∷ v2))) v0)))
+
+abbrev pub even-list-length : ℕ → ℕ
+even-list-length = (λ (v0 : ℕ). (foldL 0 (λ (v1 : ℕ). (λ (v2 : ℕ). (suc v2))) (foldL (emptyL ℕ) (λ (v1 : ℕ). (λ (v2 : (List ℕ)). (foldN (λ (v3 : ℕ). (List ℕ)) (v1 ∷ v2) (λ (v3 : ℕ). (λ (v4 : (List ℕ)). v2)) (v1 % 2)))) (foldN (λ (v1 : ℕ). (List ℕ)) (emptyL ℕ) (λ (v1 : ℕ). (λ (v2 : (List ℕ)). ((v1 + 1) ∷ v2))) v0))))
+
+abbrev pub adjacent-rise-count : ℕ → ℕ
+adjacent-rise-count = (λ (v0 : ℕ). ((foldL (λ (v1 : ℕ). 0) (λ (v1 : ℕ). (λ (v2 : ((v2 : ℕ) → ℕ)). (λ (v3 : ℕ). ((v2 v1) + (foldN (λ (v4 : ℕ). ℕ) 0 (λ (v4 : ℕ). (λ (v5 : ℕ). (foldN (λ (v6 : ℕ). ℕ) 1 (λ (v6 : ℕ). (λ (v7 : ℕ). v5)) ((v4 + (8 + (7 * v1))) % 8)))) v3))))) (foldN (λ (v1 : ℕ). (List ℕ)) (emptyL ℕ) (λ (v1 : ℕ). (λ (v2 : (List ℕ)). ((((3 * v1) + 1) % 7) ∷ v2))) v0)) 7))
+
+abbrev pub flatten-weighted-groups : ℕ → ℕ
+flatten-weighted-groups = (λ (v0 : ℕ). (foldL 0 (λ (v1 : (List ℕ)). (λ (v2 : ℕ). (v2 + (foldL 0 (λ (v3 : ℕ). (λ (v4 : ℕ). ((v3 * v3) + v4))) v1)))) (foldN (λ (v1 : ℕ). (List (List ℕ))) (emptyL (List ℕ)) (λ (v1 : ℕ). (λ (v2 : (List (List ℕ))). ((foldN (λ (v3 : ℕ). (List ℕ)) (emptyL ℕ) (λ (v3 : ℕ). (λ (v4 : (List ℕ)). (((v1 + 2) % 5) ∷ v4))) (v1 % 4)) ∷ v2))) v0)))
+
+abbrev pub divisible-grid : ℕ → ℕ
+divisible-grid = (λ (v0 : ℕ). (foldN (λ (v1 : ℕ). ℕ) 0 (λ (v1 : ℕ). (λ (v2 : ℕ). (v2 + (foldN (λ (v3 : ℕ). ℕ) 0 (λ (v3 : ℕ). (λ (v4 : ℕ). (foldN (λ (v5 : ℕ). ℕ) (suc v4) (λ (v5 : ℕ). (λ (v6 : ℕ). v4)) (((suc v1) + (suc v3)) % 7)))) v0)))) v0))
+
+abbrev pub modular-power-sum : ℕ → ℕ
+modular-power-sum = (λ (v0 : ℕ). (foldN (λ (v1 : ℕ). ℕ) 0 (λ (v1 : ℕ). (λ (v2 : ℕ). ((v2 + (foldN (λ (v3 : ℕ). ℕ) 1 (λ (v3 : ℕ). (λ (v4 : ℕ). (((suc v1) * v4) % 89))) (suc v1))) % 89))) v0))
+
+abbrev pub growing-parity-rows : ℕ → ℕ
+growing-parity-rows = (λ (v0 : ℕ). (foldN (λ (v1 : ℕ). ℕ) 1 (λ (v1 : ℕ). (λ (v2 : ℕ). (foldN (λ (v3 : ℕ). ℕ) v2 (λ (v3 : ℕ). (λ (v4 : ℕ). (((3 * v4) + ((v1 + v3) % 2)) % 101))) (v1 % 5)))) v0))
+
+abbrev pub pairwise-distance : ℕ → ℕ
+pairwise-distance = (λ (v0 : ℕ). (foldN (λ (v1 : ℕ). ℕ) 0 (λ (v1 : ℕ). (λ (v2 : ℕ). (v2 + (foldN (λ (v3 : ℕ). ℕ) 0 (λ (v3 : ℕ). (λ (v4 : ℕ). (v4 + (suc v3)))) v1)))) v0))
+
+abbrev pub reverse-list-fingerprint : ℕ → ℕ
+reverse-list-fingerprint = (λ (v0 : ℕ). (foldL 0 (λ (v1 : ℕ). (λ (v2 : ℕ). ((v1 + (5 * v2)) % 103))) ((foldL (λ (v1 : (List ℕ)). v1) (λ (v1 : ℕ). (λ (v2 : ((v2 : (List ℕ)) → (List ℕ))). (λ (v3 : (List ℕ)). (v2 (v1 ∷ v3))))) (foldN (λ (v1 : ℕ). (List ℕ)) (emptyL ℕ) (λ (v1 : ℕ). (λ (v2 : (List ℕ)). (((v1 + 1) % 7) ∷ v2))) v0)) (emptyL ℕ))))
+
+abbrev pub histogram-collisions : ℕ → ℕ
+histogram-collisions = (λ (v0 : ℕ). ((λ (v1 : ((v1 : ℕ) → ℕ)). (foldN (λ (v2 : ℕ). ℕ) 0 (λ (v2 : ℕ). (λ (v3 : ℕ). ((λ (v4 : ℕ). (v3 + (v4 * v4))) (v1 v2)))) 7)) (foldL (λ (v1 : ℕ). 0) (λ (v1 : ℕ). (λ (v2 : ((v2 : ℕ) → ℕ)). (λ (v3 : ℕ). ((v2 v3) + (foldN (λ (v4 : ℕ). ℕ) 1 (λ (v4 : ℕ). (λ (v5 : ℕ). 0)) ((v1 + (6 * v3)) % 7)))))) (foldN (λ (v1 : ℕ). (List ℕ)) (emptyL ℕ) (λ (v1 : ℕ). (λ (v2 : (List ℕ)). (((v1 * v1) % 7) ∷ v2))) v0))))
+
+abbrev pub suffix-sum-energy : ℕ → ℕ
+suffix-sum-energy = (λ (v0 : ℕ). (foldL 0 (λ (v1 : ℕ). (λ (v2 : ℕ). ((v2 + (v1 * v1)) % 109))) (foldL (emptyL ℕ) (λ (v1 : ℕ). (λ (v2 : (List ℕ)). ((v1 + (foldL 0 (λ (v3 : ℕ). (λ (v4 : ℕ). v3)) v2)) ∷ v2))) (foldN (λ (v1 : ℕ). (List ℕ)) (emptyL ℕ) (λ (v1 : ℕ). (λ (v2 : (List ℕ)). (((v1 + 2) % 5) ∷ v2))) v0))))
+
+abbrev pub interleaved-odd-positions : ℕ → ℕ
+interleaved-odd-positions = (λ (v0 : ℕ). ((foldL (λ (v1 : ℕ). 0) (λ (v1 : ℕ). (λ (v2 : ((v2 : ℕ) → ℕ)). (λ (v3 : ℕ). ((foldN (λ (v4 : ℕ). ℕ) 0 (λ (v4 : ℕ). (λ (v5 : ℕ). v1)) v3) + (v2 ((suc v3) % 2)))))) (foldL (emptyL ℕ) (λ (v1 : ℕ). (λ (v2 : (List ℕ)). (v1 ∷ ((v1 * v1) ∷ v2)))) (foldN (λ (v1 : ℕ). (List ℕ)) (emptyL ℕ) (λ (v1 : ℕ). (λ (v2 : (List ℕ)). (((v1 + 1) % 13) ∷ v2))) v0))) 0))
+
+abbrev pub arithmetic-tape : ℕ → ℕ
+arithmetic-tape = (λ (v0 : ℕ). (foldL 3 (λ (v1 : ℕ). (λ (v2 : ℕ). ((λ (v3 : ℕ). (foldN (λ (v4 : ℕ). ℕ) ((v2 + v3) % 97) (λ (v4 : ℕ). (λ (v5 : ℕ). (foldN (λ (v6 : ℕ). ℕ) ((v2 * (suc v3)) % 97) (λ (v6 : ℕ). (λ (v7 : ℕ). (((v2 * v2) + v3) % 97))) v4))) (v1 % 3))) (v1 % 7)))) (foldN (λ (v1 : ℕ). (List ℕ)) (emptyL ℕ) (λ (v1 : ℕ). (λ (v2 : (List ℕ)). (((v1 * v1) + (suc v1)) ∷ v2))) v0)))
+
+abbrev pub register-tape : ℕ → ℕ
+register-tape = (λ (v0 : ℕ). (foldL 34 (λ (v1 : ℕ). (λ (v2 : ℕ). ((λ (v3 : ℕ). ((λ (v4 : ℕ). (foldN (λ (v5 : ℕ). ℕ) ((17 * ((v3 + v4) % 16)) + (16 * ((16 * v4) % 17))) (λ (v5 : ℕ). (λ (v6 : ℕ). (foldN (λ (v7 : ℕ). ℕ) ((17 * v4) + (16 * ((16 * v3) % 17))) (λ (v7 : ℕ). (λ (v8 : ℕ). ((17 * v3) + (16 * ((16 * ((suc v4) % 16)) % 17))))) v5))) v1)) (v2 % 17))) (v2 % 16)))) (foldN (λ (v1 : ℕ). (List ℕ)) (emptyL ℕ) (λ (v1 : ℕ). (λ (v2 : (List ℕ)). (((v1 + 1) % 3) ∷ v2))) v0)))
+
+abbrev pub postfix-window : ℕ → ℕ
+postfix-window = (λ (v0 : ℕ). ((foldL (λ (v1 : ℕ). (foldN (λ (v2 : ℕ). ℕ) 1 (λ (v2 : ℕ). (λ (v3 : ℕ). 0)) v1)) (λ (v1 : ℕ). (λ (v2 : ((v2 : ℕ) → ℕ)). ((λ (v3 : ℕ). ((λ (v4 : ℕ). (foldN (λ (v5 : ℕ). ((v6 : ℕ) → ℕ)) (λ (v5 : ℕ). (foldN (λ (v6 : ℕ). ℕ) v1 (λ (v6 : ℕ). (λ (v7 : ℕ). v3)) v5)) (λ (v5 : ℕ). (λ (v6 : ((v6 : ℕ) → ℕ)). (foldN (λ (v7 : ℕ). ((v8 : ℕ) → ℕ)) (λ (v7 : ℕ). (foldN (λ (v8 : ℕ). ℕ) ((v3 + v4) % 17) (λ (v8 : ℕ). (λ (v9 : ℕ). v1)) v7)) (λ (v7 : ℕ). (λ (v8 : ((v8 : ℕ) → ℕ)). (λ (v9 : ℕ). (foldN (λ (v10 : ℕ). ℕ) v4 (λ (v10 : ℕ). (λ (v11 : ℕ). ((v3 * v1) % 17))) v9)))) v5))) (v1 % 3))) (v2 1))) (v2 0)))) (foldN (λ (v1 : ℕ). (List ℕ)) (emptyL ℕ) (λ (v1 : ℕ). (λ (v2 : (List ℕ)). (((v1 + 2) % 7) ∷ v2))) v0)) 0))
+
+abbrev pub expression-algebra : ℕ → ℕ
+expression-algebra = (λ (v0 : ℕ). ((((foldN (λ (v1 : ℕ). ((v2 : ((v2 : ℕ) → ℕ)) → ((v3 : ((v3 : ℕ) → ((v4 : ℕ) → ℕ))) → ((v4 : ((v4 : ℕ) → ((v5 : ℕ) → ℕ))) → ℕ)))) (λ (v1 : ((v1 : ℕ) → ℕ)). (λ (v2 : ((v2 : ℕ) → ((v3 : ℕ) → ℕ))). (λ (v3 : ((v3 : ℕ) → ((v4 : ℕ) → ℕ))). (v1 1)))) (λ (v1 : ℕ). (λ (v2 : ((v2 : ((v2 : ℕ) → ℕ)) → ((v3 : ((v3 : ℕ) → ((v4 : ℕ) → ℕ))) → ((v4 : ((v4 : ℕ) → ((v5 : ℕ) → ℕ))) → ℕ)))). (λ (v3 : ((v3 : ℕ) → ℕ)). (λ (v4 : ((v4 : ℕ) → ((v5 : ℕ) → ℕ))). (λ (v5 : ((v5 : ℕ) → ((v6 : ℕ) → ℕ))). ((λ (v6 : ℕ). ((λ (v7 : ℕ). (foldN (λ (v8 : ℕ). ℕ) ((v4 v6) v7) (λ (v8 : ℕ). (λ (v9 : ℕ). ((v5 v7) v6))) (v1 % 2))) (v3 ((v1 + 2) % 7)))) (((v2 v3) v4) v5))))))) v0) (λ (v1 : ℕ). (suc v1))) (λ (v1 : ℕ). (λ (v2 : ℕ). ((v1 + (2 * v2)) % 79)))) (λ (v1 : ℕ). (λ (v2 : ℕ). ((v1 * v2) % 79)))))
+
+pub answer-alternating-checksum-0 : (i : 𝕀) → ℕ [ i = 0 ↦ alternating-checksum 0 | i = 1 ↦ 0 ]
+answer-alternating-checksum-0 = λ i. 0
+
+pub answer-alternating-checksum-1 : (i : 𝕀) → ℕ [ i = 0 ↦ alternating-checksum 1 | i = 1 ↦ 3 ]
+answer-alternating-checksum-1 = λ i. 3
+
+pub answer-alternating-checksum-2 : (i : 𝕀) → ℕ [ i = 0 ↦ alternating-checksum 2 | i = 1 ↦ 10 ]
+answer-alternating-checksum-2 = λ i. 10
+
+pub answer-alternating-checksum-5 : (i : 𝕀) → ℕ [ i = 0 ↦ alternating-checksum 5 | i = 1 ↦ 21 ]
+answer-alternating-checksum-5 = λ i. 21
+
+pub answer-alternating-checksum-13 : (i : 𝕀) → ℕ [ i = 0 ↦ alternating-checksum 13 | i = 1 ↦ 92 ]
+answer-alternating-checksum-13 = λ i. 92
+
+pub answer-alternating-checksum-32 : (i : 𝕀) → ℕ [ i = 0 ↦ alternating-checksum 32 | i = 1 ↦ 76 ]
+answer-alternating-checksum-32 = λ i. 76
+
+pub answer-alternating-checksum-64 : (i : 𝕀) → ℕ [ i = 0 ↦ alternating-checksum 64 | i = 1 ↦ 0 ]
+answer-alternating-checksum-64 = λ i. 0
+
+pub answer-even-list-length-0 : (i : 𝕀) → ℕ [ i = 0 ↦ even-list-length 0 | i = 1 ↦ 0 ]
+answer-even-list-length-0 = λ i. 0
+
+pub answer-even-list-length-1 : (i : 𝕀) → ℕ [ i = 0 ↦ even-list-length 1 | i = 1 ↦ 0 ]
+answer-even-list-length-1 = λ i. 0
+
+pub answer-even-list-length-2 : (i : 𝕀) → ℕ [ i = 0 ↦ even-list-length 2 | i = 1 ↦ 1 ]
+answer-even-list-length-2 = λ i. 1
+
+pub answer-even-list-length-5 : (i : 𝕀) → ℕ [ i = 0 ↦ even-list-length 5 | i = 1 ↦ 2 ]
+answer-even-list-length-5 = λ i. 2
+
+pub answer-even-list-length-13 : (i : 𝕀) → ℕ [ i = 0 ↦ even-list-length 13 | i = 1 ↦ 6 ]
+answer-even-list-length-13 = λ i. 6
+
+pub answer-even-list-length-32 : (i : 𝕀) → ℕ [ i = 0 ↦ even-list-length 32 | i = 1 ↦ 16 ]
+answer-even-list-length-32 = λ i. 16
+
+pub answer-even-list-length-64 : (i : 𝕀) → ℕ [ i = 0 ↦ even-list-length 64 | i = 1 ↦ 32 ]
+answer-even-list-length-64 = λ i. 32
+
+pub answer-adjacent-rise-count-0 : (i : 𝕀) → ℕ [ i = 0 ↦ adjacent-rise-count 0 | i = 1 ↦ 0 ]
+answer-adjacent-rise-count-0 = λ i. 0
+
+pub answer-adjacent-rise-count-1 : (i : 𝕀) → ℕ [ i = 0 ↦ adjacent-rise-count 1 | i = 1 ↦ 1 ]
+answer-adjacent-rise-count-1 = λ i. 1
+
+pub answer-adjacent-rise-count-2 : (i : 𝕀) → ℕ [ i = 0 ↦ adjacent-rise-count 2 | i = 1 ↦ 2 ]
+answer-adjacent-rise-count-2 = λ i. 2
+
+pub answer-adjacent-rise-count-5 : (i : 𝕀) → ℕ [ i = 0 ↦ adjacent-rise-count 5 | i = 1 ↦ 4 ]
+answer-adjacent-rise-count-5 = λ i. 4
+
+pub answer-adjacent-rise-count-13 : (i : 𝕀) → ℕ [ i = 0 ↦ adjacent-rise-count 13 | i = 1 ↦ 8 ]
+answer-adjacent-rise-count-13 = λ i. 8
+
+pub answer-adjacent-rise-count-32 : (i : 𝕀) → ℕ [ i = 0 ↦ adjacent-rise-count 32 | i = 1 ↦ 19 ]
+answer-adjacent-rise-count-32 = λ i. 19
+
+pub answer-adjacent-rise-count-64 : (i : 𝕀) → ℕ [ i = 0 ↦ adjacent-rise-count 64 | i = 1 ↦ 37 ]
+answer-adjacent-rise-count-64 = λ i. 37
+
+pub answer-flatten-weighted-groups-0 : (i : 𝕀) → ℕ [ i = 0 ↦ flatten-weighted-groups 0 | i = 1 ↦ 0 ]
+answer-flatten-weighted-groups-0 = λ i. 0
+
+pub answer-flatten-weighted-groups-1 : (i : 𝕀) → ℕ [ i = 0 ↦ flatten-weighted-groups 1 | i = 1 ↦ 0 ]
+answer-flatten-weighted-groups-1 = λ i. 0
+
+pub answer-flatten-weighted-groups-2 : (i : 𝕀) → ℕ [ i = 0 ↦ flatten-weighted-groups 2 | i = 1 ↦ 9 ]
+answer-flatten-weighted-groups-2 = λ i. 9
+
+pub answer-flatten-weighted-groups-5 : (i : 𝕀) → ℕ [ i = 0 ↦ flatten-weighted-groups 5 | i = 1 ↦ 41 ]
+answer-flatten-weighted-groups-5 = λ i. 41
+
+pub answer-flatten-weighted-groups-13 : (i : 𝕀) → ℕ [ i = 0 ↦ flatten-weighted-groups 13 | i = 1 ↦ 147 ]
+answer-flatten-weighted-groups-13 = λ i. 147
+
+pub answer-flatten-weighted-groups-32 : (i : 𝕀) → ℕ [ i = 0 ↦ flatten-weighted-groups 32 | i = 1 ↦ 327 ]
+answer-flatten-weighted-groups-32 = λ i. 327
+
+pub answer-flatten-weighted-groups-64 : (i : 𝕀) → ℕ [ i = 0 ↦ flatten-weighted-groups 64 | i = 1 ↦ 581 ]
+answer-flatten-weighted-groups-64 = λ i. 581
+
+pub answer-divisible-grid-0 : (i : 𝕀) → ℕ [ i = 0 ↦ divisible-grid 0 | i = 1 ↦ 0 ]
+answer-divisible-grid-0 = λ i. 0
+
+pub answer-divisible-grid-1 : (i : 𝕀) → ℕ [ i = 0 ↦ divisible-grid 1 | i = 1 ↦ 0 ]
+answer-divisible-grid-1 = λ i. 0
+
+pub answer-divisible-grid-2 : (i : 𝕀) → ℕ [ i = 0 ↦ divisible-grid 2 | i = 1 ↦ 0 ]
+answer-divisible-grid-2 = λ i. 0
+
+pub answer-divisible-grid-5 : (i : 𝕀) → ℕ [ i = 0 ↦ divisible-grid 5 | i = 1 ↦ 4 ]
+answer-divisible-grid-5 = λ i. 4
+
+pub answer-divisible-grid-13 : (i : 𝕀) → ℕ [ i = 0 ↦ divisible-grid 13 | i = 1 ↦ 25 ]
+answer-divisible-grid-13 = λ i. 25
+
+pub answer-divisible-grid-32 : (i : 𝕀) → ℕ [ i = 0 ↦ divisible-grid 32 | i = 1 ↦ 146 ]
+answer-divisible-grid-32 = λ i. 146
+
+pub answer-divisible-grid-64 : (i : 𝕀) → ℕ [ i = 0 ↦ divisible-grid 64 | i = 1 ↦ 585 ]
+answer-divisible-grid-64 = λ i. 585
+
+pub answer-modular-power-sum-0 : (i : 𝕀) → ℕ [ i = 0 ↦ modular-power-sum 0 | i = 1 ↦ 0 ]
+answer-modular-power-sum-0 = λ i. 0
+
+pub answer-modular-power-sum-1 : (i : 𝕀) → ℕ [ i = 0 ↦ modular-power-sum 1 | i = 1 ↦ 1 ]
+answer-modular-power-sum-1 = λ i. 1
+
+pub answer-modular-power-sum-2 : (i : 𝕀) → ℕ [ i = 0 ↦ modular-power-sum 2 | i = 1 ↦ 5 ]
+answer-modular-power-sum-2 = λ i. 5
+
+pub answer-modular-power-sum-5 : (i : 𝕀) → ℕ [ i = 0 ↦ modular-power-sum 5 | i = 1 ↦ 31 ]
+answer-modular-power-sum-5 = λ i. 31
+
+pub answer-modular-power-sum-13 : (i : 𝕀) → ℕ [ i = 0 ↦ modular-power-sum 13 | i = 1 ↦ 77 ]
+answer-modular-power-sum-13 = λ i. 77
+
+pub answer-modular-power-sum-32 : (i : 𝕀) → ℕ [ i = 0 ↦ modular-power-sum 32 | i = 1 ↦ 19 ]
+answer-modular-power-sum-32 = λ i. 19
+
+pub answer-modular-power-sum-64 : (i : 𝕀) → ℕ [ i = 0 ↦ modular-power-sum 64 | i = 1 ↦ 10 ]
+answer-modular-power-sum-64 = λ i. 10
+
+pub answer-growing-parity-rows-0 : (i : 𝕀) → ℕ [ i = 0 ↦ growing-parity-rows 0 | i = 1 ↦ 1 ]
+answer-growing-parity-rows-0 = λ i. 1
+
+pub answer-growing-parity-rows-1 : (i : 𝕀) → ℕ [ i = 0 ↦ growing-parity-rows 1 | i = 1 ↦ 1 ]
+answer-growing-parity-rows-1 = λ i. 1
+
+pub answer-growing-parity-rows-2 : (i : 𝕀) → ℕ [ i = 0 ↦ growing-parity-rows 2 | i = 1 ↦ 4 ]
+answer-growing-parity-rows-2 = λ i. 4
+
+pub answer-growing-parity-rows-5 : (i : 𝕀) → ℕ [ i = 0 ↦ growing-parity-rows 5 | i = 1 ↦ 30 ]
+answer-growing-parity-rows-5 = λ i. 30
+
+pub answer-growing-parity-rows-13 : (i : 𝕀) → ℕ [ i = 0 ↦ growing-parity-rows 13 | i = 1 ↦ 30 ]
+answer-growing-parity-rows-13 = λ i. 30
+
+pub answer-growing-parity-rows-32 : (i : 𝕀) → ℕ [ i = 0 ↦ growing-parity-rows 32 | i = 1 ↦ 61 ]
+answer-growing-parity-rows-32 = λ i. 61
+
+pub answer-growing-parity-rows-64 : (i : 𝕀) → ℕ [ i = 0 ↦ growing-parity-rows 64 | i = 1 ↦ 12 ]
+answer-growing-parity-rows-64 = λ i. 12
+
+pub answer-pairwise-distance-0 : (i : 𝕀) → ℕ [ i = 0 ↦ pairwise-distance 0 | i = 1 ↦ 0 ]
+answer-pairwise-distance-0 = λ i. 0
+
+pub answer-pairwise-distance-1 : (i : 𝕀) → ℕ [ i = 0 ↦ pairwise-distance 1 | i = 1 ↦ 0 ]
+answer-pairwise-distance-1 = λ i. 0
+
+pub answer-pairwise-distance-2 : (i : 𝕀) → ℕ [ i = 0 ↦ pairwise-distance 2 | i = 1 ↦ 1 ]
+answer-pairwise-distance-2 = λ i. 1
+
+pub answer-pairwise-distance-5 : (i : 𝕀) → ℕ [ i = 0 ↦ pairwise-distance 5 | i = 1 ↦ 20 ]
+answer-pairwise-distance-5 = λ i. 20
+
+pub answer-pairwise-distance-13 : (i : 𝕀) → ℕ [ i = 0 ↦ pairwise-distance 13 | i = 1 ↦ 364 ]
+answer-pairwise-distance-13 = λ i. 364
+
+pub answer-pairwise-distance-32 : (i : 𝕀) → ℕ [ i = 0 ↦ pairwise-distance 32 | i = 1 ↦ 5456 ]
+answer-pairwise-distance-32 = λ i. 5456
+
+pub answer-pairwise-distance-64 : (i : 𝕀) → ℕ [ i = 0 ↦ pairwise-distance 64 | i = 1 ↦ 43680 ]
+answer-pairwise-distance-64 = λ i. 43680
+
+pub answer-reverse-list-fingerprint-0 : (i : 𝕀) → ℕ [ i = 0 ↦ reverse-list-fingerprint 0 | i = 1 ↦ 0 ]
+answer-reverse-list-fingerprint-0 = λ i. 0
+
+pub answer-reverse-list-fingerprint-1 : (i : 𝕀) → ℕ [ i = 0 ↦ reverse-list-fingerprint 1 | i = 1 ↦ 1 ]
+answer-reverse-list-fingerprint-1 = λ i. 1
+
+pub answer-reverse-list-fingerprint-2 : (i : 𝕀) → ℕ [ i = 0 ↦ reverse-list-fingerprint 2 | i = 1 ↦ 11 ]
+answer-reverse-list-fingerprint-2 = λ i. 11
+
+pub answer-reverse-list-fingerprint-5 : (i : 𝕀) → ℕ [ i = 0 ↦ reverse-list-fingerprint 5 | i = 1 ↦ 3 ]
+answer-reverse-list-fingerprint-5 = λ i. 3
+
+pub answer-reverse-list-fingerprint-13 : (i : 𝕀) → ℕ [ i = 0 ↦ reverse-list-fingerprint 13 | i = 1 ↦ 55 ]
+answer-reverse-list-fingerprint-13 = λ i. 55
+
+pub answer-reverse-list-fingerprint-32 : (i : 𝕀) → ℕ [ i = 0 ↦ reverse-list-fingerprint 32 | i = 1 ↦ 41 ]
+answer-reverse-list-fingerprint-32 = λ i. 41
+
+pub answer-reverse-list-fingerprint-64 : (i : 𝕀) → ℕ [ i = 0 ↦ reverse-list-fingerprint 64 | i = 1 ↦ 95 ]
+answer-reverse-list-fingerprint-64 = λ i. 95
+
+pub answer-histogram-collisions-0 : (i : 𝕀) → ℕ [ i = 0 ↦ histogram-collisions 0 | i = 1 ↦ 0 ]
+answer-histogram-collisions-0 = λ i. 0
+
+pub answer-histogram-collisions-1 : (i : 𝕀) → ℕ [ i = 0 ↦ histogram-collisions 1 | i = 1 ↦ 1 ]
+answer-histogram-collisions-1 = λ i. 1
+
+pub answer-histogram-collisions-2 : (i : 𝕀) → ℕ [ i = 0 ↦ histogram-collisions 2 | i = 1 ↦ 2 ]
+answer-histogram-collisions-2 = λ i. 2
+
+pub answer-histogram-collisions-5 : (i : 𝕀) → ℕ [ i = 0 ↦ histogram-collisions 5 | i = 1 ↦ 7 ]
+answer-histogram-collisions-5 = λ i. 7
+
+pub answer-histogram-collisions-13 : (i : 𝕀) → ℕ [ i = 0 ↦ histogram-collisions 13 | i = 1 ↦ 45 ]
+answer-histogram-collisions-13 = λ i. 45
+
+pub answer-histogram-collisions-32 : (i : 𝕀) → ℕ [ i = 0 ↦ histogram-collisions 32 | i = 1 ↦ 268 ]
+answer-histogram-collisions-32 = λ i. 268
+
+pub answer-histogram-collisions-64 : (i : 𝕀) → ℕ [ i = 0 ↦ histogram-collisions 64 | i = 1 ↦ 1072 ]
+answer-histogram-collisions-64 = λ i. 1072
+
+pub answer-suffix-sum-energy-0 : (i : 𝕀) → ℕ [ i = 0 ↦ suffix-sum-energy 0 | i = 1 ↦ 0 ]
+answer-suffix-sum-energy-0 = λ i. 0
+
+pub answer-suffix-sum-energy-1 : (i : 𝕀) → ℕ [ i = 0 ↦ suffix-sum-energy 1 | i = 1 ↦ 4 ]
+answer-suffix-sum-energy-1 = λ i. 4
+
+pub answer-suffix-sum-energy-2 : (i : 𝕀) → ℕ [ i = 0 ↦ suffix-sum-energy 2 | i = 1 ↦ 29 ]
+answer-suffix-sum-energy-2 = λ i. 29
+
+pub answer-suffix-sum-energy-5 : (i : 𝕀) → ℕ [ i = 0 ↦ suffix-sum-energy 5 | i = 1 ↦ 73 ]
+answer-suffix-sum-energy-5 = λ i. 73
+
+pub answer-suffix-sum-energy-13 : (i : 𝕀) → ℕ [ i = 0 ↦ suffix-sum-energy 13 | i = 1 ↦ 26 ]
+answer-suffix-sum-energy-13 = λ i. 26
+
+pub answer-suffix-sum-energy-32 : (i : 𝕀) → ℕ [ i = 0 ↦ suffix-sum-energy 32 | i = 1 ↦ 73 ]
+answer-suffix-sum-energy-32 = λ i. 73
+
+pub answer-suffix-sum-energy-64 : (i : 𝕀) → ℕ [ i = 0 ↦ suffix-sum-energy 64 | i = 1 ↦ 25 ]
+answer-suffix-sum-energy-64 = λ i. 25
+
+pub answer-interleaved-odd-positions-0 : (i : 𝕀) → ℕ [ i = 0 ↦ interleaved-odd-positions 0 | i = 1 ↦ 0 ]
+answer-interleaved-odd-positions-0 = λ i. 0
+
+pub answer-interleaved-odd-positions-1 : (i : 𝕀) → ℕ [ i = 0 ↦ interleaved-odd-positions 1 | i = 1 ↦ 1 ]
+answer-interleaved-odd-positions-1 = λ i. 1
+
+pub answer-interleaved-odd-positions-2 : (i : 𝕀) → ℕ [ i = 0 ↦ interleaved-odd-positions 2 | i = 1 ↦ 5 ]
+answer-interleaved-odd-positions-2 = λ i. 5
+
+pub answer-interleaved-odd-positions-5 : (i : 𝕀) → ℕ [ i = 0 ↦ interleaved-odd-positions 5 | i = 1 ↦ 55 ]
+answer-interleaved-odd-positions-5 = λ i. 55
+
+pub answer-interleaved-odd-positions-13 : (i : 𝕀) → ℕ [ i = 0 ↦ interleaved-odd-positions 13 | i = 1 ↦ 650 ]
+answer-interleaved-odd-positions-13 = λ i. 650
+
+pub answer-interleaved-odd-positions-32 : (i : 𝕀) → ℕ [ i = 0 ↦ interleaved-odd-positions 32 | i = 1 ↦ 1391 ]
+answer-interleaved-odd-positions-32 = λ i. 1391
+
+pub answer-interleaved-odd-positions-64 : (i : 𝕀) → ℕ [ i = 0 ↦ interleaved-odd-positions 64 | i = 1 ↦ 3250 ]
+answer-interleaved-odd-positions-64 = λ i. 3250
+
+pub answer-arithmetic-tape-0 : (i : 𝕀) → ℕ [ i = 0 ↦ arithmetic-tape 0 | i = 1 ↦ 3 ]
+answer-arithmetic-tape-0 = λ i. 3
+
+pub answer-arithmetic-tape-1 : (i : 𝕀) → ℕ [ i = 0 ↦ arithmetic-tape 1 | i = 1 ↦ 6 ]
+answer-arithmetic-tape-1 = λ i. 6
+
+pub answer-arithmetic-tape-2 : (i : 𝕀) → ℕ [ i = 0 ↦ arithmetic-tape 2 | i = 1 ↦ 9 ]
+answer-arithmetic-tape-2 = λ i. 9
+
+pub answer-arithmetic-tape-5 : (i : 𝕀) → ℕ [ i = 0 ↦ arithmetic-tape 5 | i = 1 ↦ 63 ]
+answer-arithmetic-tape-5 = λ i. 63
+
+pub answer-arithmetic-tape-13 : (i : 𝕀) → ℕ [ i = 0 ↦ arithmetic-tape 13 | i = 1 ↦ 53 ]
+answer-arithmetic-tape-13 = λ i. 53
+
+pub answer-arithmetic-tape-32 : (i : 𝕀) → ℕ [ i = 0 ↦ arithmetic-tape 32 | i = 1 ↦ 75 ]
+answer-arithmetic-tape-32 = λ i. 75
+
+pub answer-arithmetic-tape-64 : (i : 𝕀) → ℕ [ i = 0 ↦ arithmetic-tape 64 | i = 1 ↦ 51 ]
+answer-arithmetic-tape-64 = λ i. 51
+
+pub answer-register-tape-0 : (i : 𝕀) → ℕ [ i = 0 ↦ register-tape 0 | i = 1 ↦ 34 ]
+answer-register-tape-0 = λ i. 34
+
+pub answer-register-tape-1 : (i : 𝕀) → ℕ [ i = 0 ↦ register-tape 1 | i = 1 ↦ 240 ]
+answer-register-tape-1 = λ i. 240
+
+pub answer-register-tape-2 : (i : 𝕀) → ℕ [ i = 0 ↦ register-tape 2 | i = 1 ↦ 224 ]
+answer-register-tape-2 = λ i. 224
+
+pub answer-register-tape-5 : (i : 𝕀) → ℕ [ i = 0 ↦ register-tape 5 | i = 1 ↦ 259 ]
+answer-register-tape-5 = λ i. 259
+
+pub answer-register-tape-13 : (i : 𝕀) → ℕ [ i = 0 ↦ register-tape 13 | i = 1 ↦ 413 ]
+answer-register-tape-13 = λ i. 413
+
+pub answer-register-tape-32 : (i : 𝕀) → ℕ [ i = 0 ↦ register-tape 32 | i = 1 ↦ 333 ]
+answer-register-tape-32 = λ i. 333
+
+pub answer-register-tape-64 : (i : 𝕀) → ℕ [ i = 0 ↦ register-tape 64 | i = 1 ↦ 148 ]
+answer-register-tape-64 = λ i. 148
+
+pub answer-postfix-window-0 : (i : 𝕀) → ℕ [ i = 0 ↦ postfix-window 0 | i = 1 ↦ 1 ]
+answer-postfix-window-0 = λ i. 1
+
+pub answer-postfix-window-1 : (i : 𝕀) → ℕ [ i = 0 ↦ postfix-window 1 | i = 1 ↦ 0 ]
+answer-postfix-window-1 = λ i. 0
+
+pub answer-postfix-window-2 : (i : 𝕀) → ℕ [ i = 0 ↦ postfix-window 2 | i = 1 ↦ 3 ]
+answer-postfix-window-2 = λ i. 3
+
+pub answer-postfix-window-5 : (i : 𝕀) → ℕ [ i = 0 ↦ postfix-window 5 | i = 1 ↦ 6 ]
+answer-postfix-window-5 = λ i. 6
+
+pub answer-postfix-window-13 : (i : 𝕀) → ℕ [ i = 0 ↦ postfix-window 13 | i = 1 ↦ 0 ]
+answer-postfix-window-13 = λ i. 0
+
+pub answer-postfix-window-32 : (i : 𝕀) → ℕ [ i = 0 ↦ postfix-window 32 | i = 1 ↦ 4 ]
+answer-postfix-window-32 = λ i. 4
+
+pub answer-postfix-window-64 : (i : 𝕀) → ℕ [ i = 0 ↦ postfix-window 64 | i = 1 ↦ 1 ]
+answer-postfix-window-64 = λ i. 1
+
+pub answer-expression-algebra-0 : (i : 𝕀) → ℕ [ i = 0 ↦ expression-algebra 0 | i = 1 ↦ 2 ]
+answer-expression-algebra-0 = λ i. 2
+
+pub answer-expression-algebra-1 : (i : 𝕀) → ℕ [ i = 0 ↦ expression-algebra 1 | i = 1 ↦ 8 ]
+answer-expression-algebra-1 = λ i. 8
+
+pub answer-expression-algebra-2 : (i : 𝕀) → ℕ [ i = 0 ↦ expression-algebra 2 | i = 1 ↦ 32 ]
+answer-expression-algebra-2 = λ i. 32
+
+pub answer-expression-algebra-5 : (i : 𝕀) → ℕ [ i = 0 ↦ expression-algebra 5 | i = 1 ↦ 29 ]
+answer-expression-algebra-5 = λ i. 29
+
+pub answer-expression-algebra-13 : (i : 𝕀) → ℕ [ i = 0 ↦ expression-algebra 13 | i = 1 ↦ 39 ]
+answer-expression-algebra-13 = λ i. 39
+
+pub answer-expression-algebra-32 : (i : 𝕀) → ℕ [ i = 0 ↦ expression-algebra 32 | i = 1 ↦ 68 ]
+answer-expression-algebra-32 = λ i. 68
+
+pub answer-expression-algebra-64 : (i : 𝕀) → ℕ [ i = 0 ↦ expression-algebra 64 | i = 1 ↦ 40 ]
+answer-expression-algebra-64 = λ i. 40
