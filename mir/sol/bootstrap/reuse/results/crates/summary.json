@@ -1,0 +1,182 @@
+{
+  "rounds": 10,
+  "cpus": {
+    "new": 1,
+    "proved": 2
+  },
+  "manifest": "25fea3ca73cd5b273a054f6460cbd836ad473ec89dbcfa912d38d53257d18386",
+  "observed": {
+    "crates-stock-new": "baa9c041df2caaa3b1516cf72a4ac05e49704ffb9cc0f0d13521f7498372f9fc",
+    "crates-take-new": "e557263aca6599017b93aaa35ddd57d01077b6006e41f8bcca069667196df6bc",
+    "crates-staged-new": "0e84f2d3365c08955e307d5acf2ac0a8e6bc28812920793697cc379424205055",
+    "crates-offsets-new": "f5f38c1e6e9de6b4f7dd0e579dc772b9bc415f47e2c75fd35e997f3120f0def8",
+    "crates-stock-proved": "67795b2c0e209216d6c8c1f25350cf4ceeb28244a43a605469d1346fd8b6362f",
+    "crates-take-proved": "660841d457a3552ef242eeabe1313c6daef53981ef939351895c68364a897729",
+    "crates-staged-proved": "ac9e31285684245ec8d5d2d4ad150ce59ae6ca48ad5e0ec50603d64bd7e4d621",
+    "crates-offsets-proved": "18b2a90527e81c850f720e31477a55dbc6dc569b6fecd299b39d7757686baee2"
+  },
+  "results": {
+    "take": {
+      "crates-new": {
+        "wall_ns": {
+          "stock": 3355133589.0,
+          "staged": 3077979078.5,
+          "paired_ratio": 0.9418081215931322,
+          "paired_gain": 213606365.5,
+          "aa_gap": 0.11887012444864456,
+          "wins": 8
+        },
+        "cpu_ns": {
+          "stock": 1430049750.0,
+          "staged": 1345805500.0,
+          "paired_ratio": 0.9450123936010538,
+          "paired_gain": 77437250.0,
+          "aa_gap": 0.016222463686047125,
+          "wins": 10
+        },
+        "rss_kib": {
+          "stock": 151731.0,
+          "staged": 144488.0,
+          "paired_ratio": 0.9531938518357401,
+          "paired_gain": 7120.0,
+          "aa_gap": 0.005222007141839329,
+          "wins": 10
+        }
+      },
+      "crates-proved": {
+        "wall_ns": {
+          "stock": 6791004254.0,
+          "staged": 6135974058.5,
+          "paired_ratio": 0.9481920134432607,
+          "paired_gain": 308010601.25,
+          "aa_gap": 0.13251429102185705,
+          "wins": 8
+        },
+        "cpu_ns": {
+          "stock": 2830242000.0,
+          "staged": 2748415500.0,
+          "paired_ratio": 0.9696225081167655,
+          "paired_gain": 86103750.0,
+          "aa_gap": 0.01903420087497474,
+          "wins": 9
+        },
+        "rss_kib": {
+          "stock": 287680.0,
+          "staged": 286038.0,
+          "paired_ratio": 0.9986196558527742,
+          "paired_gain": 398.0,
+          "aa_gap": 0.01494126218343319,
+          "wins": 6
+        }
+      }
+    },
+    "offsets": {
+      "crates-new": {
+        "wall_ns": {
+          "stock": 3355133589.0,
+          "staged": 3282622545.5,
+          "paired_ratio": 0.9740086063888502,
+          "paired_gain": 86033092.5,
+          "aa_gap": 0.11887012444864456,
+          "wins": 7
+        },
+        "cpu_ns": {
+          "stock": 1430049750.0,
+          "staged": 1362651500.0,
+          "paired_ratio": 0.9559199320449561,
+          "paired_gain": 62488250.0,
+          "aa_gap": 0.016222463686047125,
+          "wins": 10
+        },
+        "rss_kib": {
+          "stock": 151731.0,
+          "staged": 147578.0,
+          "paired_ratio": 0.9688921130090196,
+          "paired_gain": 4739.0,
+          "aa_gap": 0.005222007141839329,
+          "wins": 10
+        }
+      },
+      "crates-proved": {
+        "wall_ns": {
+          "stock": 6791004254.0,
+          "staged": 6488576191.0,
+          "paired_ratio": 0.9703882265811292,
+          "paired_gain": 189482129.75,
+          "aa_gap": 0.13251429102185705,
+          "wins": 7
+        },
+        "cpu_ns": {
+          "stock": 2830242000.0,
+          "staged": 2751321000.0,
+          "paired_ratio": 0.9718819161282376,
+          "paired_gain": 79594250.0,
+          "aa_gap": 0.01903420087497474,
+          "wins": 10
+        },
+        "rss_kib": {
+          "stock": 287680.0,
+          "staged": 284690.0,
+          "paired_ratio": 0.9917226156748611,
+          "paired_gain": 2363.0,
+          "aa_gap": 0.01494126218343319,
+          "wins": 8
+        }
+      }
+    },
+    "staged": {
+      "crates-new": {
+        "wall_ns": {
+          "stock": 3355133589.0,
+          "staged": 2951064757.0,
+          "paired_ratio": 0.9201570673211669,
+          "paired_gain": 242137657.5,
+          "aa_gap": 0.11887012444864456,
+          "wins": 7
+        },
+        "cpu_ns": {
+          "stock": 1430049750.0,
+          "staged": 1294487500.0,
+          "paired_ratio": 0.9095289900089787,
+          "paired_gain": 128277250.0,
+          "aa_gap": 0.016222463686047125,
+          "wins": 10
+        },
+        "rss_kib": {
+          "stock": 151731.0,
+          "staged": 141964.0,
+          "paired_ratio": 0.9339803769099204,
+          "paired_gain": 10056.0,
+          "aa_gap": 0.005222007141839329,
+          "wins": 10
+        }
+      },
+      "crates-proved": {
+        "wall_ns": {
+          "stock": 6791004254.0,
+          "staged": 5830920487.0,
+          "paired_ratio": 0.8549067605881717,
+          "paired_gain": 1004628014.25,
+          "aa_gap": 0.13251429102185705,
+          "wins": 8
+        },
+        "cpu_ns": {
+          "stock": 2830242000.0,
+          "staged": 2696735000.0,
+          "paired_ratio": 0.9501599663452656,
+          "paired_gain": 141066000.0,
+          "aa_gap": 0.01903420087497474,
+          "wins": 10
+        },
+        "rss_kib": {
+          "stock": 287680.0,
+          "staged": 283100.0,
+          "paired_ratio": 0.9887467588226381,
+          "paired_gain": 3240.0,
+          "aa_gap": 0.01494126218343319,
+          "wins": 10
+        }
+      }
+    }
+  }
+}

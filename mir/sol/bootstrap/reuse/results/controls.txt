@@ -1,0 +1,12 @@
+PASS open decoder and encoder laws in both kernels
+PASS client law and thirteen boundary claims in both kernels
+PASS changed parent stale specialization
+PASS changed stride stale specialization
+PASS changed extensions stale specialization
+PASS truncated object object mismatch
+PASS changed source source mismatch
+PASS changed offset parent stale specialization
+PASS independent parser remains usable
+PASS a wrong cursor fails the universal law
+PASS a wrong lane fails the universal law
+PASS changed producer image fails at linked-image

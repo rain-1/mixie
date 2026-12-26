@@ -1,0 +1,145 @@
+{
+  "receipts": {
+    "Take": {
+      "identity": {
+        "kind": "Take",
+        "width": 8,
+        "env": {
+          "tools": {
+            "antt": "be9ada23bb0a9af483c06be207f536ea835bbaa9b09f9311433f66bed7923874",
+            "antt-core": "e1fddd9ab23163e8a35fa482f68299d50a880d64c9c90d61f548045730f10f31"
+          },
+          "generator": {
+            "definitions.py": "f04e1dcbb510d3a7de75616d00b419ec878bf9d5251aafb78ccad337dd2609f4",
+            "block.py": "047547665194914c7521f90ffe2ddf5bc20cf2f56cc7c41768e8341de7c2c093",
+            "Take.antt.in": "288a07dc6d3f477800520c480b70e214338a756bb11512bdb5920c91c88703ff",
+            "store.py": "0f9efb21cbbdd9327a9a15d8130b4efbc87b229033ae352cb21cc1048a501827",
+            "lanes.py": "c617fd03c1e68ceabe0cf491434bb4a10867fa73176a4ab1ac6385807d22b429"
+          },
+          "library": "5983420daaa059ac0e43aa9608e891633618595265edd44de885ddf87c8b4bc2",
+          "native": [
+            "nat"
+          ]
+        },
+        "parents": {
+          "Bytes": "6ed9f4033d6beb6f44d636e6d275af333780b43a5f38acc7348e368b61ed6047"
+        }
+      },
+      "source": "4389add06a5297b6f2b98e2db4fdc0bbc638d2f8e04458281ae1ae6a5c86c24d",
+      "claims": [
+        "InstrTable.FastTake.batch-law",
+        "InstrTable.FastTake.region-law"
+      ],
+      "object": "67d97b02898c061682957b4c7f96d84ee17f756cabe0938de991ca9a581d1f93",
+      "build_ns": 6892400851,
+      "cpu_ns": 5325921000
+    },
+    "Offsets": {
+      "identity": {
+        "kind": "Offsets",
+        "width": 32,
+        "env": {
+          "tools": {
+            "antt": "be9ada23bb0a9af483c06be207f536ea835bbaa9b09f9311433f66bed7923874",
+            "antt-core": "e1fddd9ab23163e8a35fa482f68299d50a880d64c9c90d61f548045730f10f31"
+          },
+          "generator": {
+            "definitions.py": "f04e1dcbb510d3a7de75616d00b419ec878bf9d5251aafb78ccad337dd2609f4",
+            "block.py": "047547665194914c7521f90ffe2ddf5bc20cf2f56cc7c41768e8341de7c2c093",
+            "Take.antt.in": "288a07dc6d3f477800520c480b70e214338a756bb11512bdb5920c91c88703ff",
+            "store.py": "0f9efb21cbbdd9327a9a15d8130b4efbc87b229033ae352cb21cc1048a501827",
+            "lanes.py": "c617fd03c1e68ceabe0cf491434bb4a10867fa73176a4ab1ac6385807d22b429"
+          },
+          "library": "5983420daaa059ac0e43aa9608e891633618595265edd44de885ddf87c8b4bc2",
+          "native": [
+            "nat"
+          ]
+        },
+        "parents": {
+          "Bytes": "6ed9f4033d6beb6f44d636e6d275af333780b43a5f38acc7348e368b61ed6047",
+          "Checksum": "50665e21f43d2224bd58adf242753fed6bbfb5fc16e5fe9ea9bd7ade282f6c13"
+        }
+      },
+      "source": "dd6777f510973801e20bda876962a4f44b02ce81ce77e9646cf564def47a85cf",
+      "claims": [
+        "InstrTable.FastOffsets.walk-law",
+        "InstrTable.FastOffsets.full-blocks-law"
+      ],
+      "object": "cfb7054e0e910bd824c809825e5bacae42278785c7473e11fc9c7ac4010afc58",
+      "build_ns": 9069225812,
+      "cpu_ns": 5714781000
+    }
+  },
+  "clients": {
+    "table-stock": {
+      "objects": "a57f3719654eb02abd212638a24118cda5a27799956e5f857cfb0328a05bb81b",
+      "modules": 91,
+      "elaboration_ns": 7086379853,
+      "reused": [],
+      "statements": "8a43fc6d4f0a2a9d286ad5fb57d51f5780c78d1e5a3889da529b0caa4098c52e"
+    },
+    "theorem-stock": {
+      "objects": "ed7dc59a525c386f6e29fd8da097af75bc6c513b518416a8fea77a4f10ce350a",
+      "modules": 97,
+      "elaboration_ns": 7993119308,
+      "reused": [],
+      "statements": "e1db649cdf631533c936c55d8f539de58e5e15c995be7541177ce54284383d40"
+    },
+    "table-staged": {
+      "objects": "ed3f2ef4fcc217ba1777d043dbc047b8e418ee6b9bfdb09d77398e71e07fe4ca",
+      "modules": 93,
+      "elaboration_ns": 6517695377,
+      "reused": [
+        "InstrTable.FastOffsets.oantt",
+        "InstrTable.FastTake.oantt"
+      ],
+      "statements": "8a43fc6d4f0a2a9d286ad5fb57d51f5780c78d1e5a3889da529b0caa4098c52e"
+    },
+    "theorem-staged": {
+      "objects": "b26b6b205a32771c76f577d34add46824e815a7501d7867503583a67d41b8741",
+      "modules": 99,
+      "elaboration_ns": 10137200062,
+      "reused": [
+        "InstrTable.FastOffsets.oantt",
+        "InstrTable.FastTake.oantt"
+      ],
+      "statements": "e1db649cdf631533c936c55d8f539de58e5e15c995be7541177ce54284383d40"
+    },
+    "table-take": {
+      "objects": "0e3dc5320e7eb0dd2e6061ca74f87e94de377d53868b221023d42d14019788df",
+      "modules": 92,
+      "elaboration_ns": 11322617921,
+      "reused": [
+        "InstrTable.FastTake.oantt"
+      ],
+      "statements": "8a43fc6d4f0a2a9d286ad5fb57d51f5780c78d1e5a3889da529b0caa4098c52e"
+    },
+    "theorem-take": {
+      "objects": "acad9878e934558947f47542c3720f630fab029f4b3a16a0660e8e305fb6a007",
+      "modules": 98,
+      "elaboration_ns": 12967774384,
+      "reused": [
+        "InstrTable.FastTake.oantt"
+      ],
+      "statements": "e1db649cdf631533c936c55d8f539de58e5e15c995be7541177ce54284383d40"
+    },
+    "table-offsets": {
+      "objects": "bbde5947c6e8f077d29fb74fb5615ced7cd98eb97f00fb542b6e801388b1dde5",
+      "modules": 92,
+      "elaboration_ns": 6122534170,
+      "reused": [
+        "InstrTable.FastOffsets.oantt"
+      ],
+      "statements": "8a43fc6d4f0a2a9d286ad5fb57d51f5780c78d1e5a3889da529b0caa4098c52e"
+    },
+    "theorem-offsets": {
+      "objects": "02b30f4c8c1a6e71b9e38a830562c02066a09d60d0f4d3d545be3595a8522033",
+      "modules": 98,
+      "elaboration_ns": 7281653717,
+      "reused": [
+        "InstrTable.FastOffsets.oantt"
+      ],
+      "statements": "e1db649cdf631533c936c55d8f539de58e5e15c995be7541177ce54284383d40"
+    }
+  }
+}

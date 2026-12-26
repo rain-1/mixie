@@ -1,0 +1,474 @@
+{
+  "four": {
+    "variants": [
+      [
+        "Take",
+        4
+      ]
+    ],
+    "info": {
+      "objects": "46c0e3802614d9468da95857d2fb9a826004a07f85a63a89e4b99e35fb08e69a",
+      "modules": 92,
+      "elaboration_ns": 12396812402,
+      "reused": [
+        "InstrTable.FastTake.oantt"
+      ],
+      "statements": "8a43fc6d4f0a2a9d286ad5fb57d51f5780c78d1e5a3889da529b0caa4098c52e"
+    },
+    "new": [
+      [
+        {
+          "wall_ns": 3401567345,
+          "cpu_ns": 1405321000,
+          "rss_kib": 305800,
+          "output": "9ff1f74a327be3735637fdad825f72d3a6758e567d2dec0e144ec0227590d2f7"
+        },
+        {
+          "wall_ns": 3271576564,
+          "cpu_ns": 1377437000,
+          "rss_kib": 286628,
+          "output": "09a5fbb5cb8134a7bd9ddeb1774cac8bb9562665d2d4438bbb03e4ee0fca92c7"
+        }
+      ],
+      [
+        {
+          "wall_ns": 3269250249,
+          "cpu_ns": 1459352000,
+          "rss_kib": 305732,
+          "output": "9ff1f74a327be3735637fdad825f72d3a6758e567d2dec0e144ec0227590d2f7"
+        },
+        {
+          "wall_ns": 3376856712,
+          "cpu_ns": 1393021000,
+          "rss_kib": 286760,
+          "output": "09a5fbb5cb8134a7bd9ddeb1774cac8bb9562665d2d4438bbb03e4ee0fca92c7"
+        }
+      ]
+    ],
+    "proved": [
+      [
+        {
+          "wall_ns": 4913833829,
+          "cpu_ns": 1989878000,
+          "rss_kib": 391900,
+          "output": "314c40d033be571763f483c1ff9035e8e38ce8506d5312f374e5c2a1a109e70c"
+        },
+        {
+          "wall_ns": 4655994521,
+          "cpu_ns": 2038992000,
+          "rss_kib": 442416,
+          "output": "d5ec63b8f6e715246ab8545517a346b37d0b0d8378df3902395dbab1a353f33d"
+        }
+      ],
+      [
+        {
+          "wall_ns": 4518960800,
+          "cpu_ns": 1953664000,
+          "rss_kib": 392332,
+          "output": "314c40d033be571763f483c1ff9035e8e38ce8506d5312f374e5c2a1a109e70c"
+        },
+        {
+          "wall_ns": 4965231875,
+          "cpu_ns": 2065866000,
+          "rss_kib": 442008,
+          "output": "d5ec63b8f6e715246ab8545517a346b37d0b0d8378df3902395dbab1a353f33d"
+        }
+      ]
+    ]
+  },
+  "sixteen": {
+    "variants": [
+      [
+        "Take",
+        16
+      ]
+    ],
+    "info": {
+      "objects": "3f350542734d8b56f38ef18784ee003072083dd779c0ff02300ba895b934e318",
+      "modules": 92,
+      "elaboration_ns": 12708946402,
+      "reused": [
+        "InstrTable.FastTake.oantt"
+      ],
+      "statements": "8a43fc6d4f0a2a9d286ad5fb57d51f5780c78d1e5a3889da529b0caa4098c52e"
+    },
+    "new": [
+      [
+        {
+          "wall_ns": 3263865153,
+          "cpu_ns": 1411658000,
+          "rss_kib": 305792,
+          "output": "9ff1f74a327be3735637fdad825f72d3a6758e567d2dec0e144ec0227590d2f7"
+        },
+        {
+          "wall_ns": 3090929815,
+          "cpu_ns": 1356678000,
+          "rss_kib": 300704,
+          "output": "09a5fbb5cb8134a7bd9ddeb1774cac8bb9562665d2d4438bbb03e4ee0fca92c7"
+        }
+      ],
+      [
+        {
+          "wall_ns": 3837898274,
+          "cpu_ns": 1421567000,
+          "rss_kib": 305304,
+          "output": "9ff1f74a327be3735637fdad825f72d3a6758e567d2dec0e144ec0227590d2f7"
+        },
+        {
+          "wall_ns": 3576152388,
+          "cpu_ns": 1366175000,
+          "rss_kib": 300480,
+          "output": "09a5fbb5cb8134a7bd9ddeb1774cac8bb9562665d2d4438bbb03e4ee0fca92c7"
+        }
+      ]
+    ],
+    "proved": [
+      [
+        {
+          "wall_ns": 5133865229,
+          "cpu_ns": 2011654000,
+          "rss_kib": 387872,
+          "output": "314c40d033be571763f483c1ff9035e8e38ce8506d5312f374e5c2a1a109e70c"
+        },
+        {
+          "wall_ns": 4864891917,
+          "cpu_ns": 2051561000,
+          "rss_kib": 417640,
+          "output": "d5ec63b8f6e715246ab8545517a346b37d0b0d8378df3902395dbab1a353f33d"
+        }
+      ],
+      [
+        {
+          "wall_ns": 4273213695,
+          "cpu_ns": 1935761000,
+          "rss_kib": 400560,
+          "output": "314c40d033be571763f483c1ff9035e8e38ce8506d5312f374e5c2a1a109e70c"
+        },
+        {
+          "wall_ns": 4779317340,
+          "cpu_ns": 2004110000,
+          "rss_kib": 421152,
+          "output": "d5ec63b8f6e715246ab8545517a346b37d0b0d8378df3902395dbab1a353f33d"
+        }
+      ]
+    ]
+  },
+  "append": {
+    "variants": [
+      [
+        "Join",
+        8
+      ]
+    ],
+    "info": {
+      "objects": "67574071c4a4681c93bec2396ca9f13d99614ffda88510b7e555ecd46e8855ed",
+      "modules": 92,
+      "elaboration_ns": 13208929222,
+      "reused": [
+        "InstrTable.FastJoin.oantt"
+      ],
+      "statements": "8a43fc6d4f0a2a9d286ad5fb57d51f5780c78d1e5a3889da529b0caa4098c52e"
+    },
+    "new": [
+      [
+        {
+          "wall_ns": 3157411405,
+          "cpu_ns": 1429657000,
+          "rss_kib": 305760,
+          "output": "9ff1f74a327be3735637fdad825f72d3a6758e567d2dec0e144ec0227590d2f7"
+        },
+        {
+          "wall_ns": 3096307281,
+          "cpu_ns": 1478616000,
+          "rss_kib": 347876,
+          "output": "1ce4d8e073ab920c509f325efca41e492d51397d17c560d784088658787a839f"
+        }
+      ],
+      [
+        {
+          "wall_ns": 2632669229,
+          "cpu_ns": 1379543000,
+          "rss_kib": 305516,
+          "output": "9ff1f74a327be3735637fdad825f72d3a6758e567d2dec0e144ec0227590d2f7"
+        },
+        {
+          "wall_ns": 2949885532,
+          "cpu_ns": 1459361000,
+          "rss_kib": 347744,
+          "output": "1ce4d8e073ab920c509f325efca41e492d51397d17c560d784088658787a839f"
+        }
+      ]
+    ],
+    "proved": [
+      [
+        {
+          "wall_ns": 4548818166,
+          "cpu_ns": 1956829000,
+          "rss_kib": 400316,
+          "output": "314c40d033be571763f483c1ff9035e8e38ce8506d5312f374e5c2a1a109e70c"
+        },
+        {
+          "wall_ns": 4458893846,
+          "cpu_ns": 2040855000,
+          "rss_kib": 505672,
+          "output": "753af7e358bb6839bd157721d9672e53f30dc9585c0c857561590ab5fa5f0445"
+        }
+      ],
+      [
+        {
+          "wall_ns": 5037125047,
+          "cpu_ns": 1968250000,
+          "rss_kib": 389088,
+          "output": "314c40d033be571763f483c1ff9035e8e38ce8506d5312f374e5c2a1a109e70c"
+        },
+        {
+          "wall_ns": 5015095531,
+          "cpu_ns": 2070058000,
+          "rss_kib": 501824,
+          "output": "753af7e358bb6839bd157721d9672e53f30dc9585c0c857561590ab5fa5f0445"
+        }
+      ]
+    ]
+  },
+  "length": {
+    "variants": [
+      [
+        "Size",
+        8
+      ]
+    ],
+    "info": {
+      "objects": "4e80100fa6fade3e23b80c3ab2bb134f11de1fa1c18aaec1f7b913f8bdebc0cd",
+      "modules": 92,
+      "elaboration_ns": 16263266994,
+      "reused": [
+        "InstrTable.FastSize.oantt"
+      ],
+      "statements": "8a43fc6d4f0a2a9d286ad5fb57d51f5780c78d1e5a3889da529b0caa4098c52e"
+    },
+    "new": [
+      [
+        {
+          "wall_ns": 3020160726,
+          "cpu_ns": 1398728000,
+          "rss_kib": 305908,
+          "output": "9ff1f74a327be3735637fdad825f72d3a6758e567d2dec0e144ec0227590d2f7"
+        },
+        {
+          "wall_ns": 3355309916,
+          "cpu_ns": 1508229000,
+          "rss_kib": 354968,
+          "output": "69c1a86c7158586660a07be1805ec6489c2be0791647a69f0702d36f3d48ce57"
+        }
+      ],
+      [
+        {
+          "wall_ns": 3112124514,
+          "cpu_ns": 1458897000,
+          "rss_kib": 305896,
+          "output": "9ff1f74a327be3735637fdad825f72d3a6758e567d2dec0e144ec0227590d2f7"
+        },
+        {
+          "wall_ns": 2817410794,
+          "cpu_ns": 1536155000,
+          "rss_kib": 354980,
+          "output": "69c1a86c7158586660a07be1805ec6489c2be0791647a69f0702d36f3d48ce57"
+        }
+      ]
+    ],
+    "proved": [
+      [
+        {
+          "wall_ns": 3973761157,
+          "cpu_ns": 1966182000,
+          "rss_kib": 396800,
+          "output": "314c40d033be571763f483c1ff9035e8e38ce8506d5312f374e5c2a1a109e70c"
+        },
+        {
+          "wall_ns": 3189672960,
+          "cpu_ns": 2071588000,
+          "rss_kib": 479784,
+          "output": "753af7e358bb6839bd157721d9672e53f30dc9585c0c857561590ab5fa5f0445"
+        }
+      ],
+      [
+        {
+          "wall_ns": 3699077046,
+          "cpu_ns": 1907961000,
+          "rss_kib": 393644,
+          "output": "314c40d033be571763f483c1ff9035e8e38ce8506d5312f374e5c2a1a109e70c"
+        },
+        {
+          "wall_ns": 2464313518,
+          "cpu_ns": 2066778000,
+          "rss_kib": 480684,
+          "output": "753af7e358bb6839bd157721d9672e53f30dc9585c0c857561590ab5fa5f0445"
+        }
+      ]
+    ]
+  },
+  "front": {
+    "variants": [
+      [
+        "Front",
+        8
+      ]
+    ],
+    "info": {
+      "objects": "6dc04a4609ff8573c8ff954992836e3509e3b61560199678205d46f841d67c7c",
+      "modules": 92,
+      "elaboration_ns": 7021414148,
+      "reused": [
+        "InstrTable.FastFront.oantt"
+      ],
+      "statements": "8a43fc6d4f0a2a9d286ad5fb57d51f5780c78d1e5a3889da529b0caa4098c52e"
+    },
+    "new": [
+      [
+        {
+          "wall_ns": 2381258993,
+          "cpu_ns": 1400502000,
+          "rss_kib": 305500,
+          "output": "9ff1f74a327be3735637fdad825f72d3a6758e567d2dec0e144ec0227590d2f7"
+        },
+        {
+          "wall_ns": 2446138899,
+          "cpu_ns": 1432454000,
+          "rss_kib": 319700,
+          "output": "12fd0450460f05b62161a6d4a53797a603b09cf355f2d722b42ca772e98f799d"
+        }
+      ],
+      [
+        {
+          "wall_ns": 2932348842,
+          "cpu_ns": 1423083000,
+          "rss_kib": 305788,
+          "output": "9ff1f74a327be3735637fdad825f72d3a6758e567d2dec0e144ec0227590d2f7"
+        },
+        {
+          "wall_ns": 2947669222,
+          "cpu_ns": 1447704000,
+          "rss_kib": 320128,
+          "output": "12fd0450460f05b62161a6d4a53797a603b09cf355f2d722b42ca772e98f799d"
+        }
+      ]
+    ],
+    "proved": [
+      [
+        {
+          "wall_ns": 3422752535,
+          "cpu_ns": 1920574000,
+          "rss_kib": 392264,
+          "output": "314c40d033be571763f483c1ff9035e8e38ce8506d5312f374e5c2a1a109e70c"
+        },
+        {
+          "wall_ns": 2978903716,
+          "cpu_ns": 1934497000,
+          "rss_kib": 406600,
+          "output": "3960b84da524fc87e805f0eeb27fc0611bbe38b2a794ddf577f61a3dbc49a97c"
+        }
+      ],
+      [
+        {
+          "wall_ns": 2693337027,
+          "cpu_ns": 1879855000,
+          "rss_kib": 403244,
+          "output": "314c40d033be571763f483c1ff9035e8e38ce8506d5312f374e5c2a1a109e70c"
+        },
+        {
+          "wall_ns": 2721097157,
+          "cpu_ns": 1903301000,
+          "rss_kib": 405184,
+          "output": "3960b84da524fc87e805f0eeb27fc0611bbe38b2a794ddf577f61a3dbc49a97c"
+        }
+      ]
+    ]
+  },
+  "fixed": {
+    "variants": [
+      [
+        "One",
+        1
+      ],
+      [
+        "Four",
+        4
+      ],
+      [
+        "Eight",
+        8
+      ]
+    ],
+    "info": {
+      "objects": "d00bcc7751797e41721162f204cbe9e8d308aa6d1197fb13da6be75ba6f2b5b5",
+      "modules": 94,
+      "elaboration_ns": 7827797634,
+      "reused": [
+        "InstrTable.FastEight.oantt",
+        "InstrTable.FastFour.oantt",
+        "InstrTable.FastOne.oantt"
+      ],
+      "statements": "8a43fc6d4f0a2a9d286ad5fb57d51f5780c78d1e5a3889da529b0caa4098c52e"
+    },
+    "new": [
+      [
+        {
+          "wall_ns": 1696644893,
+          "cpu_ns": 1334326000,
+          "rss_kib": 305552,
+          "output": "9ff1f74a327be3735637fdad825f72d3a6758e567d2dec0e144ec0227590d2f7"
+        },
+        {
+          "wall_ns": 1866024017,
+          "cpu_ns": 1357293000,
+          "rss_kib": 322964,
+          "output": "4b6cddb64b1378977dfa7ec16318e1a99b39a4166656bffb5f44391b1556cde9"
+        }
+      ],
+      [
+        {
+          "wall_ns": 1587358592,
+          "cpu_ns": 1311915000,
+          "rss_kib": 305848,
+          "output": "9ff1f74a327be3735637fdad825f72d3a6758e567d2dec0e144ec0227590d2f7"
+        },
+        {
+          "wall_ns": 1745340767,
+          "cpu_ns": 1349291000,
+          "rss_kib": 323284,
+          "output": "4b6cddb64b1378977dfa7ec16318e1a99b39a4166656bffb5f44391b1556cde9"
+        }
+      ]
+    ],
+    "proved": [
+      [
+        {
+          "wall_ns": 2875560430,
+          "cpu_ns": 1857171000,
+          "rss_kib": 396168,
+          "output": "314c40d033be571763f483c1ff9035e8e38ce8506d5312f374e5c2a1a109e70c"
+        },
+        {
+          "wall_ns": 2100301306,
+          "cpu_ns": 1808958000,
+          "rss_kib": 392632,
+          "output": "4dbe77080150fa900f92bc470122a5bb6d481483260c0f3cbee0e3b0ba26d8ad"
+        }
+      ],
+      [
+        {
+          "wall_ns": 2297030963,
+          "cpu_ns": 1844840000,
+          "rss_kib": 392140,
+          "output": "314c40d033be571763f483c1ff9035e8e38ce8506d5312f374e5c2a1a109e70c"
+        },
+        {
+          "wall_ns": 2473668479,
+          "cpu_ns": 1812788000,
+          "rss_kib": 393628,
+          "output": "4dbe77080150fa900f92bc470122a5bb6d481483260c0f3cbee0e3b0ba26d8ad"
+        }
+      ]
+    ]
+  }
+}

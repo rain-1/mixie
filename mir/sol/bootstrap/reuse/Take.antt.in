@@ -1,0 +1,44 @@
+from Prim.Native.Nat use ℕ, suc, ◌+◌
+from std.List use List, [], ◌∷◌
+from InstrTable.Bytes use Parser, Result, Parsed, ok, error, bind, take, region, trailing
+from std.Path use ◌≡◌, refl, ap, ◌∙◌
+
+abbrev Span : Type 0
+Span = Result (Parsed (List ℕ))
+
+abbrev cons : ℕ → Span → Span
+cons a r = bind r λ q. ok (record { value = a ∷ q.value; pos = q.pos; rest = q.rest })
+
+abbrev push : @typesSpan → Span
+push @args r = bind r λ q.
+    ok (record { value = @value ∷ q.value; pos = q.pos; rest = q.rest })
+
+push-law : (@args : ℕ) (r : Span) →
+    push @args r ≡ @steps
+push-law @args (error e) = refl
+push-law @args (ok r) = refl
+
+abbrev pub batch : ℕ → Parser (List ℕ)
+batch @n p (@list ∷ xs) =
+    push @args (batch n @p xs)
+batch n p xs = take n p xs
+
+pub batch-law : (n p : ℕ) (xs : List ℕ) → batch n p xs ≡ take n p xs
+batch-law @n p (@list ∷ xs) =
+    ap (push @args) (batch-law n @p xs)
+    ∙ push-law @args (take n @p xs)
+batch-law _ _ _ = refl
+
+abbrev finish : {A : Type 0} → ℕ → Parser A → Span → Result (Parsed A)
+finish p m r = bind r λ part.
+    bind (m p part.value) λ out.
+        elim out.rest [
+            [] ↦ ok (record { value = out.value; pos = part.pos; rest = part.rest })
+          | _ ∷ _ ↦ error trailing ]
+
+abbrev pub packed-region : {A : Type 0} → ℕ → Parser A → Parser A
+packed-region n m p xs = finish p m (batch n p xs)
+
+pub region-law : {A : Type 0} (n : ℕ) (m : Parser A) (p : ℕ) (xs : List ℕ) →
+    packed-region n m p xs ≡ region n m p xs
+region-law n m p xs = ap (finish p m) (batch-law n p xs)

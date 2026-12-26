@@ -412,6 +412,35 @@ source-stage-antt:
 bench-stage-antt:
 	python3 -B sol/bootstrap/stageantt/bench.py "$(STAGE_ANTT_WORK)/suite" "$(STAGE_ANTT_WORK)/timing"
 
+# Compile parser and offset specializations once, then use them from proof clients.
+REUSE_WORK ?= $(abspath ../out/antt-reuse)
+REUSE_STORE ?= $(REUSE_WORK)/store
+REUSE := sol/bootstrap/reuse
+REUSE_TIMING_FLAGS ?=
+.PHONY: source-reuse-antt bench-reuse-antt screen-reuse-antt profile-reuse-antt
+.PHONY: crates-reuse-antt bench-crates-reuse-antt check-reuse-results
+source-reuse-antt:
+	python3 -B $(REUSE)/prepare.py "$(REUSE_WORK)/clients" --store "$(REUSE_STORE)"
+	python3 -B $(REUSE)/controls.py "$(REUSE_WORK)/clients" "$(REUSE_WORK)/controls" --store "$(REUSE_STORE)"
+
+bench-reuse-antt:
+	python3 -B $(REUSE)/measure.py "$(REUSE_WORK)/clients" "$(REUSE_WORK)/timing" $(REUSE_TIMING_FLAGS)
+
+crates-reuse-antt:
+	python3 -B $(REUSE)/crates.py "$(REUSE_WORK)/clients" "$(REUSE_WORK)/crates" --store "$(REUSE_STORE)"
+
+bench-crates-reuse-antt:
+	python3 -B $(REUSE)/measure.py "$(REUSE_WORK)/crates" "$(REUSE_WORK)/crate-timing" $(REUSE_TIMING_FLAGS)
+
+check-reuse-results:
+	python3 -B $(REUSE)/results.py
+
+screen-reuse-antt:
+	python3 -B $(REUSE)/screen.py "$(REUSE_WORK)/clients" "$(REUSE_WORK)/screen"
+
+profile-reuse-antt:
+	python3 -B $(REUSE)/hot.py --antt "$(ANTT_HOME)" "$(REUSE_WORK)/clients" "$(REUSE_WORK)/profile"
+
 .PHONY: source-law
 source-law: source-futamura
 	@set -e; run="../out/sw4/$$(cat ../out/sw4/latest.txt)"; \

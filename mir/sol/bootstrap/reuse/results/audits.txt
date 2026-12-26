@@ -1,0 +1,107 @@
+"InstrTable.Bind.decode-pinned" : "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" "InstrTable.Image.Table") ("InstrTable.Image.decode-image" "InstrTable.Pinned.pinned-image") ("InstrTable.Bytes.ok" "InstrTable.Table.producer-table")
+-- it rests on 428 other items; items that took an answer from native code: 322; axioms: none
+--
+"InstrTable.Bind.decode-canonical" : (image : "std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") → (t : "InstrTable.Image.Table") → "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" "InstrTable.Image.Table") ("InstrTable.Image.decode-image" image) ("InstrTable.Bytes.ok" t) → "std.Path.◌≡◌" {0} "InstrTable.Wire.bytes-out" ("InstrTable.Image.encode-image" t) ("InstrTable.Bytes.ok" image)
+-- it rests on 523 other items; items that took an answer from native code: 271; axioms: none
+--
+"InstrTable.Bind.encode-pinned" : "std.Path.◌≡◌" {0} "InstrTable.Wire.bytes-out" ("InstrTable.Image.encode-image" "InstrTable.Table.producer-table") ("InstrTable.Bytes.ok" "InstrTable.Pinned.pinned-image")
+-- it rests on 586 other items; items that took an answer from native code: 331; axioms: none
+--
+"InstrTable.Bind.bind-sound" : (image : "std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") → (t : "InstrTable.Image.Table") → "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" "InstrTable.Image.Table") ("InstrTable.Bind.bind-image" image) ("InstrTable.Bytes.ok" t) → "std.Path.◌≡◌" {0} ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") image "InstrTable.Pinned.pinned-image" × "std.Path.◌≡◌" {0} "InstrTable.Image.Table" t "InstrTable.Table.producer-table"
+-- it rests on 583 other items; items that took an answer from native code: 329; axioms: none
+--
+"InstrTable.Bind.bind-pinned" : "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" "InstrTable.Image.Table") ("InstrTable.Bind.bind-image" "InstrTable.Pinned.pinned-image") ("InstrTable.Bytes.ok" "InstrTable.Table.producer-table")
+-- it rests on 564 other items; items that took an answer from native code: 328; axioms: none
+--
+"SolBootstrapLawFive.theorem-eight" : (m : "SolBootstrapLawFive.MachineModel") → "SolBootstrapLawFive.MachinePremises" m → (s : "SolBootstrapLawFive.Subject") → (buf : "SolBootstrapLawFive.Buffers") → (count : "Prim.Native.Nat.ℕ") → (out : "std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "std.Bool.Bool" ("SolBootstrapLawFive.valid-subject" s) "std.Bool.true" → m.Separated buf → "SolBootstrapLawFive.RawSuccess" m s buf count out → "SolBootstrapLawFive.TheoremEight" s count out
+-- it rests on 236 other items; items that took an answer from native code: 194; axioms: none
+--
+"SolBootstrapLawFive.linked-image" : "std.Path.◌≡◌" {0} ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") ("SolBootstrapLawFive.little-endian-words" "SolBootstrapLawFive.linked-S") "InstrTable.Pinned.pinned-image"
+-- it rests on 140 other items; items that took an answer from native code: 118; axioms: none
+--
+"SolBootstrapLawFive.linked-table" : "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" "InstrTable.Image.Table") ("InstrTable.Bind.bind-image" ("SolBootstrapLawFive.little-endian-words" "SolBootstrapLawFive.linked-S")) ("InstrTable.Bytes.ok" "InstrTable.Table.producer-table")
+-- it rests on 678 other items; items that took an answer from native code: 440; axioms: none
+--
+"InstrTable.FastTake.batch-law" : (n : "Prim.Native.Nat.ℕ") → (p : "Prim.Native.Nat.ℕ") → (xs : "std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" ("InstrTable.Bytes.Parsed" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ"))) ("InstrTable.FastTake.batch" n p xs) ("InstrTable.Bytes.take" n p xs)
+-- it rests on 30 other items; items that took an answer from native code: 13; axioms: none
+--
+"InstrTable.FastTake.region-law" : (A : Type 0) → (n : "Prim.Native.Nat.ℕ") → (m : "InstrTable.Bytes.Parser" A) → (p : "Prim.Native.Nat.ℕ") → (xs : "std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" ("InstrTable.Bytes.Parsed" A)) ("InstrTable.FastTake.packed-region" A n m p xs) ("InstrTable.Bytes.region" A n m p xs)
+-- it rests on 36 other items; items that took an answer from native code: 18; axioms: none
+--
+"InstrTable.FastOffsets.walk-law" : (n : "Prim.Native.Nat.ℕ") → (l : "InstrTable.Checksum.Lanes") → (xs : "std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "InstrTable.Checksum.Lanes" ("InstrTable.FastOffsets.walk" n l xs) ("InstrTable.Checksum.lanes" n l xs)
+-- it rests on 48 other items; items that took an answer from native code: 13; axioms: none
+--
+"InstrTable.FastOffsets.full-blocks-law" : (xs : "std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") ("InstrTable.FastOffsets.full-blocks" xs) ("InstrTable.Checksum.checksum" xs)
+-- it rests on 58 other items; items that took an answer from native code: 21; axioms: none
+"RoundTrips.check-analysis" : "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ")) ("InstrTable.Bytes.bind" "InstrTable.Unit.Unit" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") ("InstrTable.Unit.decode-unit" "RoundTrips.analysis") "InstrTable.Unit.encode-unit") ("InstrTable.Bytes.ok" "RoundTrips.analysis")
+-- it rests on 154 other items; items that took an answer from native code: 88; axioms: none
+--
+"RoundTrips.check-emitter" : "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ")) ("InstrTable.Bytes.bind" "InstrTable.Unit.Unit" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") ("InstrTable.Unit.decode-unit" "RoundTrips.emitter") "InstrTable.Unit.encode-unit") ("InstrTable.Bytes.ok" "RoundTrips.emitter")
+-- it rests on 154 other items; items that took an answer from native code: 88; axioms: none
+--
+"RoundTrips.check-optimizer" : "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ")) ("InstrTable.Bytes.bind" "InstrTable.Unit.Unit" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") ("InstrTable.Unit.decode-unit" "RoundTrips.optimizer") "InstrTable.Unit.encode-unit") ("InstrTable.Bytes.ok" "RoundTrips.optimizer")
+-- it rests on 154 other items; items that took an answer from native code: 88; axioms: none
+--
+"RoundTrips.check-template" : "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ")) ("InstrTable.Bytes.bind" "InstrTable.Unit.Unit" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") ("InstrTable.Unit.decode-unit" "RoundTrips.template") "InstrTable.Unit.encode-unit") ("InstrTable.Bytes.ok" "RoundTrips.template")
+-- it rests on 154 other items; items that took an answer from native code: 88; axioms: none
+--
+"RoundTrips.check-projection" : "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ")) ("InstrTable.Bytes.bind" "InstrTable.Unit.Unit" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") ("InstrTable.Unit.decode-unit" "RoundTrips.projection") "InstrTable.Unit.encode-unit") ("InstrTable.Bytes.ok" "RoundTrips.projection")
+-- it rests on 154 other items; items that took an answer from native code: 88; axioms: none
+--
+"InstrTable.FastTake.batch-law" : (n : "Prim.Native.Nat.ℕ") → (p : "Prim.Native.Nat.ℕ") → (xs : "std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" ("InstrTable.Bytes.Parsed" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ"))) ("InstrTable.FastTake.batch" n p xs) ("InstrTable.Bytes.take" n p xs)
+-- it rests on 30 other items; items that took an answer from native code: 13; axioms: none
+--
+"InstrTable.FastTake.region-law" : (A : Type 0) → (n : "Prim.Native.Nat.ℕ") → (m : "InstrTable.Bytes.Parser" A) → (p : "Prim.Native.Nat.ℕ") → (xs : "std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" ("InstrTable.Bytes.Parsed" A)) ("InstrTable.FastTake.packed-region" A n m p xs) ("InstrTable.Bytes.region" A n m p xs)
+-- it rests on 36 other items; items that took an answer from native code: 18; axioms: none
+--
+"InstrTable.FastOffsets.walk-law" : (n : "Prim.Native.Nat.ℕ") → (l : "InstrTable.Checksum.Lanes") → (xs : "std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "InstrTable.Checksum.Lanes" ("InstrTable.FastOffsets.walk" n l xs) ("InstrTable.Checksum.lanes" n l xs)
+-- it rests on 48 other items; items that took an answer from native code: 13; axioms: none
+--
+"InstrTable.FastOffsets.full-blocks-law" : (xs : "std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") ("InstrTable.FastOffsets.full-blocks" xs) ("InstrTable.Checksum.checksum" xs)
+-- it rests on 58 other items; items that took an answer from native code: 21; axioms: none
+"Codec.decode-law" : (xs : "std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" "InstrTable.Unit.Unit") ("Codec.decode-unit" "InstrTable.FastTake.batch" ("InstrTable.FastTake.packed-region" "InstrTable.Wire.Node") "InstrTable.FastOffsets.full-blocks" xs) ("Codec.decode-unit" "InstrTable.Bytes.take" ("InstrTable.Bytes.region" "InstrTable.Wire.Node") "InstrTable.Checksum.checksum" xs)
+-- it rests on 146 other items; items that took an answer from native code: 77; axioms: none
+--
+"Codec.encode-law" : (u : "InstrTable.Unit.Unit") → "std.Path.◌≡◌" {0} "InstrTable.Wire.bytes-out" ("Codec.encode-unit" "InstrTable.FastTake.batch" ("InstrTable.FastTake.packed-region" "InstrTable.Wire.Node") "InstrTable.FastOffsets.full-blocks" u) ("Codec.encode-unit" "InstrTable.Bytes.take" ("InstrTable.Bytes.region" "InstrTable.Wire.Node") "InstrTable.Checksum.checksum" u)
+-- it rests on 135 other items; items that took an answer from native code: 72; axioms: none
+"Reader.client-law" : (A : Type 0) → (B : Type 0) → (client : ("Prim.Native.Nat.ℕ" → "InstrTable.Bytes.Parser" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ")) → ("Prim.Native.Nat.ℕ" → "InstrTable.Bytes.Parser" A → "InstrTable.Bytes.Parser" A) → ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ" → "std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") → B) → "std.Path.◌≡◌" {0} B (client "InstrTable.FastTake.batch" ("InstrTable.FastTake.packed-region" A) "InstrTable.FastOffsets.full-blocks") (client "InstrTable.Bytes.take" ("InstrTable.Bytes.region" A) "InstrTable.Checksum.checksum")
+-- it rests on 90 other items; items that took an answer from native code: 41; axioms: none
+--
+"Reader.empty" : "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" ("InstrTable.Bytes.Parsed" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ"))) ("InstrTable.FastTake.batch" (\nat 0) (\nat 42) "Reader.bytes") ("InstrTable.Bytes.ok" record {value = "std.List.Defs.[]"; pos = \nat 42; rest = "Reader.bytes"})
+-- it rests on 24 other items; items that took an answer from native code: 10; axioms: none
+--
+"Reader.two-blocks" : "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" ("InstrTable.Bytes.Parsed" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ"))) ("InstrTable.FastTake.batch" (\nat 16) (\nat 42) "Reader.bytes") ("InstrTable.Bytes.ok" record {value = "std.List.Defs.◌∷◌" (\nat 1) ("std.List.Defs.◌∷◌" (\nat 2) ("std.List.Defs.◌∷◌" (\nat 3) ("std.List.Defs.◌∷◌" (\nat 4) ("std.List.Defs.◌∷◌" (\nat 5) ("std.List.Defs.◌∷◌" (\nat 6) ("std.List.Defs.◌∷◌" (\nat 7) ("std.List.Defs.◌∷◌" (\nat 8) ("std.List.Defs.◌∷◌" (\nat 9) ("std.List.Defs.◌∷◌" (\nat 10) ("std.List.Defs.◌∷◌" (\nat 11) ("std.List.Defs.◌∷◌" (\nat 12) ("std.List.Defs.◌∷◌" (\nat 13) ("std.List.Defs.◌∷◌" (\nat 14) ("std.List.Defs.◌∷◌" (\nat 15) ("std.List.Defs.◌∷◌" (\nat 16) "std.List.Defs.[]"))))))))))))))); pos = \nat 58; rest = "std.List.Defs.◌∷◌" (\nat 17) ("std.List.Defs.◌∷◌" (\nat 18) "std.List.Defs.[]")})
+-- it rests on 24 other items; items that took an answer from native code: 10; axioms: none
+--
+"Reader.rest" : "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" ("InstrTable.Bytes.Parsed" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ"))) ("InstrTable.FastTake.batch" (\nat 17) (\nat 42) "Reader.bytes") ("InstrTable.Bytes.take" (\nat 17) (\nat 42) "Reader.bytes")
+-- it rests on 24 other items; items that took an answer from native code: 10; axioms: none
+--
+"Reader.short" : "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" ("InstrTable.Bytes.Parsed" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ"))) ("InstrTable.FastTake.batch" (\nat 19) (\nat 42) "Reader.bytes") ("InstrTable.Bytes.error" "InstrTable.Bytes.truncated")
+-- it rests on 24 other items; items that took an answer from native code: 10; axioms: none
+--
+"Reader.bad-region" : "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" ("InstrTable.Bytes.Parsed" "Prim.Native.Nat.ℕ")) ("InstrTable.FastTake.packed-region" "Prim.Native.Nat.ℕ" (\nat 16) "InstrTable.Bytes.byte" (\nat 9) "Reader.bytes") ("InstrTable.Bytes.error" "InstrTable.Bytes.trailing")
+-- it rests on 34 other items; items that took an answer from native code: 15; axioms: none
+--
+"Reader.short-region" : "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" ("InstrTable.Bytes.Parsed" "Prim.Native.Nat.ℕ")) ("InstrTable.FastTake.packed-region" "Prim.Native.Nat.ℕ" (\nat 32) "InstrTable.Bytes.byte" (\nat 9) "Reader.bytes") ("InstrTable.Bytes.error" "InstrTable.Bytes.truncated")
+-- it rests on 34 other items; items that took an answer from native code: 15; axioms: none
+--
+"Reader.exact-region" : "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" ("InstrTable.Bytes.Parsed" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ"))) ("InstrTable.FastTake.packed-region" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") (\nat 16) ("InstrTable.Bytes.take" (\nat 16)) (\nat 9) "Reader.bytes") ("InstrTable.Bytes.region" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") (\nat 16) ("InstrTable.Bytes.take" (\nat 16)) (\nat 9) "Reader.bytes")
+-- it rests on 27 other items; items that took an answer from native code: 13; axioms: none
+--
+"Reader.large-cursor" : "std.Path.◌≡◌" {0} ("InstrTable.Bytes.Result" ("InstrTable.Bytes.Parsed" ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ"))) ("InstrTable.FastTake.batch" (\nat 17) (\nat 18446744073709551615) "Reader.bytes") ("InstrTable.Bytes.take" (\nat 17) (\nat 18446744073709551615) "Reader.bytes")
+-- it rests on 24 other items; items that took an answer from native code: 10; axioms: none
+--
+"Reader.no-blocks" : "std.Path.◌≡◌" {0} ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") ("InstrTable.FastOffsets.full-blocks" "std.List.Defs.[]") ("InstrTable.Checksum.checksum" "std.List.Defs.[]")
+-- it rests on 54 other items; items that took an answer from native code: 19; axioms: none
+--
+"Reader.partial-block" : "std.Path.◌≡◌" {0} ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") ("InstrTable.FastOffsets.full-blocks" "Reader.bytes") ("InstrTable.Checksum.checksum" "Reader.bytes")
+-- it rests on 55 other items; items that took an answer from native code: 20; axioms: none
+--
+"Reader.one-block" : "std.Path.◌≡◌" {0} ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") ("InstrTable.FastOffsets.full-blocks" "Reader.block") ("InstrTable.Checksum.checksum" "Reader.block")
+-- it rests on 55 other items; items that took an answer from native code: 20; axioms: none
+--
+"Reader.plus-one" : "std.Path.◌≡◌" {0} ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") ("InstrTable.FastOffsets.full-blocks" ("std.List.Defs.◌∷◌" (\nat 0) "Reader.block")) ("InstrTable.Checksum.checksum" ("std.List.Defs.◌∷◌" (\nat 0) "Reader.block"))
+-- it rests on 55 other items; items that took an answer from native code: 20; axioms: none
+--
+"Reader.next-block" : "std.Path.◌≡◌" {0} ("std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") ("InstrTable.FastOffsets.full-blocks" "Reader.long") ("InstrTable.Checksum.checksum" "Reader.long")
+-- it rests on 55 other items; items that took an answer from native code: 20; axioms: none

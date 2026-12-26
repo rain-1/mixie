@@ -1,0 +1,35 @@
+from InstrTable.Bytes use Err, header, checksum, version, unsupported, bad-name, trailing, truncated, noncanonical, arity, fuel, Result, ok, error, bind, guard, Parser, yield, fail, andthen, byte, le, compact, flag, length, to-le, to-compact, bytes-eq, region as plain-region, take as plain-take
+from InstrTable.Checksum use checksum as plain-checksum, take-front, drop-front
+from InstrTable.Schema use Kind, k-statement, Wire, w-u32, w-u64, w-u128, w-bool, w-i64, w-list, w-single, w-option, w-enum, w-struct, variants, struct-fields, k-function, k-declaration
+from InstrTable.Wire use Node, num, con, seq, absent, present, at, Nodes, nnil, ncons, lookup-variant, encode, bytes-out, append
+from InstrTable.Unit use Item, Unit, magic, nesting
+from InstrTable.FastTake use batch, packed-region, batch-law, region-law
+from InstrTable.FastOffsets use full-blocks, full-blocks-law
+from Prim.Native.Nat use ℕ, zero, suc, ◌-◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+mod _ (take : ℕ → Parser (List ℕ))
+      (region : ℕ → Parser Node → Parser Node)
+      (wire-checksum : List ℕ → List ℕ) where
+@wire
+@unit
+
+pub decode-law : (xs : List ℕ) →
+    decode-unit batch packed-region full-blocks xs ≡
+    decode-unit plain-take plain-region plain-checksum xs
+decode-law xs = λ i. decode-unit
+    (λ n p ys. batch-law n p ys i)
+    (λ n m p ys. region-law n m p ys i)
+    (λ ys. full-blocks-law ys i) xs
+
+pub encode-law : (u : Unit) →
+    encode-unit batch packed-region full-blocks u ≡
+    encode-unit plain-take plain-region plain-checksum u
+encode-law u = λ i. encode-unit
+    (λ n p ys. batch-law n p ys i)
+    (λ n m p ys. region-law n m p ys i)
+    (λ ys. full-blocks-law ys i) u

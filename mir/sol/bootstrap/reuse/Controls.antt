@@ -1,0 +1,68 @@
+from InstrTable.Bytes use Parser, ok, error, byte, take, region, truncated, trailing
+from InstrTable.FastTake use batch, packed-region, batch-law, region-law
+from InstrTable.FastOffsets use full-blocks, full-blocks-law
+from InstrTable.Checksum use checksum
+from Prim.Native.Nat use ℕ
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌, refl
+
+-- A consumer can use either operation more than once, or pass it on.
+-- All parser arguments, including the continuation, remain unknown.
+pub client-law : {A B : Type 0}
+    (client : (ℕ → Parser (List ℕ)) → (ℕ → Parser A → Parser A) →
+        (List ℕ → List ℕ) → B) →
+    client batch packed-region full-blocks ≡ client take region checksum
+client-law client = λ i. client
+    (λ n p xs. batch-law n p xs i)
+    (λ n m p xs. region-law n m p xs i)
+    (λ xs. full-blocks-law xs i)
+
+abbrev bytes : List ℕ
+bytes = [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 ]
+
+pub empty : batch 0 42 bytes ≡ ok (record { value = []; pos = 42; rest = bytes })
+empty = refl
+
+pub two-blocks : batch 16 42 bytes ≡ ok (record {
+    value = [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 ];
+    pos = 58; rest = [ 17, 18 ] })
+two-blocks = refl
+
+pub rest : batch 17 42 bytes ≡ take 17 42 bytes
+rest = refl
+
+pub short : batch 19 42 bytes ≡ error truncated
+short = refl
+
+pub bad-region : packed-region 16 byte 9 bytes ≡ error trailing
+bad-region = refl
+
+pub short-region : packed-region 32 byte 9 bytes ≡ error truncated
+short-region = refl
+
+pub exact-region : packed-region 16 (take 16) 9 bytes ≡ region 16 (take 16) 9 bytes
+exact-region = refl
+
+pub large-cursor : batch 17 18446744073709551615 bytes ≡ take 17 18446744073709551615 bytes
+large-cursor = refl
+
+abbrev block : List ℕ
+block = [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32 ]
+
+pub no-blocks : full-blocks [] ≡ checksum []
+no-blocks = refl
+
+pub partial-block : full-blocks bytes ≡ checksum bytes
+partial-block = refl
+
+pub one-block : full-blocks block ≡ checksum block
+one-block = refl
+
+pub plus-one : full-blocks (0 ∷ block) ≡ checksum (0 ∷ block)
+plus-one = refl
+
+abbrev long : List ℕ
+long = [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65 ]
+
+pub next-block : full-blocks long ≡ checksum long
+next-block = refl

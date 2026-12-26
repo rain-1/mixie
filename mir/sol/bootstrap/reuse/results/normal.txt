@@ -1,0 +1,1 @@
+λ p b0 b1 b2 b3 b4 b5 b6 b7 rest. ok record {value = b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ []; pos = p + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1; rest = rest}

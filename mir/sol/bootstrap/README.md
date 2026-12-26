@@ -155,3 +155,8 @@ Mixie generator to the fast kernel's instruction dispatch. It checks guarded
 paths in a scratch build and extracts native programs for three numeric loops
 and the real `InstrTable.Bytes.to-le` writer. The guide separates the proof
 of each AnTT recurrence from the tests of the generated Rust.
+
+[`make -C mir source-reuse-antt`](reuse/README.md) compiles and proves two
+AnTT specializations once. The instruction table, Theorem 8 and round trips
+of five Rattle crates reuse the same objects. The guide compares full proof
+replay with each specialization alone and both together in both stock kernels.

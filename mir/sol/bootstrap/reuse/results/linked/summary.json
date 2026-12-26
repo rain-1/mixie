@@ -1,0 +1,346 @@
+{
+  "rounds": 10,
+  "cpus": {
+    "new": 3,
+    "proved": 4
+  },
+  "manifest": "e4a9f58775a60c574222b98cd7e2faa12b8953c7f31ce4f5e97f08cfa6cafcb6",
+  "observed": {
+    "table-stock-new": "9ff1f74a327be3735637fdad825f72d3a6758e567d2dec0e144ec0227590d2f7",
+    "table-take-new": "09a5fbb5cb8134a7bd9ddeb1774cac8bb9562665d2d4438bbb03e4ee0fca92c7",
+    "table-staged-new": "bc4bf8750d4e50ec5905a5553c928df7f6899da994806bf04362ad518c3e0271",
+    "table-offsets-new": "b8b93737fc4f436e0905a41c1351d7c5061c9cdeb32123e3f7d932ee52443c73",
+    "theorem-stock-new": "3703107f996f4bcaee4e8d6c8c4d0b2d6c9381e485aa6e46b1ab50790ce6ef6d",
+    "theorem-take-new": "48775fbae911f3a9d522330ba3afae57cd5f8f605b51d7dba159c09eb7228ab1",
+    "theorem-staged-new": "724a392f2634e07c2974e712800242f104e02e9a694908cb985414df4625d00d",
+    "theorem-offsets-new": "f899c7fc174cf339fe49f5e94fbd04185d260c71b86edfe8c6bd7a4cdaa1e136",
+    "theorem-stock-proved": "8efc04397bfab68fdfe9a2e9ba87e798b798b447e9cb9ea3ba6aa8cddc1f9baf",
+    "theorem-take-proved": "0ac0dc8d0ed7b8089802b70364827c7d3e7244461ff5191337c1c1151f3d3144",
+    "theorem-staged-proved": "99a8ce42e67552e32bfaf32244caa3c888edcdde9bc93370d5a1f8beb3123c80",
+    "theorem-offsets-proved": "274a5bc22e35784625bd1bd63166881628705255454121ea12ff9c93572e1897",
+    "table-stock-proved": "314c40d033be571763f483c1ff9035e8e38ce8506d5312f374e5c2a1a109e70c",
+    "table-take-proved": "d5ec63b8f6e715246ab8545517a346b37d0b0d8378df3902395dbab1a353f33d",
+    "table-staged-proved": "51e7e3ca6b7f91e2eb3710cd33c1814d1ace915f56983c09dfec6be37f3ec79e",
+    "table-offsets-proved": "c7bdb215f53abb60c67b6843f9ed33cf34edaffdbc68ff0ce66b17cd8a282206"
+  },
+  "results": {
+    "take": {
+      "table-new": {
+        "wall_ns": {
+          "stock": 1943284260.25,
+          "staged": 2608876672.5,
+          "paired_ratio": 1.1202345848195019,
+          "paired_gain": -262929314.25,
+          "aa_gap": 0.11113841648333825,
+          "wins": 2
+        },
+        "cpu_ns": {
+          "stock": 1350709000.0,
+          "staged": 1285229500.0,
+          "paired_ratio": 0.9393476279534707,
+          "paired_gain": 83403250.0,
+          "aa_gap": 0.010243129862497466,
+          "wins": 10
+        },
+        "rss_kib": {
+          "stock": 305797.0,
+          "staged": 283524.0,
+          "paired_ratio": 0.9271894126306113,
+          "paired_gain": 22270.0,
+          "aa_gap": 0.0003597756771096031,
+          "wins": 10
+        }
+      },
+      "table-proved": {
+        "wall_ns": {
+          "stock": 4168120009.5,
+          "staged": 4182905569.5,
+          "paired_ratio": 1.0033526502984613,
+          "paired_gain": -13929276.0,
+          "aa_gap": 0.08762100277865828,
+          "wins": 5
+        },
+        "cpu_ns": {
+          "stock": 1954485750.0,
+          "staged": 2000817000.0,
+          "paired_ratio": 1.0237534437710842,
+          "paired_gain": -46252000.0,
+          "aa_gap": 0.016262806101673223,
+          "wins": 0
+        },
+        "rss_kib": {
+          "stock": 398749.0,
+          "staged": 426556.0,
+          "paired_ratio": 1.0714710036689705,
+          "paired_gain": -28639.0,
+          "aa_gap": 0.0067007841346691,
+          "wins": 0
+        }
+      },
+      "theorem-new": {
+        "wall_ns": {
+          "stock": 2772542698.75,
+          "staged": 2514043537.0,
+          "paired_ratio": 0.9159583993002542,
+          "paired_gain": 228373006.75,
+          "aa_gap": 0.15946405955626458,
+          "wins": 7
+        },
+        "cpu_ns": {
+          "stock": 1633669250.0,
+          "staged": 1565619500.0,
+          "paired_ratio": 0.9443558372768941,
+          "paired_gain": 90570250.0,
+          "aa_gap": 0.02113110748746401,
+          "wins": 10
+        },
+        "rss_kib": {
+          "stock": 308028.0,
+          "staged": 288530.0,
+          "paired_ratio": 0.936652641325076,
+          "paired_gain": 19512.0,
+          "aa_gap": 0.0017782059697230798,
+          "wins": 10
+        }
+      },
+      "theorem-proved": {
+        "wall_ns": {
+          "stock": 5137582531.0,
+          "staged": 5038810167.5,
+          "paired_ratio": 1.0273962273855546,
+          "paired_gain": -155970270.75,
+          "aa_gap": 0.12065237271345325,
+          "wins": 4
+        },
+        "cpu_ns": {
+          "stock": 2534087250.0,
+          "staged": 2592454000.0,
+          "paired_ratio": 1.0178474193399478,
+          "paired_gain": -45688500.0,
+          "aa_gap": 0.009174096276765829,
+          "wins": 0
+        },
+        "rss_kib": {
+          "stock": 401139.0,
+          "staged": 431382.0,
+          "paired_ratio": 1.0783596591107472,
+          "paired_gain": -31263.0,
+          "aa_gap": 0.0018948204708042773,
+          "wins": 0
+        }
+      }
+    },
+    "offsets": {
+      "table-new": {
+        "wall_ns": {
+          "stock": 1943284260.25,
+          "staged": 1589755855.0,
+          "paired_ratio": 0.8984724648387248,
+          "paired_gain": 200982749.25,
+          "aa_gap": 0.11113841648333825,
+          "wins": 7
+        },
+        "cpu_ns": {
+          "stock": 1350709000.0,
+          "staged": 1285672000.0,
+          "paired_ratio": 0.9444499015370069,
+          "paired_gain": 75166000.0,
+          "aa_gap": 0.010243129862497466,
+          "wins": 10
+        },
+        "rss_kib": {
+          "stock": 305797.0,
+          "staged": 294768.0,
+          "paired_ratio": 0.9638351881567401,
+          "paired_gain": 11060.0,
+          "aa_gap": 0.0003597756771096031,
+          "wins": 10
+        }
+      },
+      "table-proved": {
+        "wall_ns": {
+          "stock": 4168120009.5,
+          "staged": 3788320550.0,
+          "paired_ratio": 0.9240884445982016,
+          "paired_gain": 261539631.5,
+          "aa_gap": 0.08762100277865828,
+          "wins": 8
+        },
+        "cpu_ns": {
+          "stock": 1954485750.0,
+          "staged": 1886129000.0,
+          "paired_ratio": 0.9643939361739973,
+          "paired_gain": 69002500.0,
+          "aa_gap": 0.016262806101673223,
+          "wins": 10
+        },
+        "rss_kib": {
+          "stock": 398749.0,
+          "staged": 391060.0,
+          "paired_ratio": 0.9750909679784723,
+          "paired_gain": 9994.0,
+          "aa_gap": 0.0067007841346691,
+          "wins": 10
+        }
+      },
+      "theorem-new": {
+        "wall_ns": {
+          "stock": 2772542698.75,
+          "staged": 2051205315.0,
+          "paired_ratio": 0.9179105971699177,
+          "paired_gain": 168965423.75,
+          "aa_gap": 0.15946405955626458,
+          "wins": 8
+        },
+        "cpu_ns": {
+          "stock": 1633669250.0,
+          "staged": 1560424500.0,
+          "paired_ratio": 0.9554910825398719,
+          "paired_gain": 72928000.0,
+          "aa_gap": 0.02113110748746401,
+          "wins": 10
+        },
+        "rss_kib": {
+          "stock": 308028.0,
+          "staged": 299602.0,
+          "paired_ratio": 0.9720174726639736,
+          "paired_gain": 8624.0,
+          "aa_gap": 0.0017782059697230798,
+          "wins": 10
+        }
+      },
+      "theorem-proved": {
+        "wall_ns": {
+          "stock": 5137582531.0,
+          "staged": 5162092712.0,
+          "paired_ratio": 0.981122949505707,
+          "paired_gain": 100381416.75,
+          "aa_gap": 0.12065237271345325,
+          "wins": 7
+        },
+        "cpu_ns": {
+          "stock": 2534087250.0,
+          "staged": 2481428500.0,
+          "paired_ratio": 0.9767887148887335,
+          "paired_gain": 59741500.0,
+          "aa_gap": 0.009174096276765829,
+          "wins": 8
+        },
+        "rss_kib": {
+          "stock": 401139.0,
+          "staged": 392708.0,
+          "paired_ratio": 0.9812647127787666,
+          "paired_gain": 7524.0,
+          "aa_gap": 0.0018948204708042773,
+          "wins": 9
+        }
+      }
+    },
+    "staged": {
+      "table-new": {
+        "wall_ns": {
+          "stock": 1943284260.25,
+          "staged": 1893411846.0,
+          "paired_ratio": 1.0156413189764422,
+          "paired_gain": -27897957.0,
+          "aa_gap": 0.11113841648333825,
+          "wins": 5
+        },
+        "cpu_ns": {
+          "stock": 1350709000.0,
+          "staged": 1227523500.0,
+          "paired_ratio": 0.9002044675197978,
+          "paired_gain": 133400500.0,
+          "aa_gap": 0.010243129862497466,
+          "wins": 10
+        },
+        "rss_kib": {
+          "stock": 305797.0,
+          "staged": 274060.0,
+          "paired_ratio": 0.896171596552414,
+          "paired_gain": 31752.0,
+          "aa_gap": 0.0003597756771096031,
+          "wins": 10
+        }
+      },
+      "table-proved": {
+        "wall_ns": {
+          "stock": 4168120009.5,
+          "staged": 3976292473.0,
+          "paired_ratio": 0.9409885546760082,
+          "paired_gain": 260476441.0,
+          "aa_gap": 0.08762100277865828,
+          "wins": 8
+        },
+        "cpu_ns": {
+          "stock": 1954485750.0,
+          "staged": 1919694000.0,
+          "paired_ratio": 0.9848554111159546,
+          "paired_gain": 29668250.0,
+          "aa_gap": 0.016262806101673223,
+          "wins": 9
+        },
+        "rss_kib": {
+          "stock": 398749.0,
+          "staged": 414332.0,
+          "paired_ratio": 1.0346116502942486,
+          "paired_gain": -13854.0,
+          "aa_gap": 0.0067007841346691,
+          "wins": 0
+        }
+      },
+      "theorem-new": {
+        "wall_ns": {
+          "stock": 2772542698.75,
+          "staged": 2473071582.0,
+          "paired_ratio": 0.9074120852013354,
+          "paired_gain": 293316775.75,
+          "aa_gap": 0.15946405955626458,
+          "wins": 7
+        },
+        "cpu_ns": {
+          "stock": 1633669250.0,
+          "staged": 1491981500.0,
+          "paired_ratio": 0.9048517480299259,
+          "paired_gain": 155810000.0,
+          "aa_gap": 0.02113110748746401,
+          "wins": 10
+        },
+        "rss_kib": {
+          "stock": 308028.0,
+          "staged": 278464.0,
+          "paired_ratio": 0.9033697194135084,
+          "paired_gain": 29780.0,
+          "aa_gap": 0.0017782059697230798,
+          "wins": 10
+        }
+      },
+      "theorem-proved": {
+        "wall_ns": {
+          "stock": 5137582531.0,
+          "staged": 5249557088.5,
+          "paired_ratio": 1.018733565814646,
+          "paired_gain": -95819105.5,
+          "aa_gap": 0.12065237271345325,
+          "wins": 3
+        },
+        "cpu_ns": {
+          "stock": 2534087250.0,
+          "staged": 2518632000.0,
+          "paired_ratio": 0.9866438358577928,
+          "paired_gain": 33543500.0,
+          "aa_gap": 0.009174096276765829,
+          "wins": 7
+        },
+        "rss_kib": {
+          "stock": 401139.0,
+          "staged": 420106.0,
+          "paired_ratio": 1.0469904283702256,
+          "paired_gain": -18852.0,
+          "aa_gap": 0.0018948204708042773,
+          "wins": 0
+        }
+      }
+    }
+  }
+}
