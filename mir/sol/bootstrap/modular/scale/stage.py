@@ -18,14 +18,14 @@ LAWS = tuple(
 
 
 def prepare(
-    root: Path, cache: Path, sources: Path, event: str, staged: bool
+    root: Path, cache: Path, sources: Path, event: str, staged: bool, *, environment=None
 ) -> tuple[Path, list[str]]:
     """Materialize table sources and report validated generated-source cache hits."""
     table = step.prepare_table(root, event)
     if not staged:
         return table, []
 
-    ids = step.identities(table, step.environment())
+    ids = step.identities(table, step.environment() if environment is None else environment)
     hits = step.generate(root, table, cache, True, ids, sources)
     (table / "src/Codec.antt").write_text(step.codec.source(table))
     with (table / "src/Lib.antt").open("a") as out:

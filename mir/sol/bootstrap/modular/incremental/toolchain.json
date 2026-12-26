@@ -1,0 +1,68 @@
+{
+  "binaries": {
+    "antt": "be9ada23bb0a9af483c06be207f536ea835bbaa9b09f9311433f66bed7923874",
+    "antt-core": "e1fddd9ab23163e8a35fa482f68299d50a880d64c9c90d61f548045730f10f31"
+  },
+  "libraries": {
+    "abi": {
+      "native": "1426637d66635b537325a51f0d367f4db618f8d31975fb308de960e33a520550",
+      "std": "a2679dd588ae7feeed089303914cdf36d64afbee712db17f87ca1096dd9f7d7e"
+    },
+    "certificate": {
+      "native": "1426637d66635b537325a51f0d367f4db618f8d31975fb308de960e33a520550",
+      "std": "a2679dd588ae7feeed089303914cdf36d64afbee712db17f87ca1096dd9f7d7e"
+    },
+    "composition": {
+      "native": "1426637d66635b537325a51f0d367f4db618f8d31975fb308de960e33a520550",
+      "std": "a2679dd588ae7feeed089303914cdf36d64afbee712db17f87ca1096dd9f7d7e"
+    },
+    "corecalls": {
+      "native": "1426637d66635b537325a51f0d367f4db618f8d31975fb308de960e33a520550",
+      "std": "a2679dd588ae7feeed089303914cdf36d64afbee712db17f87ca1096dd9f7d7e"
+    },
+    "facts": {
+      "native": "1426637d66635b537325a51f0d367f4db618f8d31975fb308de960e33a520550",
+      "std": "a2679dd588ae7feeed089303914cdf36d64afbee712db17f87ca1096dd9f7d7e"
+    },
+    "heap": {
+      "native": "1426637d66635b537325a51f0d367f4db618f8d31975fb308de960e33a520550",
+      "std": "a2679dd588ae7feeed089303914cdf36d64afbee712db17f87ca1096dd9f7d7e"
+    },
+    "instrtable": {
+      "native": "1426637d66635b537325a51f0d367f4db618f8d31975fb308de960e33a520550",
+      "std": "a2679dd588ae7feeed089303914cdf36d64afbee712db17f87ca1096dd9f7d7e"
+    },
+    "mirsem": {
+      "native": "1426637d66635b537325a51f0d367f4db618f8d31975fb308de960e33a520550",
+      "std": "a2679dd588ae7feeed089303914cdf36d64afbee712db17f87ca1096dd9f7d7e"
+    },
+    "segcert": {
+      "native": "1426637d66635b537325a51f0d367f4db618f8d31975fb308de960e33a520550",
+      "std": "a2679dd588ae7feeed089303914cdf36d64afbee712db17f87ca1096dd9f7d7e"
+    },
+    "templatelaw5": {
+      "native": "1426637d66635b537325a51f0d367f4db618f8d31975fb308de960e33a520550",
+      "std": "a2679dd588ae7feeed089303914cdf36d64afbee712db17f87ca1096dd9f7d7e"
+    }
+  },
+  "native_audit_flags": [
+    "--allow-native-ext",
+    "nat",
+    "--kernel",
+    "both"
+  ],
+  "project_configs": {
+    "abi": "7ba4ca517b473f3377d1eb3878df8a62fb8586368c938d1dc648ebabbda3ccba",
+    "certificate": "4793273bb6ecc2909b64a4d06d2da501f96b4f5e7d9e3744427ba06b0d2e1d11",
+    "composition": "db7ffbac9cac89d21830624d2a84558682251a6b7d27237bd49773fe22cbd2b2",
+    "corecalls": "b043f8fabc1b9920275851f464811aebe6b6914300bdc82031d74dbdf9d4ff31",
+    "facts": "22e76fe8af07dcd97919d829923fefc94230e149630a7844ed18b6bfe2ea6a39",
+    "heap": "f1e041dbe0c5fe6bbe97fc16f60e939fcfce663bece856696e2dc814db6ed82b",
+    "instrtable": "2ef7c0794c10d966af2fd5fd46a97909178e487c4548f8cc200b065180a806ac",
+    "mirsem": "6a29a48681b6a6a18ead4412f5ba44ab95427aa56950d7a84d7a7f4832224f39",
+    "segcert": "87e311b802b427af8c41399d314d96d69a95d85a0b82a3c3f1590c843c53e3d0",
+    "templatelaw5": "fd053e8001d6786005373f7cb190e0c2a39590563c542f673383baf77d80d975"
+  },
+  "scale_pins": "9a5db6ccfdc55219eaff25761cba8213844196573bcfff21f8799fc7d3814f47",
+  "schema": 1
+}

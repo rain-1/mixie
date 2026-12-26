@@ -1,0 +1,1385 @@
+{
+  "events": {
+    "cold": {
+      "comparisons": {
+        "fast_vs_original": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": 0.2469675,
+              "median_ratio": 1.0115651443895757,
+              "wins": 1
+            },
+            "rss_kib": {
+              "median_delta": 17264.0,
+              "median_ratio": 1.0414557539549134,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": 0.8101973135,
+              "median_ratio": 1.0368489236032865,
+              "wins": 1
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.2517125,
+            "elaborate": -2.3258355,
+            "guard": 0.001005,
+            "identity": 0.2411265,
+            "non_audit": 0.49868,
+            "other": -0.008472,
+            "prepare": 3.4409675,
+            "projects": 0.0036135,
+            "publish": 0.118813,
+            "report": -0.940615,
+            "restore": 0.001773
+          }
+        },
+        "fast_vs_staged": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -0.8776,
+              "median_ratio": 0.9609591781853625,
+              "wins": 3
+            },
+            "rss_kib": {
+              "median_delta": -468.0,
+              "median_ratio": 0.9989188090265585,
+              "wins": 2
+            },
+            "wall_ns": {
+              "median_delta": -0.671140895,
+              "median_ratio": 0.9713234375314987,
+              "wins": 2
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.287706,
+            "elaborate": 0.031756,
+            "guard": 0.002793,
+            "identity": 0.241151,
+            "non_audit": -0.825844,
+            "other": -0.003997,
+            "prepare": -0.247902,
+            "projects": -0.000147,
+            "publish": 0.118813,
+            "report": -0.968135,
+            "restore": 0.001773
+          }
+        },
+        "persistence": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -0.3475645,
+              "median_ratio": 0.9837240380730636,
+              "wins": 3
+            },
+            "rss_kib": {
+              "median_delta": -4878.0,
+              "median_ratio": 0.988306925234317,
+              "wins": 3
+            },
+            "wall_ns": {
+              "median_delta": 3.061027756,
+              "median_ratio": 1.139820824123161,
+              "wins": 1
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": 0.0744815,
+            "elaborate": 0.1168535,
+            "guard": 0.000637,
+            "identity": 0.240323,
+            "non_audit": -0.4473385,
+            "other": -0.004786,
+            "prepare": 0.0003665,
+            "projects": 0.003745,
+            "publish": 0.116917,
+            "report": -0.937893,
+            "restore": 0.001769
+          }
+        },
+        "specialization": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": 0.594532,
+              "median_ratio": 1.0283017444313425,
+              "wins": 0
+            },
+            "rss_kib": {
+              "median_delta": 19616.0,
+              "median_ratio": 1.0475226032773541,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": -2.2208586195,
+              "median_ratio": 0.9110002237120929,
+              "wins": 2
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.3514865,
+            "elaborate": -2.4423095,
+            "guard": 0.000252,
+            "identity": 0.0008035,
+            "non_audit": 0.9460185,
+            "other": -0.003686,
+            "prepare": 3.440601,
+            "projects": -0.0007515,
+            "publish": -0.000957,
+            "report": 0.0014255,
+            "restore": 4e-06
+          }
+        },
+        "staged": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": 1.1245675,
+              "median_ratio": 1.0526619312797194,
+              "wins": 0
+            },
+            "rss_kib": {
+              "median_delta": 15078.0,
+              "median_ratio": 1.036090938249501,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": 1.5113100315,
+              "median_ratio": 1.0690332237908433,
+              "wins": 1
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.1999565,
+            "elaborate": -2.357212,
+            "guard": -0.0013535,
+            "identity": -2.45e-05,
+            "non_audit": 1.324524,
+            "other": -0.004475,
+            "prepare": 3.6415195,
+            "projects": 0.003861,
+            "publish": 0.0,
+            "report": 0.029668,
+            "restore": 0.0
+          }
+        }
+      },
+      "controls": {
+        "incremental": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -0.002193,
+              "median_ratio": 0.9998961807781906,
+              "wins": 2
+            },
+            "rss_kib": {
+              "median_delta": 804.0,
+              "median_ratio": 1.0019378910731673,
+              "wins": 1
+            },
+            "wall_ns": {
+              "median_delta": 0.850695907,
+              "median_ratio": 1.032820230534011,
+              "wins": 1
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.050378,
+            "elaborate": 0.169468,
+            "guard": -0.000704,
+            "identity": -0.001097,
+            "non_audit": 0.150261,
+            "other": 0.003166,
+            "prepare": -2.2e-05,
+            "projects": 0.001618,
+            "publish": -0.001154,
+            "report": 7.6e-05,
+            "restore": 3e-06
+          }
+        },
+        "stock": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": 0.085072,
+              "median_ratio": 1.0039507497470874,
+              "wins": 1
+            },
+            "rss_kib": {
+              "median_delta": -308.0,
+              "median_ratio": 0.9992619643250807,
+              "wins": 2
+            },
+            "wall_ns": {
+              "median_delta": 0.119839709,
+              "median_ratio": 1.0054653744922009,
+              "wins": 1
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.003028,
+            "elaborate": 0.085347,
+            "guard": 0.000188,
+            "identity": -1.5e-05,
+            "non_audit": 0.0881,
+            "other": 0.001654,
+            "prepare": 0.000147,
+            "projects": 0.000472,
+            "publish": 0.0,
+            "report": 0.007298,
+            "restore": 0.0
+          }
+        }
+      }
+    },
+    "common": {
+      "comparisons": {
+        "fast_vs_original": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -0.6109325,
+              "median_ratio": 0.9370740668049576,
+              "wins": 3
+            },
+            "rss_kib": {
+              "median_delta": 16792.0,
+              "median_ratio": 1.0403022186380961,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": -0.498060401,
+              "median_ratio": 0.950499848344363,
+              "wins": 2
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.133757,
+            "elaborate": -0.9423555,
+            "guard": 0.001376,
+            "identity": 0.2428195,
+            "non_audit": -0.464751,
+            "other": 0.012463,
+            "prepare": 1.068109,
+            "projects": 0.000196,
+            "publish": 0.034572,
+            "report": -0.9195085,
+            "restore": 0.050241
+          }
+        },
+        "fast_vs_staged": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -1.232163,
+              "median_ratio": 0.8833490598770916,
+              "wins": 3
+            },
+            "rss_kib": {
+              "median_delta": 352.0,
+              "median_ratio": 1.0008233995171885,
+              "wins": 1
+            },
+            "wall_ns": {
+              "median_delta": -1.170115668,
+              "median_ratio": 0.8909882671003865,
+              "wins": 3
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": 0.454707,
+            "elaborate": -0.813081,
+            "guard": 0.005475,
+            "identity": 0.242856,
+            "non_audit": -1.68687,
+            "other": 0.016391,
+            "prepare": -0.270983,
+            "projects": 0.002779,
+            "publish": 0.034572,
+            "report": -0.91475,
+            "restore": 0.050241
+          }
+        },
+        "persistence": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -1.6481975,
+              "median_ratio": 0.8336908182299033,
+              "wins": 3
+            },
+            "rss_kib": {
+              "median_delta": 5390.0,
+              "median_ratio": 1.0129364553632287,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": 0.6676173625,
+              "median_ratio": 1.0671863969318938,
+              "wins": 1
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.1903285,
+            "elaborate": -0.8506765,
+            "guard": -0.000211,
+            "identity": 0.236586,
+            "non_audit": -1.457869,
+            "other": -0.0051475,
+            "prepare": -0.000191,
+            "projects": -0.0022285,
+            "publish": 0.034212,
+            "report": -0.917446,
+            "restore": 0.050092
+          }
+        },
+        "specialization": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": 1.0684135,
+              "median_ratio": 1.1293127430445806,
+              "wins": 0
+            },
+            "rss_kib": {
+              "median_delta": 11402.0,
+              "median_ratio": 1.027016268523038,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": 0.165427652,
+              "median_ratio": 1.015599890628683,
+              "wins": 1
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": 0.0752955,
+            "elaborate": -0.092031,
+            "guard": 0.001587,
+            "identity": 0.0044975,
+            "non_audit": 0.993118,
+            "other": 0.014204,
+            "prepare": 1.067456,
+            "projects": 0.0028255,
+            "publish": 0.000482,
+            "report": -0.0020625,
+            "restore": 0.001288
+          }
+        },
+        "staged": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": 0.652379,
+              "median_ratio": 1.0658274373635404,
+              "wins": 0
+            },
+            "rss_kib": {
+              "median_delta": 16582.0,
+              "median_ratio": 1.0403539426741362,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": 0.672055267,
+              "median_ratio": 1.0667927776845476,
+              "wins": 1
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.56974,
+            "elaborate": -0.1296265,
+            "guard": -0.004099,
+            "identity": -0.0001605,
+            "non_audit": 1.222119,
+            "other": -0.00166,
+            "prepare": 1.339092,
+            "projects": -0.001739,
+            "publish": 0.0,
+            "report": -0.0061375,
+            "restore": 0.0
+          }
+        }
+      },
+      "controls": {
+        "incremental": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": 0.02465,
+              "median_ratio": 1.002857764592772,
+              "wins": 1
+            },
+            "rss_kib": {
+              "median_delta": -7776.0,
+              "median_ratio": 0.9816496441314732,
+              "wins": 3
+            },
+            "wall_ns": {
+              "median_delta": -2.693000934,
+              "median_ratio": 0.7746614609035108,
+              "wins": 3
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": 0.003499,
+            "elaborate": 0.017147,
+            "guard": 0.000329,
+            "identity": 0.000542,
+            "non_audit": 0.021151,
+            "other": 0.00771,
+            "prepare": -0.000622,
+            "projects": -0.000319,
+            "publish": 0.001038,
+            "report": 0.002479,
+            "restore": -0.005312
+          }
+        },
+        "stock": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": 0.000692,
+              "median_ratio": 1.0000698277796702,
+              "wins": 1
+            },
+            "rss_kib": {
+              "median_delta": -188.0,
+              "median_ratio": 0.9995425879788228,
+              "wins": 2
+            },
+            "wall_ns": {
+              "median_delta": 0.079417459,
+              "median_ratio": 1.0080243283376769,
+              "wins": 1
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.044302,
+            "elaborate": -0.010866,
+            "guard": -0.000116,
+            "identity": 0.000165,
+            "non_audit": -0.011397,
+            "other": 0.00053,
+            "prepare": 9e-05,
+            "projects": -0.00133,
+            "publish": 0.0,
+            "report": -0.003745,
+            "restore": 0.0
+          }
+        }
+      }
+    },
+    "offsets": {
+      "comparisons": {
+        "fast_vs_original": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -0.728787,
+              "median_ratio": 0.9269756163546274,
+              "wins": 3
+            },
+            "rss_kib": {
+              "median_delta": 16316.0,
+              "median_ratio": 1.0390753726481972,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": -0.2298945695,
+              "median_ratio": 0.9774713603620272,
+              "wins": 2
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": 0.0791305,
+            "elaborate": -0.8322055,
+            "guard": 0.002106,
+            "identity": 0.2440145,
+            "non_audit": -0.733448,
+            "other": 0.001166,
+            "prepare": 0.7117435,
+            "projects": -0.002233,
+            "publish": 0.034926,
+            "report": -0.9323155,
+            "restore": 0.051458
+          }
+        },
+        "fast_vs_staged": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -1.77177,
+              "median_ratio": 0.8335714520116084,
+              "wins": 3
+            },
+            "rss_kib": {
+              "median_delta": 5016.0,
+              "median_ratio": 1.0116963427942507,
+              "wins": 1
+            },
+            "wall_ns": {
+              "median_delta": -1.691851968,
+              "median_ratio": 0.8466977686311653,
+              "wins": 2
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.142675,
+            "elaborate": -0.709053,
+            "guard": 0.003996,
+            "identity": 0.244239,
+            "non_audit": -1.566245,
+            "other": 0.011397,
+            "prepare": -0.228449,
+            "projects": 0.001562,
+            "publish": 0.034926,
+            "report": -0.969282,
+            "restore": 0.051458
+          }
+        },
+        "persistence": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -1.5876675,
+              "median_ratio": 0.8347900108605653,
+              "wins": 3
+            },
+            "rss_kib": {
+              "median_delta": 3392.0,
+              "median_ratio": 1.008104943728943,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": 2.0923152865,
+              "median_ratio": 1.194186242598772,
+              "wins": 1
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.2469,
+            "elaborate": -0.715939,
+            "guard": 0.001086,
+            "identity": 0.2414995,
+            "non_audit": -1.3407675,
+            "other": -0.004229,
+            "prepare": 0.0003245,
+            "projects": 0.000995,
+            "publish": 0.034162,
+            "report": -0.9464505,
+            "restore": 0.0527565
+          }
+        },
+        "specialization": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": 0.6962895,
+              "median_ratio": 1.0867939293692686,
+              "wins": 0
+            },
+            "rss_kib": {
+              "median_delta": 10954.0,
+              "median_ratio": 1.0259012470620505,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": -0.047809369,
+              "median_ratio": 0.9962843715584251,
+              "wins": 2
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": 0.08897,
+            "elaborate": -0.148026,
+            "guard": 0.001616,
+            "identity": 0.002515,
+            "non_audit": 0.6073195,
+            "other": 0.0069145,
+            "prepare": 0.711419,
+            "projects": -0.001671,
+            "publish": 0.000701,
+            "report": 0.015783,
+            "restore": 0.0016025
+          }
+        },
+        "staged": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": 0.880392,
+              "median_ratio": 1.0916120993586158,
+              "wins": 1
+            },
+            "rss_kib": {
+              "median_delta": 12358.0,
+              "median_ratio": 1.029874920828317,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": 1.7105229745,
+              "median_ratio": 1.1587523789747114,
+              "wins": 1
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.015255,
+            "elaborate": -0.0902385,
+            "guard": -0.0007395,
+            "identity": -3.2e-05,
+            "non_audit": 0.895647,
+            "other": 0.000694,
+            "prepare": 0.9512945,
+            "projects": -0.0029745,
+            "publish": 0.0,
+            "report": 0.0369665,
+            "restore": 0.0
+          }
+        }
+      },
+      "controls": {
+        "incremental": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": 0.006226,
+              "median_ratio": 1.0007258034431947,
+              "wins": 1
+            },
+            "rss_kib": {
+              "median_delta": 4708.0,
+              "median_ratio": 1.01122160038899,
+              "wins": 1
+            },
+            "wall_ns": {
+              "median_delta": -5.026830142,
+              "median_ratio": 0.6731689695403207,
+              "wins": 3
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": 0.012472,
+            "elaborate": -0.006338,
+            "guard": -8.2e-05,
+            "identity": 6.3e-05,
+            "non_audit": -0.006246,
+            "other": -0.001258,
+            "prepare": -0.000552,
+            "projects": -0.002249,
+            "publish": -0.000128,
+            "report": 0.004303,
+            "restore": -0.001504
+          }
+        },
+        "stock": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -0.161476,
+              "median_ratio": 0.9833370740196693,
+              "wins": 2
+            },
+            "rss_kib": {
+              "median_delta": 1592.0,
+              "median_ratio": 1.0038199809960744,
+              "wins": 1
+            },
+            "wall_ns": {
+              "median_delta": 0.125062343,
+              "median_ratio": 1.0123311125743661,
+              "wins": 1
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.09628,
+            "elaborate": -0.025119,
+            "guard": -0.002162,
+            "identity": 1e-05,
+            "non_audit": -0.065196,
+            "other": -0.008544,
+            "prepare": 0.000233,
+            "projects": -0.002389,
+            "publish": 0.0,
+            "report": -0.026917,
+            "restore": 0.0
+          }
+        }
+      }
+    },
+    "proof": {
+      "comparisons": {
+        "fast_vs_original": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -1.3280365,
+              "median_ratio": 0.8464801530083462,
+              "wins": 3
+            },
+            "rss_kib": {
+              "median_delta": 16602.0,
+              "median_ratio": 1.0398456287890787,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": -1.3937714,
+              "median_ratio": 0.8486540539368724,
+              "wins": 3
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.0755045,
+            "elaborate": -0.668608,
+            "guard": 0.0023075,
+            "identity": 0.2403635,
+            "non_audit": -1.253019,
+            "other": -0.009741,
+            "prepare": 0.0017595,
+            "projects": -0.0011575,
+            "publish": 0.034527,
+            "report": -0.9146505,
+            "restore": 0.050271
+          }
+        },
+        "fast_vs_staged": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -1.340843,
+              "median_ratio": 0.8455041929033991,
+              "wins": 3
+            },
+            "rss_kib": {
+              "median_delta": 172.0,
+              "median_ratio": 1.0003971479237477,
+              "wins": 1
+            },
+            "wall_ns": {
+              "median_delta": -1.301451431,
+              "median_ratio": 0.852966588673985,
+              "wins": 3
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": 0.2194,
+            "elaborate": -0.66661,
+            "guard": 0.004443,
+            "identity": 0.240474,
+            "non_audit": -1.544906,
+            "other": 0.006576,
+            "prepare": -0.26286,
+            "projects": 0.001168,
+            "publish": 0.034527,
+            "report": -0.937873,
+            "restore": 0.050271
+          }
+        },
+        "persistence": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -1.049274,
+              "median_ratio": 0.8786987438772011,
+              "wins": 3
+            },
+            "rss_kib": {
+              "median_delta": 604.0,
+              "median_ratio": 1.001447795467729,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": 2.868678192,
+              "median_ratio": 1.3115021695228517,
+              "wins": 1
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": 0.217819,
+            "elaborate": -0.664369,
+            "guard": 0.001358,
+            "identity": 0.241437,
+            "non_audit": -1.267093,
+            "other": -0.0048605,
+            "prepare": 5.8e-05,
+            "projects": -0.0001895,
+            "publish": 0.0343615,
+            "report": -0.9283115,
+            "restore": 0.0508205
+          }
+        },
+        "specialization": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -0.12556,
+              "median_ratio": 0.9831769019238571,
+              "wins": 2
+            },
+            "rss_kib": {
+              "median_delta": 16504.0,
+              "median_ratio": 1.0396011095221185,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": -4.262449592,
+              "median_ratio": 0.6470855128250594,
+              "wins": 3
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.113609,
+            "elaborate": 4e-06,
+            "guard": 0.001179,
+            "identity": 0.0003725,
+            "non_audit": -0.011951,
+            "other": -0.0048805,
+            "prepare": 0.001671,
+            "projects": -0.001243,
+            "publish": 0.0002235,
+            "report": 0.0084245,
+            "restore": 0.0001415
+          }
+        },
+        "staged": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": 0.1240995,
+              "median_ratio": 1.0143465150515607,
+              "wins": 1
+            },
+            "rss_kib": {
+              "median_delta": 15034.0,
+              "median_ratio": 1.0364066972437074,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": 0.0230995855,
+              "median_ratio": 1.0025705781185192,
+              "wins": 1
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.168277,
+            "elaborate": -0.0167455,
+            "guard": -0.001379,
+            "identity": -4e-06,
+            "non_audit": 0.2923765,
+            "other": -0.005712,
+            "prepare": 0.264511,
+            "projects": -0.0023255,
+            "publish": 0.0,
+            "report": 0.0232225,
+            "restore": 0.0
+          }
+        }
+      },
+      "controls": {
+        "incremental": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -0.265483,
+              "median_ratio": 0.9656715609267953,
+              "wins": 2
+            },
+            "rss_kib": {
+              "median_delta": -900.0,
+              "median_ratio": 0.9978481254781943,
+              "wins": 2
+            },
+            "wall_ns": {
+              "median_delta": -0.051689233,
+              "median_ratio": 0.9934939075650562,
+              "wins": 2
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.256194,
+            "elaborate": -0.014205,
+            "guard": -0.001259,
+            "identity": 0.002367,
+            "non_audit": -0.009289,
+            "other": -0.006427,
+            "prepare": 0.000236,
+            "projects": -0.001585,
+            "publish": -0.000539,
+            "report": -0.00158,
+            "restore": 0.004235
+          }
+        },
+        "stock": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -0.069153,
+              "median_ratio": 0.9920373999133651,
+              "wins": 2
+            },
+            "rss_kib": {
+              "median_delta": 2228.0,
+              "median_ratio": 1.0053548424311176,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": 0.008865728,
+              "median_ratio": 1.0009631695544159,
+              "wins": 1
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.040812,
+            "elaborate": 0.001802,
+            "guard": -0.001141,
+            "identity": 2.6e-05,
+            "non_audit": -0.028341,
+            "other": 0.002164,
+            "prepare": 0.000145,
+            "projects": 0.000885,
+            "publish": 0.0,
+            "report": -0.010711,
+            "restore": 0.0
+          }
+        }
+      }
+    },
+    "restart": {
+      "comparisons": {
+        "fast_vs_original": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -1.711121,
+              "median_ratio": 0.806637808103305,
+              "wins": 3
+            },
+            "rss_kib": {
+              "median_delta": 15146.0,
+              "median_ratio": 1.0362269963596007,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": -1.7495403215,
+              "median_ratio": 0.8077749003483785,
+              "wins": 3
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.1610005,
+            "elaborate": -0.9279575,
+            "guard": 0.002508,
+            "identity": 0.244418,
+            "non_audit": -1.5451695,
+            "other": -0.00283,
+            "prepare": 0.0023455,
+            "projects": 0.000661,
+            "publish": 0.03338,
+            "report": -0.940833,
+            "restore": 0.051601
+          }
+        },
+        "fast_vs_staged": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -1.589133,
+              "median_ratio": 0.8136131037436,
+              "wins": 3
+            },
+            "rss_kib": {
+              "median_delta": 4624.0,
+              "median_ratio": 1.0107884127221143,
+              "wins": 1
+            },
+            "wall_ns": {
+              "median_delta": -1.74456809,
+              "median_ratio": 0.8030438312529631,
+              "wins": 2
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": 0.245896,
+            "elaborate": -0.927946,
+            "guard": 0.00454,
+            "identity": 0.244433,
+            "non_audit": -1.835029,
+            "other": 0.002119,
+            "prepare": -0.26529,
+            "projects": 0.000665,
+            "publish": 0.03338,
+            "report": -0.964524,
+            "restore": 0.051601
+          }
+        },
+        "persistence": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -1.5385155,
+              "median_ratio": 0.8222616357304277,
+              "wins": 3
+            },
+            "rss_kib": {
+              "median_delta": 1194.0,
+              "median_ratio": 1.0028541923639598,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": 1.7395498165,
+              "median_ratio": 1.19506782781946,
+              "wins": 1
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": 0.008904,
+            "elaborate": -0.927957,
+            "guard": 0.0003565,
+            "identity": 0.2421745,
+            "non_audit": -1.547372,
+            "other": -0.002805,
+            "prepare": 0.0002255,
+            "projects": 0.001853,
+            "publish": 0.033116,
+            "report": -0.946739,
+            "restore": 0.0525315
+          }
+        },
+        "specialization": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -0.1726055,
+              "median_ratio": 0.9757217264003114,
+              "wins": 2
+            },
+            "rss_kib": {
+              "median_delta": 11664.0,
+              "median_ratio": 1.0276915187601492,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": -3.544137966,
+              "median_ratio": 0.6674424268484604,
+              "wins": 2
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.169857,
+            "elaborate": -5e-07,
+            "guard": 0.0021515,
+            "identity": 0.0013695,
+            "non_audit": -0.0027485,
+            "other": -0.009545,
+            "prepare": 0.0018905,
+            "projects": 0.000236,
+            "publish": -0.000428,
+            "report": 0.005906,
+            "restore": -0.0009305
+          }
+        },
+        "staged": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -0.121988,
+              "median_ratio": 0.9858940453023765,
+              "wins": 2
+            },
+            "rss_kib": {
+              "median_delta": 11648.0,
+              "median_ratio": 1.0279647751390075,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": -0.0600200595,
+              "median_ratio": 0.9932695330014656,
+              "wins": 2
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.4068965,
+            "elaborate": 0.0025715,
+            "guard": -0.002341,
+            "identity": -1.5e-05,
+            "non_audit": 0.2849085,
+            "other": -0.010117,
+            "prepare": 0.2676355,
+            "projects": 0.000629,
+            "publish": 0.0,
+            "report": 0.028673,
+            "restore": 0.0
+          }
+        }
+      },
+      "controls": {
+        "incremental": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": -0.006801,
+              "median_ratio": 0.9990438450671909,
+              "wins": 2
+            },
+            "rss_kib": {
+              "median_delta": 5928.0,
+              "median_ratio": 1.0141734090778676,
+              "wins": 0
+            },
+            "wall_ns": {
+              "median_delta": -0.899977618,
+              "median_ratio": 0.926835976829146,
+              "wins": 2
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": -0.00635,
+            "elaborate": -1e-06,
+            "guard": 0.000801,
+            "identity": -0.004273,
+            "non_audit": -0.000451,
+            "other": -0.003597,
+            "prepare": 0.000465,
+            "projects": -0.001032,
+            "publish": -0.000358,
+            "report": 0.006097,
+            "restore": -0.000413
+          }
+        },
+        "stock": {
+          "metrics": {
+            "cpu_ns": {
+              "median_delta": 0.01327,
+              "median_ratio": 1.001498553506265,
+              "wins": 1
+            },
+            "rss_kib": {
+              "median_delta": -540.0,
+              "median_ratio": 0.9987092332845711,
+              "wins": 3
+            },
+            "wall_ns": {
+              "median_delta": 0.040772973,
+              "median_ratio": 1.0044898557197757,
+              "wins": 1
+            }
+          },
+          "phase_delta_seconds": {
+            "audit": 0.013597,
+            "elaborate": 0.006233,
+            "guard": 0.00024,
+            "identity": -3.8e-05,
+            "non_audit": -0.000327,
+            "other": -0.002871,
+            "prepare": 5e-06,
+            "projects": 0.001244,
+            "publish": 0.0,
+            "report": -0.01459,
+            "restore": 0.0
+          }
+        }
+      }
+    }
+  },
+  "rounds": 3,
+  "trace": {
+    "comparisons": {
+      "fast_vs_original": {
+        "metrics": {
+          "cpu_ns": {
+            "median_delta": -4.11989,
+            "median_ratio": 0.930302077339455,
+            "wins": 3
+          },
+          "rss_kib": {
+            "median_delta": 16392.0,
+            "median_ratio": 1.0391823153707882,
+            "wins": 0
+          },
+          "wall_ns": {
+            "median_delta": -1.729963963,
+            "median_ratio": 0.9713767115436066,
+            "wins": 3
+          }
+        },
+        "phase_delta_seconds": {
+          "audit": -0.639565,
+          "elaborate": -5.793377,
+          "guard": 0.0099225,
+          "identity": 1.2126525,
+          "non_audit": -3.502169,
+          "other": -0.0205355,
+          "prepare": 5.233179,
+          "projects": 0.0019655,
+          "publish": 0.256276,
+          "report": -4.6302515,
+          "restore": 0.207511
+        }
+      },
+      "fast_vs_staged": {
+        "metrics": {
+          "cpu_ns": {
+            "median_delta": -6.922802,
+            "median_ratio": 0.8861989280891616,
+            "wins": 3
+          },
+          "rss_kib": {
+            "median_delta": 1656.0,
+            "median_ratio": 1.003823703265849,
+            "wins": 1
+          },
+          "wall_ns": {
+            "median_delta": -4.304330537,
+            "median_ratio": 0.9332557033144736,
+            "wins": 2
+          }
+        },
+        "phase_delta_seconds": {
+          "audit": 0.598942,
+          "elaborate": -3.117848,
+          "guard": 0.020627,
+          "identity": 1.213111,
+          "non_audit": -7.423291,
+          "other": 0.045121,
+          "prepare": -1.332923,
+          "projects": 0.006188,
+          "publish": 0.256276,
+          "report": -4.758167,
+          "restore": 0.207511
+        }
+      },
+      "persistence": {
+        "metrics": {
+          "cpu_ns": {
+            "median_delta": -6.171219,
+            "median_ratio": 0.8939161589213972,
+            "wins": 3
+          },
+          "rss_kib": {
+            "median_delta": 5804.0,
+            "median_ratio": 1.0138206929396356,
+            "wins": 0
+          },
+          "wall_ns": {
+            "median_delta": 12.0899976115,
+            "median_ratio": 1.19939667416689,
+            "wins": 1
+          }
+        },
+        "phase_delta_seconds": {
+          "audit": -0.110779,
+          "elaborate": -3.031153,
+          "guard": 0.0034375,
+          "identity": 1.1988535,
+          "non_audit": -6.040449,
+          "other": -0.021828,
+          "prepare": 0.0008975,
+          "projects": 0.0040425,
+          "publish": 0.253303,
+          "report": -4.6681485,
+          "restore": 0.2036015
+        }
+      },
+      "specialization": {
+        "metrics": {
+          "cpu_ns": {
+            "median_delta": 1.907867,
+            "median_ratio": 1.0366884687257845,
+            "wins": 0
+          },
+          "rss_kib": {
+            "median_delta": 10776.0,
+            "median_ratio": 1.0254170126047248,
+            "wins": 0
+          },
+          "wall_ns": {
+            "median_delta": -12.5373603495,
+            "median_ratio": 0.8276009122251743,
+            "wins": 2
+          }
+        },
+        "phase_delta_seconds": {
+          "audit": -0.650404,
+          "elaborate": -2.7484525,
+          "guard": 0.006193,
+          "identity": 0.0122645,
+          "non_audit": 2.558271,
+          "other": 0.0012925,
+          "prepare": 5.2322815,
+          "projects": -0.001225,
+          "publish": -0.000254,
+          "report": 0.0355805,
+          "restore": 0.000331
+        }
+      },
+      "staged": {
+        "metrics": {
+          "cpu_ns": {
+            "median_delta": 2.65945,
+            "median_ratio": 1.0457161982351446,
+            "wins": 0
+          },
+          "rss_kib": {
+            "median_delta": 14738.0,
+            "median_ratio": 1.035248422694072,
+            "wins": 0
+          },
+          "wall_ns": {
+            "median_delta": 3.856967799,
+            "median_ratio": 1.0636118034264832,
+            "wins": 1
+          }
+        },
+        "phase_delta_seconds": {
+          "audit": -1.360125,
+          "elaborate": -2.5948745,
+          "guard": -0.00937,
+          "identity": -0.0002935,
+          "non_audit": 3.80537,
+          "other": -0.0173295,
+          "prepare": 6.487249,
+          "projects": -0.0020635,
+          "publish": 0.0,
+          "report": 0.1279155,
+          "restore": 0.0
+        }
+      }
+    },
+    "controls": {
+      "incremental": {
+        "metrics": {
+          "cpu_ns": {
+            "median_delta": 0.027793,
+            "median_ratio": 1.0005245330701653,
+            "wins": 1
+          },
+          "rss_kib": {
+            "median_delta": 424.0,
+            "median_ratio": 1.0010005852479753,
+            "wins": 1
+          },
+          "wall_ns": {
+            "median_delta": -0.229491648,
+            "median_ratio": 0.9964092995264617,
+            "wins": 2
+          }
+        },
+        "phase_delta_seconds": {
+          "audit": -0.00463,
+          "elaborate": 0.047203,
+          "guard": 7.4e-05,
+          "identity": -0.00313,
+          "non_audit": 0.032423,
+          "other": -0.011864,
+          "prepare": -0.00024,
+          "projects": -0.003224,
+          "publish": -4e-05,
+          "report": 0.007226,
+          "restore": -0.002222
+        }
+      },
+      "stock": {
+        "metrics": {
+          "cpu_ns": {
+            "median_delta": -0.379356,
+            "median_ratio": 0.9935000280058948,
+            "wins": 2
+          },
+          "rss_kib": {
+            "median_delta": 364.0,
+            "median_ratio": 1.0008709467478274,
+            "wins": 1
+          },
+          "wall_ns": {
+            "median_delta": 0.373958212,
+            "median_ratio": 1.0062065634094906,
+            "wins": 1
+          }
+        },
+        "phase_delta_seconds": {
+          "audit": -0.258258,
+          "elaborate": 0.087423,
+          "guard": -0.002765,
+          "identity": 0.000139,
+          "non_audit": 0.026942,
+          "other": -0.010981,
+          "prepare": 0.00145,
+          "projects": 0.00158,
+          "publish": 0.0,
+          "report": -0.031965,
+          "restore": 0.0
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "deleted": "SolBootstrapABI.oantt",
+  "corrupted": "SegCert.oantt",
+  "published": {
+    "SolBootstrapABI.oantt": "a759739ee341f4cdc0fd67d441a0ff9cd08d63cafca16be634aeb3af59453af6",
+    "SegCert.oantt": "bcbe99cee922192902c31a576f10170fef7c9241e0cc37d72712973bd91424d7"
+  },
+  "repaired": {
+    "mode": "inc",
+    "event": "cold",
+    "identity": "677385353a7584193c396f7f5d8c5550ce9e3461bde70103e7f4232915d2204c",
+    "phases": {
+      "identity": 245506000,
+      "restore": 58042000,
+      "prepare": 7996000,
+      "projects": 34126000,
+      "elaborate": 375068000,
+      "guard": 72938000,
+      "audit": 6704301000,
+      "report": 254870000,
+      "publish": 35759000
+    },
+    "roots": [
+      "abi",
+      "segcert"
+    ],
+    "restored": 175,
+    "hits": [],
+    "kernels": [
+      "new",
+      "proved"
+    ],
+    "graphs": 1,
+    "modules": 177,
+    "items": 11563,
+    "claims": 24,
+    "law_count": 0,
+    "statements": "1da63665448472b9118e51b6950b5bce502b42b60720909d3a240a492f02e6ca",
+    "laws": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "objects": "cb6f65dbe51ca1ca39a79a349505cf067d7166b7c4ae26343f4ff9b1f6ecb797",
+    "sources": "52835423009cac1150effbe7f5b46d7124c3880aec2780a0a576cace52b05eee",
+    "reports": {
+      "kernel: new": "177 modules checked; left for last: 13 large proofs; not checked: 0 files with statements alone, 0 second files with the same items; not read: 1 other file, the folder \"/home/riverdragon/mixie-antt-next/i13-damage-run/repair/cache/records\"",
+      "kernel: proved": "177 modules checked; left for last: 13 large proofs; not checked: 0 files with statements alone, 0 second files with the same items; not read: 1 other file, the folder \"/home/riverdragon/mixie-antt-next/i13-damage-run/repair/cache/records\""
+    }
+  },
+  "warm": {
+    "mode": "inc",
+    "event": "cold",
+    "identity": "677385353a7584193c396f7f5d8c5550ce9e3461bde70103e7f4232915d2204c",
+    "phases": {
+      "identity": 249436000,
+      "restore": 62459000,
+      "prepare": 7867000,
+      "projects": 29756000,
+      "elaborate": 4000,
+      "guard": 70269000,
+      "audit": 6137440000,
+      "report": 239072000,
+      "publish": 32619000
+    },
+    "roots": [],
+    "restored": 177,
+    "hits": [],
+    "kernels": [
+      "new",
+      "proved"
+    ],
+    "graphs": 1,
+    "modules": 177,
+    "items": 11563,
+    "claims": 24,
+    "law_count": 0,
+    "statements": "1da63665448472b9118e51b6950b5bce502b42b60720909d3a240a492f02e6ca",
+    "laws": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "objects": "cb6f65dbe51ca1ca39a79a349505cf067d7166b7c4ae26343f4ff9b1f6ecb797",
+    "sources": "52835423009cac1150effbe7f5b46d7124c3880aec2780a0a576cace52b05eee",
+    "reports": {
+      "kernel: new": "177 modules checked; left for last: 13 large proofs; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files",
+      "kernel: proved": "177 modules checked; left for last: 13 large proofs; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files"
+    }
+  }
+}
