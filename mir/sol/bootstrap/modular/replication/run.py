@@ -74,9 +74,12 @@ def main():
                     lines = [line for line in report.splitlines() if line.startswith("-- it rests on ")]
                     if len(lines) != len(CLAIMS) or not all(line.endswith("; axioms: none") for line in lines):
                         raise ValueError("missing or nonempty kernel audit")
-                    if verified.setdefault(mode, report) != report:
+                    private_body = f{PROJECT}.successors = 
+                    public = "\n".join(line for line in report.splitlines()
+                                       if not line.startswith(private_body))
+                    if verified.setdefault(mode, public) != public:
                         raise ValueError(f"{mode} public report changed")
-                    emit(stage="audit", mode=mode, claims=len(lines), fingerprint=sha(report.encode()))
+                    emit(stage="audit", mode=mode, claims=len(lines), fingerprint=sha(public.encode()))
                 if args.diagnostic and arm != "stock-b":
                     core = work / "standalone.core.antt"
                     with core.open("w") as stream:

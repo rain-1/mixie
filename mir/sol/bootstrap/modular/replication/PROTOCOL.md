@@ -23,3 +23,11 @@ a reduction smaller than the stock gaps is inconclusive.
 A separate standalone timing replay, if supported, is diagnostic. Its
 per-item read sets can establish that a declaration was consulted but
 cannot count its reductions or attribute time directly to it.
+
+The initial gate compared all printed dependency bodies. It stopped at
+the first candidate, since `--show` includes the deliberately edited
+private definition. Untimed dual-kernel comparison identified exactly
+that body on every differing line. The restart compares the full report
+with just those private body lines removed and retains the raw output
+digests. Candidate, repeat horizon, arm order, and measured commands stay
+as frozen above. The initial raw records are retained separately.
