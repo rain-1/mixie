@@ -7,7 +7,7 @@ import shutil
 import tempfile
 import unittest
 
-from check_archive import check, store
+from check_archive import ORIGINAL_MANIFEST, check, store
 
 ARCHIVE = Path(__file__).resolve().parent / "results"
 
@@ -38,6 +38,14 @@ class ArchiveControls(unittest.TestCase):
 
     def test_completed_run(self):
         check(self.directory)
+
+    def test_repackaged_historical_run(self):
+        # Even a plausible new measurement cannot use historical inputs.
+        if json.loads((self.directory / "run.json").read_text())["manifest"] != ORIGINAL_MANIFEST:
+            self.skipTest("requires the original archived measurements")
+        self.manifest_edit(lambda m: m["preparation"].update(stock=17))
+        with self.assertRaisesRegex(ValueError, "changed derived generator"):
+            check(self.directory)
 
     def test_partial_run(self):
         (self.directory / "run.json").unlink()

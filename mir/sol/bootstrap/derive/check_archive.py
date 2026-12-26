@@ -15,6 +15,9 @@ WIDTHS = {"Take": 8, "Offsets": 32}
 BASE_GENERATORS = ("definitions.py", "block.py", "Take.antt.in", "store.py", "lanes.py")
 DERIVE_GENERATORS = ("offsets.py", "parser_batch.py", "prepare_clients.py")
 METRICS = ("wall_ns", "cpu_ns", "rss_kib")
+# Pin the complete pre-direct-generation archive separately. Fresh runs
+# must still use the generator digests from this checkout.
+ORIGINAL_MANIFEST = "9f9b2951f24e539f4b3b2c29df8ee9a197be989dc1dbe2ae39ae71af9a71d8c5"
 CLIENT_PINS = {
     "table": (91, "8a43fc6d4f0a2a9d286ad5fb57d51f5780c78d1e5a3889da529b0caa4098c52e"),
     "theorem": (97, "e1db649cdf631533c936c55d8f539de58e5e15c995be7541177ce54284383d40"),
@@ -69,6 +72,7 @@ def check_manifest(directory, manifest):
     base = {name: store.digest(REUSE / name) for name in BASE_GENERATORS}
     derive = {name: store.digest(HERE / name) for name in DERIVE_GENERATORS}
     toolchain = None
+    archived_generator = False
     for mode in MODES:
         kinds = () if mode == "stock" else WIDTHS
         receipts = manifest["receipts"][mode]
@@ -92,7 +96,7 @@ def check_manifest(directory, manifest):
                           context)
             require(env["generator"] == base, f"{context}: changed base generator")
             if mode == "generated":
-                require(env["derive"] == derive, f"{context}: changed derived generator")
+                archived_generator |= env["derive"] != derive
             object_fields(env["tools"], ("antt", "antt-core"), context)
             for value in (*env["tools"].values(), env["library"]):
                 digest(value, context)
@@ -123,6 +127,9 @@ def check_manifest(directory, manifest):
             require(client["statements"] == statements, f"{name}: changed signatures")
             require(client["reused"] == sorted(f"InstrTable.Fast{k}.oantt" for k in kinds),
                     f"{name}: unexpected reused modules")
+
+    if archived_generator:
+        require(store.key(manifest) == ORIGINAL_MANIFEST, "changed derived generator")
 
 
 def check_rows(directory, kernel, kernel_index):
