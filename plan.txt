@@ -1,0 +1,236 @@
+MIXIE PROJECT PLAN AND IMPLEMENTATION PROMPT
+
+Core decision
+
+Pick Rattle as the implementation language. Pick Rattle MIR as the executable
+semantic foundation. Pick typed AnTT definitions as our first major
+specialization target. Pick the cost of verifying Mixie itself as our primary
+benchmark.
+
+You are working in the Mixie repository. Develop this idea as one coherent
+research and engineering project. The goal is a modular, self-applicable
+specializer that produces useful, independently checked optimizations for
+real proof workloads. Work in small, reviewable increments. At each milestone,
+record the actual result, including failures, before choosing the next step.
+
+Meaning of the language choices
+
+Rattle is the language in which the eventual specializer is written. Its
+supported, formally described MIR fragment is the executable language on
+which specialization and the self-application argument rest. Start from the
+existing bounded B1 and Rattle source work. Extend that fragment only when a
+concrete client needs the extension. Do not equate Rust compiler MIR with
+Rattle MIR or claim that all Rattle source is already covered by B1.
+
+AnTT definitions are the first programs we want to specialize. Their typed
+structure, open terms, recursion, and known arguments are available before
+lowering to Rust. Generated variants may be ordinary AnTT definitions, with
+proofs connecting them to the originals. The existing AnTT normalizer is a
+valuable first evaluator and correctness oracle. It is not necessary to
+reimplement the whole cubical type theory to begin.
+
+Scheme Mixie remains a reference implementation and a place to try ideas
+quickly. Rust is the present AnTT host and integration route. Rust MIR is a
+possible future path for existing Rust code, with a separate semantic and
+verification problem. None of these roles changes the core decision above.
+
+Read before editing
+
+  mir/SOURCE_BOOTSTRAP.md
+  mir/sol/bootstrap/producer7/README.md
+  mir/sol/bootstrap/futamura/README.md
+  mir/sol/bootstrap/reuse/README.md
+  mir/sol/bootstrap/profile9/README.md
+  mir/sol/bootstrap/stageantt/README.md
+  mini-antt/README.md
+  mini-antt/unseen/README.md
+  mini-antt/clients/README.md
+  mini-antt/modules/README.md
+  mir/WORKFLOW.md
+
+Inspect the current repository and the sibling Rattle checkout before using
+any paths or commands below. Treat the documents as evidence of what was
+tested, not as proof that a general specializer or production integration
+already exists. Preserve unrelated work in the tree. Perform expensive
+builds and benchmark runs on kbld.uk, as requested by the project owner.
+
+Evidence to carry forward
+
+The original Scheme Mixie self-applies. The Rattle specializer has a
+successful self-application and specialization law for a bounded, pinned B1
+domain, with explicit resource and success conditions. This is not a theorem
+for arbitrary Rattle programs or the complete native toolchain.
+
+On 16 previously unseen small programs, raw Mini-AnTT specialization removed
+syntax dispatch and ran a median 2.26 times as fast as interpretation. A
+separate lowering pass reached a median 10.08 times as fast. This shows that
+residual representation and subsequent optimization are central to useful
+speed, and that removing dispatch alone is insufficient.
+
+Two independently reusable AnTT modules, FastTake and FastOffsets, reduced
+median CPU for complete fast-kernel replay by roughly 9 to 10 percent on
+three real proof workloads. Results on the proved kernel varied by workload
+and module selection. Their construction and first audit cost about 11 CPU
+seconds together. The estimated construction break-even was around 71 to 87
+fast-kernel replays before other costs. This is evidence for the target
+level, not yet evidence for a generally profitable compiler or a faster
+elapsed full build.
+
+A Mini-AnTT proof-client route added CPU cost even with a warm cache. That
+route generated external answers and performed additional checking while
+the original kernel still did its work. A separate Rust evaluator dispatch
+experiment saved little on a real module workload. Optimize repeated proof
+computation itself and include construction, linking, checking, invalidation,
+and cache validation in end-to-end measurements.
+
+One primary question
+
+Can a self-applicable specializer written in ordinary Rattle automatically
+derive reusable, proved specializations of typed AnTT definitions that make
+verification of Mixie's own Rattle implementation cheaper on a realistic
+sequence of clean builds, warm replays, and source edits?
+
+Do not treat a fast generated function, a successful Futamura projection,
+or a cached proof result alone as an answer to that question. The complete
+claim requires real client use, semantic correspondence, independent stock
+checking, and a measured net benefit.
+
+Architecture to develop
+
+Represent a specialization request by the source definition and its checked
+type, static arguments or static shapes, dynamic telescope, relevant module
+dependencies, evaluator and tool versions, resource limits, and intended
+consumer sites. Let dynamic values remain symbolic. Reuse known results
+within a definition, residualize unknown operations, and emit calls for
+recursion and other definitions. Keep mutually recursive groups bounded.
+
+Produce one independently importable artifact per definition or small
+recursive group. The artifact should contain the residual definition,
+checked public interface, assumptions, correspondence proof, provenance,
+and dependency identities. A client can select a specialization only at a
+site for which its assumptions and proof apply. Preserve the ordinary
+definition as a fallback. Build artifacts per module and reuse them across
+clients. Invalidate affected artifacts when inputs or dependencies change.
+Apply budgets to variant count, residual size, unfolding, runtime work, and
+construction cost so large projects do not become one expanded program.
+
+State carefully what each proof establishes. An extensional equality proof
+does not automatically justify replacing a definition during AnTT's
+definitional equality checking. Show the applicable substitution or
+call-site theorem and have the stock kernels check it. Track source
+extraction and naming checks separately from kernel-checked mathematics.
+Never accept a candidate because an optimized checker checked its own
+certificate. Check the candidate and its evidence first with unchanged
+stock kernels. Record any remaining trusted host code explicitly.
+
+Milestone 0. Freeze the evaluation target
+
+Choose a representative path that compiles or verifies Mixie's actual Rattle
+specializer and its linked helpers, including the relevant AnTT proofs.
+Record exact source and tool versions, public inputs, command lines, and
+expected judgments. Include the fast and proved kernels, meaningful invalid
+controls, a clean build, a warm replay, an edit to a hot dependency, and an
+unrelated edit. Use paired stock runs to estimate machine noise. Separate
+elaboration, normalization, conversion, kernel replay, compilation, and
+specialization construction where measurement permits. Keep at least one
+independent proof client untouched for later evaluation.
+
+Deliverable. A reproducible baseline and a profile naming the expensive
+definition family and the calls that cause repeated work.
+
+Milestone 1. Establish a direct optimization ceiling
+
+Starting with the measured hot family, construct the best reasonable direct
+specialization at typed AnTT definition level. Existing FastTake and
+FastOffsets are positive controls. Try one additional family selected from
+the Mixie verification path. Retain open inputs, error paths, recursion,
+and module boundaries. Prove the open correspondence theorem and substitution
+at actual consumer sites with both unchanged kernels. Benchmark the full
+replay, peak memory, artifact size, and construction plus audit cost.
+
+Decision gate. Advance only if a real Mixie verification workload saves CPU
+beyond measured noise and has a plausible break-even under its expected
+reuse pattern. Record any regression in the other kernel. If the direct
+implementation cannot help, move the target to a better measured hotspot
+before investing in a general generator.
+
+Milestone 2. Generate useful AnTT variants automatically
+
+Create a small general specialization protocol for typed definitions.
+Initially use AnTT's existing open normalization where it helps. Supply
+static patterns, symbolic dynamic inputs, a bounded residual recursion
+strategy, and generic proof construction. The generator should recover the
+useful FastTake or FastOffsets transformation from their original definitions
+and specialization requests without a function-specific emitted body. Test
+it on the additional family chosen in Milestone 1 and on an unseen family.
+
+Compare generated and direct residuals by behavior, proof burden, CPU,
+memory, and size. Do not require byte identity unless the formats promise it.
+If the generated result is much slower, inspect allocation, repeated
+traversal, closure use, and data layout before adding more interpreter cases.
+
+Decision gate. Generated variants pass both stock kernels and retain most of
+the direct implementation's net benefit on an unseen real client. Publish
+the exact supported AnTT fragment and fallback behavior.
+
+Milestone 3. Make the generator modular
+
+Give separately compiled definitions stable identities, dependency-aware
+invalidation, persistent checked artifacts, bounded specialization keys,
+and explicit cross-module calls. Demonstrate that independent clients share
+one specialization, that an unrelated edit does not rebuild it, and that a
+relevant edit rebuilds every affected dependent. Test stale or swapped
+artifacts, changed static shapes, failed proofs, resource exhaustion, and
+changed tool versions. A cache hit is an optimization, never authority.
+
+Measure a realistic development sequence as well as individual warm checks.
+Include specialization and first audit in the cost model. Report the replay
+count needed to pay for each variant and choose variants per kernel and
+client when their performance differs.
+
+Milestone 4. Move the reusable engine into Rattle and self-apply
+
+Express the working evaluator and specialization engine in ordinary Rattle
+within a declared, supported fragment of Rattle MIR. Expand B1 where needed
+for typed requests, separate definitions, recursion, and artifact emission.
+Preserve explicit limits on memory, fuel, and output. Prove the successful
+specialization law for the actual linked implementation over its declared
+domain and document every bridge from source to MIR and native execution.
+
+Show the direct specialization, generated compiler, and generated compiler
+generator on at least two interpreters or program families. Compare their
+outputs semantically on unseen programs. Record generation costs separately
+from the runtime of the generated programs. Self-application is a capability
+milestone. The speed and proof-client milestones remain independent gates.
+
+Milestone 5. Apply Mixie to its own verification path
+
+Use the Rattle implementation to derive the checked AnTT specializations
+used while verifying that same implementation. Bootstrap with unchanged
+stock tools, then independently replay every generated proof and artifact
+with both stock kernels. Ensure the optimized route cannot authorize itself
+or conceal an ordinary checking failure. Benchmark the complete clean and
+incremental workflows against a pinned stock baseline and the best direct
+specialization from Milestone 1.
+
+Success means a repeatable net reduction in the cost of verifying Mixie on
+its own real proof corpus, with unchanged accepted and rejected judgments,
+explicit trust boundaries, bounded growth, and a useful amortization period.
+A twofold full-workload improvement is an ambitious research target, not a
+forecast or a required condition for reporting a valuable smaller result.
+
+How to work and report
+
+At every stage, make one independently reviewable change, run the relevant
+stock checks, and publish the exact commands and raw results. Use the same
+inputs and proof obligations in each paired comparison. Report CPU and wall
+time, peak memory, code size, construction and first-audit cost, replay cost,
+cache hits and invalidations, and any failures. Use at least one untouched
+client before claiming generality. Explain whether a saving came from less
+work, faster execution of the same work, or reuse of prior work. Avoid
+changing the baseline after viewing an evaluation result.
+
+Start now by completing Milestone 0 and proposing the smallest Milestone 1
+experiment against the current tree. State which existing results can be
+reused, which are only controls, and which proof or integration gaps remain.
+Continue through later milestones only when their evidence gates pass.
