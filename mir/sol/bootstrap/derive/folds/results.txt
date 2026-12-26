@@ -1,0 +1,6 @@
+-- it rests on 15 other items; items that took an answer from native code: 6; axioms: none
+-- it rests on 21 other items; items that took an answer from native code: 6; axioms: none
+-- it rests on 21 other items; items that took an answer from native code: 6; axioms: none
+passed
+Wrong batch rejected with TypeMismatch
+Recognizer rejected 16 unsupported inputs
