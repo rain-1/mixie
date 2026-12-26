@@ -1,0 +1,91 @@
+{"affinity": [0], "binaries": {"antt": "be9ada23bb0a9af483c06be207f536ea835bbaa9b09f9311433f66bed7923874", "antt-core": "e1fddd9ab23163e8a35fa482f68299d50a880d64c9c90d61f548045730f10f31"}, "source_hashes": ["c5234ccba03d26f93fae351b2f75d1c199bbd8b5f0525144b9af889fe9f3c1a2", "b56073969cf0e7ba23553fba0f93cda5a6837bda18c48f2a55550998a746d20d"], "stage": "protocol"}
+{"arm": "stock-a", "pair": 0, "stage": "arm"}
+{"output_sha256": "6af048399e6c9bc6141fdf3bd6576838d3da37e0a951417d7e02ab73ed46d361", "rss_kib": 119264, "stage": "setup", "system_s": 0.06, "user_s": 2.87, "wall_s": 2.95}
+{"output_sha256": "8b7f6fef0801a9d5dfa061e7866a7c860c45940ea29e943f2f25c9ea60d1197d", "rss_kib": 28780, "stage": "proved", "system_s": 0.0, "user_s": 0.29, "wall_s": 0.3}
+{"claims": 10, "fingerprint": "8a9fe088ebefcbc8838e8083922496681a17b06f83defea203763da3256c13d6", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "1efeca79b429a529af73092dbd09399e2b7e706e09fc62d0848c162c9e57b5ff", "mode": "both", "stage": "audit"}
+{"arm": "stock-b", "pair": 0, "stage": "arm"}
+{"output_sha256": "9545349fa19cb0524799b9e78e7a9e01ca4c44c5470ae87899a48f52532047e4", "rss_kib": 119348, "stage": "setup", "system_s": 0.06, "user_s": 2.84, "wall_s": 2.92}
+{"output_sha256": "8b7f6fef0801a9d5dfa061e7866a7c860c45940ea29e943f2f25c9ea60d1197d", "rss_kib": 28620, "stage": "proved", "system_s": 0.0, "user_s": 0.28, "wall_s": 0.3}
+{"claims": 10, "fingerprint": "8a9fe088ebefcbc8838e8083922496681a17b06f83defea203763da3256c13d6", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "1efeca79b429a529af73092dbd09399e2b7e706e09fc62d0848c162c9e57b5ff", "mode": "both", "stage": "audit"}
+{"arm": "candidate", "pair": 0, "stage": "arm"}
+{"output_sha256": "3b6c756f8d8a07bd33ffc7d4f051504f62c897b76f5725e9fe0041fc4d607ebc", "rss_kib": 119212, "stage": "setup", "system_s": 0.05, "user_s": 2.79, "wall_s": 2.86}
+{"output_sha256": "2add75472b3d292aff603290f87b9641eeeb2186865e04088c599f230daa4f89", "rss_kib": 28708, "stage": "proved", "system_s": 0.01, "user_s": 0.27, "wall_s": 0.29}
+{"claims": 10, "fingerprint": "8a9fe088ebefcbc8838e8083922496681a17b06f83defea203763da3256c13d6", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "1efeca79b429a529af73092dbd09399e2b7e706e09fc62d0848c162c9e57b5ff", "mode": "both", "stage": "audit"}
+{"arm": "stock-a", "pair": 1, "stage": "arm"}
+{"output_sha256": "d552730c4348070540cebfeb52d09a0d7bbf266ef74fda5e6f02cbed6bdcb7b6", "rss_kib": 118792, "stage": "setup", "system_s": 0.05, "user_s": 2.73, "wall_s": 2.8}
+{"output_sha256": "8b7f6fef0801a9d5dfa061e7866a7c860c45940ea29e943f2f25c9ea60d1197d", "rss_kib": 28612, "stage": "proved", "system_s": 0.01, "user_s": 0.27, "wall_s": 0.29}
+{"claims": 10, "fingerprint": "8a9fe088ebefcbc8838e8083922496681a17b06f83defea203763da3256c13d6", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "1efeca79b429a529af73092dbd09399e2b7e706e09fc62d0848c162c9e57b5ff", "mode": "both", "stage": "audit"}
+{"arm": "candidate", "pair": 1, "stage": "arm"}
+{"output_sha256": "6fe3abc1b85a114d9757d15ddcfa67bb78913b6c301f724351f819cdac09f6b3", "rss_kib": 119360, "stage": "setup", "system_s": 0.04, "user_s": 2.71, "wall_s": 2.78}
+{"output_sha256": "2add75472b3d292aff603290f87b9641eeeb2186865e04088c599f230daa4f89", "rss_kib": 28784, "stage": "proved", "system_s": 0.01, "user_s": 0.28, "wall_s": 0.29}
+{"claims": 10, "fingerprint": "8a9fe088ebefcbc8838e8083922496681a17b06f83defea203763da3256c13d6", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "1efeca79b429a529af73092dbd09399e2b7e706e09fc62d0848c162c9e57b5ff", "mode": "both", "stage": "audit"}
+{"arm": "stock-b", "pair": 1, "stage": "arm"}
+{"output_sha256": "019a6ff998cd5b15c4a033df847e51b0798e13c9ddde3d1329a4a9a09b1e02d0", "rss_kib": 119084, "stage": "setup", "system_s": 0.05, "user_s": 2.69, "wall_s": 2.77}
+{"output_sha256": "8b7f6fef0801a9d5dfa061e7866a7c860c45940ea29e943f2f25c9ea60d1197d", "rss_kib": 28924, "stage": "proved", "system_s": 0.01, "user_s": 0.27, "wall_s": 0.29}
+{"claims": 10, "fingerprint": "8a9fe088ebefcbc8838e8083922496681a17b06f83defea203763da3256c13d6", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "1efeca79b429a529af73092dbd09399e2b7e706e09fc62d0848c162c9e57b5ff", "mode": "both", "stage": "audit"}
+{"arm": "stock-b", "pair": 2, "stage": "arm"}
+{"output_sha256": "d552730c4348070540cebfeb52d09a0d7bbf266ef74fda5e6f02cbed6bdcb7b6", "rss_kib": 119316, "stage": "setup", "system_s": 0.05, "user_s": 2.74, "wall_s": 2.81}
+{"output_sha256": "8b7f6fef0801a9d5dfa061e7866a7c860c45940ea29e943f2f25c9ea60d1197d", "rss_kib": 28636, "stage": "proved", "system_s": 0.01, "user_s": 0.28, "wall_s": 0.3}
+{"claims": 10, "fingerprint": "8a9fe088ebefcbc8838e8083922496681a17b06f83defea203763da3256c13d6", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "1efeca79b429a529af73092dbd09399e2b7e706e09fc62d0848c162c9e57b5ff", "mode": "both", "stage": "audit"}
+{"arm": "stock-a", "pair": 2, "stage": "arm"}
+{"output_sha256": "aadee42b7d8a12da267ee68a6a10281ecd1014cd27dd1dfaa808983779c64634", "rss_kib": 119256, "stage": "setup", "system_s": 0.05, "user_s": 2.88, "wall_s": 2.95}
+{"output_sha256": "8b7f6fef0801a9d5dfa061e7866a7c860c45940ea29e943f2f25c9ea60d1197d", "rss_kib": 28896, "stage": "proved", "system_s": 0.01, "user_s": 0.28, "wall_s": 0.3}
+{"claims": 10, "fingerprint": "8a9fe088ebefcbc8838e8083922496681a17b06f83defea203763da3256c13d6", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "1efeca79b429a529af73092dbd09399e2b7e706e09fc62d0848c162c9e57b5ff", "mode": "both", "stage": "audit"}
+{"arm": "candidate", "pair": 2, "stage": "arm"}
+{"output_sha256": "e6503b91d5cfee654ee8bafb479c74fc51bbc53cf985e041561074add2c2073c", "rss_kib": 119276, "stage": "setup", "system_s": 0.04, "user_s": 2.87, "wall_s": 2.94}
+{"output_sha256": "2add75472b3d292aff603290f87b9641eeeb2186865e04088c599f230daa4f89", "rss_kib": 28568, "stage": "proved", "system_s": 0.01, "user_s": 0.3, "wall_s": 0.31}
+{"claims": 10, "fingerprint": "8a9fe088ebefcbc8838e8083922496681a17b06f83defea203763da3256c13d6", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "1efeca79b429a529af73092dbd09399e2b7e706e09fc62d0848c162c9e57b5ff", "mode": "both", "stage": "audit"}
+{"arm": "stock-b", "pair": 3, "stage": "arm"}
+{"output_sha256": "fd9dde652e14ef875d494c0ab9eed53c8dc131e0e0f141ee8a7b258cd8eef388", "rss_kib": 119288, "stage": "setup", "system_s": 0.05, "user_s": 2.85, "wall_s": 2.92}
+{"output_sha256": "8b7f6fef0801a9d5dfa061e7866a7c860c45940ea29e943f2f25c9ea60d1197d", "rss_kib": 28736, "stage": "proved", "system_s": 0.0, "user_s": 0.29, "wall_s": 0.3}
+{"claims": 10, "fingerprint": "8a9fe088ebefcbc8838e8083922496681a17b06f83defea203763da3256c13d6", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "1efeca79b429a529af73092dbd09399e2b7e706e09fc62d0848c162c9e57b5ff", "mode": "both", "stage": "audit"}
+{"arm": "candidate", "pair": 3, "stage": "arm"}
+{"output_sha256": "71c560d3d557a26d2e6879fac28bb400a250786e9a243f33f937a4acf125a9e9", "rss_kib": 118704, "stage": "setup", "system_s": 0.04, "user_s": 2.82, "wall_s": 2.88}
+{"output_sha256": "2add75472b3d292aff603290f87b9641eeeb2186865e04088c599f230daa4f89", "rss_kib": 28788, "stage": "proved", "system_s": 0.0, "user_s": 0.28, "wall_s": 0.29}
+{"claims": 10, "fingerprint": "8a9fe088ebefcbc8838e8083922496681a17b06f83defea203763da3256c13d6", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "1efeca79b429a529af73092dbd09399e2b7e706e09fc62d0848c162c9e57b5ff", "mode": "both", "stage": "audit"}
+{"arm": "stock-a", "pair": 3, "stage": "arm"}
+{"output_sha256": "6fe3abc1b85a114d9757d15ddcfa67bb78913b6c301f724351f819cdac09f6b3", "rss_kib": 119148, "stage": "setup", "system_s": 0.05, "user_s": 2.71, "wall_s": 2.78}
+{"output_sha256": "8b7f6fef0801a9d5dfa061e7866a7c860c45940ea29e943f2f25c9ea60d1197d", "rss_kib": 28504, "stage": "proved", "system_s": 0.0, "user_s": 0.28, "wall_s": 0.29}
+{"claims": 10, "fingerprint": "8a9fe088ebefcbc8838e8083922496681a17b06f83defea203763da3256c13d6", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "1efeca79b429a529af73092dbd09399e2b7e706e09fc62d0848c162c9e57b5ff", "mode": "both", "stage": "audit"}
+{"arm": "candidate", "pair": 4, "stage": "arm"}
+{"output_sha256": "fd9dde652e14ef875d494c0ab9eed53c8dc131e0e0f141ee8a7b258cd8eef388", "rss_kib": 118940, "stage": "setup", "system_s": 0.05, "user_s": 2.85, "wall_s": 2.92}
+{"output_sha256": "2add75472b3d292aff603290f87b9641eeeb2186865e04088c599f230daa4f89", "rss_kib": 28720, "stage": "proved", "system_s": 0.0, "user_s": 0.29, "wall_s": 0.3}
+{"claims": 10, "fingerprint": "8a9fe088ebefcbc8838e8083922496681a17b06f83defea203763da3256c13d6", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "1efeca79b429a529af73092dbd09399e2b7e706e09fc62d0848c162c9e57b5ff", "mode": "both", "stage": "audit"}
+{"arm": "stock-a", "pair": 4, "stage": "arm"}
+{"output_sha256": "e6503b91d5cfee654ee8bafb479c74fc51bbc53cf985e041561074add2c2073c", "rss_kib": 118948, "stage": "setup", "system_s": 0.05, "user_s": 2.86, "wall_s": 2.94}
+{"output_sha256": "8b7f6fef0801a9d5dfa061e7866a7c860c45940ea29e943f2f25c9ea60d1197d", "rss_kib": 28680, "stage": "proved", "system_s": 0.01, "user_s": 0.29, "wall_s": 0.3}
+{"claims": 10, "fingerprint": "8a9fe088ebefcbc8838e8083922496681a17b06f83defea203763da3256c13d6", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "1efeca79b429a529af73092dbd09399e2b7e706e09fc62d0848c162c9e57b5ff", "mode": "both", "stage": "audit"}
+{"arm": "stock-b", "pair": 4, "stage": "arm"}
+{"output_sha256": "e6503b91d5cfee654ee8bafb479c74fc51bbc53cf985e041561074add2c2073c", "rss_kib": 119136, "stage": "setup", "system_s": 0.05, "user_s": 2.86, "wall_s": 2.94}
+{"output_sha256": "8b7f6fef0801a9d5dfa061e7866a7c860c45940ea29e943f2f25c9ea60d1197d", "rss_kib": 28596, "stage": "proved", "system_s": 0.01, "user_s": 0.29, "wall_s": 0.3}
+{"claims": 10, "fingerprint": "8a9fe088ebefcbc8838e8083922496681a17b06f83defea203763da3256c13d6", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "1efeca79b429a529af73092dbd09399e2b7e706e09fc62d0848c162c9e57b5ff", "mode": "both", "stage": "audit"}
+{"arm": "candidate", "pair": 5, "stage": "arm"}
+{"output_sha256": "aadee42b7d8a12da267ee68a6a10281ecd1014cd27dd1dfaa808983779c64634", "rss_kib": 118928, "stage": "setup", "system_s": 0.07, "user_s": 2.85, "wall_s": 2.94}
+{"output_sha256": "2add75472b3d292aff603290f87b9641eeeb2186865e04088c599f230daa4f89", "rss_kib": 28700, "stage": "proved", "system_s": 0.0, "user_s": 0.28, "wall_s": 0.29}
+{"claims": 10, "fingerprint": "8a9fe088ebefcbc8838e8083922496681a17b06f83defea203763da3256c13d6", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "1efeca79b429a529af73092dbd09399e2b7e706e09fc62d0848c162c9e57b5ff", "mode": "both", "stage": "audit"}
+{"arm": "stock-b", "pair": 5, "stage": "arm"}
+{"output_sha256": "e3144828ec8c15517c1aaa7d04db5fbf2f6dd00ca157f91334b67012852d1fdf", "rss_kib": 119160, "stage": "setup", "system_s": 0.04, "user_s": 2.73, "wall_s": 2.8}
+{"output_sha256": "8b7f6fef0801a9d5dfa061e7866a7c860c45940ea29e943f2f25c9ea60d1197d", "rss_kib": 28720, "stage": "proved", "system_s": 0.01, "user_s": 0.28, "wall_s": 0.29}
+{"claims": 10, "fingerprint": "8a9fe088ebefcbc8838e8083922496681a17b06f83defea203763da3256c13d6", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "1efeca79b429a529af73092dbd09399e2b7e706e09fc62d0848c162c9e57b5ff", "mode": "both", "stage": "audit"}
+{"arm": "stock-a", "pair": 5, "stage": "arm"}
+{"output_sha256": "f511fed73f45ac92eca3fcd7cb7ca973c315636de4ae29f4040c703808dcda14", "rss_kib": 117532, "stage": "setup", "system_s": 0.06, "user_s": 3.25, "wall_s": 3.35}
+{"output_sha256": "8b7f6fef0801a9d5dfa061e7866a7c860c45940ea29e943f2f25c9ea60d1197d", "rss_kib": 28736, "stage": "proved", "system_s": 0.01, "user_s": 0.31, "wall_s": 0.33}
+{"claims": 10, "fingerprint": "8a9fe088ebefcbc8838e8083922496681a17b06f83defea203763da3256c13d6", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "1efeca79b429a529af73092dbd09399e2b7e706e09fc62d0848c162c9e57b5ff", "mode": "both", "stage": "audit"}

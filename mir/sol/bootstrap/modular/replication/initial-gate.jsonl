@@ -1,0 +1,14 @@
+{"affinity": [0], "binaries": {"antt": "be9ada23bb0a9af483c06be207f536ea835bbaa9b09f9311433f66bed7923874", "antt-core": "e1fddd9ab23163e8a35fa482f68299d50a880d64c9c90d61f548045730f10f31"}, "source_hashes": ["c5234ccba03d26f93fae351b2f75d1c199bbd8b5f0525144b9af889fe9f3c1a2", "b56073969cf0e7ba23553fba0f93cda5a6837bda18c48f2a55550998a746d20d"], "stage": "protocol"}
+{"arm": "stock-a", "pair": 0, "stage": "arm"}
+{"output_sha256": "6fe3abc1b85a114d9757d15ddcfa67bb78913b6c301f724351f819cdac09f6b3", "rss_kib": 119316, "stage": "setup", "system_s": 0.03, "user_s": 2.72, "wall_s": 2.77}
+{"output_sha256": "8b7f6fef0801a9d5dfa061e7866a7c860c45940ea29e943f2f25c9ea60d1197d", "rss_kib": 28628, "stage": "proved", "system_s": 0.0, "user_s": 0.29, "wall_s": 0.3}
+{"claims": 10, "fingerprint": "8b7f6fef0801a9d5dfa061e7866a7c860c45940ea29e943f2f25c9ea60d1197d", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "f17ba11aec224e6842a43c8d7d87686e9a86d0a2e1944a5e1f4350b245a19340", "mode": "both", "stage": "audit"}
+{"arm": "stock-b", "pair": 0, "stage": "arm"}
+{"output_sha256": "e07a11ddadd2fb41d66354e6cf20c5db0111eca6616066d20b3b7b89ec616fbf", "rss_kib": 119424, "stage": "setup", "system_s": 0.04, "user_s": 2.76, "wall_s": 2.82}
+{"output_sha256": "8b7f6fef0801a9d5dfa061e7866a7c860c45940ea29e943f2f25c9ea60d1197d", "rss_kib": 28988, "stage": "proved", "system_s": 0.0, "user_s": 0.28, "wall_s": 0.29}
+{"claims": 10, "fingerprint": "8b7f6fef0801a9d5dfa061e7866a7c860c45940ea29e943f2f25c9ea60d1197d", "mode": "proved", "stage": "audit"}
+{"claims": 10, "fingerprint": "f17ba11aec224e6842a43c8d7d87686e9a86d0a2e1944a5e1f4350b245a19340", "mode": "both", "stage": "audit"}
+{"arm": "candidate", "pair": 0, "stage": "arm"}
+{"output_sha256": "b81a0d3cd7fc890ed6c58b7c57d0a75f1d563f8ec119b0aef475bc7276f4c703", "rss_kib": 119300, "stage": "setup", "system_s": 0.05, "user_s": 2.72, "wall_s": 2.79}
+{"output_sha256": "2add75472b3d292aff603290f87b9641eeeb2186865e04088c599f230daa4f89", "rss_kib": 28560, "stage": "proved", "system_s": 0.0, "user_s": 0.28, "wall_s": 0.29}
