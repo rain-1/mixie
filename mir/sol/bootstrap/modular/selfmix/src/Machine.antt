@@ -1,0 +1,132 @@
+-- Programs and generated programs are ordinary trees. There is no
+-- specialization or compilation opcode in this evaluator.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌
+from native.Bool use eqb
+from std.Bool use Bool, true, false
+
+pub data Tree : Type 0 where
+    num : ℕ → Tree
+    cell : Tree → Tree → Tree
+    bad : Tree
+    invalid : Tree
+    st : Tree
+    dyn : Tree
+    lit : Tree
+    walk : Tree
+    loop : Tree
+    lift : Tree
+    branch : Tree
+    defer : Tree
+    call : Tree
+    later : Tree
+    pack : Tree
+    left : Tree
+    right : Tree
+    same : Tree
+    add : Tree
+    mul : Tree
+    pred : Tree
+    index : Tree
+    inc : Tree
+
+abbrev bit : Bool → Tree
+bit true = num 1
+bit false = num 0
+
+-- Only the tags tested by the specializer and numeric atoms compare equal.
+abbrev matches : Tree → Tree → Tree
+matches st st = num 1
+matches dyn dyn = num 1
+matches loop loop = num 1
+matches defer defer = num 1
+matches lit lit = num 1
+matches walk walk = num 1
+matches lift lift = num 1
+matches later later = num 1
+matches branch branch = num 1
+matches call call = num 1
+matches (num n) (num m) = bit (eqb n m)
+matches _ _ = num 0
+
+abbrev nth : ℕ → Tree → Tree
+nth zero (cell a b) = a
+nth (suc n) (cell a b) = nth n b
+nth _ _ = bad
+
+abbrev pub op : Tree → Tree → Tree → Tree
+op _ bad _ = bad
+op _ _ bad = bad
+op pack a b = cell a b
+op left (cell a b) _ = a
+op right (cell a b) _ = b
+op same a b = matches a b
+op add (num a) (num b) = num (a + b)
+op mul (num a) (num b) = num (a * b)
+op pred (num (suc a)) _ = num a
+op index (num i) xs = nth i xs
+op inc (num a) _ = num (suc a)
+op _ _ _ = bad
+
+abbrev choose : Tree → Tree → Tree → Tree
+choose (num zero) a b = b
+choose (num (suc n)) a b = a
+choose _ _ _ = bad
+
+-- walk re-enters the root on another static input, loop on a dynamic
+-- input. During ordinary execution call and later have identical semantics.
+abbrev pub go : ℕ → Tree → Tree → Tree → Tree → Tree → Tree
+go zero root base s x e = bad
+go (suc k) root base s x st = s
+go (suc k) root base s x dyn = x
+go (suc k) root base s x (cell lit a) = a
+go (suc k) root base s x (cell walk a) = go k root base (go k root base s x a) x root
+go (suc k) root base s x (cell loop a) = go k root base base (go k root base s x a) root
+go (suc k) root base s x (cell lift a) = go k root base s x a
+go (suc k) root base s x (cell branch (cell c (cell a b))) =
+    go k root base s x (choose (go k root base s x c) a b)
+go (suc k) root base s x (cell defer (cell c (cell a b))) =
+    go k root base s x (choose (go k root base s x c) a b)
+go (suc k) root base s x (cell call (cell f (cell a b))) =
+    op (go k root base s x f) (go k root base s x a) (go k root base s x b)
+go (suc k) root base s x (cell later (cell f (cell a b))) =
+    op (go k root base s x f) (go k root base s x a) (go k root base s x b)
+go (suc k) root base s x _ = bad
+
+abbrev pub execute : Tree → Tree → Tree → Tree
+execute root s x = go 4096 root s s x root
+
+abbrev pub run : Tree → Tree → Tree
+run root x = execute root bad x
+
+abbrev pub q : Tree → Tree
+q v = cell lit v
+
+abbrev pub app : Tree → Tree → Tree → Tree
+app f a b = cell call (cell (q f) (cell a b))
+
+abbrev pub emit : Tree → Tree → Tree → Tree
+emit f a b = cell later (cell (cell lift (q f)) (cell a b))
+
+abbrev pub fst : Tree → Tree
+fst a = app left a (q (num 0))
+
+abbrev pub snd : Tree → Tree
+snd a = app right a (q (num 0))
+
+abbrev pub test : Tree → Tree → Tree → Tree
+test c a b = cell branch (cell c (cell a b))
+
+abbrev pub is : Tree → Tree → Tree
+is a b = app same a (q b)
+
+abbrev pub down : Tree → Tree
+down a = cell walk a
+
+abbrev pub up : Tree → Tree
+up a = cell lift a
+
+abbrev pub known : Tree → Tree
+known v = up (q v)
+
+abbrev pub put : Tree → Tree → Tree
+put a b = emit pack a b

@@ -52,7 +52,8 @@ def proof(cache, log, files, staged, single_pass, times):
                 "law_count": len(extra), "counts": {"joint": count}}
 
 
-def execute(work, store, mode, event):
+def execute(work, store, mode, event, *, reducer=None):
+    require(reducer is None or mode == "direct", "custom reducer needs direct recognition")
     require(mode in (*MODES, "reader", "direct") and event in EVENTS, "unknown arm or edit")
     times = dict.fromkeys(PHASES, 0)
     incremental = mode in ("inc", "ii", "fast", "direct")
@@ -80,7 +81,7 @@ def execute(work, store, mode, event):
             checked = schedule.plan(files, restored)
     with charge(times, "prepare"):
         table, hits = stage.prepare(work, cache, state / "sources", event, staged,
-                                    environment=env, direct=mode == "direct")
+                                    environment=env, direct=mode == "direct", reducer=reducer)
     with charge(times, "projects"):
         projects = roots.prepare(work / "clients")
         projects["instrtable"] = table

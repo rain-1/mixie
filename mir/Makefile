@@ -689,3 +689,21 @@ bench-antt-probes:
 		python3 -B $(PROBES)/run.py "$$run/data"; \
 		(cd sol/bootstrap && python3 -B -m modular.probes.check "$$run/data/trace.jsonl") > "$$run/summary.json"; \
 		python3 -B $(PROBES)/graph/verify.py "$$run/data" > "$$run/graphs.json"
+
+# RIV-267. Self-application is opt-in. Always start with isolated projects.
+SELFMIX := $(MODULAR)/selfmix
+SELFMIX_WORK ?= $(abspath ../out/antt-selfmix)
+.PHONY: demo-antt-selfmix verify-antt-selfmix test-antt-selfmix
+demo-antt-selfmix:
+	@set -e; run=$$(mktemp -d); \
+		echo "Standalone generator example under $$run/build"; \
+		python3 -B $(SELFMIX)/driver.py "$$run/build" --example
+
+verify-antt-selfmix:
+	@set -e; mkdir -p "$(SELFMIX_WORK)"; \
+		run=$$(mktemp -d "$(SELFMIX_WORK)/verify.XXXXXXXX"); \
+		echo "Fresh images and proof reports under $$run/build"; \
+		python3 -B $(SELFMIX)/driver.py "$$run/build"
+
+test-antt-selfmix: verify-antt-selfmix
+	cd $(SELFMIX) && python3 -B -m unittest -v test_selfmix

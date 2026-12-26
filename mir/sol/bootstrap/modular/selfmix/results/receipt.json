@@ -1,0 +1,81 @@
+{
+  "exports": {
+    "Compilers.antt": "b9c9d0e5dbee106dbc6e1dd78b7dd98ee11d090eef8f5f9759169baf49e7d3b4",
+    "Generator.antt": "132994a58d2a388b10ebde83c61c99426b3df9be8555fae591632e1f5fe449c9",
+    "Laws.antt": "310bafa6fac53cacb16816a4158a0f2b6245e39fc7bcb0400de4a005b26e1c89",
+    "Residuals.antt": "ecf33fa930c34d6f8b7e2289d5b1a416870c853ef0a67a7b4d195189723dcd44"
+  },
+  "independent": {
+    "claims": [
+      "SelfMix.shape",
+      "SelfMix.correct",
+      "SelfMix.preserves",
+      "SelfMix.recursive-code",
+      "SelfMix.six-times"
+    ],
+    "items": 1378,
+    "kernels": [
+      "new",
+      "proved"
+    ],
+    "modules": 13
+  },
+  "joint": {
+    "claims": 24,
+    "items": 11635,
+    "kernels": [
+      "new",
+      "proved"
+    ],
+    "law_count": 6,
+    "laws": "62a8359b9da124236e0da63a4bbcddfa897d6e017d00708e8a75edb57a4391a8",
+    "modules": 180,
+    "objects": "84914a589ecb9f0339a3cbab5ffddba647f7a8c7529e64a21cd3300a10d03be3",
+    "sources": "0474cb8ae41edd1853362ebf0a8ab21cde7005048e2df54c48093e6097f43b03",
+    "statements": "1da63665448472b9118e51b6950b5bce502b42b60720909d3a240a492f02e6ca"
+  },
+  "selfmix": {
+    "claims": [
+      "SelfMix.self",
+      "SelfMix.compile-cursor",
+      "SelfMix.compile-reader",
+      "SelfMix.specialize-cursor",
+      "SelfMix.specialize-reader",
+      "SelfMix.regenerate",
+      "SelfMix.example",
+      "SelfMix.exhausted",
+      "SelfMix.Laws.export-law",
+      "SelfMix.Laws.bootstrap-law",
+      "SelfMix.Laws.cursor-law",
+      "SelfMix.Laws.cursor-direct",
+      "SelfMix.Laws.reader-law",
+      "SelfMix.Laws.reader-direct",
+      "SelfMix.Laws.compiled-advance-code",
+      "SelfMix.Laws.direct-advance-code",
+      "SelfMix.Laws.semantics-advance-code",
+      "SelfMix.Laws.printed-advance-code",
+      "SelfMix.Laws.compiled-word-0",
+      "SelfMix.Laws.direct-word-0",
+      "SelfMix.Laws.semantics-word-0",
+      "SelfMix.Laws.printed-word-0",
+      "SelfMix.Laws.compiled-word-8",
+      "SelfMix.Laws.direct-word-8",
+      "SelfMix.Laws.semantics-word-8",
+      "SelfMix.Laws.printed-word-8",
+      "SelfMix.Laws.compiled-word-16",
+      "SelfMix.Laws.direct-word-16",
+      "SelfMix.Laws.semantics-word-16",
+      "SelfMix.Laws.printed-word-16",
+      "SelfMix.Laws.compiled-word-24",
+      "SelfMix.Laws.direct-word-24",
+      "SelfMix.Laws.semantics-word-24",
+      "SelfMix.Laws.printed-word-24"
+    ],
+    "items": 1489,
+    "kernels": [
+      "new",
+      "proved"
+    ],
+    "modules": 18
+  }
+}

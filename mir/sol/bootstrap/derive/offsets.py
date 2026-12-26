@@ -21,7 +21,7 @@ def clauses(source, name, count):
     require(len(found) == count, f"unexpected number of clauses for {name}")
 
 
-def direct_reads(table, reads, names):
+def direct_reads(table, reads, names, reducer=None):
     bytes_source = (table / "src/Bytes.antt").read_text()
     clauses(bytes_source, "value-le", 2)
     cons = re.fullmatch(r"b \+ (\d{1,3}) \* value-le bs",
@@ -30,6 +30,9 @@ def direct_reads(table, reads, names):
             and cons and int(cons[1]) >= 2,
             "unsupported value-le equations")
     radix = int(cons[1])
+    if reducer is not None:
+        return {key: reducer.word(names[:-1], start, width, radix)
+                for key, (_, start, width) in reads.items()}
     normal = {}
     for key, (_, start, width) in reads.items():
         window = names[start:start + width]
@@ -68,8 +71,9 @@ from InstrTable.Checksum use {words}
     return normal
 
 
-def generate(probe: Path, table: Path, *, direct: bool = False) -> str:
+def generate(probe: Path, table: Path, *, direct: bool = False, reducer=None) -> str:
     """Extract the loop and wrapper, with optional direct word-read derivation."""
+    require(reducer is None or direct, "custom reducer needs direct recognition")
     source = (table / "src/Checksum.antt").read_text()
     recur = re.search(
         rf"^lanes \(suc (\w+)\) (\w+) (\w+) = "
@@ -142,7 +146,7 @@ def generate(probe: Path, table: Path, *, direct: bool = False) -> str:
     seed_fields = set(re.findall(rf"= ({NAME})(?=\s*[;}}])", seed))
 
     names, pattern = prefix(stride, True)
-    normal = (direct_reads(table, reads, names) if direct else
+    normal = (direct_reads(table, reads, names, reducer) if direct else
               normalize_reads(probe, table, stride, reads, names, pattern))
     record = ";\n        ".join(
         f"{field} = {mix} l.{field} ({normal[word, index]})"

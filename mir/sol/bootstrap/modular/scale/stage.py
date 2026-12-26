@@ -18,7 +18,8 @@ LAWS = tuple(
 
 
 def prepare(
-    root: Path, cache: Path, sources: Path, event: str, staged: bool, *, environment=None, direct=False
+    root: Path, cache: Path, sources: Path, event: str, staged: bool, *, environment=None,
+    direct=False, reducer=None,
 ) -> tuple[Path, list[str]]:
     """Materialize table sources and report validated generated-source cache hits."""
     table = step.prepare_table(root, event)
@@ -29,7 +30,7 @@ def prepare(
     if direct:
         env = dict(env, reduction="direct-v1")
     ids = step.identities(table, env)
-    hits = step.generate(root, table, cache, True, ids, sources, direct=direct)
+    hits = step.generate(root, table, cache, True, ids, sources, direct=direct, reducer=reducer)
     (table / "src/Codec.antt").write_text(step.codec.source(table))
     with (table / "src/Lib.antt").open("a") as out:
         print("pub mod Codec", file=out)

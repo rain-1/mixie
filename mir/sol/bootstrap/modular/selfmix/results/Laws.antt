@@ -1,0 +1,91 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌
+from std.Path use ◌≡◌, refl
+from SelfMix.Machine use Tree, cell, num, execute, run
+from SelfMix.Mix use specialize, mix, generator
+from SelfMix.Clients use cursor, reader
+from SelfMix.Generator use image
+from SelfMix.Compilers use cursor-code, reader-code
+from SelfMix.Residuals use advance-code, word-0, word-8, word-16, word-24
+
+pub export-law : generator ≡ image
+export-law = refl
+
+pub bootstrap-law : run image mix ≡ image
+bootstrap-law = refl
+
+pub cursor-law : run image cursor ≡ cursor-code
+cursor-law = refl
+
+pub cursor-direct : specialize mix cursor ≡ cursor-code
+cursor-direct = refl
+
+pub reader-law : run image reader ≡ reader-code
+reader-law = refl
+
+pub reader-direct : specialize mix reader ≡ reader-code
+reader-direct = refl
+
+pub compiled-advance-code : run cursor-code (cell (num 8) (num 1)) ≡ advance-code
+compiled-advance-code = refl
+
+pub direct-advance-code : specialize cursor (cell (num 8) (num 1)) ≡ advance-code
+direct-advance-code = refl
+
+pub semantics-advance-code : (x : Tree) → run advance-code x ≡ execute cursor (cell (num 8) (num 1)) x
+semantics-advance-code x = refl
+
+pub printed-advance-code : (p : ℕ) →
+    run advance-code (num p) ≡ num (p + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1)
+printed-advance-code p = refl
+
+pub compiled-word-0 : run reader-code (cell (num 0) (cell (num 8) (num 256))) ≡ word-0
+compiled-word-0 = refl
+
+pub direct-word-0 : specialize reader (cell (num 0) (cell (num 8) (num 256))) ≡ word-0
+direct-word-0 = refl
+
+pub semantics-word-0 : (x : Tree) → run word-0 x ≡ execute reader (cell (num 0) (cell (num 8) (num 256))) x
+semantics-word-0 x = refl
+
+pub printed-word-0 : (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 b24 b25 b26 b27 b28 b29 b30 b31 : ℕ) (tail : Tree) →
+    run word-0 (cell (num b0) (cell (num b1) (cell (num b2) (cell (num b3) (cell (num b4) (cell (num b5) (cell (num b6) (cell (num b7) (cell (num b8) (cell (num b9) (cell (num b10) (cell (num b11) (cell (num b12) (cell (num b13) (cell (num b14) (cell (num b15) (cell (num b16) (cell (num b17) (cell (num b18) (cell (num b19) (cell (num b20) (cell (num b21) (cell (num b22) (cell (num b23) (cell (num b24) (cell (num b25) (cell (num b26) (cell (num b27) (cell (num b28) (cell (num b29) (cell (num b30) (cell (num b31) tail)))))))))))))))))))))))))))))))) ≡ num (b0 + 256 * (b1 + 256 * (b2 + 256 * (b3 + 256 * (b4 + 256 * (b5 + 256 * (b6 + 256 * (b7 + 0))))))))
+printed-word-0 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 b24 b25 b26 b27 b28 b29 b30 b31 tail = refl
+
+pub compiled-word-8 : run reader-code (cell (num 8) (cell (num 8) (num 256))) ≡ word-8
+compiled-word-8 = refl
+
+pub direct-word-8 : specialize reader (cell (num 8) (cell (num 8) (num 256))) ≡ word-8
+direct-word-8 = refl
+
+pub semantics-word-8 : (x : Tree) → run word-8 x ≡ execute reader (cell (num 8) (cell (num 8) (num 256))) x
+semantics-word-8 x = refl
+
+pub printed-word-8 : (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 b24 b25 b26 b27 b28 b29 b30 b31 : ℕ) (tail : Tree) →
+    run word-8 (cell (num b0) (cell (num b1) (cell (num b2) (cell (num b3) (cell (num b4) (cell (num b5) (cell (num b6) (cell (num b7) (cell (num b8) (cell (num b9) (cell (num b10) (cell (num b11) (cell (num b12) (cell (num b13) (cell (num b14) (cell (num b15) (cell (num b16) (cell (num b17) (cell (num b18) (cell (num b19) (cell (num b20) (cell (num b21) (cell (num b22) (cell (num b23) (cell (num b24) (cell (num b25) (cell (num b26) (cell (num b27) (cell (num b28) (cell (num b29) (cell (num b30) (cell (num b31) tail)))))))))))))))))))))))))))))))) ≡ num (b8 + 256 * (b9 + 256 * (b10 + 256 * (b11 + 256 * (b12 + 256 * (b13 + 256 * (b14 + 256 * (b15 + 0))))))))
+printed-word-8 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 b24 b25 b26 b27 b28 b29 b30 b31 tail = refl
+
+pub compiled-word-16 : run reader-code (cell (num 16) (cell (num 8) (num 256))) ≡ word-16
+compiled-word-16 = refl
+
+pub direct-word-16 : specialize reader (cell (num 16) (cell (num 8) (num 256))) ≡ word-16
+direct-word-16 = refl
+
+pub semantics-word-16 : (x : Tree) → run word-16 x ≡ execute reader (cell (num 16) (cell (num 8) (num 256))) x
+semantics-word-16 x = refl
+
+pub printed-word-16 : (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 b24 b25 b26 b27 b28 b29 b30 b31 : ℕ) (tail : Tree) →
+    run word-16 (cell (num b0) (cell (num b1) (cell (num b2) (cell (num b3) (cell (num b4) (cell (num b5) (cell (num b6) (cell (num b7) (cell (num b8) (cell (num b9) (cell (num b10) (cell (num b11) (cell (num b12) (cell (num b13) (cell (num b14) (cell (num b15) (cell (num b16) (cell (num b17) (cell (num b18) (cell (num b19) (cell (num b20) (cell (num b21) (cell (num b22) (cell (num b23) (cell (num b24) (cell (num b25) (cell (num b26) (cell (num b27) (cell (num b28) (cell (num b29) (cell (num b30) (cell (num b31) tail)))))))))))))))))))))))))))))))) ≡ num (b16 + 256 * (b17 + 256 * (b18 + 256 * (b19 + 256 * (b20 + 256 * (b21 + 256 * (b22 + 256 * (b23 + 0))))))))
+printed-word-16 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 b24 b25 b26 b27 b28 b29 b30 b31 tail = refl
+
+pub compiled-word-24 : run reader-code (cell (num 24) (cell (num 8) (num 256))) ≡ word-24
+compiled-word-24 = refl
+
+pub direct-word-24 : specialize reader (cell (num 24) (cell (num 8) (num 256))) ≡ word-24
+direct-word-24 = refl
+
+pub semantics-word-24 : (x : Tree) → run word-24 x ≡ execute reader (cell (num 24) (cell (num 8) (num 256))) x
+semantics-word-24 x = refl
+
+pub printed-word-24 : (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 b24 b25 b26 b27 b28 b29 b30 b31 : ℕ) (tail : Tree) →
+    run word-24 (cell (num b0) (cell (num b1) (cell (num b2) (cell (num b3) (cell (num b4) (cell (num b5) (cell (num b6) (cell (num b7) (cell (num b8) (cell (num b9) (cell (num b10) (cell (num b11) (cell (num b12) (cell (num b13) (cell (num b14) (cell (num b15) (cell (num b16) (cell (num b17) (cell (num b18) (cell (num b19) (cell (num b20) (cell (num b21) (cell (num b22) (cell (num b23) (cell (num b24) (cell (num b25) (cell (num b26) (cell (num b27) (cell (num b28) (cell (num b29) (cell (num b30) (cell (num b31) tail)))))))))))))))))))))))))))))))) ≡ num (b24 + 256 * (b25 + 256 * (b26 + 256 * (b27 + 256 * (b28 + 256 * (b29 + 256 * (b30 + 256 * (b31 + 0))))))))
+printed-word-24 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 b24 b25 b26 b27 b28 b29 b30 b31 tail = refl

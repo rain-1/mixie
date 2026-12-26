@@ -67,27 +67,30 @@ def seed(source, target):
                 shutil.copyfile(obj, target / obj.name)
 
 
-def generate(root, table, cache, shared, ids, sources, *, direct=False):
+def generate(root, table, cache, shared, ids, sources, *, direct=False, reducer=None):
     sizes = {k: (DERIVE / f"results/Fast{k}.antt").stat().st_size for k in SIZES}
     kinds = choose(sizes, 5_000)
     require(set(kinds) == set(SIZES), "full pair outside the experiment budget")
     hits = []
     for name in kinds:
         expected = PINNED[name]["source"]
-        data = artifacts.load(sources, ids[name], expected)
+        # Exercise custom reducers on every call, without reading or writing
+        # the persistent source store under another implementation's key.
+        data = artifacts.load(sources, ids[name], expected) if reducer is None else None
         if data is not None:
             hits.append(name)
         else:
             probe = root / ("probe-" + name)
             if shared and not direct:
                 seed(cache, probe / "cache")
-            source = (parser(probe, table, 8, direct=direct) if name == "Take"
-                      else offsets(probe, table, direct=direct))
+            source = (parser(probe, table, 8, direct=direct, reducer=reducer) if name == "Take"
+                      else offsets(probe, table, direct=direct, reducer=reducer))
             data = source.encode()
             require(hashlib.sha256(data).hexdigest() == expected, "different generated source")
             if shared and not direct:
                 seed(probe / "cache", cache)
-            artifacts.publish(sources, ids[name], expected, data)
+            if reducer is None:
+                artifacts.publish(sources, ids[name], expected, data)
         (table / f"src/Fast{name}.antt").write_bytes(data)
     for name in ("Wire", "Unit"):
         path = table / f"src/{name}.antt"

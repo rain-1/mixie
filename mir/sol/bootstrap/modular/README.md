@@ -129,3 +129,11 @@ The [direct generation experiment](probes/README.md) removes seven auxiliary
 AnTT calls on a cold build. It saved 2.31% CPU over incremental stock in
 the confirmation run, below the RIV-217 threshold. Try the reviewed graph
 with `make -C mir verify-antt-direct`. The ordinary verifier stays the default.
+
+## Self-application in AnTT
+
+[SelfMix](selfmix/README.md) specializes its own syntax to produce a
+compiler generator. Its two generated compilers supply the arithmetic in
+Take and Offsets. Both kernels replay the generated programs and the
+180-module joint proof. Run `make -C mir demo-antt-selfmix` for a standalone
+example or `make -C mir verify-antt-selfmix` to bootstrap from source.

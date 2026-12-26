@@ -1,0 +1,46 @@
+-- An offline specializer written as a two-input Machine program.
+-- Its first input is program syntax, its second the static argument.
+-- The output is executable unary syntax. The helpers only build trees.
+from SelfMix.Machine use Tree, cell, st, dyn, lit, walk, loop, lift, branch, defer,
+    call, later, invalid, test, fst, snd, is, up, down, known, put, execute
+
+abbrev tag : Tree
+tag = fst st
+
+abbrev payload : Tree
+payload = snd st
+
+-- Compile the three subterms (operator or condition, then two operands).
+abbrev first : Tree
+first = down (fst payload)
+
+abbrev second : Tree
+second = down (fst (snd payload))
+
+abbrev third : Tree
+third = down (snd (snd payload))
+
+abbrev static-step : Tree → Tree
+static-step f = cell f (cell first (cell second third))
+
+abbrev dynamic-step : Tree → Tree
+dynamic-step f = put (known f) (put first (put second third))
+
+abbrev pub mix : Tree
+mix =
+    test (is st st) dyn (
+    test (is st dyn) (known dyn) (
+    test (is tag lit) (up payload) (
+    test (is tag walk) (cell loop (down payload)) (
+    test (is tag branch) (static-step defer) (
+    test (is tag call) (static-step later) (
+    test (is tag lift) (put (known lit) (down payload)) (
+    test (is tag loop) (put (known loop) (down payload)) (
+    test (is tag defer) (dynamic-step branch) (
+    test (is tag later) (dynamic-step call) (known invalid))))))))))
+
+abbrev pub specialize : Tree → Tree → Tree
+specialize program input = execute mix program input
+
+abbrev pub generator : Tree
+generator = specialize mix mix

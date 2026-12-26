@@ -7,8 +7,8 @@
     "identity": {
       "env": {
         "derive": {
-          "offsets.py": "9eb03a77295429a46057d3bb0ca2a9d1d82a0636a18753015b36b08973baec58",
-          "parser_batch.py": "a9b63cd8a1d2d284c6aa031f65ba2be6eb009f0c134251a571973e61208073a0",
+          "offsets.py": "351fb20daeb326e20f13adfa2bd17afce0880682158140445bd8b95c41a36045",
+          "parser_batch.py": "038d27dc4f857d8828e8aa1f688f226efbffe8f66f95ab534eae57336ba65c71",
           "prepare_clients.py": "8fd87cc036e6a690f71cb15a89329ac35307c3b82dd0bc83ce86cbc04f040392"
         },
         "generator": {
@@ -45,8 +45,8 @@
     "identity": {
       "env": {
         "derive": {
-          "offsets.py": "9eb03a77295429a46057d3bb0ca2a9d1d82a0636a18753015b36b08973baec58",
-          "parser_batch.py": "a9b63cd8a1d2d284c6aa031f65ba2be6eb009f0c134251a571973e61208073a0",
+          "offsets.py": "351fb20daeb326e20f13adfa2bd17afce0880682158140445bd8b95c41a36045",
+          "parser_batch.py": "038d27dc4f857d8828e8aa1f688f226efbffe8f66f95ab534eae57336ba65c71",
           "prepare_clients.py": "8fd87cc036e6a690f71cb15a89329ac35307c3b82dd0bc83ce86cbc04f040392"
         },
         "generator": {

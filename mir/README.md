@@ -9,6 +9,12 @@ interpreter dispatch to a call-free rolling row, with the original result
 and memory proof. Run `make -C mir passes` to replay the chain and compare
 its calling convention to Rattle's reference frontend.
 
+[Self-application in AnTT](sol/bootstrap/modular/selfmix/README.md)
+builds a compiler generator by specializing Mix with its own syntax.
+The generated compilers supply the cursor and byte arithmetic in the
+joint proof workload. Run `make -C mir demo-antt-selfmix` to try the
+saved generator or `make -C mir verify-antt-selfmix` to rebuild it.
+
 [Production Paths](sol/paths-pipeline/README.md) starts from a recursive
 Rattle source file and exports a call-free rolling row. The theorem covers
 every pair of natural coordinates with `x + y ≤ 40`, including both axes,
