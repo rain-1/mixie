@@ -2,7 +2,7 @@
 
 The cases and verification protocol were frozen in 68d4efb against
 compiler dc77dd44d042ab58ea3014465f3e5d54aff0856b. From this directory,
-with the configured AnTT environment loaded, run:
+run the following command with both AnTT tools on PATH.
 
 ```sh
 taskset -c 1 python3 -u check.py
@@ -19,7 +19,11 @@ with its unsupported diagnostic.
 Changing the first generated coefficient from 1 to 2 with the original
 law in place produced TypeMismatch during elaboration. This mutation
 was rejected before an artifact could enter the dual-kernel replay, so
-the negative result is an elaboration test.
+this original negative result is an elaboration test. During [review](review.txt)
+we also exported the valid standalone core law, omitted primitives already
+supplied by the native kernel, and replayed the clean baseline. We changed
+only the coefficient in the generated worker under the unchanged law. Each
+kernel independently rejected that mutation at the recursive proof.
 
 The [complete run](results.txt) and [initial run](first-attempt.txt)
 record all attempts. The initial script called the generator for

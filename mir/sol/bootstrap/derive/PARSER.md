@@ -22,7 +22,7 @@ trailing-input error and the positions it reports. Its proof follows by
 congruence from `batch-law`. Both equalities quantify over arbitrary lengths,
 start positions, and input lists.
 
-From the build-server checkout with `antt` and `antt-core` on PATH, run:
+Run the tests from the repository root with both AnTT tools on PATH.
 
 ```sh
 PYTHONPATH=mir/sol/bootstrap/reuse:mir/sol/bootstrap/derive \

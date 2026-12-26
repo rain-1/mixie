@@ -9,7 +9,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 ABI = HERE.parents[1] / "abi/src/Lib.antt"
-LIB = Path(os.environ.get("ANTT_LIB", HERE.parents[5] / "rattle/rattle/antt/lib")).resolve()
+LIB = Path(os.environ.get("ANTT_LIB", HERE.parents[5] / "rattle/antt/lib")).resolve()
 WORK = Path(sys.argv[1]).resolve()
 WORK.mkdir()
 KERNELS = ("new", "proved")

@@ -61,6 +61,15 @@ are outside the paired measurements. A wrong stride fails at the
 universal equality proof and a wrong numerical expectation fails at the
 concrete client proof. Both diagnostics are in the raw observations.
 
+## Review repeat
+
+A [second run](review.jsonl) used the same six-round schedule and included
+the `--show` dependency report during the isolated law check. At 96 writes
+the batched variant again lost all six rounds per kernel, consuming 2.36%
+more CPU on `new` and 1.21% more on `proved`. At 24 writes it consumed
+0.30% and 0.51% more, respectively. Neither run supports adopting this
+variant. Run `python3 summarize.py review.jsonl` to inspect the repeat.
+
 ## Reproduce
 
 Use Python 3, GNU time, Linux CPU affinity with CPU 0 available, and

@@ -1,0 +1,40 @@
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌, refl, ap, ◌∙◌
+from InstrTable.Bytes use Parser, Result, Parsed, ok, error, bind, take, region, trailing, truncated
+
+abbrev TakeResult : Type 0
+TakeResult = Result (Parsed (List ℕ))
+
+abbrev prepend : ℕ → TakeResult → TakeResult
+prepend b span = bind span λ r. ok (record { value = b ∷ r.value; pos = r.pos; rest = r.rest })
+
+abbrev prepend-block : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → TakeResult → TakeResult
+prepend-block b0 b1 b2 b3 b4 b5 b6 b7 (error e) = error e
+prepend-block b0 b1 b2 b3 b4 b5 b6 b7 (ok r) =
+    ok (record { value = b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ r.value; pos = r.pos; rest = r.rest })
+
+prepend-law : (b0 b1 b2 b3 b4 b5 b6 b7 : ℕ) (r : TakeResult) →
+    prepend-block b0 b1 b2 b3 b4 b5 b6 b7 r ≡ prepend b0 (prepend b1 (prepend b2 (prepend b3 (prepend b4 (prepend b5 (prepend b6 (prepend b7 (r))))))))
+prepend-law b0 b1 b2 b3 b4 b5 b6 b7 (error e) = refl
+prepend-law b0 b1 b2 b3 b4 b5 b6 b7 (ok r) = refl
+
+abbrev pub batch : ℕ → Parser (List ℕ)
+batch (suc (suc (suc (suc (suc (suc (suc (suc n)))))))) p (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ xs) = prepend-block b0 b1 b2 b3 b4 b5 b6 b7 (batch n (p + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1) xs)
+batch n p xs = take n p xs
+
+pub batch-law : (n p : ℕ) (xs : List ℕ) → batch n p xs ≡ take n p xs
+batch-law (suc (suc (suc (suc (suc (suc (suc (suc n)))))))) p (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ xs) =
+    ap (prepend-block b0 b1 b2 b3 b4 b5 b6 b7) (batch-law n (p + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1) xs)
+    ∙ prepend-law b0 b1 b2 b3 b4 b5 b6 b7 (take n (p + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1) xs)
+batch-law _ _ _ = refl
+
+abbrev consume : {A : Type 0} → Parser A → ℕ → TakeResult → Result (Parsed A)
+consume m p span = bind span λ part. bind (m p part.value) λ r. elim r.rest [ [] ↦ ok (record { value = r.value; pos = part.pos; rest = part.rest }) | _ ∷ _ ↦ error trailing ]
+
+abbrev pub packed-region : {A : Type 0} → ℕ → Parser A → Parser A
+packed-region n m p xs = consume m p (batch n p xs)
+
+pub region-law : {A : Type 0} (n : ℕ) (m : Parser A) (p : ℕ) (xs : List ℕ) →
+    packed-region n m p xs ≡ region n m p xs
+region-law n m p xs = ap (consume m p) (batch-law n p xs)

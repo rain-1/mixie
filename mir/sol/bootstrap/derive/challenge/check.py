@@ -1,6 +1,7 @@
 """Replay the frozen challenge on the configured AnTT toolchain."""
 from itertools import combinations
 import json
+import re
 from math import prod
 from pathlib import Path
 import subprocess
@@ -51,6 +52,39 @@ def replay(root, cache, labels, claims=()):
             print(line)
 
 
+def kernel_control(path, root):
+    """Alter only the implementation in the elaborated core, keeping the proof fixed."""
+    printed = subprocess.run(
+        ["antt", "print", "--standalone", path, "subsequence-weight-batch-law"],
+        check=True, text=True, capture_output=True,
+    ).stdout
+    # The stock kernels already supply native Nat, its operations and Prim.Unit.
+    prelude, start, body = printed.partition('data "std.List.Defs.List"')
+    if not start or any("Prim.Native.Nat." not in line for line in prelude.splitlines() if line):
+        raise ValueError("unexpected primitive prelude")
+    core = re.sub(r'^record "Prim\.Unit" [^\n]*\n', "", start + body, flags=re.MULTILINE)
+    good = root / "good.core.antt"
+    good.write_text(core)
+    command = ["antt-core", "--allow-native-ext", "nat", "-j", "1", "--kernel"]
+    subprocess.run([*command, "both", good], capture_output=True, check=True)
+    lines = core.splitlines(keepends=True)
+    index, = (i for i, line in enumerate(lines)
+              if line.startswith('"InstrTable.Challenge.subsequence-weight-batch.@0" = '))
+    old, new = (rf"(\nat {n}) fold-generated-head-0" for n in (1, 2))
+    if lines[index].count(old) != 1:
+        raise ValueError("unexpected coefficient")
+    lines[index] = lines[index].replace(old, new)
+    bad = root / "changed.core.antt"
+    bad.write_text("".join(lines))
+    for kernel in ("new", "proved"):
+        run = subprocess.run([*command, kernel, bad], capture_output=True, text=True)
+        detail = run.stdout + run.stderr
+        if (run.returncode != 1 or "subsequence-weight-batch-law.@0" not in detail
+                or "TypeMismatch" not in detail):
+            raise ValueError(detail)
+        print(f"PASS {kernel} rejected the changed coefficient at the unchanged core law")
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="fold-challenge-") as directory:
         root = Path(directory)
@@ -88,6 +122,7 @@ def main():
                     claims.append(f"InstrTable.Challenge.{claim}")
         path.write_text(generated + "\n" + "\n\n".join(checks) + "\n")
         replay(root, "batch-cache", "laws and concrete examples", claims)
+        kernel_control(path, root)
         wrong = first.replace("1 + fold-generated-head-0", "2 + fold-generated-head-0", 1)
         assert wrong != first
         path.write_text(wrong)

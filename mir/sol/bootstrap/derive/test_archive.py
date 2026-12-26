@@ -9,6 +9,8 @@ import unittest
 
 from check_archive import check, store
 
+ARCHIVE = Path(__file__).resolve().parent / "results"
+
 
 class ArchiveControls(unittest.TestCase):
     def setUp(self):

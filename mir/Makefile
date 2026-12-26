@@ -526,3 +526,31 @@ source-wave9:
 
 source-wave10:
 	python3 -B sol/bootstrap/trust10/fixtures.py
+
+# RIV-191 and RIV-192. The production checker and artifacts stay untouched.
+DERIVE := sol/bootstrap/derive
+DERIVE_WORK ?= $(abspath ../out/antt-derive)
+DERIVE_RESULTS ?= $(DERIVE)/results
+.PHONY: check-derive-results test-derive-antt source-derive-antt bench-derive-antt
+check-derive-results:
+	python3 -B $(DERIVE)/check_archive.py "$(DERIVE_RESULTS)"
+	python3 -B $(DERIVE)/test_archive.py "$(DERIVE_RESULTS)"
+	python3 -B $(DERIVE)/test_economics.py
+	python3 -B $(DERIVE)/profile/test_report.py
+	python3 -B $(DERIVE)/independent/summarize.py
+	python3 -B $(DERIVE)/independent/summarize.py $(DERIVE)/independent/review.jsonl
+	python3 -B $(DERIVE)/economics.py "$(DERIVE_RESULTS)" | cmp - "$(DERIVE_RESULTS)/economics.json"
+
+test-derive-antt: check-derive-results
+	PYTHONPATH=$(REUSE):$(DERIVE) python3 -B -m unittest -v test_parser_batch test_offsets
+	python3 -B $(DERIVE)/folds/check.py
+	python3 -B $(DERIVE)/challenge/check.py
+
+source-derive-antt:
+	python3 -B $(DERIVE)/prepare_clients.py "$(DERIVE_WORK)/clients"
+	python3 -B $(DERIVE)/controls.py "$(DERIVE_WORK)/clients"
+
+bench-derive-antt:
+	python3 -B $(DERIVE)/trials.py "$(DERIVE_WORK)/clients" "$(DERIVE_WORK)/results"
+	python3 -B $(DERIVE)/check_archive.py "$(DERIVE_WORK)/results"
+	python3 -B $(DERIVE)/economics.py "$(DERIVE_WORK)/results" > "$(DERIVE_WORK)/results/economics.json"

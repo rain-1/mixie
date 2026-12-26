@@ -1,0 +1,8 @@
+{
+  "cpus": {
+    "new": 3,
+    "proved": 4
+  },
+  "rounds": 8,
+  "manifest": "9f9b2951f24e539f4b3b2c29df8ee9a197be989dc1dbe2ae39ae71af9a71d8c5"
+}
