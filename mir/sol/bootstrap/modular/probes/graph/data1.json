@@ -1,0 +1,142 @@
+{
+  "case_count": 40,
+  "groups": {
+    "staged-cold": {
+      "cases": [
+        "0/fast/cold",
+        "0/fast/restart",
+        "0/direct/cold",
+        "0/direct/restart",
+        "1/fast/cold",
+        "1/fast/restart",
+        "1/direct/cold",
+        "1/direct/restart",
+        "2/fast/cold",
+        "2/fast/restart",
+        "2/direct/cold",
+        "2/direct/restart",
+        "3/fast/cold",
+        "3/fast/restart",
+        "3/direct/cold",
+        "3/direct/restart"
+      ],
+      "evidence": {
+        "claims": 24,
+        "generated": {
+          "Codec.antt": "8f90dc9595d46b5c4333fd4cd62be3334093998c429af9b30e90ac5100b4bd04",
+          "FastOffsets.antt": "462d7f80fa50caa52e0e18edd8156b0ea1b1f78b63fa53e621edc719eb1f3b13",
+          "FastTake.antt": "4919faea43b3caccff87e7ee05f8626a1a81f0d8a3307754f77457bcdf02faf1"
+        },
+        "graphs": 1,
+        "items": 11635,
+        "kernels": [
+          "new",
+          "proved"
+        ],
+        "law_count": 6,
+        "laws": "62a8359b9da124236e0da63a4bbcddfa897d6e017d00708e8a75edb57a4391a8",
+        "modules": 180,
+        "objects": "84914a589ecb9f0339a3cbab5ffddba647f7a8c7529e64a21cd3300a10d03be3",
+        "sources": "0474cb8ae41edd1853362ebf0a8ab21cde7005048e2df54c48093e6097f43b03",
+        "statements": "1da63665448472b9118e51b6950b5bce502b42b60720909d3a240a492f02e6ca"
+      }
+    },
+    "staged-common": {
+      "cases": [
+        "0/fast/common",
+        "0/direct/common",
+        "1/fast/common",
+        "1/direct/common",
+        "2/fast/common",
+        "2/direct/common",
+        "3/fast/common",
+        "3/direct/common"
+      ],
+      "evidence": {
+        "claims": 24,
+        "generated": {
+          "Codec.antt": "8f90dc9595d46b5c4333fd4cd62be3334093998c429af9b30e90ac5100b4bd04",
+          "FastOffsets.antt": "462d7f80fa50caa52e0e18edd8156b0ea1b1f78b63fa53e621edc719eb1f3b13",
+          "FastTake.antt": "4919faea43b3caccff87e7ee05f8626a1a81f0d8a3307754f77457bcdf02faf1"
+        },
+        "graphs": 1,
+        "items": 11635,
+        "kernels": [
+          "new",
+          "proved"
+        ],
+        "law_count": 6,
+        "laws": "62a8359b9da124236e0da63a4bbcddfa897d6e017d00708e8a75edb57a4391a8",
+        "modules": 180,
+        "objects": "54ce468246a9facac4904239fac952fd80424d08b15a0fb4ffe96a85cf7bc3f7",
+        "sources": "a9453bc5d929b8f7d235327b17656c55fb290c7ba95fe631f48b9856e03d4637",
+        "statements": "1da63665448472b9118e51b6950b5bce502b42b60720909d3a240a492f02e6ca"
+      }
+    },
+    "staged-offsets": {
+      "cases": [
+        "0/fast/offsets",
+        "0/direct/offsets",
+        "1/fast/offsets",
+        "1/direct/offsets",
+        "2/fast/offsets",
+        "2/direct/offsets",
+        "3/fast/offsets",
+        "3/direct/offsets"
+      ],
+      "evidence": {
+        "claims": 24,
+        "generated": {
+          "Codec.antt": "8f90dc9595d46b5c4333fd4cd62be3334093998c429af9b30e90ac5100b4bd04",
+          "FastOffsets.antt": "462d7f80fa50caa52e0e18edd8156b0ea1b1f78b63fa53e621edc719eb1f3b13",
+          "FastTake.antt": "4919faea43b3caccff87e7ee05f8626a1a81f0d8a3307754f77457bcdf02faf1"
+        },
+        "graphs": 1,
+        "items": 11635,
+        "kernels": [
+          "new",
+          "proved"
+        ],
+        "law_count": 6,
+        "laws": "62a8359b9da124236e0da63a4bbcddfa897d6e017d00708e8a75edb57a4391a8",
+        "modules": 180,
+        "objects": "a54961503b3cdd1585142b9dfd1b1830ea2798746e61e53c54e3d9495c8ba306",
+        "sources": "2597696a9e78b39ec510f439b6e0717ca6859ee58b7752775d44c6f75ad5302c",
+        "statements": "1da63665448472b9118e51b6950b5bce502b42b60720909d3a240a492f02e6ca"
+      }
+    },
+    "staged-proof": {
+      "cases": [
+        "0/fast/proof",
+        "0/direct/proof",
+        "1/fast/proof",
+        "1/direct/proof",
+        "2/fast/proof",
+        "2/direct/proof",
+        "3/fast/proof",
+        "3/direct/proof"
+      ],
+      "evidence": {
+        "claims": 24,
+        "generated": {
+          "Codec.antt": "8f90dc9595d46b5c4333fd4cd62be3334093998c429af9b30e90ac5100b4bd04",
+          "FastOffsets.antt": "462d7f80fa50caa52e0e18edd8156b0ea1b1f78b63fa53e621edc719eb1f3b13",
+          "FastTake.antt": "4919faea43b3caccff87e7ee05f8626a1a81f0d8a3307754f77457bcdf02faf1"
+        },
+        "graphs": 1,
+        "items": 11635,
+        "kernels": [
+          "new",
+          "proved"
+        ],
+        "law_count": 6,
+        "laws": "62a8359b9da124236e0da63a4bbcddfa897d6e017d00708e8a75edb57a4391a8",
+        "modules": 180,
+        "objects": "79c0628f361b7819742725420723059cb983768f7ca53eb7d6b1ea0fa03cfc77",
+        "sources": "ce9720dc3a443a879ba7f025eeda06500d3e61d4194ad96959b39007957c8e2a",
+        "statements": "1da63665448472b9118e51b6950b5bce502b42b60720909d3a240a492f02e6ca"
+      }
+    }
+  },
+  "scale_pins": "9a5db6ccfdc55219eaff25761cba8213844196573bcfff21f8799fc7d3814f47"
+}
