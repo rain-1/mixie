@@ -147,3 +147,11 @@ can stay separate from ordinary proof replay.
   reserved rounds require separate custody and stay sealed during replay.
 * `make -C mir source-wave10` exercises the [trust policy](trust10/README.md)
   on synthetic candidates. Production verifier admission remains separate.
+
+## Staging the existing AnTT evaluator
+
+[`make -C mir source-stage-antt`](stageantt/README.md) applies the frozen
+Mixie generator to the fast kernel's instruction dispatch. It checks guarded
+paths in a scratch build and extracts native programs for three numeric loops
+and the real `InstrTable.Bytes.to-le` writer. The guide separates the proof
+of each AnTT recurrence from the tests of the generated Rust.

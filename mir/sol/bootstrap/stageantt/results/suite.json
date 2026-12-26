@@ -1,0 +1,260 @@
+{
+  "compiler": "cbdceb595181adf67825d75a817312b44cefcc46a9bebbe92b3db027d682a789",
+  "paths": [
+    [
+      124554051587,
+      8590262278,
+      47244836868,
+      55834837001,
+      262157,
+      70415989080068,
+      70381629145116,
+      8590065927,
+      38654967837,
+      55834902548,
+      12885295119,
+      8590393359
+    ],
+    [
+      1099512021018,
+      55835033625
+    ],
+    [
+      38655033348,
+      90194706458,
+      107374641177,
+      124554575901,
+      12885491974,
+      55834836996,
+      73014771722
+    ]
+  ],
+  "handlers": {
+    "124554051587": [
+      "GIVE",
+      "self.give(self.operand(fp, pc.a()))"
+    ],
+    "8590262278": [
+      "RECUR",
+      "self.recur(pc, fp)"
+    ],
+    "47244836868": [
+      "FORCE",
+      "self.force_operand(pc, fp)"
+    ],
+    "55834837001": [
+      "NUMERAL",
+      "self.numeral(pc, fp)"
+    ],
+    "262157": [
+      "JUMP",
+      "self.jump(pc, fp)"
+    ],
+    "70415989080068": [
+      "FORCE",
+      "self.force_operand(pc, fp)"
+    ],
+    "70381629145116": [
+      "DIV",
+      "self.native(native::DIV, pc, fp)"
+    ],
+    "8590065927": [
+      "ENTER",
+      "self.enter_function(pc, fp)"
+    ],
+    "38654967837": [
+      "MOD",
+      "self.native(native::MOD, pc, fp)"
+    ],
+    "55834902548": [
+      "HYP",
+      "self.hyp(pc, fp)"
+    ],
+    "12885295119": [
+      "MAKE",
+      "self.object(pc, fp)"
+    ],
+    "8590393359": [
+      "MAKE",
+      "self.object(pc, fp)"
+    ],
+    "1099512021018": [
+      "MUL",
+      "self.native(native::MUL, pc, fp)"
+    ],
+    "55835033625": [
+      "ADD",
+      "self.native(native::ADD, pc, fp)"
+    ],
+    "38655033348": [
+      "FORCE",
+      "self.force_operand(pc, fp)"
+    ],
+    "90194706458": [
+      "MUL",
+      "self.native(native::MUL, pc, fp)"
+    ],
+    "107374641177": [
+      "ADD",
+      "self.native(native::ADD, pc, fp)"
+    ],
+    "124554575901": [
+      "MOD",
+      "self.native(native::MOD, pc, fp)"
+    ],
+    "12885491974": [
+      "RECUR",
+      "self.recur(pc, fp)"
+    ],
+    "55834836996": [
+      "FORCE",
+      "self.force_operand(pc, fp)"
+    ],
+    "73014771722": [
+      "ENDS",
+      "self.numeral(pc, fp)"
+    ]
+  },
+  "binaries": {
+    "stock": "31b0fbfdd8825a0f94fcf0128206dc9542facf7cb71071f31d1f479018ee84c7",
+    "traced": "54285e9a396b1488cae89fbf181ffb34067b51a9b99cf5fb2cb419526887d318",
+    "audit": "84eb3c5840f3c30d4ae7261a815be1e9bc45d7665923a38678bb9d605f64507d",
+    "candidate": "e05f788626ff5c641c7a3fbe4694ae287087ec40182dd5b31c65e2792b9aa928"
+  },
+  "runs": {
+    "train": {
+      "status": 0,
+      "specialized": 3036,
+      "total": 6469,
+      "core": "2eae4ee290931e57cfcbef16a9770b900f2094872fb1f41e7fdb9d84e09d24a2",
+      "trace": "527a84ec44c094cd0bc69b891dff82890a7be89c1c9860110e4a4dbf0d358b82"
+    },
+    "bytes": {
+      "status": 0,
+      "specialized": 6966,
+      "total": 33261,
+      "core": "17a65b3cee9c7efec6b8366f7fb76dcc1430ef41a2ac3c6f48139754190ec540",
+      "trace": "f67f36fa78c0d5a90e1356163b671aeca7eaf6bcc0ef234e7fa2108dab7caa01"
+    },
+    "new": {
+      "status": 0,
+      "specialized": 13872,
+      "total": 17305,
+      "core": "ad6503ccc7e9fcce3421d2b336ffd887b2cd23a1ecebb3e85503b4f2f5307222",
+      "trace": "5ad4dbd7c24649d481b9f97d7037876fc12d91c41eb11f2865e8a1d6f8f69311"
+    },
+    "more": {
+      "status": 0,
+      "specialized": 3786,
+      "total": 30081,
+      "core": "1ad0a4f7fb1c3fef7bc0c8858f158fd799392e97821cb699672bba611835939b",
+      "trace": "da5bac7ec93042ae0c6a4909333cbd06541e1e3d301fa1b398d33f1f035265ba"
+    },
+    "wide": {
+      "status": 0,
+      "specialized": 5843,
+      "total": 9277,
+      "core": "276c7ffe6173308162eb387f91173e65f7e73ed67cdfd6fef7139790e9275741",
+      "trace": "b6849a3119fd9218125afd4df7928581541b159646d409e82b56141cd1237e6d"
+    },
+    "other": {
+      "status": 0,
+      "specialized": 534,
+      "total": 7169,
+      "core": "d41cdfb4e07a31f9362ba78f554cf7d28ac677fa90c554b3ea79f27707ec2d8c",
+      "trace": "e5f0a3eeef90cf2e3a9b0033a31f68e9e3640342862faf1d09d12e8d301f1ed1"
+    },
+    "cold": {
+      "status": 0,
+      "specialized": 0,
+      "total": 3299,
+      "core": "f0caa3c8ee99f1445dec18f292da8e511aab44efb9b1d7f9df49b40c5dc534fb",
+      "trace": "2ca4d096f1f35376920ebee69e106bd612da8078b9468e032c1ef22900e881f5"
+    },
+    "false": {
+      "status": 1,
+      "specialized": 6072,
+      "total": 12938,
+      "core": "cb2ae5325a6bcb8a7ad1624885c64d1d8f8d0340a98d80377fd03fd9f1c95829",
+      "trace": "14bbe058b7c3f91d0a83387d7aa9b989af36c390d58d35009611e032470a46e8"
+    },
+    "limit": {
+      "status": 3,
+      "specialized": 2063,
+      "total": 5494,
+      "core": "2eae4ee290931e57cfcbef16a9770b900f2094872fb1f41e7fdb9d84e09d24a2",
+      "trace": "74104e180ba500115e34e93b666628d89585665f13fa46c0a20542aa6fd17889"
+    }
+  },
+  "rust": "rustc 1.99.0-nightly (d453bdd8f 2026-08-14)",
+  "first": {
+    "operations": [
+      [
+        "MUL",
+        17
+      ],
+      [
+        "ADD",
+        3
+      ],
+      [
+        "MOD",
+        65521
+      ]
+    ],
+    "laws": "9a2a357532ac18b4fe7845a4ce3b37c38913b03818a995d1f78824390f7b7917",
+    "answers": 24,
+    "checks": "3afc01aa4529cb632c8f98c27493d4e4e6f774e6a0b581e2ddd070db476ca73b",
+    "binary": "2acb382ac86ff1799d30de22813f04cc7122a1582dc2984e32f4e3c3b038ea2a",
+    "rust_source": "a9584d46eca93c90af0a15cc3d79f84ca288d783be27fe5c14e58da745d14d61"
+  },
+  "byte": {
+    "operations": [
+      [
+        "MOD",
+        256
+      ],
+      [
+        "DIV",
+        256
+      ]
+    ],
+    "laws": "945c4045a24f791dfd2fc964116f4ab626c85de4a1358d73da798758df44934f",
+    "answers": 24,
+    "checks": "76112e19b64be1799dc3a2d39643ced462ffc6f899957cdf12b12bbb32dde79d",
+    "binary": "309a1b057d7430813e2d9cdd1d30e3c16b1f8e7a499b84617969f08d65f843fe",
+    "rust_source": "05b227acd72f45c151e16d1d75c3016e1511a87ad916530aa10ab58c4bb6c06b"
+  },
+  "second_paths": [
+    [
+      55834836996,
+      73014771722,
+      38655033348,
+      90194706457,
+      107374641178,
+      124554575901,
+      12885491974
+    ]
+  ],
+  "second": {
+    "operations": [
+      [
+        "ADD",
+        91
+      ],
+      [
+        "MUL",
+        19
+      ],
+      [
+        "MOD",
+        4099
+      ]
+    ],
+    "laws": "9e9a14b7fc7b95a4b7d7e95adc01fe5e6f857ff33fd3e43b5cda305f4cd35dd1",
+    "answers": 24,
+    "checks": "fe5cffa060d26d83f15696d8626be10fc2e8d78800383cd4b6ad55497013e942",
+    "binary": "3636e598dcf1352aaf779ffb72055deb8ba8062333c6e545d3a09369336314ff",
+    "rust_source": "9cb2356eab007dc053b13a322c25116201e88f2525c9a0c2ebfbbc0589d1f0a8"
+  }
+}

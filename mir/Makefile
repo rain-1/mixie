@@ -401,6 +401,17 @@ source-futamura:
 	python3 -B sol/bootstrap/limits4/check.py
 	python3 -B sol/bootstrap/composition/check.py
 
+# Opt-in experiments. Keep the candidate checker out of the regular toolchain.
+STAGE_ANTT_WORK ?= $(abspath ../out/stageantt)
+.PHONY: source-stage-antt bench-stage-antt
+source-stage-antt:
+	python3 -B sol/bootstrap/stageantt/run.py --antt "$(ANTT_HOME)" "$(STAGE_ANTT_WORK)/suite"
+	python3 -B sol/bootstrap/stageantt/run.py --antt "$(ANTT_HOME)" --program sol/bootstrap/stageantt/Third.antt "$(STAGE_ANTT_WORK)/third"
+	python3 -B sol/bootstrap/stageantt/test_native.py "$(STAGE_ANTT_WORK)"
+
+bench-stage-antt:
+	python3 -B sol/bootstrap/stageantt/bench.py "$(STAGE_ANTT_WORK)/suite" "$(STAGE_ANTT_WORK)/timing"
+
 .PHONY: source-law
 source-law: source-futamura
 	@set -e; run="../out/sw4/$$(cat ../out/sw4/latest.txt)"; \

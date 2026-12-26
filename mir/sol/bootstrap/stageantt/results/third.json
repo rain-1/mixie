@@ -1,0 +1,34 @@
+{
+  "operations": [
+    [
+      "MUL",
+      7
+    ],
+    [
+      "DIV",
+      3
+    ],
+    [
+      "MOD",
+      101
+    ]
+  ],
+  "laws": "57ecd8f26f3025fd7a366a9e7cd724c9f6ae346873fd872dbaf5fc021ec8e985",
+  "answers": 24,
+  "checks": "534e1c4bc44e57df7730855e9e0b34b00ee227d9616fc2cfc3d5ee5804d199ad",
+  "binary": "a54d8974e5ce0c4bd0792fd454804d8667d195f76dbd4650b79a41aded2092a4",
+  "rust_source": "b18dd1f102544505ee3bf843389e778f36cfe11c6546f0fdb5bb576f2d61c7bc",
+  "compiler": "cbdceb595181adf67825d75a817312b44cefcc46a9bebbe92b3db027d682a789",
+  "core": "0ce854db7b45ee6ff1b38e452d176abb1426f4f362c515550e24f0325f4868a7",
+  "paths": [
+    [
+      55834836996,
+      73014771722,
+      38655033348,
+      90194706458,
+      107374641180,
+      124554575901,
+      12885491974
+    ]
+  ]
+}

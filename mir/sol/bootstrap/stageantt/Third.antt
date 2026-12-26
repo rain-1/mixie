@@ -1,0 +1,5 @@
+from Prim.Native.Nat use ℕ, zero, suc, ◌*◌, ◌/◌, ◌%◌
+
+abbrev pub walk : ℕ → ℕ → ℕ
+walk zero x = x
+walk (suc n) x = walk n (((x * 7) / 3) % 101)

@@ -1,0 +1,14 @@
+from Prim.Native.Nat use ℕ, zero, suc, ◌/◌, ◌%◌
+from std.List use List, [], ◌∷◌
+from InstrTable.Bytes use to-le
+
+abbrev pub encode : ℕ → ℕ → List ℕ
+encode zero v = []
+encode (suc n) v = (v % {radix}) ∷ encode n (v / {radix})
+
+abbrev pub equal : (a b : List ℕ) → Type 0
+equal a b = (i : 𝕀) → List ℕ [ i = 0 ↦ a | i = 1 ↦ b ]
+
+pub byte-law : (n v : ℕ) → equal (to-le n v) (encode n v)
+byte-law zero v = λ _. []
+byte-law (suc n) v = λ i. (v % {radix}) ∷ byte-law n (v / {radix}) i
