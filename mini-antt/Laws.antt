@@ -1,4 +1,4 @@
-from MiniProgram use walk, indexed
+from MiniProgram use walk, indexed, shadow
 from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌*◌, ◌%◌, ◌<◌
 from native.Nat use mod-lt
 from std.Path use refl, ◌≡◌
@@ -16,3 +16,6 @@ bounded a = mod-lt _ omega
 
 pub last-element : (n : ℕ) → indexed n ≡ n + n
 last-element n = refl
+
+pub shadow-value : (n : ℕ) → shadow n ≡ 7 + n * 3
+shadow-value n = refl

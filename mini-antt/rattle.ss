@@ -57,7 +57,30 @@ pub fn indexed(n: u64) -> u128
 }
 
 ")
+(define (emit-shadow residual)
+  (unless (equal? residual
+                  '(lambda (v0)
+                     ((lambda (v1) ((lambda (v2) (+ v2 v1)) 7)) (* v0 3))))
+    (error 'emit-shadow "expected the lexical shadowing residual" residual))
+  "#[total]
+pub fn shadow(n: u64) -> u128
+    ensures { result ≡ specs.shadow n }
+{
+    let v0 = n as u128;
+    let v1 = v0 * 3;
+    let v2 = 7u128;
+    v2 + v1
+}
+
+")
+(define shadow
+  (call-with-input-file "out/mini-antt/shadow.scm"
+    (lambda (p)
+      (let ([residual (read p)])
+        (unless (eof-object? (read p))
+          (error 'emit-shadow "expected a single residual"))
+        (emit-shadow residual)))))
 (define indexed (emit-indexed (call-with-input-file "out/mini-antt/indexed-fast.scm" read)))
 (define generated (emit-walk (call-with-input-file "out/mini-antt/walk.scm" read)))
 (call-with-output-file "out/mini-antt/compiled.rt"
-  (lambda (p) (display indexed p) (display generated p)) 'replace)
+  (lambda (p) (display shadow p) (display indexed p) (display generated p)) 'replace)

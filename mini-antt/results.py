@@ -14,6 +14,27 @@ SIZES = (64, 1024, 4096)
 MODES = ("interp", "mix", "lowered")
 
 
+LEGACY_CLAIMS = (
+    "Program.theorem",
+    "Program.mini_walk-is_same",
+    "Quoted-mini_walk.code",
+    "Rattle-mini_walk-crate-theorems.walk",
+    "Rattle-mini_walk-crate-src.walk",
+    "Rattle-mini_walk-contracts.walk-ensures-as-written",
+    "MiniLaws.advance",
+    "Rattle-mini_walk-crate-theorems.indexed",
+    "Rattle-mini_walk-crate-src.indexed",
+    "Rattle-mini_walk-contracts.indexed-ensures-as-written",
+    "MiniLaws.last-element",
+)
+SHADOW_CLAIMS = (
+    "Rattle-mini_walk-crate-theorems.shadow",
+    "Rattle-mini_walk-crate-src.shadow",
+    "Rattle-mini_walk-contracts.shadow-ensures-as-written",
+    "MiniLaws.shadow-value",
+)
+
+
 def rows(path):
     with path.open() as f:
         yield from csv.DictReader(f, delimiter="\t")
@@ -28,11 +49,23 @@ def review(root):
     expected = program + "".join(proof(*item) for item in answers)
     require(expected == (root/"checked.antt").read_text(), "different checked source")
     verdict = json.loads((root/"verdict.json").read_text())
-    for file in ("terms.antt", "walk.scm", "indexed-fast.scm", "compiled.rt"):
-        require(digest(root/file) == verdict["sha256"][file], f"changed {file}")
-    require(sha256(program.encode()).hexdigest() == verdict["sha256"]["Lib.antt"], "changed spec")
-    require(len(verdict["audit"]) == 11 and all(a.endswith("axioms: none")
-            for a in verdict["audit"].values()), "incomplete Rattle audit")
+    audit, hashes = verdict["audit"], verdict["sha256"]
+    source = (root/"compiled.rt").read_text()
+    shadow = "pub fn shadow(" in source
+    claims = LEGACY_CLAIMS + SHADOW_CLAIMS if shadow else LEGACY_CLAIMS
+    files = ("terms.antt", "walk.scm", "indexed-fast.scm", "compiled.rt")
+    if shadow:
+        files += ("shadow.scm",)
+        require(verdict.get("shadow_control") == "rejected 8 for 7", "missing shadow control")
+    else:
+        require("shadow_control" not in verdict and "shadow.scm" not in hashes,
+                "unexpected shadow evidence")
+    require(verdict.get("control") == "rejected +4 for +3", "missing walk control")
+    for file in files:
+        require(digest(root/file) == hashes[file], f"changed {file}")
+    require(sha256(program.encode()).hexdigest() == hashes["Lib.antt"], "changed spec")
+    require(set(audit) == set(claims) and all(a.endswith("; axioms: none")
+            for a in audit.values()), "incomplete Rattle audit")
 
     rust = json.loads((root/"rust.json").read_text())
     require(rust["terms"] == digest(root/"terms.antt") and rust["cases"] == len(values) and
