@@ -3,9 +3,7 @@
 
 ;; Manual translation of InstrTable.Bytes.value-le, with the recursive call
 ;; supplied as the accumulator of a right fold.
-(define source
-  '(lam xs (List Nat)
-     (fold 0 (lam b Nat (lam a Nat (+ b (* 256 a)))) xs)))
+(define source (read-one "mini-antt/proofs/value-le.scm"))
 (define-values (term type) (elaborate source))
 (assert (equal? type '(pi (List Nat) Nat)))
 (call-with-output-file "out/mini-antt/value-le.antt"
