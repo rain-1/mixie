@@ -47,7 +47,7 @@
   },
   "native_audit_flags": [
     "--allow-native-ext",
-    "char,nat,string",
+    "nat",
     "--kernel",
     "both"
   ],

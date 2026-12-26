@@ -9,7 +9,7 @@ HERE = Path(__file__).resolve().parent
 BOOTSTRAP = HERE.parent.parent
 PROJECTS = ("abi", "certificate", "composition", "corecalls", "facts", "heap",
             "instrtable", "mirsem", "segcert", "templatelaw5")
-NATIVE_AUDIT_FLAGS = ("--allow-native-ext", "char,nat,string", "--kernel", "both")
+NATIVE_AUDIT_FLAGS = ("--allow-native-ext", "nat", "--kernel", "both")
 
 
 def _canonical(data):
@@ -43,7 +43,7 @@ def _tree(root):
     return hashlib.sha256(_canonical(entries)).hexdigest()
 
 
-def _inventory(bootstrap):
+def _inventory(bootstrap, resolved_mounts=None):
     tools = {}
     for name in ("antt", "antt-core"):
         executable = shutil.which(name)
@@ -60,7 +60,8 @@ def _inventory(bootstrap):
         config = json.loads(path.read_text())
         mounts[project] = {}
         for name in ("std", "native"):
-            mount = (path.parent / config["mounts"][name]).resolve(strict=True)
+            location = (resolved_mounts or config["mounts"])[name]
+            mount = (path.parent / location).resolve(strict=True)
             if mount not in trees:
                 trees[mount] = _tree(mount)
             mounts[project][name] = trees[mount]
@@ -70,11 +71,11 @@ def _inventory(bootstrap):
                 native_audit_flags=list(NATIVE_AUDIT_FLAGS))
 
 
-def verify() -> str:
+def verify(resolved_mounts=None) -> str:
     """Return the reviewed environment's SHA-256 key, or raise ValueError."""
     try:
         expected = json.loads((HERE / "toolchain.json").read_text())
-        current = _inventory(BOOTSTRAP)
+        current = _inventory(BOOTSTRAP, resolved_mounts)
     except (OSError, KeyError, TypeError, RuntimeError) as error:
         raise ValueError(f"unavailable stock AnTT environment: {error}") from error
     if current != expected:
