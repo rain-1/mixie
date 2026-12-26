@@ -92,3 +92,11 @@ commands. The guarded fresh experiment stops on unreviewed inputs.
 ```sh
 taskset -c 2,3,4,5 make -C mir trace-modular-antt MODULAR_WORK="$PWD/out/modular-run"
 ```
+
+## A separate opportunity in stock verification
+
+[Checking two clients in one stock process per kernel](joint/README.md)
+saved 30–35% replay CPU on this pair. Their 36 common modules are checked
+once per invocation. Both clients are already elaborated in this comparison.
+[Definition read counts](lookup/README.md) explain why we stopped targeting
+the Producer7 sum.

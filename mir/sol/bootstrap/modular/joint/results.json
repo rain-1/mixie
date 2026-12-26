@@ -1,0 +1,583 @@
+{
+  "graphs": {
+    "producer": {
+      "modules": 48,
+      "items": 5564,
+      "objects": "a40b493479028a0b6fca6c3aaa290e8e45836585a18f01e30321353893aa061b",
+      "statements": "6a98d6df91d82d7f852821d2800bbf6eeca38197c33613d753a705febacffbb3"
+    },
+    "four": {
+      "modules": 43,
+      "items": 3959,
+      "objects": "6c07029dab9d26800e64ec206edabf7d00e4cc1dc75c369865ee61868d67000f",
+      "statements": "ecf1ebb545f5a3bd5d29e405f2cbff0ecb5bf535559af2af88fb6b2bab98be85"
+    },
+    "joint": {
+      "modules": 55,
+      "items": 5907,
+      "objects": "1172ef0c9cc5093d760b6389448c064d5e97349992fe1e0616b0446386876b0f",
+      "statements": "014df276f50266c7706561431cf7ce37c5a119861571ca888bd4e4822da63f05"
+    },
+    "common": {
+      "modules": 36,
+      "items": 3616,
+      "objects": "5103b878413a473e4e07e8b761850b19c16a234fa8b05f1f76ead653a4f7ee66",
+      "statements": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    }
+  },
+  "conflict": "native.Bool.oantt",
+  "protocol": "0f0274cc95d9891a11da36d8e9e7df12bafb916305272b4a1ea82ea5bcbebcbc",
+  "claims": [
+    "SolBootstrapLawFive.normalize",
+    "SolBootstrapLawFive.advance",
+    "SolBootstrapLawFive.simulation",
+    "SolBootstrapLawFive.producer-law",
+    "SolBootstrapLawFive.lift-row",
+    "SolBootstrapLawFive.preserve",
+    "SolBootstrapLawFive.specialization",
+    "SolBootstrapLawFive.trace-stable",
+    "SolBootstrapLawFive.trace-entry",
+    "SolBootstrapLawFive.successful-specialization",
+    "RoundTrips.check-linked_dep",
+    "RoundTrips.check-linked_client",
+    "RoundTrips.check-frog",
+    "RoundTrips.check-inventory"
+  ],
+  "cpu": 1,
+  "rows": [
+    {
+      "group": "joint",
+      "index": 0,
+      "kernel": "new",
+      "order": [
+        "a",
+        "aa",
+        "joint"
+      ],
+      "sequential": [
+        "producer",
+        "four"
+      ],
+      "a": {
+        "cpu_ns": 523722078,
+        "wall_ns": 529457273,
+        "rss_kib": 45044,
+        "jobs": [
+          "producer",
+          "four"
+        ]
+      },
+      "aa": {
+        "cpu_ns": 530477488,
+        "wall_ns": 532498708,
+        "rss_kib": 44956,
+        "jobs": [
+          "producer",
+          "four"
+        ]
+      },
+      "joint": {
+        "cpu_ns": 349010910,
+        "wall_ns": 350608388,
+        "rss_kib": 47068,
+        "jobs": [
+          "joint"
+        ]
+      }
+    },
+    {
+      "group": "joint",
+      "index": 0,
+      "kernel": "proved",
+      "order": [
+        "a",
+        "aa",
+        "joint"
+      ],
+      "sequential": [
+        "producer",
+        "four"
+      ],
+      "a": {
+        "cpu_ns": 718954629,
+        "wall_ns": 721655874,
+        "rss_kib": 72776,
+        "jobs": [
+          "producer",
+          "four"
+        ]
+      },
+      "aa": {
+        "cpu_ns": 713325946,
+        "wall_ns": 718226862,
+        "rss_kib": 73144,
+        "jobs": [
+          "producer",
+          "four"
+        ]
+      },
+      "joint": {
+        "cpu_ns": 500286036,
+        "wall_ns": 502181846,
+        "rss_kib": 75808,
+        "jobs": [
+          "joint"
+        ]
+      }
+    },
+    {
+      "group": "joint",
+      "index": 1,
+      "kernel": "proved",
+      "order": [
+        "a",
+        "joint",
+        "aa"
+      ],
+      "sequential": [
+        "four",
+        "producer"
+      ],
+      "a": {
+        "cpu_ns": 712518121,
+        "wall_ns": 715196520,
+        "rss_kib": 73252,
+        "jobs": [
+          "four",
+          "producer"
+        ]
+      },
+      "joint": {
+        "cpu_ns": 500973161,
+        "wall_ns": 502884185,
+        "rss_kib": 75544,
+        "jobs": [
+          "joint"
+        ]
+      },
+      "aa": {
+        "cpu_ns": 712245230,
+        "wall_ns": 714881206,
+        "rss_kib": 73092,
+        "jobs": [
+          "four",
+          "producer"
+        ]
+      }
+    },
+    {
+      "group": "joint",
+      "index": 1,
+      "kernel": "new",
+      "order": [
+        "a",
+        "joint",
+        "aa"
+      ],
+      "sequential": [
+        "four",
+        "producer"
+      ],
+      "a": {
+        "cpu_ns": 515260827,
+        "wall_ns": 517280088,
+        "rss_kib": 44984,
+        "jobs": [
+          "four",
+          "producer"
+        ]
+      },
+      "joint": {
+        "cpu_ns": 332107032,
+        "wall_ns": 333575011,
+        "rss_kib": 47160,
+        "jobs": [
+          "joint"
+        ]
+      },
+      "aa": {
+        "cpu_ns": 525284498,
+        "wall_ns": 527556354,
+        "rss_kib": 44960,
+        "jobs": [
+          "four",
+          "producer"
+        ]
+      }
+    },
+    {
+      "group": "joint",
+      "index": 2,
+      "kernel": "new",
+      "order": [
+        "aa",
+        "a",
+        "joint"
+      ],
+      "sequential": [
+        "producer",
+        "four"
+      ],
+      "aa": {
+        "cpu_ns": 514707411,
+        "wall_ns": 516735218,
+        "rss_kib": 44872,
+        "jobs": [
+          "producer",
+          "four"
+        ]
+      },
+      "a": {
+        "cpu_ns": 514076150,
+        "wall_ns": 516137120,
+        "rss_kib": 44792,
+        "jobs": [
+          "producer",
+          "four"
+        ]
+      },
+      "joint": {
+        "cpu_ns": 333261255,
+        "wall_ns": 334721515,
+        "rss_kib": 47384,
+        "jobs": [
+          "joint"
+        ]
+      }
+    },
+    {
+      "group": "joint",
+      "index": 2,
+      "kernel": "proved",
+      "order": [
+        "aa",
+        "a",
+        "joint"
+      ],
+      "sequential": [
+        "producer",
+        "four"
+      ],
+      "aa": {
+        "cpu_ns": 699171379,
+        "wall_ns": 701919771,
+        "rss_kib": 72696,
+        "jobs": [
+          "producer",
+          "four"
+        ]
+      },
+      "a": {
+        "cpu_ns": 698255720,
+        "wall_ns": 700772785,
+        "rss_kib": 73240,
+        "jobs": [
+          "producer",
+          "four"
+        ]
+      },
+      "joint": {
+        "cpu_ns": 500807599,
+        "wall_ns": 502788902,
+        "rss_kib": 75484,
+        "jobs": [
+          "joint"
+        ]
+      }
+    },
+    {
+      "group": "joint",
+      "index": 3,
+      "kernel": "proved",
+      "order": [
+        "aa",
+        "joint",
+        "a"
+      ],
+      "sequential": [
+        "four",
+        "producer"
+      ],
+      "aa": {
+        "cpu_ns": 704580181,
+        "wall_ns": 707416628,
+        "rss_kib": 72772,
+        "jobs": [
+          "four",
+          "producer"
+        ]
+      },
+      "joint": {
+        "cpu_ns": 492723820,
+        "wall_ns": 494701992,
+        "rss_kib": 75664,
+        "jobs": [
+          "joint"
+        ]
+      },
+      "a": {
+        "cpu_ns": 708237507,
+        "wall_ns": 711252364,
+        "rss_kib": 73100,
+        "jobs": [
+          "four",
+          "producer"
+        ]
+      }
+    },
+    {
+      "group": "joint",
+      "index": 3,
+      "kernel": "new",
+      "order": [
+        "aa",
+        "joint",
+        "a"
+      ],
+      "sequential": [
+        "four",
+        "producer"
+      ],
+      "aa": {
+        "cpu_ns": 518328086,
+        "wall_ns": 520257589,
+        "rss_kib": 45080,
+        "jobs": [
+          "four",
+          "producer"
+        ]
+      },
+      "joint": {
+        "cpu_ns": 332641806,
+        "wall_ns": 334199898,
+        "rss_kib": 47072,
+        "jobs": [
+          "joint"
+        ]
+      },
+      "a": {
+        "cpu_ns": 514702949,
+        "wall_ns": 517021619,
+        "rss_kib": 45144,
+        "jobs": [
+          "four",
+          "producer"
+        ]
+      }
+    },
+    {
+      "group": "joint",
+      "index": 4,
+      "kernel": "new",
+      "order": [
+        "joint",
+        "a",
+        "aa"
+      ],
+      "sequential": [
+        "producer",
+        "four"
+      ],
+      "joint": {
+        "cpu_ns": 331843257,
+        "wall_ns": 333287696,
+        "rss_kib": 47088,
+        "jobs": [
+          "joint"
+        ]
+      },
+      "a": {
+        "cpu_ns": 514026306,
+        "wall_ns": 516138502,
+        "rss_kib": 44856,
+        "jobs": [
+          "producer",
+          "four"
+        ]
+      },
+      "aa": {
+        "cpu_ns": 521910271,
+        "wall_ns": 524153325,
+        "rss_kib": 45080,
+        "jobs": [
+          "producer",
+          "four"
+        ]
+      }
+    },
+    {
+      "group": "joint",
+      "index": 4,
+      "kernel": "proved",
+      "order": [
+        "joint",
+        "a",
+        "aa"
+      ],
+      "sequential": [
+        "producer",
+        "four"
+      ],
+      "joint": {
+        "cpu_ns": 491087128,
+        "wall_ns": 493045086,
+        "rss_kib": 75552,
+        "jobs": [
+          "joint"
+        ]
+      },
+      "a": {
+        "cpu_ns": 706630795,
+        "wall_ns": 709481986,
+        "rss_kib": 73264,
+        "jobs": [
+          "producer",
+          "four"
+        ]
+      },
+      "aa": {
+        "cpu_ns": 702053438,
+        "wall_ns": 704656224,
+        "rss_kib": 73236,
+        "jobs": [
+          "producer",
+          "four"
+        ]
+      }
+    },
+    {
+      "group": "joint",
+      "index": 5,
+      "kernel": "proved",
+      "order": [
+        "joint",
+        "aa",
+        "a"
+      ],
+      "sequential": [
+        "four",
+        "producer"
+      ],
+      "joint": {
+        "cpu_ns": 499296464,
+        "wall_ns": 501531440,
+        "rss_kib": 75732,
+        "jobs": [
+          "joint"
+        ]
+      },
+      "aa": {
+        "cpu_ns": 700044451,
+        "wall_ns": 702806207,
+        "rss_kib": 72948,
+        "jobs": [
+          "four",
+          "producer"
+        ]
+      },
+      "a": {
+        "cpu_ns": 718687052,
+        "wall_ns": 721490120,
+        "rss_kib": 73268,
+        "jobs": [
+          "four",
+          "producer"
+        ]
+      }
+    },
+    {
+      "group": "joint",
+      "index": 5,
+      "kernel": "new",
+      "order": [
+        "joint",
+        "aa",
+        "a"
+      ],
+      "sequential": [
+        "four",
+        "producer"
+      ],
+      "joint": {
+        "cpu_ns": 336292695,
+        "wall_ns": 338023027,
+        "rss_kib": 47240,
+        "jobs": [
+          "joint"
+        ]
+      },
+      "aa": {
+        "cpu_ns": 514924654,
+        "wall_ns": 517139744,
+        "rss_kib": 44852,
+        "jobs": [
+          "four",
+          "producer"
+        ]
+      },
+      "a": {
+        "cpu_ns": 513949992,
+        "wall_ns": 515939965,
+        "rss_kib": 44888,
+        "jobs": [
+          "four",
+          "producer"
+        ]
+      }
+    }
+  ],
+  "results": {
+    "joint-new": {
+      "wall_ns": {
+        "stock": 519392758.75,
+        "staged": 334460706.5,
+        "paired_ratio": 0.6462575708806155,
+        "paired_gain": 183077180.0,
+        "aa_gap": 0.0059836646057128025,
+        "wins": 6
+      },
+      "cpu_ns": {
+        "stock": 517241903.0,
+        "staged": 332951530.5,
+        "paired_ratio": 0.6459428160244693,
+        "paired_gain": 182502118.5,
+        "aa_gap": 0.009917317790725338,
+        "wins": 6
+      },
+      "rss_kib": {
+        "stock": 44970.0,
+        "staged": 47124.0,
+        "paired_ratio": 1.0478985655357194,
+        "paired_gain": -2154.0,
+        "aa_gap": 0.001601565471626871,
+        "wins": 0
+      }
+    },
+    "joint-proved": {
+      "wall_ns": {
+        "stock": 710741329.75,
+        "staged": 501856643.0,
+        "paired_ratio": 0.7004139430251128,
+        "paired_gain": 213089348.5,
+        "aa_gap": 0.005085209109403018,
+        "wins": 6
+      },
+      "cpu_ns": {
+        "stock": 707887297.75,
+        "staged": 499791250.0,
+        "paired_ratio": 0.700911825235617,
+        "paired_gain": 212331751.5,
+        "aa_gap": 0.005838059825772233,
+        "wins": 6
+      },
+      "rss_kib": {
+        "stock": 73038.0,
+        "staged": 75608.0,
+        "paired_ratio": 1.035186486578525,
+        "paired_gain": -2570.0,
+        "aa_gap": 0.004437089648566796,
+        "wins": 0
+      }
+    }
+  }
+}
