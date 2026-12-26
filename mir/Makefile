@@ -560,7 +560,8 @@ MODULAR := sol/bootstrap/modular
 MODULAR_WORK ?= $(abspath ../out/antt-modular)
 .PHONY: check-modular-results test-modular-antt trace-modular-antt
 check-modular-results:
-	cd $(MODULAR)/joint && python3 -B -m unittest -v test_joint
+	cd $(MODULAR)/joint && python3 -B -m unittest -v test_joint test_cold
+	python3 -B $(MODULAR)/joint/cold_cost.py
 	python3 -B $(MODULAR)/lookup/verify.py
 	cd $(MODULAR)/coverage && python3 -B -m unittest -v test_paired
 	python3 -B $(MODULAR)/archive.py
@@ -584,3 +585,11 @@ test-modular-coverage:
 	python3 -B $(MODULAR)/coverage/expand.py "$(MODULAR_WORK)/expand"
 	cmp $(MODULAR)/coverage/expanded.json "$(MODULAR_WORK)/expand/expanded.json"
 	python3 -B sol/bootstrap/instrtable/schema_gen.py --check
+
+# RIV-223. Rebuild and verify the exact Producer7 + four round-trip pair.
+.PHONY: verify-modular-pair
+verify-modular-pair:
+	@set -e; mkdir -p "$(MODULAR_WORK)"; \
+		run=$$(mktemp -d "$(MODULAR_WORK)/cold.XXXXXXXX"); \
+		echo "Fresh pair under $$run"; \
+		python3 -B $(MODULAR)/joint/cold.py "$$run/pair"

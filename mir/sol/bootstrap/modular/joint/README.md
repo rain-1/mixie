@@ -36,3 +36,39 @@ and a fresh directory. From the repository root run
 make -C mir check-modular-results
 taskset -c 1 python3 -B mir/sol/bootstrap/modular/joint/joint.py "$PWD/out/joint"
 ```
+
+## From Rattle source through both kernels
+
+The [opt-in command](cold.py) starts in a fresh directory, rebuilds the
+production MIR and interfaces and elaborates the two projects into one
+private cache. After the first elaboration and again before and after the
+joint audit it checks the exact set and content of compiled modules against
+the separately validated graphs. Both kernels must still verify all 14
+public statements with no axioms. The command stops on any discrepancy.
+It uses no prior cache and changes no defaults. To run it with the
+[reviewed tools and environment](../coverage/README.md), use
+
+```sh
+make -C mir verify-modular-pair
+```
+
+The command prints the new directory under `MODULAR_WORK`, including
+`pair/joint.log`. It intentionally supports only this exact pair, the
+pinned compiler and library, and the reviewed object identities.
+
+In [nine cold invocations](cold.json) on kbld.uk, the median CPU costs
+were 8.568 s for separate controls and 6.215 s jointly. The median of
+the paired reductions was **27.37%**, with a 0.29% duplicate-control
+gap. Elapsed time fell 27.40% (8.611 s vs 6.247 s). Both measures improved
+in all three rounds. The paired change in maximum process RSS was −0.11%,
+inside the 2.13% control variation. The largest process during the full
+build can differ from the verifier measured in the replay-only experiment.
+
+The [cold protocol](COLD.md) includes frontend work and the full stock
+audits. It tests sharing in both elaboration and kernel replay. It cannot
+attribute the gain exclusively to either phase. Toolchain builds and
+cleanup are outside this comparison. For a fresh measurement run
+
+```sh
+taskset -c 1 python3 -B mir/sol/bootstrap/modular/joint/cold_cost.py "$PWD/out/pair-cost"
+```
