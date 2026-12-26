@@ -1,0 +1,24 @@
+from Clients.Decoder use mini-decode, decoded-agrees
+from InstrTable.Checksum use word-at, take-front, drop-front
+from InstrTable.Image use word, words
+from Prim.Native.Nat use ℕ, zero, suc, ◌*◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub decoded-word-at : (i : ℕ) (xs : List ℕ) →
+    mini-decode (take-front 8 (drop-front (8 * i) xs)) ≡ word-at i xs
+decoded-word-at i xs = decoded-agrees (take-front 8 (drop-front (8 * i) xs))
+
+pub decoded-word : (i : ℕ) (xs : List ℕ) →
+    mini-decode (take-front 8 (drop-front (8 * i) xs)) ≡ word i xs
+decoded-word i xs = decoded-agrees (take-front 8 (drop-front (8 * i) xs))
+
+abbrev pub mini-words : ℕ → List ℕ → List ℕ
+mini-words zero xs = []
+mini-words (suc n) xs = mini-decode (take-front 8 xs) ∷ mini-words n (drop-front 8 xs)
+
+pub decoded-words : (n : ℕ) (xs : List ℕ) → mini-words n xs ≡ words n xs
+decoded-words zero xs = refl
+decoded-words (suc n) xs =
+    ap (λ head. head ∷ mini-words n (drop-front 8 xs)) (decoded-agrees (take-front 8 xs)) ∙
+    ap (λ tail. word 0 xs ∷ tail) (decoded-words n (drop-front 8 xs))

@@ -6,7 +6,9 @@ SCHEME ?= $(if $(BOOT),$(LOCAL)/bin/chezscheme -b "$(CURDIR)/$(BOOT)",chezscheme
 # The small Scheme experiment has no dependency on a Rattle checkout.
 .PHONY: mini-antt mini-cross mini-bench mini-rattle mini-time-nf mini-results
 .PHONY: mini-suite mini-public mini-proofs mini-corpus-bench mini-verify
+.PHONY: mini-persistent mini-clients mini-client-bench mini-unseen mini-unseen-bench
 MINI_ANTT_ROOT ?= $(abspath ../rattle/antt)
+MINI_PY = PATH="$(MINI_ANTT_ROOT)/target/release:$$PATH" MINI_ANTT_ROOT="$(MINI_ANTT_ROOT)" SCHEME='$(SCHEME)' python3 -B
 MINI_NF_TIMER ?= $(abspath out/mini-antt/timed-antt/target/release/antt)
 mini-antt:
 	@mkdir -p out/mini-antt
@@ -27,9 +29,28 @@ mini-proofs: mini-public
 	@PATH="$(MINI_ANTT_ROOT)/target/release:$$PATH" python3 -B mini-antt/cross.py --corpus
 	@PATH="$(MINI_ANTT_ROOT)/target/release:$$PATH" MINI_ANTT_ROOT="$(MINI_ANTT_ROOT)" python3 -B mini-antt/proofs/check.py
 
-mini-verify: mini-cross mini-proofs mini-rattle mini-results
+mini-persistent:
+	@$(MINI_PY) mini-antt/modules/store_test.py
+	@$(MINI_PY) mini-antt/modules/persistent_test.py
+
+mini-clients: mini-suite
+	@$(MINI_PY) mini-antt/clients/laws.py
+	@$(MINI_PY) mini-antt/clients/test.py
+
+mini-client-bench: mini-suite
+	@$(MINI_PY) mini-antt/clients/bench.py
+
+mini-unseen mini-unseen-bench:
+	@mkdir -p out/mini-antt
+	@sha256sum -c mini-antt/unseen/SHA256SUMS
+	@$(SCHEME) --script mini-antt/unseen/run.ss $(if $(filter mini-unseen-bench,$@),--bench)
+	@$(SCHEME) --script mini-antt/unseen/emit.ss
+	@$(MINI_PY) mini-antt/unseen/proof.py
+	@if [ "$@" = mini-unseen-bench ]; then python3 -B mini-antt/unseen/report.py out/mini-antt; fi
+
+mini-verify: mini-cross mini-proofs mini-persistent mini-clients mini-unseen mini-rattle mini-results
 	@set -e; for artifact in answers.tsv compiler.scm generator.scm terms.antt checked.antt \
-		corpus.antt list-checks.antt value-le.tsv compiled.rt; do \
+		corpus.antt list-checks.antt value-le.tsv compiled.rt unseen.antt unseen-answers.tsv; do \
 		cmp mini-antt/results/$$artifact out/mini-antt/$$artifact; \
 	done
 	@echo "PASS regenerated programs, equations and example outputs match the archive"
@@ -55,6 +76,8 @@ mini-time-nf: mini-antt
 mini-results:
 	@python3 -B mini-antt/results.py
 	@python3 -B mini-antt/corpus/report.py mini-antt/results
+	@python3 -B mini-antt/unseen/report.py mini-antt/results
+	@python3 -B mini-antt/clients/bench.py --report mini-antt/results/client-bench.json
 
 .PHONY: demo test repl asm
 demo:

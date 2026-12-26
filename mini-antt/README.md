@@ -12,6 +12,13 @@ against the project's imported definition for every input list. Three
 [generated Rattle functions](results/compiled.rt) passed the production
 verifier for every `u64` argument.
 
+The [first unseen evaluation](unseen/README.md) measured **2.26×** raw
+speedup across 16 new programs. The [real proof clients](clients/README.md)
+had a different outcome. Compared with stock checking, staging increased
+CPU cost by **4.0% cold** and **19.4% warm**. Keep the staged route opt-in.
+The [persistent cache](modules/README.md) reused the right definitions, but
+those residuals took very little time to generate.
+
 The [eight workstreams](ROADMAP.md) track how far these results extend.
 Run `make mini-suite` for the Scheme experiments or `make mini-verify` to
 include AnTT, the Rattle verifier and the archived results.
@@ -158,7 +165,8 @@ context and checks each substitution. The [module prototype](modules/README.md)
 compiles each definition separately. In a 100-definition chain, an unchanged
 rebuild compiled zero definitions and a change to the shared root invalidated
 all 100. A separate diamond test kept an unrelated definition cached. The
-cache lasts one process and each export has type Nat → Nat.
+in-memory interface exports Nat → Nat. A separate [persistent driver](modules/persistent.py)
+also accepts List Nat → Nat and reuses validated residuals across processes.
 
 ## Measurements on kbld.uk
 
@@ -260,7 +268,12 @@ make mini-antt       # Scheme tests and fresh-process replay
 make mini-suite      # Scheme pilots including corpus and modules
 make mini-cross      # original stock AnTT checks
 make mini-proofs     # corpus, emitted fold-map and imported byte reader
+make mini-persistent # 13 cache and cross-process checks
+make mini-clients    # imported word proofs and stock fallback controls
+make mini-unseen     # frozen subject and all 112 equations
 make mini-verify     # all checks including production Rattle and archive
+make mini-client-bench  # paired cold, warm and edit replays
+make mini-unseen-bench  # five execution modes on the sealed suite
 make mini-corpus-bench  # public cases at 64, including handwritten formulas
 make mini-rattle     # production verdict, dual replay and wrong-update control
 make mini-bench      # Scheme evaluation and compilation samples
