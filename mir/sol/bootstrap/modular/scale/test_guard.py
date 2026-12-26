@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from modular.scale.guard import check, union
+from guard import check, union
 
 
 def sha(data):

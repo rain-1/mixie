@@ -36,3 +36,15 @@ PATH, run against a fresh path.
 work=$(mktemp -d)
 taskset -c 3 python3 -B mir/sol/bootstrap/modular/scale/independent/run.py "$work/arms"
 ```
+
+For a second, untimed check, keep the same working directory and run
+
+```sh
+d=mir/sol/bootstrap/modular/scale/independent
+python3 -B "$d/recheck.py" "$work/arms" > "$work/objects.json"
+cmp "$work/objects.json" "$d/objects.json"
+```
+
+This replays every retained cache, compares each verdict to its timed
+log and checks the stable [object identities](objects.json). The script
+expects the same pinned source and toolchain used for the measurement.

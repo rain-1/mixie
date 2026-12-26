@@ -67,6 +67,11 @@ class EvidenceTests(unittest.TestCase):
                 rows[0][field] = value
                 evidence.validate(rows, self.pins)
 
+    def test_audit_cannot_exceed_total(self):
+        self.rows[0]["audit_ns"] = self.rows[0]["cpu_ns"] + 1
+        with self.assertRaisesRegex(ValueError, "audit exceeds"):
+            evidence.validate(self.rows, self.pins)
+
     def test_extra_and_missing_fields(self):
         with self.assertRaisesRegex(ValueError, "fields"):
             del self.rows[0]["hits"]

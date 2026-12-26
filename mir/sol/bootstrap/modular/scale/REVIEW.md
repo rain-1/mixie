@@ -12,8 +12,8 @@ checks use ten distinct elaboration caches and ten audits, while joint
 stock uses a shared private cache and one audit. Cold describes the
 application cache. This protocol does not flush operating-system page
 caches. Wall times reflect the four-arm concurrent schedule. Each
-measurement includes preparation, elaboration and the kernel invocation;
-the parent accounts for child CPU. The four CPU assignments rotate
+measurement includes preparation, elaboration and the kernel invocation.
+The parent accounts for child CPU. The four CPU assignments rotate
 through each arm.
 
 Each later event starts a new process and reconstructs source files with
@@ -29,37 +29,19 @@ the stock cold object graph against the union of the separate graphs.
 The independent Producer7 + FrogSpec runner records rotated timings for
 two stock controls and an evaluator with an open equality law. It
 compares the printed public statements and requires the combined
-both-kernel verdict and zero-axiom audit rows. The independent evidence
-does not include per-kernel module summaries or pre/post object
-identities. The measured median CPU savings are -0.3212%, and the
-measured median wall savings are -0.3191%. Neither metric meets the
-repeatability condition.
+both-kernel verdict and zero-axiom audit rows. The original timed
+runner recorded item counts and the combined verdict. The additional
+[recheck](independent/recheck.py) ran both kernels again on every
+retained cache and checked both per-kernel module summaries, all
+signatures and the full logged verdict. It required identical objects
+before and after each recheck. The [object keys](independent/objects.json)
+agreed across six stock and three residual builds within their respective
+groups. These rechecks are outside the measured interval.
 
-The copied-object failure check passed on CPU 5. To reproduce it on
-kbld.uk, source `scaleenv`, enter the integrated checkout's
-`mir/sol/bootstrap` directory, and run:
+The independent median CPU cost increased 0.3212% and elapsed time
+increased 0.3191%. Neither metric meets the repeatability condition.
 
-```bash
-scratch=$(mktemp -d "$ROOT/s8-XXXXXX")
-mkdir "$scratch/cache"
-cp "$ROOT/scale-ref2/separate/cold/caches/abi/native.Bool.oantt" "$scratch/cache/"
-PYTHONPATH=modular/scale taskset -c 5 python3 -B - "$scratch/cache" <<'PY'
-from hashlib import sha256
-from pathlib import Path
-import sys
-import guard
-
-cache = Path(sys.argv[1])
-obj = cache / "native.Bool.oantt"
-expected = {obj.name: sha256(obj.read_bytes()).hexdigest()}
-guard.check(cache, expected)
-with obj.open("ab") as stream:
-    stream.write(b"changed")
-try:
-    guard.check(cache, expected)
-except ValueError as exc:
-    assert str(exc) == "object SHA-256 differs: 'native.Bool.oantt'"
-else:
-    raise AssertionError("guard accepted a changed object")
-PY
-```
+The reviewer copied a real ABI native.Bool object, verified it, appended
+bytes and confirmed rejection on CPU 5. The automated test suite also
+covers missing and conflicting objects. Use the live cache test in
+[the instructions](README.md) to exercise real files.

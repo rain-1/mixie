@@ -38,3 +38,5 @@ def validate(rows, pins):
         for field in TIMINGS:
             if type(row[field]) is not int or row[field] <= 0:
                 raise ValueError(f"{here}: {field} must be a positive integer")
+        if row["audit_ns"] > row["cpu_ns"]:
+            raise ValueError(f"{here}: audit exceeds total CPU")
