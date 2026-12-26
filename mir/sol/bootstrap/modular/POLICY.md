@@ -22,3 +22,11 @@ that checks the requested stock or specialized build and returns exactly
 laws and client claims. Propagate verification errors to the experiment.
 Keep source reuse at the byte level and obtain a fresh verdict for every
 run. Selection itself performs no elaboration, linking, or verification.
+
+The original experiment's complete manifest remains in the historical
+archive. The live policy uses [reviewed receipts](probes/review.json) for the
+current generator hashes. [Rebuilding them](probes/review.py) replays both
+kernels, compares source, object, parents and claim identities to the
+archive, and checks that the direct generator emits the very same bytes.
+The new direct arm has a separate source cache key and does not change the
+selection policy.

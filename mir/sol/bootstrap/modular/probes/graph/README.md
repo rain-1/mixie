@@ -17,3 +17,7 @@ uses the cold graph pin.
 Evidence groups identical results by scale pin and names every verified case.
 The individual generated source hashes are also recorded. This check inspects
 the retained files and audit logs without re-running elaboration or the kernels.
+
+The initial and confirmation runs produced identical grouped evidence.
+Compare a fresh run with [the common evidence](data1.json) by running
+`python3 -B modular/probes/graph/verify.py /path/to/data | cmp - modular/probes/graph/data1.json`.

@@ -25,3 +25,8 @@ uses a fresh project containing the other valid module. Stock elaboration
 must reject it with TypeMismatch at batch-law or walk-law respectively.
 Kernel replay covers the well-typed generated modules because elaboration
 rejects the mutants before it can emit the targeted law objects.
+
+For the release configuration, add `--width 8` and use a fresh directory.
+[The width-eight replay](reviewed.jsonl) checked the reviewed source digests
+after the input checks were strengthened. Both implementation mutations
+were rejected at their respective law declarations.

@@ -9,6 +9,7 @@ import sys
 cli = argparse.ArgumentParser(description=__doc__)
 cli.add_argument("bootstrap", type=Path)
 cli.add_argument("work", type=Path)
+cli.add_argument("--width", type=int, choices=(8, 16), default=16)
 args = cli.parse_args()
 bootstrap = args.bootstrap.resolve()
 work = args.work.resolve()
@@ -42,7 +43,7 @@ def mutate(source, law, old, new):
 
 
 probe = work / "unused"
-sources = {"FastTake": take(probe, TABLE, 16, direct=True),
+sources = {"FastTake": take(probe, TABLE, args.width, direct=True),
            "FastOffsets": offsets(probe, TABLE, direct=True)}
 require(not probe.exists(), "direct generator created a normalization probe")
 emit(sources={stem: hashlib.sha256(source.encode()).hexdigest() for stem, source in sources.items()})
