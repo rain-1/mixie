@@ -2,7 +2,9 @@
 import hashlib
 import json
 
-from verify import EVENTS, MODES, PHASES, PROJECTS, digest, scale, schedule, toolchain
+from modular.incremental.verify import (
+    EVENTS, MODES, PHASES, PROJECTS, digest, scale, schedule, toolchain,
+)
 from modular.incremental.bench import ROUNDS
 
 
@@ -10,13 +12,13 @@ def _matches(actual, expected):
     return type(actual) is type(expected) and actual == expected
 
 
-def validate(rows, modes=MODES, cores=tuple(range(len(MODES)))) -> None:
+def validate(rows, modes=MODES, cores=tuple(range(len(MODES))), *, rounds=ROUNDS) -> None:
     """Raise ValueError if any of the ordered trace rows is invalid."""
     try:
         rows = list(rows)
     except TypeError as error:
         raise ValueError("expected an iterable of trace rows") from error
-    total = ROUNDS * len(modes) * len(EVENTS)
+    total = rounds * len(modes) * len(EVENTS)
     if len(rows) != total:
         raise ValueError(f"expected {total} rows, got {len(rows)}")
 
@@ -29,10 +31,10 @@ def validate(rows, modes=MODES, cores=tuple(range(len(MODES)))) -> None:
     identity = hashlib.sha256(toolchain._canonical(tool_manifest)).hexdigest()
 
     records = iter(rows)
-    for index in range(ROUNDS):
+    for index in range(rounds):
         for slot, mode in enumerate(modes):
-            staged = mode in ("staged", "fast")
-            incremental = mode in ("inc", "ii", "fast")
+            staged = mode in ("staged", "fast", "direct")
+            incremental = mode in ("inc", "ii", "fast", "direct")
             previous = set()
             for event in EVENTS:
                 row = next(records)
