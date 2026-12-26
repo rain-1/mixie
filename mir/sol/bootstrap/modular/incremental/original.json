@@ -1,0 +1,260 @@
+{
+  "cold": {
+    "median_delta_ns": 1363652000.0,
+    "median_control_gap_ns": 41588000.0,
+    "wins": 0,
+    "per_round": [
+      {
+        "round": 0,
+        "a_ns": 14102934000,
+        "aa_ns": 14232735000,
+        "staged_ns": 15364954000,
+        "delta_ns": 1197119500.0,
+        "control_gap_ns": 129801000,
+        "win": false
+      },
+      {
+        "round": 1,
+        "a_ns": 14317879000,
+        "aa_ns": 14362489000,
+        "staged_ns": 15690529000,
+        "delta_ns": 1350345000.0,
+        "control_gap_ns": 44610000,
+        "win": false
+      },
+      {
+        "round": 2,
+        "a_ns": 13978443000,
+        "aa_ns": 13978349000,
+        "staged_ns": 15355355000,
+        "delta_ns": 1376959000.0,
+        "control_gap_ns": 94000,
+        "win": false
+      },
+      {
+        "round": 3,
+        "a_ns": 14623354000,
+        "aa_ns": 14584788000,
+        "staged_ns": 15991964000,
+        "delta_ns": 1387893000.0,
+        "control_gap_ns": 38566000,
+        "win": false
+      }
+    ]
+  },
+  "restart": {
+    "median_delta_ns": 305836750.0,
+    "median_control_gap_ns": 5594500.0,
+    "wins": 0,
+    "per_round": [
+      {
+        "round": 0,
+        "a_ns": 2307820000,
+        "aa_ns": 2312627000,
+        "staged_ns": 2611386000,
+        "delta_ns": 301162500.0,
+        "control_gap_ns": 4807000,
+        "win": false
+      },
+      {
+        "round": 1,
+        "a_ns": 2347149000,
+        "aa_ns": 2353972000,
+        "staged_ns": 2671466000,
+        "delta_ns": 320905500.0,
+        "control_gap_ns": 6823000,
+        "win": false
+      },
+      {
+        "round": 2,
+        "a_ns": 2328527000,
+        "aa_ns": 2322145000,
+        "staged_ns": 2635847000,
+        "delta_ns": 310511000.0,
+        "control_gap_ns": 6382000,
+        "win": false
+      },
+      {
+        "round": 3,
+        "a_ns": 2331342000,
+        "aa_ns": 2327121000,
+        "staged_ns": 2626177000,
+        "delta_ns": 296945500.0,
+        "control_gap_ns": 4221000,
+        "win": false
+      }
+    ]
+  },
+  "proof": {
+    "median_delta_ns": 308046250.0,
+    "median_control_gap_ns": 7476000.0,
+    "wins": 0,
+    "per_round": [
+      {
+        "round": 0,
+        "a_ns": 2446099000,
+        "aa_ns": 2443499000,
+        "staged_ns": 2731135000,
+        "delta_ns": 286336000.0,
+        "control_gap_ns": 2600000,
+        "win": false
+      },
+      {
+        "round": 1,
+        "a_ns": 2429697000,
+        "aa_ns": 2445420000,
+        "staged_ns": 2747202000,
+        "delta_ns": 309643500.0,
+        "control_gap_ns": 15723000,
+        "win": false
+      },
+      {
+        "round": 2,
+        "a_ns": 2448496000,
+        "aa_ns": 2442348000,
+        "staged_ns": 2758849000,
+        "delta_ns": 313427000.0,
+        "control_gap_ns": 6148000,
+        "win": false
+      },
+      {
+        "round": 3,
+        "a_ns": 2471955000,
+        "aa_ns": 2463151000,
+        "staged_ns": 2774002000,
+        "delta_ns": 306449000.0,
+        "control_gap_ns": 8804000,
+        "win": false
+      }
+    ]
+  },
+  "offsets": {
+    "median_delta_ns": 790705750.0,
+    "median_control_gap_ns": 3125000.0,
+    "wins": 0,
+    "per_round": [
+      {
+        "round": 0,
+        "a_ns": 3533321000,
+        "aa_ns": 3532230000,
+        "staged_ns": 4291853000,
+        "delta_ns": 759077500.0,
+        "control_gap_ns": 1091000,
+        "win": false
+      },
+      {
+        "round": 1,
+        "a_ns": 3518433000,
+        "aa_ns": 3521489000,
+        "staged_ns": 4302199000,
+        "delta_ns": 782238000.0,
+        "control_gap_ns": 3056000,
+        "win": false
+      },
+      {
+        "round": 2,
+        "a_ns": 3537849000,
+        "aa_ns": 3541043000,
+        "staged_ns": 4390169000,
+        "delta_ns": 850723000.0,
+        "control_gap_ns": 3194000,
+        "win": false
+      },
+      {
+        "round": 3,
+        "a_ns": 3620831000,
+        "aa_ns": 3595844000,
+        "staged_ns": 4407511000,
+        "delta_ns": 799173500.0,
+        "control_gap_ns": 24987000,
+        "win": false
+      }
+    ]
+  },
+  "common": {
+    "median_delta_ns": 1096438750.0,
+    "median_control_gap_ns": 6648500.0,
+    "wins": 0,
+    "per_round": [
+      {
+        "round": 0,
+        "a_ns": 3519364000,
+        "aa_ns": 3507327000,
+        "staged_ns": 4609466000,
+        "delta_ns": 1096120500.0,
+        "control_gap_ns": 12037000,
+        "win": false
+      },
+      {
+        "round": 1,
+        "a_ns": 3504214000,
+        "aa_ns": 3501174000,
+        "staged_ns": 4599451000,
+        "delta_ns": 1096757000.0,
+        "control_gap_ns": 3040000,
+        "win": false
+      },
+      {
+        "round": 2,
+        "a_ns": 3601480000,
+        "aa_ns": 3591223000,
+        "staged_ns": 4766261000,
+        "delta_ns": 1169909500.0,
+        "control_gap_ns": 10257000,
+        "win": false
+      },
+      {
+        "round": 3,
+        "a_ns": 3534114000,
+        "aa_ns": 3532301000,
+        "staged_ns": 4626432000,
+        "delta_ns": 1093224500.0,
+        "control_gap_ns": 1813000,
+        "win": false
+      }
+    ]
+  },
+  "trace": {
+    "median_delta_ns": 3871787250.0,
+    "median_control_gap_ns": 72781500.0,
+    "wins": 0,
+    "per_round": [
+      {
+        "round": 0,
+        "a_ns": 25909538000,
+        "aa_ns": 26028418000,
+        "staged_ns": 29608794000,
+        "delta_ns": 3639816000.0,
+        "control_gap_ns": 118880000,
+        "win": false
+      },
+      {
+        "round": 1,
+        "a_ns": 26117372000,
+        "aa_ns": 26184544000,
+        "staged_ns": 30010847000,
+        "delta_ns": 3859889000.0,
+        "control_gap_ns": 67172000,
+        "win": false
+      },
+      {
+        "round": 2,
+        "a_ns": 25894795000,
+        "aa_ns": 25875108000,
+        "staged_ns": 29906481000,
+        "delta_ns": 4021529500.0,
+        "control_gap_ns": 19687000,
+        "win": false
+      },
+      {
+        "round": 3,
+        "a_ns": 26581596000,
+        "aa_ns": 26503205000,
+        "staged_ns": 30426086000,
+        "delta_ns": 3883685500.0,
+        "control_gap_ns": 78391000,
+        "win": false
+      }
+    ]
+  }
+}
