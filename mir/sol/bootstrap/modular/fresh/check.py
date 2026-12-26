@@ -7,7 +7,10 @@ import shutil
 import sys
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "reuse"))
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent), str(HERE.parents[1] / "derive"), str(HERE.parents[1] / "reuse")]
+from policy import select, source_graph
+from prepare_clients import environment
 import crates
 from clients import library
 from definitions import BASE, TABLE, command, project, require
@@ -101,6 +104,17 @@ def main(work):
     crates.SOURCES = {k: v for k, v in SOURCES.items() if k != "linked_dep"}
     source, inputs = crates.module(units)
     generated = json.loads((BASE / "derive/results/manifest.json").read_text())
+    # This is a fixed experiment. Never label an ineligible stock run as a policy run.
+    pinned = json.loads((HERE / "results.json").read_text())
+    require(inputs == pinned["inputs"], "changed fresh client")
+    candidates = {name: (BASE / f"derive/results/Fast{name}.antt").read_bytes()
+                  for name in MODES["staged"]}
+    current = environment()
+    graph = source_graph(TABLE)
+    for kernel, mode in POLICY.items():
+        choices = select(kernel, experimental=True, graph=graph, environment=current,
+                         sources=candidates, effects=dict.fromkeys(candidates, "pure"))
+        require(choices == MODES[mode], "unreviewed policy arm, keep stock")
     modules, prep = {}, {}
     for kind in ("Take", "Offsets"):
         modules[kind], prep[kind] = timed(lambda: setup_module(work, generated, kind))

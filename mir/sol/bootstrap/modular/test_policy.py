@@ -27,6 +27,7 @@ class PolicyTest(unittest.TestCase):
     def test_stock_default_and_supported_kernels(self):
         self.assertEqual(self.select(experimental=False), ())
         self.assertEqual(self.select("both"), ())
+        self.assertEqual(self.select([]), ())
         self.assertEqual(self.select(), ("Take", "Offsets"))
         self.assertEqual(self.select("proved"), ("Offsets",))
 

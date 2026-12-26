@@ -10,6 +10,11 @@ Preparation costs kept the net gain below the adoption threshold.
 See the [independent memory trial](derive/independent/README.md) for a
 case where batching increased CPU time.
 
+The [modular reuse experiment](modular/README.md) shares generated
+definitions and checks the codec substitution proof in one graph.
+That reduced CPU by 28.1% versus isolated preparation. Stock still
+used less CPU across the measured development trace.
+
 ## Run the first wave
 
 Use the [pinned Rattle toolchain](../../WORKFLOW.md) and its sibling

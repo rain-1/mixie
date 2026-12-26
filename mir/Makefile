@@ -554,3 +554,21 @@ bench-derive-antt:
 	python3 -B $(DERIVE)/trials.py "$(DERIVE_WORK)/clients" "$(DERIVE_WORK)/results"
 	python3 -B $(DERIVE)/check_archive.py "$(DERIVE_WORK)/results"
 	python3 -B $(DERIVE)/economics.py "$(DERIVE_WORK)/results" > "$(DERIVE_WORK)/results/economics.json"
+
+# RIV-193. Source receipts are independent from full kernel replay.
+MODULAR := sol/bootstrap/modular
+MODULAR_WORK ?= $(abspath ../out/antt-modular)
+.PHONY: check-modular-results test-modular-antt trace-modular-antt
+check-modular-results:
+	python3 -B $(MODULAR)/archive.py
+	python3 -B $(MODULAR)/replication/summarize.py $(MODULAR)/replication/samples.jsonl
+	cd $(MODULAR) && python3 -B -m unittest -v test_artifacts test_planner test_report test_validate
+
+test-modular-antt: check-modular-results
+	cd $(MODULAR) && python3 -B -m unittest -v test_policy
+	python3 -B $(MODULAR)/recovery/replay.py
+
+trace-modular-antt:
+	python3 -B $(MODULAR)/trace.py "$(MODULAR_WORK)/build" "$(MODULAR_WORK)/trace.jsonl"
+	python3 -B $(MODULAR)/validate.py "$(MODULAR_WORK)/trace.jsonl"
+	python3 -B $(MODULAR)/report.py "$(MODULAR_WORK)/trace.jsonl" > "$(MODULAR_WORK)/summary.json"
