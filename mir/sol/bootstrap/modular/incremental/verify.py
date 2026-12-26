@@ -30,7 +30,7 @@ def charge(times, name):
         times[name] += cpu_ns() - start
 
 
-def proof(cache, log, files, staged, incremental, times):
+def proof(cache, log, files, staged, single_pass, times):
     """No fallback after any checker error, even on an exact object hit."""
     laws = list(stage.LAWS) if staged else []
     with charge(times, "guard"):
@@ -40,7 +40,7 @@ def proof(cache, log, files, staged, incremental, times):
     with charge(times, "guard"):
         guard.check(cache, files)
     with charge(times, "report"):
-        if incremental:
+        if single_pass:
             public, extra, count = reporting.read(log, NAMES, laws, len(files))
         else:
             text = log.read_text()
@@ -53,7 +53,7 @@ def proof(cache, log, files, staged, incremental, times):
 
 
 def execute(work, store, mode, event):
-    require(mode in MODES and event in EVENTS, "unknown arm or edit")
+    require(mode in (*MODES, "reader") and event in EVENTS, "unknown arm or edit")
     times = dict.fromkeys(PHASES, 0)
     incremental = mode in ("inc", "ii", "fast")
     staged = mode in ("staged", "fast")
@@ -89,7 +89,7 @@ def execute(work, store, mode, event):
         for name in checked:
             result = command("antt", "check", "-j", "1", projects[name] / "src", cache=cache)
             (work / f"{name}.log").write_text(result.stdout + result.stderr)
-    record = proof(cache, work / "joint-audit.log", files, staged, incremental, times)
+    record = proof(cache, work / "joint-audit.log", files, staged, incremental or mode == "reader", times)
     record.update(sources=sources, files={"joint": files})
     require(record == expected, "different checked obligations")
     if incremental:
