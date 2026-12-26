@@ -54,3 +54,6 @@ taskset -c 0 python3 -B "$d/inspect_proofs.py" "$TMPDIR/producer-sharing-inspect
 
 [Protocol](PROTOCOL.md) · [Raw samples](samples.jsonl) ·
 [Initial gate](initial-gate.jsonl) · [Proof and timing diagnostics](diagnostics.jsonl)
+
+[Subsequent definition counts](../lookup/README.md) found seven successful
+body reads of `successors` in the original proved-kernel replay.
