@@ -14,13 +14,13 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def review(root):
+def review(root, batches):
     equations = (root / "corpus.antt").read_text()
     answers = re.findall(r"^check-([\w-]+)-64 = λ i\. (\d+)$", equations, re.M)
     expected = dict(answers)
     require(len(answers) == len(expected) == 12, "expected 12 public cases at 64")
     samples = defaultdict(dict)
-    with (root / "corpus.tsv").open() as stream:
+    with (root / batches).open() as stream:
         for row in csv.DictReader(stream, delimiter="\t"):
             name, mode = row["name"], row["mode"]
             index, count = int(row["round"]), int(row["count"])
@@ -30,7 +30,7 @@ def review(root):
             require(mode in MODES and index not in group and min(count, cpu, wall) > 0,
                     f"invalid batch for {name} {mode}")
             group[index] = cpu / count
-    print("Public n=64. Median CPU ns/call and interpreter/raw ratio.")
+    print(f"Public n=64, {batches}. Median CPU ns/call and interpreter/raw ratio.")
     print(f"{'case':26}" + "".join(f"{mode:>12}" for mode in MODES) + "     ratio")
     ratios = []
     for name in expected:
@@ -44,4 +44,7 @@ def review(root):
 
 
 if __name__ == "__main__":
-    review(Path(sys.argv[1]))
+    directory = Path(sys.argv[1])
+    review(directory, "corpus.tsv")
+    if (directory / "corpus-repeat.tsv").is_file():
+        review(directory, "corpus-repeat.tsv")

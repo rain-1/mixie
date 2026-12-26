@@ -167,7 +167,9 @@ functions and indexed vectors. All 107 inputs agreed across the four execution
 paths and the handwritten references. Both kernels also checked the corresponding
 [107 equations](results/corpus.antt). At input 64, the ratio of interpreter to raw
 Mixie median CPU time ranged from 1.66× to 3.07×. The median of those twelve
-ratios was **2.20×**. Each mode used 12 [rotated batches](results/corpus.tsv).
+ratios was **2.20×**. A [clean repeat](results/corpus-repeat.tsv) measured
+**2.33×** with a range of 1.73× to 3.14× while the broader regression
+suite ran on another CPU. Each mode used 12 [rotated batches](results/corpus.tsv).
 These development cases were known during implementation. They give no estimate
 of generalization to unseen families.
 

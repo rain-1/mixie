@@ -45,7 +45,7 @@ The opt-in pass removes validated vector-head loops for positive literals and su
 On the dynamic example, two folds became one and the mapped list disappeared. Both kernels checked the generic fold-map law and its instantiation for the emitted terms. A changed fold seed failed. The pass is still limited to a narrow Nat pattern.
 
 1. [Bound fusion across composed and shared pipelines](https://linear.app/river000/issue/RIV-178)
-2. [Prove the fold law and benchmark allocation tradeoffs](https://linear.app/river000/issue/RIV-184)
+2. [Check each fusion decision against the fold law and benchmark allocations](https://linear.app/river000/issue/RIV-184)
 
 ## [Open terms](https://linear.app/river000/issue/RIV-163)
 
