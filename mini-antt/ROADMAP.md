@@ -1,15 +1,16 @@
 # Mini-AnTT research plan
 
 The first eight pilots build on [the original self-application experiment](https://linear.app/river000/issue/RIV-158).
-Each section links to a workstream in Linear, the completed pilot and two
-follow-ups in dependency order. Run `make mini-verify` to reproduce the checks
-in the [experiment guide](README.md).
+The [second round](clients/README.md) found that persistent reuse avoided
+recompilation. The full staged route still cost more than stock checking
+on the four new proof clients. Keep the stock checker as the default. The [16 previously unseen
+programs](unseen/README.md) are now public regression cases. They extend
+the 12-program development corpus to 28 distinct benchmark programs.
 
-The next decision is whether repeated specialization pays for itself in real
-proof clients. Freeze the unseen families before tuning, keep a stock fallback
-and charge the candidate for compilation, checking, cache loading and readback.
-A rejected proof must still fail. A speedup on accepted inputs alone cannot
-justify changing the verifier.
+The next decision is whether a long-lived process can amortize checking
+and linking across many repeated requests. Measure that separately from
+kernel replay. Retain the same rejection controls and test fresh unseen
+families before drawing conclusions about larger projects.
 
 ## [Language](https://linear.app/river000/issue/RIV-159)
 
@@ -26,8 +27,8 @@ Typed lists and nondependent right folds pass open readback, bad-type, order and
 
 All 12 public programs agree at 107 inputs with handwritten references and both stock kernels. Median interpreter-to-raw CPU ratio at input 64 was 2.20× across programs. The range was 1.66× to 3.07×. These are development results.
 
-1. [Freeze family splits and expand to 100 source programs](https://linear.app/river000/issue/RIV-176)
-2. [Publish paired performance and residual quality distributions](https://linear.app/river000/issue/RIV-185)
+1. In progress · [Freeze family splits and expand to 100 source programs](https://linear.app/river000/issue/RIV-176)
+2. First frozen set measured · [Publish paired performance and residual quality distributions](https://linear.app/river000/issue/RIV-185)
 
 ## [Demand analysis](https://linear.app/river000/issue/RIV-161)
 
@@ -60,10 +61,10 @@ One compiled term is reusable under checked substitutions. Dependent vectors, ne
 
 [RIV-173 · Compile separate definitions and invalidate dependents in a DAG](https://linear.app/river000/issue/RIV-173)
 
-A synthetic 100-node chain rebuilt zero definitions on an unchanged run and all 100 after the shared root changed. Diamond and disconnected edits rebuilt exactly the expected entries. The typed cache is in memory and exports Nat → Nat.
+A synthetic 100-node chain rebuilt zero definitions on an unchanged run and all 100 after the shared root changed. Diamond and disconnected edits rebuilt exactly the expected entries. The [persistent version](modules/README.md) also handles List Nat → Nat. Editing the decoder invalidated it and both readers, while the length edit invalidated only the length definition.
 
-1. [Persist versioned artifacts with bounded specialization](https://linear.app/river000/issue/RIV-181)
-2. [Measure cross-module reuse on a real library](https://linear.app/river000/issue/RIV-187)
+1. Done · [Persist versioned artifacts with bounded specialization](https://linear.app/river000/issue/RIV-181)
+2. Done · [Measure cross-module reuse on a real library](https://linear.app/river000/issue/RIV-187)
 
 ## [Verified backend](https://linear.app/river000/issue/RIV-165)
 
@@ -78,10 +79,10 @@ Rattle verified shadow, indexed and walk for every u64 input. Both kernels audit
 
 [RIV-174 · Cross-check a real byte-reader definition with stock AnTT](https://linear.app/river000/issue/RIV-174)
 
-Both kernels checked an induction proof relating the rendered fold to the original imported InstrTable.Bytes.value-le on all lists of naturals. Nine lowered Scheme observations agreed with the import. The wrong byte answer failed. The translation is manual and full proof-checking performance remains unmeasured.
+Both kernels checked an induction proof relating the rendered fold to the original imported InstrTable.Bytes.value-le on all lists of naturals. Nine lowered Scheme observations agreed with the import. The wrong byte answer failed. The [paired client checks](clients/README.md) preserved rejection and measured a 19.4% warm CPU regression. Staging remains opt-in.
 
-1. [Reuse specialized definitions across proof clients with stock fallback](https://linear.app/river000/issue/RIV-182)
-2. [Decide whether specialization pays for whole proof checking](https://linear.app/river000/issue/RIV-190)
+1. Done · [Reuse specialized definitions across proof clients with stock fallback](https://linear.app/river000/issue/RIV-182)
+2. Done · [Decide whether specialization pays for whole proof checking](https://linear.app/river000/issue/RIV-190)
 
 ## Decision criteria
 
