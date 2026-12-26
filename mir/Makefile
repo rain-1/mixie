@@ -651,3 +651,41 @@ bench-antt-incremental:
 		echo "Incremental observations under $$run/results"; \
 		python3 -B $(INCREMENTAL)/bench.py "$$run/results"; \
 		python3 -B $(INCREMENTAL)/check_results.py "$$run/results/trace.jsonl" > "$$run/results/summary.json"
+
+# RIV-250. Experimental direct generation for reviewed InstrTable inputs.
+PROBES := $(MODULAR)/probes
+PROBE_WORK ?= $(abspath ../out/antt-probes)
+PROBE_EVENT ?= cold
+.PHONY: verify-antt-direct check-probe-results test-antt-probes bench-antt-probes
+verify-antt-direct:
+	@set -e; mkdir -p "$(PROBE_WORK)"; \
+		run=$$(mktemp -d "$(PROBE_WORK)/verify.XXXXXXXX"); \
+		echo "Joint proof report under $$run/build"; \
+		python3 -B $(INCREMENTAL)/verify.py "$$run/build" "$(PROBE_WORK)/state" direct "$(PROBE_EVENT)"
+
+check-probe-results:
+	cd sol/bootstrap && PYTHONPATH=modular/scale:derive:reuse python3 -B -m unittest -v \
+		modular.probes.test_report modular.probes.test_evidence modular.probes.test_shapes modular.probes.test_source
+	cd sol/bootstrap && python3 -B -m modular.probes.check
+	python3 -B $(PROBES)/ceiling/measure.py
+	python3 -B $(MODULAR)/replication/summarize.py $(PROBES)/noncodec/samples.jsonl
+
+test-antt-probes: check-probe-results
+	PYTHONPATH=$(REUSE):$(DERIVE) python3 -B -m unittest -v test_direct_take test_direct_offsets
+	@set -e; mkdir -p "$(PROBE_WORK)"; \
+		run=$$(mktemp -d "$(PROBE_WORK)/test.XXXXXXXX"); \
+		echo "Probe controls under $$run"; \
+		python3 -B $(PROBES)/review.py "$$run/review" > "$$run/review.json"; \
+		cmp $(PROBES)/review.json "$$run/review.json"; \
+		python3 -B $(PROBES)/differential/run.py sol/bootstrap "$$run/differential" > "$$run/diff.jsonl"; \
+		cmp $(PROBES)/differential/results.jsonl "$$run/diff.jsonl"; \
+		python3 -B $(PROBES)/laws/run.py sol/bootstrap "$$run/laws" --width 8 > "$$run/laws.jsonl"; \
+		python3 -B $(PROBES)/rollback/run.py $(MODULAR) "$$run/rollback" > "$$run/rollback.jsonl"
+
+bench-antt-probes:
+	@set -e; mkdir -p "$(PROBE_WORK)"; \
+		run=$$(mktemp -d "$(PROBE_WORK)/bench.XXXXXXXX"); \
+		echo "Four-way observations under $$run/data"; \
+		python3 -B $(PROBES)/run.py "$$run/data"; \
+		(cd sol/bootstrap && python3 -B -m modular.probes.check "$$run/data/trace.jsonl") > "$$run/summary.json"; \
+		python3 -B $(PROBES)/graph/verify.py "$$run/data" > "$$run/graphs.json"

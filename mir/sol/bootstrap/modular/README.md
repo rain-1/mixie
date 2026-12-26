@@ -122,3 +122,10 @@ On the five-event sequence the [incremental path](incremental/README.md)
 saved 10.61% CPU. A separate three-arm run attributed most of the improvement
 to faster report processing. Specialization still cost 3.67% more CPU than
 the matched persistent controls.
+
+## Generating Take and Offsets without probes
+
+The [direct generation experiment](probes/README.md) removes seven auxiliary
+AnTT calls on a cold build. It saved 2.31% CPU over incremental stock in
+the confirmation run, below the RIV-217 threshold. Try the reviewed graph
+with `make -C mir verify-antt-direct`. The ordinary verifier stays the default.
