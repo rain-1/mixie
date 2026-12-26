@@ -1,0 +1,6 @@
+"Independent.Batch.batch-law" : (m : "Independent.Memory") → (i : "Prim.Native.Nat.ℕ") → (xs : "std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Independent.Memory" ("Independent.Batch.batch" m i xs) ("Independent.commit" m i xs)
+-- it rests on 28 other items; items that took an answer from native code: 5; axioms: none
+passed
+"Independent.Batch.batch-law" : (m : "Independent.Memory") → (i : "Prim.Native.Nat.ℕ") → (xs : "std.List.Defs.List" {0} "Prim.Native.Nat.ℕ") → "std.Path.◌≡◌" {0} "Independent.Memory" ("Independent.Batch.batch" m i xs) ("Independent.commit" m i xs)
+-- it rests on 28 other items; items that took an answer from native code: 11; axioms: none
+passed

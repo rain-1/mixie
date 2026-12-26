@@ -1,0 +1,24 @@
+from Independent use Memory, store, commit
+from Prim.Native.Nat use ℕ, ◌+◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+abbrev advance : ℕ → ℕ
+advance i = ((i + 1) + 1) + 1
+
+abbrev writes : Memory → ℕ → ℕ → ℕ → ℕ → ℕ → Memory
+writes m i a b c d = store (store (store (store m i a) (i + 1) b) ((i + 1) + 1) c) (advance i) d
+
+abbrev pub batch : Memory → ℕ → List ℕ → Memory
+batch m i [] = commit m i []
+batch m i (a ∷ []) = commit m i (a ∷ [])
+batch m i (a ∷ b ∷ []) = commit m i (a ∷ b ∷ [])
+batch m i (a ∷ b ∷ c ∷ []) = commit m i (a ∷ b ∷ c ∷ [])
+batch m i (a ∷ b ∷ c ∷ d ∷ xs) = batch (writes m i a b c d) (advance i + 1) xs
+
+pub batch-law : (m : Memory) (i : ℕ) (xs : List ℕ) → batch m i xs ≡ commit m i xs
+batch-law m i [] = refl
+batch-law m i (a ∷ []) = refl
+batch-law m i (a ∷ b ∷ []) = refl
+batch-law m i (a ∷ b ∷ c ∷ []) = refl
+batch-law m i (a ∷ b ∷ c ∷ d ∷ xs) = batch-law (writes m i a b c d) (advance i + 1) xs
