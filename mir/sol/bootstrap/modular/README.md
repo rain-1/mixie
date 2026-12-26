@@ -60,7 +60,8 @@ It does not describe the measured development loop above.
   CPU by 1.37% on new and 1.15% on proved. A
   [guarded repeat](fresh/review.json) during review gave +1.88% and +1.85%
   respectively. Three other candidate units
-  were refused by the original restricted codec before timing.
+  were refused by the original restricted codec before timing. See the
+  [exact refusal sites and stock proofs](coverage/README.md).
 * [Producer7](replication/README.md) checks an independent graph. Sharing a
   repeated addition in the original ten-claim induction audit did not
   produce a gain distinguishable from stock variation. The profiler could

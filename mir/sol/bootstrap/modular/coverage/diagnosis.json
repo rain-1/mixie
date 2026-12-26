@@ -1,0 +1,86 @@
+{
+  "units": {
+    "linked_dep": {
+      "source": "d3d0e092e62a31e785dbf78084c7bd45444415d63e7d77c023b0393cb4c25283",
+      "mir": "64aab50ef828b26fe80e1ecb65a0f608a8513642d2f755239a6b6d59f146860e",
+      "size": 493,
+      "first": {
+        "tag": "Rvalue.VariantOf",
+        "offset": 144,
+        "item": "linked_dep::score"
+      },
+      "missing": {
+        "Rvalue.VariantOf": 2,
+        "Statement.Switch": 2,
+        "Arm": 4,
+        "Statement.Unreachable": 2
+      },
+      "interface": "22fb0edc0f9cbb38814a18889b65095aedcd1be2545388ad3f2bb6eaf8539d1e",
+      "stock": "error unsupported"
+    },
+    "linked_client": {
+      "source": "30f48d9e21dda7ba6bf789b4138b8663155a7ffbcd1b6d54d15a3cc228097d22",
+      "mir": "f9474907102e250df9103b42758f9c4187218e70e75d859a490a7741e54c95fa",
+      "size": 492,
+      "first": null,
+      "missing": {},
+      "interface": "9585d010ec37a1866041da7e0c787fa92af54a242f797e20707bfe9ae0abd384",
+      "stock": "ok linked_client"
+    },
+    "frog": {
+      "source": "90c59b8507416f7831f6f409de5277aa1354c73b1a21fb85f98f90a5a7987bc7",
+      "mir": "47c7af47bcd93b0472a72190f8474ab68bd957a3dd5a96e3e7422269191b9ee7",
+      "size": 864,
+      "first": {
+        "tag": "IntTy.U128",
+        "offset": 227,
+        "item": "frog::frog_energy"
+      },
+      "missing": {
+        "IntTy.U128": 18
+      },
+      "interface": "88b8f0e566d522ff629bda39062bcb76e2a60e61841234ef7cb5475dc618a52a",
+      "stock": "error unsupported"
+    },
+    "inventory": {
+      "source": "078c943dda6d990d614d9e2938d5ca2d40aacbc77052c2d1eb8220aa43bc10cf",
+      "mir": "6f3f847d89beff7da147de7e99f6f9cb55dcc5b5dd4a20611e830d0152ac32f8",
+      "size": 2754,
+      "first": {
+        "tag": "Rvalue.VariantOf",
+        "offset": 1219,
+        "item": "inventory::execute"
+      },
+      "missing": {
+        "Rvalue.VariantOf": 1,
+        "Statement.Switch": 1,
+        "Arm": 8,
+        "Statement.Unreachable": 1
+      },
+      "interface": "06a5691c8b7d7ead030d4aa2ffb7932c6df6e6a01576633176169be276df00e1",
+      "stock": "error unsupported"
+    }
+  },
+  "core_interface": "92d491b809f5edd1659909b0862469c425d34cd38e239e80346180b1e60fb72f",
+  "compiler": "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0",
+  "environment": {
+    "tools": {
+      "antt": "be9ada23bb0a9af483c06be207f536ea835bbaa9b09f9311433f66bed7923874",
+      "antt-core": "e1fddd9ab23163e8a35fa482f68299d50a880d64c9c90d61f548045730f10f31"
+    },
+    "generator": {
+      "definitions.py": "f04e1dcbb510d3a7de75616d00b419ec878bf9d5251aafb78ccad337dd2609f4",
+      "block.py": "047547665194914c7521f90ffe2ddf5bc20cf2f56cc7c41768e8341de7c2c093",
+      "Take.antt.in": "288a07dc6d3f477800520c480b70e214338a756bb11512bdb5920c91c88703ff",
+      "store.py": "0f9efb21cbbdd9327a9a15d8130b4efbc87b229033ae352cb21cc1048a501827",
+      "lanes.py": "c617fd03c1e68ceabe0cf491434bb4a10867fa73176a4ab1ac6385807d22b429"
+    },
+    "library": "5983420daaa059ac0e43aa9608e891633618595265edd44de885ddf87c8b4bc2",
+    "native": [
+      "nat"
+    ]
+  },
+  "schema": "c73db7df14db4e95e7977fb960619da8d58c584efa9f9d1e7c37744dcb031abf",
+  "statements": "15178650faa8e8760617f4a8865970d000756b9a507b4a6683bf72d57cd13616",
+  "negative": "TypeMismatch at check-linked_dep"
+}
