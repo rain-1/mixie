@@ -15,8 +15,54 @@ def body(source, name, args):
     return " ".join(match[1].split())
 
 
-def generate(probe: Path, table: Path) -> str:
-    """Extract the loop and wrapper, and normalize open word reads."""
+def direct_reads(table, reads, names):
+    bytes_source = (table / "src/Bytes.antt").read_text()
+    cons = re.fullmatch(r"b \+ (\d{1,3}) \* value-le bs",
+                        body(bytes_source, "value-le", r"\(b ∷ bs\)"))
+    require(body(bytes_source, "value-le", r"\[\]") == "0"
+            and cons and int(cons[1]) >= 2,
+            "unsupported value-le equations")
+    radix = int(cons[1])
+    normal = {}
+    for key, (_, start, width) in reads.items():
+        window = names[start:start + width]
+        # The normalizer folds the innermost multiplication by zero.
+        expr = f"{window[-1]} + 0"
+        for byte in reversed(window[:-1]):
+            expr = f"{byte} + {radix} * ({expr})"
+        normal[key] = expr
+    return normal
+
+
+def normalize_reads(probe, table, stride, reads, names, pattern):
+    args = " ".join(names)
+    signature = "ℕ → " * stride + "List ℕ → ℕ"
+    project(probe, "OffsetProbe", table)
+    module = probe / "src/Lib.antt"
+    words = ", ".join(sorted({word for word, _ in reads}))
+    module.write_text(f"""from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌
+from std.List use List, ◌∷◌
+from InstrTable.Checksum use {words}
+""" + "".join(
+        f"abbrev pub {query} : {signature}\n{query} {args} = {word} {index} {pattern}\n"
+        for (word, index), (query, _, _) in reads.items()
+    ))
+    cache = probe / "cache"
+    command("antt", "check", module.parent, cache=cache)
+    normal = {}
+    for key, (query, _, _) in reads.items():
+        term = command("antt", "nf", module, query, cache=cache).stdout.strip()
+        header = f"λ {args}. "
+        expr = term.removeprefix(header)
+        require(term.startswith(header) and re.fullmatch(r"[b0-9+*() ]+", expr)
+                and set(re.findall(r"b\d+", expr)) <= set(names[:-1]),
+                f"unsupported normal form: {term}")
+        normal[key] = expr
+    return normal
+
+
+def generate(probe: Path, table: Path, *, direct: bool = False) -> str:
+    """Extract the loop and wrapper, with optional direct word-read derivation."""
     source = (table / "src/Checksum.antt").read_text()
     recur = re.search(
         rf"^lanes \(suc (\w+)\) (\w+) (\w+) = "
@@ -55,10 +101,18 @@ def generate(probe: Path, table: Path) -> str:
             body(source, word, "i xs"),
         )
         require(match, f"unsupported read definition for {word}")
-        width, spacing = map(int, match.groups()[1:])
+        take, width_text, spacing_text = match.groups()
+        width, spacing = int(width_text), int(spacing_text)
+        if direct:
+            require(
+                body(source, take, "zero xs") == "[]"
+                and body(source, take, r"\(suc n\) \[\]") == "[]"
+                and body(source, take, r"\(suc n\) \(x ∷ xs\)") == f"x ∷ {take} n xs",
+                "unsupported take function",
+            )
         require(width > 0 and spacing > 0 and spacing * index + width <= stride,
                 f"{word} {index} extends beyond the block")
-        reads.setdefault((word, index), f"read-{len(reads)}")
+        reads.setdefault((word, index), (f"read-{len(reads)}", spacing * index, width))
 
     wrapper = re.fullmatch(
         rf"let (\w+) = length (\w+) in to-le (\d{{1,3}}) \(({NAME}) "
@@ -70,29 +124,8 @@ def generate(probe: Path, table: Path) -> str:
     seed_fields = set(re.findall(rf"= ({NAME})(?=\s*[;}}])", seed))
 
     names, pattern = prefix(stride, True)
-    args = " ".join(names)
-    signature = "ℕ → " * stride + "List ℕ → ℕ"
-    project(probe, "OffsetProbe", table)
-    module = probe / "src/Lib.antt"
-    words = ", ".join(sorted({word for word, _ in reads}))
-    module.write_text(f"""from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌
-from std.List use List, ◌∷◌
-from InstrTable.Checksum use {words}
-""" + "".join(
-        f"abbrev pub {query} : {signature}\n{query} {args} = {word} {index} {pattern}\n"
-        for (word, index), query in reads.items()
-    ))
-    cache = probe / "cache"
-    command("antt", "check", module.parent, cache=cache)
-    normal = {}
-    for key, query in reads.items():
-        term = command("antt", "nf", module, query, cache=cache).stdout.strip()
-        header = f"λ {args}. "
-        expr = term.removeprefix(header)
-        require(term.startswith(header) and re.fullmatch(r"[b0-9+*() ]+", expr)
-                and set(re.findall(r"b\d+", expr)) <= set(names[:-1]),
-                f"unsupported normal form: {term}")
-        normal[key] = expr
+    normal = (direct_reads(table, reads, names) if direct else
+              normalize_reads(probe, table, stride, reads, names, pattern))
     record = ";\n        ".join(
         f"{field} = {mix} l.{field} ({normal[word, index]})"
         for field, mix, word, index in fields
