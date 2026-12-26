@@ -1,0 +1,7 @@
+abbrev pub subsequence-weight : List ℕ → ℕ
+subsequence-weight [] = 1
+subsequence-weight (head ∷ tail) = (1 + head) * (subsequence-weight tail)
+
+abbrev pub subset-mass : List ℕ → ℕ
+subset-mass [] = 0
+subset-mass (head ∷ tail) = head + ((1 + head) * (subset-mass tail))
