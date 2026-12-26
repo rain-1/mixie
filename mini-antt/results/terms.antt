@@ -1,0 +1,18 @@
+
+abbrev pub triangle : ℕ → ℕ
+triangle = (λ (v0 : ℕ). (foldN (λ (v1 : ℕ). ℕ) 0 (λ (v1 : ℕ). (λ (v2 : ℕ). (v2 + (suc v1)))) v0))
+
+abbrev pub walk : ℕ → ℕ
+walk = (λ (v0 : ℕ). (foldN (λ (v1 : ℕ). ℕ) 42 (λ (v1 : ℕ). (λ (v2 : ℕ). (((v2 * 17) + 3) % 65521))) v0))
+
+abbrev pub indexed : ℕ → ℕ
+indexed = (λ (v0 : ℕ). (head (foldN (λ (v1 : ℕ). (Vec ℕ v1)) (empty ℕ) (λ (v1 : ℕ). (λ (v2 : (Vec ℕ v1)). (push (v0 + v1) v2))) (suc v0))))
+
+abbrev pub higher : ℕ → ℕ
+higher = (λ (v0 : ℕ). ((foldN (λ (v1 : ℕ). ((v2 : ℕ) → ℕ)) (λ (v1 : ℕ). v1) (λ (v1 : ℕ). (λ (v2 : ((v2 : ℕ) → ℕ)). (λ (v3 : ℕ). (v2 (v3 + v0))))) v0) 1))
+
+abbrev pub poly : ℕ → ℕ
+poly = (λ (v0 : ℕ). (((λ (v1 : (Type 0)). (λ (v2 : v1). v2)) ℕ) v0))
+
+abbrev pub shadow : ℕ → ℕ
+shadow = (λ (v0 : ℕ). ((λ (v1 : ℕ). ((λ (v2 : ℕ). (v2 + v1)) 7)) (v0 * 3)))

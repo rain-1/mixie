@@ -1,0 +1,3 @@
+from MiniLaws use start, advance, bounded, last-element
+
+pub ruleset default_tactic = (start, advance, bounded, last-element)

@@ -1,0 +1,18 @@
+from MiniProgram use walk, indexed
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌*◌, ◌%◌, ◌<◌
+from native.Nat use mod-lt
+from std.Path use refl, ◌≡◌
+
+pub start : walk 0 ≡ 42
+start = refl
+
+pub advance : (i : ℕ) → walk (i + 1) ≡ (walk i * 17 + 3) % 65521
+advance i =
+    let step : i + 1 ≡ suc i = omega in
+    rw (step) refl
+
+pub bounded : (a : ℕ) → (a * 17 + 3) % 65521 < 65521
+bounded a = mod-lt _ omega
+
+pub last-element : (n : ℕ) → indexed n ≡ n + n
+last-element n = refl

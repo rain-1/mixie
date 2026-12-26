@@ -1,0 +1,25 @@
+{
+  "audit": {
+    "Program.theorem": "-- it rests on 25798 other items; items that took an answer from native code: 13001; axioms: none",
+    "Program.mini_walk-is_same": "-- it rests on 172 other items; items that took an answer from native code: 40; axioms: none",
+    "Rattle-mini_walk-crate-theorems.walk": "-- it rests on 18069 other items; items that took an answer from native code: 9017; axioms: none",
+    "Quoted-mini_walk.code": "-- it rests on 60 other items; items that took an answer from native code: 30; axioms: none",
+    "Rattle-mini_walk-crate-src.walk": "-- it rests on 47 other items; items that took an answer from native code: 22; axioms: none",
+    "Rattle-mini_walk-contracts.walk-ensures-as-written": "-- it rests on 34 other items; items that took an answer from native code: 11; axioms: none",
+    "MiniLaws.advance": "-- it rests on 128 other items; items that took an answer from native code: 4; axioms: none",
+    "Rattle-mini_walk-crate-theorems.indexed": "-- it rests on 18005 other items; items that took an answer from native code: 8979; axioms: none",
+    "Rattle-mini_walk-crate-src.indexed": "-- it rests on 47 other items; items that took an answer from native code: 22; axioms: none",
+    "Rattle-mini_walk-contracts.indexed-ensures-as-written": "-- it rests on 40 other items; items that took an answer from native code: 14; axioms: none",
+    "MiniLaws.last-element": "-- it rests on 20 other items; items that took an answer from native code: 7; axioms: none"
+  },
+  "control": "rejected +4 for +3",
+  "sha256": {
+    "compiled.rt": "caf073d86e77f4491178c3b6bb94ad33cdaa2140e4d7e55eaafb7cf4a7fd9c0b",
+    "walk.scm": "eddb488bd4c956e6cc01a2d1dc7c95be82f03355c905725f577d6911643d084a",
+    "indexed-fast.scm": "7cd7fc2ce9f8d3fdfb3a62378a2e426da2e4a40ff03d20ad9b8e815f452bfcad",
+    "terms.antt": "df71b4fc190ace2df185ba17243d86be69e7647f15121f484165df720f6fbb4a",
+    "Lib.antt": "d52514a653689982d14c6360070b02585c716a4e1a58be0ea308e962f30c4584",
+    "walk.verdict.mir": "00e1ce74eee933899e8f9bcfb0cc64922b41a9acd451ff51d962fad2e0ec1110",
+    "rattle": "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0"
+  }
+}

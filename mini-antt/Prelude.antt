@@ -1,0 +1,16 @@
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌%◌
+
+pub data Vec (A : Type 0) : ℕ → Type 0 where
+    vnil : Vec A zero
+    push : {n : ℕ} → A → Vec A n → Vec A (suc n)
+
+abbrev empty : (A : Type 0) → Vec A zero
+empty A = vnil
+
+abbrev head : {A : Type 0} {n : ℕ} → Vec A (suc n) → A
+head (push a _) = a
+
+abbrev foldN : (P : ℕ → Type 0) → P zero →
+    ((i : ℕ) → P i → P (suc i)) → (n : ℕ) → P n
+foldN P z step zero = z
+foldN P z step (suc n) = step n (foldN P z step n)

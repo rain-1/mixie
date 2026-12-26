@@ -3,13 +3,39 @@ LOCAL := .tools/chez/usr
 BOOT := $(firstword $(wildcard $(LOCAL)/lib/csv*/*/scheme.boot))
 SCHEME ?= $(if $(BOOT),$(LOCAL)/bin/chezscheme -b "$(CURDIR)/$(BOOT)",chezscheme)
 
+# The small Scheme experiment has no dependency on a Rattle checkout.
+.PHONY: mini-antt mini-cross mini-bench mini-rattle mini-time-nf mini-results
+MINI_ANTT_ROOT ?= $(abspath ../rattle/antt)
+MINI_NF_TIMER ?= $(abspath out/mini-antt/timed-antt/target/release/antt)
+mini-antt:
+	@mkdir -p out/mini-antt
+	@$(SCHEME) --script mini-antt/test.ss
+	@$(SCHEME) --script mini-antt/replay.ss
+
+mini-cross: mini-antt
+	@PATH="$(MINI_ANTT_ROOT)/target/release:$$PATH" python3 -B mini-antt/cross.py
+
+mini-bench: mini-antt
+	@$(SCHEME) --script mini-antt/bench.ss
+
+mini-rattle: mini-antt
+	@$(SCHEME) --script mini-antt/rattle.ss
+	@python3 -B mini-antt/verify.py
+
+mini-time-nf: mini-antt
+	@test -x "$(MINI_NF_TIMER)" || python3 -B mini-antt/time_nf.py "$(MINI_ANTT_ROOT)" out/mini-antt/timed-antt
+	@PATH="$(MINI_ANTT_ROOT)/target/release:$$PATH" python3 -B mini-antt/cross.py --timer "$(MINI_NF_TIMER)"
+
+mini-results:
+	@python3 -B mini-antt/results.py
+
 .PHONY: demo test repl asm
 demo:
 	@mkdir -p out
 	@$(SCHEME) --script demo.ss
 	@$(SCHEME) --script replay.ss
 
-test: demo worlds optimize upgrade pairs domains recursive structural collections challenges arena-test stress extra-test reflect research-test direct-test branches-test sudoku-test self-optimize runtime-test regex-test meta-test transfer-test demand-test derived-test dominance-test windows-test lifetime-test refinement-test
+test: demo worlds optimize upgrade pairs domains recursive structural collections challenges arena-test stress extra-test reflect research-test direct-test branches-test sudoku-test self-optimize runtime-test regex-test meta-test transfer-test demand-test derived-test dominance-test windows-test lifetime-test refinement-test mini-antt
 	@$(SCHEME) --script test.ss
 	@$(SCHEME) --script test-worlds.ss
 	@$(SCHEME) --script test-optimize.ss

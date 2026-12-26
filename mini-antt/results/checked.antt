@@ -1,0 +1,238 @@
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌%◌
+
+pub data Vec (A : Type 0) : ℕ → Type 0 where
+    vnil : Vec A zero
+    push : {n : ℕ} → A → Vec A n → Vec A (suc n)
+
+abbrev empty : (A : Type 0) → Vec A zero
+empty A = vnil
+
+abbrev head : {A : Type 0} {n : ℕ} → Vec A (suc n) → A
+head (push a _) = a
+
+abbrev foldN : (P : ℕ → Type 0) → P zero →
+    ((i : ℕ) → P i → P (suc i)) → (n : ℕ) → P n
+foldN P z step zero = z
+foldN P z step (suc n) = step n (foldN P z step n)
+
+abbrev pub triangle : ℕ → ℕ
+triangle = (λ (v0 : ℕ). (foldN (λ (v1 : ℕ). ℕ) 0 (λ (v1 : ℕ). (λ (v2 : ℕ). (v2 + (suc v1)))) v0))
+
+abbrev pub walk : ℕ → ℕ
+walk = (λ (v0 : ℕ). (foldN (λ (v1 : ℕ). ℕ) 42 (λ (v1 : ℕ). (λ (v2 : ℕ). (((v2 * 17) + 3) % 65521))) v0))
+
+abbrev pub indexed : ℕ → ℕ
+indexed = (λ (v0 : ℕ). (head (foldN (λ (v1 : ℕ). (Vec ℕ v1)) (empty ℕ) (λ (v1 : ℕ). (λ (v2 : (Vec ℕ v1)). (push (v0 + v1) v2))) (suc v0))))
+
+abbrev pub higher : ℕ → ℕ
+higher = (λ (v0 : ℕ). ((foldN (λ (v1 : ℕ). ((v2 : ℕ) → ℕ)) (λ (v1 : ℕ). v1) (λ (v1 : ℕ). (λ (v2 : ((v2 : ℕ) → ℕ)). (λ (v3 : ℕ). (v2 (v3 + v0))))) v0) 1))
+
+abbrev pub poly : ℕ → ℕ
+poly = (λ (v0 : ℕ). (((λ (v1 : (Type 0)). (λ (v2 : v1). v2)) ℕ) v0))
+
+abbrev pub shadow : ℕ → ℕ
+shadow = (λ (v0 : ℕ). ((λ (v1 : ℕ). ((λ (v2 : ℕ). (v2 + v1)) 7)) (v0 * 3)))
+
+pub answer-triangle-0 : (i : 𝕀) → ℕ [ i = 0 ↦ triangle 0 | i = 1 ↦ 0 ]
+answer-triangle-0 = λ i. 0
+
+pub answer-triangle-1 : (i : 𝕀) → ℕ [ i = 0 ↦ triangle 1 | i = 1 ↦ 1 ]
+answer-triangle-1 = λ i. 1
+
+pub answer-triangle-2 : (i : 𝕀) → ℕ [ i = 0 ↦ triangle 2 | i = 1 ↦ 3 ]
+answer-triangle-2 = λ i. 3
+
+pub answer-triangle-3 : (i : 𝕀) → ℕ [ i = 0 ↦ triangle 3 | i = 1 ↦ 6 ]
+answer-triangle-3 = λ i. 6
+
+pub answer-triangle-7 : (i : 𝕀) → ℕ [ i = 0 ↦ triangle 7 | i = 1 ↦ 28 ]
+answer-triangle-7 = λ i. 28
+
+pub answer-triangle-11 : (i : 𝕀) → ℕ [ i = 0 ↦ triangle 11 | i = 1 ↦ 66 ]
+answer-triangle-11 = λ i. 66
+
+pub answer-triangle-31 : (i : 𝕀) → ℕ [ i = 0 ↦ triangle 31 | i = 1 ↦ 496 ]
+answer-triangle-31 = λ i. 496
+
+pub answer-triangle-64 : (i : 𝕀) → ℕ [ i = 0 ↦ triangle 64 | i = 1 ↦ 2080 ]
+answer-triangle-64 = λ i. 2080
+
+pub answer-triangle-257 : (i : 𝕀) → ℕ [ i = 0 ↦ triangle 257 | i = 1 ↦ 33153 ]
+answer-triangle-257 = λ i. 33153
+
+pub answer-triangle-1024 : (i : 𝕀) → ℕ [ i = 0 ↦ triangle 1024 | i = 1 ↦ 524800 ]
+answer-triangle-1024 = λ i. 524800
+
+pub answer-triangle-4096 : (i : 𝕀) → ℕ [ i = 0 ↦ triangle 4096 | i = 1 ↦ 8390656 ]
+answer-triangle-4096 = λ i. 8390656
+
+pub answer-walk-0 : (i : 𝕀) → ℕ [ i = 0 ↦ walk 0 | i = 1 ↦ 42 ]
+answer-walk-0 = λ i. 42
+
+pub answer-walk-1 : (i : 𝕀) → ℕ [ i = 0 ↦ walk 1 | i = 1 ↦ 717 ]
+answer-walk-1 = λ i. 717
+
+pub answer-walk-2 : (i : 𝕀) → ℕ [ i = 0 ↦ walk 2 | i = 1 ↦ 12192 ]
+answer-walk-2 = λ i. 12192
+
+pub answer-walk-3 : (i : 𝕀) → ℕ [ i = 0 ↦ walk 3 | i = 1 ↦ 10704 ]
+answer-walk-3 = λ i. 10704
+
+pub answer-walk-7 : (i : 𝕀) → ℕ [ i = 0 ↦ walk 7 | i = 1 ↦ 55920 ]
+answer-walk-7 = λ i. 55920
+
+pub answer-walk-11 : (i : 𝕀) → ℕ [ i = 0 ↦ walk 11 | i = 1 ↦ 42058 ]
+answer-walk-11 = λ i. 42058
+
+pub answer-walk-31 : (i : 𝕀) → ℕ [ i = 0 ↦ walk 31 | i = 1 ↦ 35464 ]
+answer-walk-31 = λ i. 35464
+
+pub answer-walk-64 : (i : 𝕀) → ℕ [ i = 0 ↦ walk 64 | i = 1 ↦ 37653 ]
+answer-walk-64 = λ i. 37653
+
+pub answer-walk-257 : (i : 𝕀) → ℕ [ i = 0 ↦ walk 257 | i = 1 ↦ 29655 ]
+answer-walk-257 = λ i. 29655
+
+pub answer-walk-1024 : (i : 𝕀) → ℕ [ i = 0 ↦ walk 1024 | i = 1 ↦ 16868 ]
+answer-walk-1024 = λ i. 16868
+
+pub answer-walk-4096 : (i : 𝕀) → ℕ [ i = 0 ↦ walk 4096 | i = 1 ↦ 25808 ]
+answer-walk-4096 = λ i. 25808
+
+pub answer-indexed-0 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed 0 | i = 1 ↦ 0 ]
+answer-indexed-0 = λ i. 0
+
+pub answer-indexed-1 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed 1 | i = 1 ↦ 2 ]
+answer-indexed-1 = λ i. 2
+
+pub answer-indexed-2 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed 2 | i = 1 ↦ 4 ]
+answer-indexed-2 = λ i. 4
+
+pub answer-indexed-3 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed 3 | i = 1 ↦ 6 ]
+answer-indexed-3 = λ i. 6
+
+pub answer-indexed-7 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed 7 | i = 1 ↦ 14 ]
+answer-indexed-7 = λ i. 14
+
+pub answer-indexed-11 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed 11 | i = 1 ↦ 22 ]
+answer-indexed-11 = λ i. 22
+
+pub answer-indexed-31 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed 31 | i = 1 ↦ 62 ]
+answer-indexed-31 = λ i. 62
+
+pub answer-indexed-64 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed 64 | i = 1 ↦ 128 ]
+answer-indexed-64 = λ i. 128
+
+pub answer-indexed-257 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed 257 | i = 1 ↦ 514 ]
+answer-indexed-257 = λ i. 514
+
+pub answer-indexed-1024 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed 1024 | i = 1 ↦ 2048 ]
+answer-indexed-1024 = λ i. 2048
+
+pub answer-indexed-4096 : (i : 𝕀) → ℕ [ i = 0 ↦ indexed 4096 | i = 1 ↦ 8192 ]
+answer-indexed-4096 = λ i. 8192
+
+pub answer-higher-0 : (i : 𝕀) → ℕ [ i = 0 ↦ higher 0 | i = 1 ↦ 1 ]
+answer-higher-0 = λ i. 1
+
+pub answer-higher-1 : (i : 𝕀) → ℕ [ i = 0 ↦ higher 1 | i = 1 ↦ 2 ]
+answer-higher-1 = λ i. 2
+
+pub answer-higher-2 : (i : 𝕀) → ℕ [ i = 0 ↦ higher 2 | i = 1 ↦ 5 ]
+answer-higher-2 = λ i. 5
+
+pub answer-higher-3 : (i : 𝕀) → ℕ [ i = 0 ↦ higher 3 | i = 1 ↦ 10 ]
+answer-higher-3 = λ i. 10
+
+pub answer-higher-7 : (i : 𝕀) → ℕ [ i = 0 ↦ higher 7 | i = 1 ↦ 50 ]
+answer-higher-7 = λ i. 50
+
+pub answer-higher-11 : (i : 𝕀) → ℕ [ i = 0 ↦ higher 11 | i = 1 ↦ 122 ]
+answer-higher-11 = λ i. 122
+
+pub answer-higher-31 : (i : 𝕀) → ℕ [ i = 0 ↦ higher 31 | i = 1 ↦ 962 ]
+answer-higher-31 = λ i. 962
+
+pub answer-higher-64 : (i : 𝕀) → ℕ [ i = 0 ↦ higher 64 | i = 1 ↦ 4097 ]
+answer-higher-64 = λ i. 4097
+
+pub answer-higher-257 : (i : 𝕀) → ℕ [ i = 0 ↦ higher 257 | i = 1 ↦ 66050 ]
+answer-higher-257 = λ i. 66050
+
+pub answer-higher-1024 : (i : 𝕀) → ℕ [ i = 0 ↦ higher 1024 | i = 1 ↦ 1048577 ]
+answer-higher-1024 = λ i. 1048577
+
+pub answer-higher-4096 : (i : 𝕀) → ℕ [ i = 0 ↦ higher 4096 | i = 1 ↦ 16777217 ]
+answer-higher-4096 = λ i. 16777217
+
+pub answer-poly-0 : (i : 𝕀) → ℕ [ i = 0 ↦ poly 0 | i = 1 ↦ 0 ]
+answer-poly-0 = λ i. 0
+
+pub answer-poly-1 : (i : 𝕀) → ℕ [ i = 0 ↦ poly 1 | i = 1 ↦ 1 ]
+answer-poly-1 = λ i. 1
+
+pub answer-poly-2 : (i : 𝕀) → ℕ [ i = 0 ↦ poly 2 | i = 1 ↦ 2 ]
+answer-poly-2 = λ i. 2
+
+pub answer-poly-3 : (i : 𝕀) → ℕ [ i = 0 ↦ poly 3 | i = 1 ↦ 3 ]
+answer-poly-3 = λ i. 3
+
+pub answer-poly-7 : (i : 𝕀) → ℕ [ i = 0 ↦ poly 7 | i = 1 ↦ 7 ]
+answer-poly-7 = λ i. 7
+
+pub answer-poly-11 : (i : 𝕀) → ℕ [ i = 0 ↦ poly 11 | i = 1 ↦ 11 ]
+answer-poly-11 = λ i. 11
+
+pub answer-poly-31 : (i : 𝕀) → ℕ [ i = 0 ↦ poly 31 | i = 1 ↦ 31 ]
+answer-poly-31 = λ i. 31
+
+pub answer-poly-64 : (i : 𝕀) → ℕ [ i = 0 ↦ poly 64 | i = 1 ↦ 64 ]
+answer-poly-64 = λ i. 64
+
+pub answer-poly-257 : (i : 𝕀) → ℕ [ i = 0 ↦ poly 257 | i = 1 ↦ 257 ]
+answer-poly-257 = λ i. 257
+
+pub answer-poly-1024 : (i : 𝕀) → ℕ [ i = 0 ↦ poly 1024 | i = 1 ↦ 1024 ]
+answer-poly-1024 = λ i. 1024
+
+pub answer-poly-4096 : (i : 𝕀) → ℕ [ i = 0 ↦ poly 4096 | i = 1 ↦ 4096 ]
+answer-poly-4096 = λ i. 4096
+
+pub answer-poly-1208925819614629174706176 : (i : 𝕀) → ℕ [ i = 0 ↦ poly 1208925819614629174706176 | i = 1 ↦ 1208925819614629174706176 ]
+answer-poly-1208925819614629174706176 = λ i. 1208925819614629174706176
+
+pub answer-shadow-0 : (i : 𝕀) → ℕ [ i = 0 ↦ shadow 0 | i = 1 ↦ 7 ]
+answer-shadow-0 = λ i. 7
+
+pub answer-shadow-1 : (i : 𝕀) → ℕ [ i = 0 ↦ shadow 1 | i = 1 ↦ 10 ]
+answer-shadow-1 = λ i. 10
+
+pub answer-shadow-2 : (i : 𝕀) → ℕ [ i = 0 ↦ shadow 2 | i = 1 ↦ 13 ]
+answer-shadow-2 = λ i. 13
+
+pub answer-shadow-3 : (i : 𝕀) → ℕ [ i = 0 ↦ shadow 3 | i = 1 ↦ 16 ]
+answer-shadow-3 = λ i. 16
+
+pub answer-shadow-7 : (i : 𝕀) → ℕ [ i = 0 ↦ shadow 7 | i = 1 ↦ 28 ]
+answer-shadow-7 = λ i. 28
+
+pub answer-shadow-11 : (i : 𝕀) → ℕ [ i = 0 ↦ shadow 11 | i = 1 ↦ 40 ]
+answer-shadow-11 = λ i. 40
+
+pub answer-shadow-31 : (i : 𝕀) → ℕ [ i = 0 ↦ shadow 31 | i = 1 ↦ 100 ]
+answer-shadow-31 = λ i. 100
+
+pub answer-shadow-64 : (i : 𝕀) → ℕ [ i = 0 ↦ shadow 64 | i = 1 ↦ 199 ]
+answer-shadow-64 = λ i. 199
+
+pub answer-shadow-257 : (i : 𝕀) → ℕ [ i = 0 ↦ shadow 257 | i = 1 ↦ 778 ]
+answer-shadow-257 = λ i. 778
+
+pub answer-shadow-1024 : (i : 𝕀) → ℕ [ i = 0 ↦ shadow 1024 | i = 1 ↦ 3079 ]
+answer-shadow-1024 = λ i. 3079
+
+pub answer-shadow-4096 : (i : 𝕀) → ℕ [ i = 0 ↦ shadow 4096 | i = 1 ↦ 12295 ]
+answer-shadow-4096 = λ i. 12295
+
+pub answer-shadow-1208925819614629174706176 : (i : 𝕀) → ℕ [ i = 0 ↦ shadow 1208925819614629174706176 | i = 1 ↦ 3626777458843887524118535 ]
+answer-shadow-1208925819614629174706176 = λ i. 3626777458843887524118535
