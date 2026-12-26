@@ -1,0 +1,54 @@
+{
+  "clean": {
+    "affected": [
+      "abi"
+    ],
+    "claims": 24,
+    "identity": "677385353a7584193c396f7f5d8c5550ce9e3461bde70103e7f4232915d2204c",
+    "items": 11563,
+    "kernels": [
+      "new",
+      "proved"
+    ],
+    "modules": 177,
+    "objects": "05435d5618cdfe7350b029f253c9a673fd342559bb36ecce6fea4df019c06ad9",
+    "reference": "stock-cold",
+    "restored": 0,
+    "roots": [
+      "abi",
+      "certificate",
+      "composition",
+      "facts",
+      "templatelaw5",
+      "instrtable",
+      "mirsem",
+      "heap",
+      "corecalls",
+      "segcert"
+    ],
+    "sources": "5592bab202064e367b956af9d88997024b977cce5263872d968bb41127b4a606",
+    "statements": "1da63665448472b9118e51b6950b5bce502b42b60720909d3a240a492f02e6ca"
+  },
+  "invalid_exit": 1,
+  "warm": {
+    "affected": [
+      "abi"
+    ],
+    "claims": 24,
+    "identity": "677385353a7584193c396f7f5d8c5550ce9e3461bde70103e7f4232915d2204c",
+    "items": 11563,
+    "kernels": [
+      "new",
+      "proved"
+    ],
+    "modules": 177,
+    "objects": "05435d5618cdfe7350b029f253c9a673fd342559bb36ecce6fea4df019c06ad9",
+    "reference": "stock-cold",
+    "restored": 176,
+    "roots": [
+      "abi"
+    ],
+    "sources": "5592bab202064e367b956af9d88997024b977cce5263872d968bb41127b4a606",
+    "statements": "1da63665448472b9118e51b6950b5bce502b42b60720909d3a240a492f02e6ca"
+  }
+}
