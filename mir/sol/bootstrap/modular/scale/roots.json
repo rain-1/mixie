@@ -1,0 +1,47 @@
+{
+  "abi": {
+    "sources": {
+      "Lib.antt": "b4a2d10830f67b5e0901b4ed6ce0aa79327c5fa58d94549a15219e9119248aab"
+    },
+    "modules": 48,
+    "items": 5361,
+    "objects": "9f1dcef960381470eadd610beb32c528e5dca5b84d656121c8732d5a87789b9d",
+    "statements": "cb65fef47a814e32d83bf1f8a22afdd756b5f89e0f603d66315a036e119920a7"
+  },
+  "certificate": {
+    "sources": {
+      "Lib.antt": "084fdeae7e949c63cedf156e468600f53e07ca786772d72c311315ab1ecdfcd3"
+    },
+    "modules": 37,
+    "items": 3669,
+    "objects": "91f2fa512096fd128b0f50b33a01decc20474b9117b94b199845d11c094e0688",
+    "statements": "50b194bbc781b0147a3b3b00280cd1563cf4ba9db6ec313e88d269dbf8d851a1"
+  },
+  "composition": {
+    "sources": {
+      "Lib.antt": "655c4a93a67e94d590173250b270f5a1b227db9427fde3c5500a43516862058b"
+    },
+    "modules": 2,
+    "items": 224,
+    "objects": "90f1b283629a729010503508364ce7657694883469956f42e0e72b7a803208a0",
+    "statements": "e40c8af1b9d33282bd643d35eef08ac157cf68d14c2cbdadcfe596f26bd16ac4"
+  },
+  "facts": {
+    "sources": {
+      "Lib.antt": "c67db025f5c4bc8226ab5a49125b7b784a39e5796c956762d8b802b141826777"
+    },
+    "modules": 12,
+    "items": 1506,
+    "objects": "01077d1379cf426a03e9495726da2c922b8a8968bb4e4d87f30d2e595f436514",
+    "statements": "75bf751ed9518ad8b9f84b6d50f714ccda2714b3d38437dffb550967d35de04f"
+  },
+  "templatelaw5": {
+    "sources": {
+      "Lib.antt": "7d084e24c3e705ca4335005cee6f1f10c44cf02db26d67f82a61527eb3b5c44e"
+    },
+    "modules": 46,
+    "items": 5346,
+    "objects": "91feed30473dbe435465dbea69d74495b8bcadec55c7862357e8c6f7952b89ae",
+    "statements": "610dce2b44c3e510ebf37ae14b22cba65e9df18bba84887d6fe361050f28e1c7"
+  }
+}
