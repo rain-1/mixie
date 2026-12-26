@@ -1,0 +1,101 @@
+-- Element-by-element copy between two views, and what it leaves behind.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌<◌, ◌≤◌
+from native.Decide use ℕ_discrete
+from std.Bool use true
+from std.Path use ◌≡◌, sym, ap, ◌∙◌
+from MirSem.Value use Value
+from MirSem.Fault use Res, done, bind
+from MirSem.Preservation use Bound, bind-done, done-injective
+from Heap.Model use Ptr, Mem, read
+from Heap.Separation use apart
+from Heap.Views use Span, cell, get, set, Separate, set-inv, Stored, set-get, set-frame, set-frame-place, cells-apart
+
+abbrev pub copy-from : Mem → Span → Span → ℕ → ℕ → Res Mem
+copy-from h s t k zero = done h
+copy-from h s t k (suc n) =
+    bind (get h s k) λ x. bind (set h t k x) λ next. copy-from next s t (suc k) n
+
+-- `copy h s t n` copies elements `0 … n-1` of `s` into `t`.
+abbrev pub copy : Mem → Span → Span → ℕ → Res Mem
+copy h s t n = copy-from h s t 0 n
+
+record Copied (h : Mem) (s t : Span) (k n : ℕ) (after : Mem) : Type 0 where
+    pub value : Value Ptr
+    pub next : Mem
+    pub source : get h s k ≡ done value
+    pub stored : set h t k value ≡ done next
+    pub rest : copy-from next s t (suc k) n ≡ done after
+
+copy-inv : (h : Mem) (s t : Span) (k n : ℕ) (after : Mem) →
+    copy-from h s t k (suc n) ≡ done after → Copied h s t k n after
+copy-inv h s t k n after c =
+    record {
+      value = one.value;
+      next = two.value;
+      source = one.first;
+      stored = two.first;
+      rest = two.second }
+  where
+    one : Bound (get h s k) (λ x. bind (set h t k x) λ next. copy-from next s t (suc k) n) after
+    one = bind-done _ _ after c
+
+    two : Bound (set h t k one.value) (λ next. copy-from next s t (suc k) n) after
+    two = bind-done _ _ after one.second
+
+-- Every place outside the destination elements is unchanged.
+pub copy-frame : (n k : ℕ) (h : Mem) (s t : Span) (after : Mem) (q : Ptr) →
+    copy-from h s t k n ≡ done after →
+    ((i : ℕ) → k ≤ i → i < k + n → apart (cell t i) q ≡ true) → read after q ≡ read h q
+copy-frame zero k h s t after q c sep = ap (λ m. read m q) (sym (done-injective c))
+copy-frame (suc n) k h s t after q c sep =
+    copy-frame n (suc k) parts.next s t after q parts.rest
+      (λ i lo hi. sep i (omega lo) (omega hi)) ∙
+    set-frame-place h t k parts.value parts.next q parts.stored (sep k omega omega)
+  where
+    parts : Copied h s t k n after
+    parts = copy-inv h s t k n after c
+
+-- A view separate from the destination reads as before, the source included.
+pub copy-keeps-view : (n k : ℕ) (h : Mem) (s t : Span) (after : Mem) (u : Span) (j : ℕ) →
+    copy-from h s t k n ≡ done after → Separate t u → get after u j ≡ get h u j
+copy-keeps-view zero k h s t after u j c sep = ap (λ m. get m u j) (sym (done-injective c))
+copy-keeps-view (suc n) k h s t after u j c sep =
+    copy-keeps-view n (suc k) parts.next s t after u j parts.rest sep ∙
+    set-frame h t u k j parts.value parts.next parts.stored sep
+  where
+    parts : Copied h s t k n after
+    parts = copy-inv h s t k n after c
+
+-- With separate source and destination, each copied element of the destination
+-- reads as the source element did before the copy.
+pub copy-correct : (n k : ℕ) (h : Mem) (s t : Span) (after : Mem) (i : ℕ) →
+    copy-from h s t k n ≡ done after → Separate t s → k ≤ i → i < k + n →
+    get after t i ≡ get h s i
+copy-correct zero k h s t after i c sep lo hi = absurd omega
+copy-correct (suc n) k h s t after i c sep lo hi =
+    elim (ℕ_discrete k i) [
+        yes here-now ↦
+          ap (get after t) (sym here-now) ∙
+          first-element ∙
+          ap (get h s) here-now
+      | no elsewhere ↦
+          copy-correct n (suc k) parts.next s t after i parts.rest sep (omega (lo, elsewhere))
+            (omega hi) ∙
+          set-frame h t s k i parts.value parts.next parts.stored sep ]
+  where
+    parts : Copied h s t k n after
+    parts = copy-inv h s t k n after c
+
+    later-apart : (j : ℕ) → suc k ≤ j → j < suc k + n → apart (cell t j) (cell t k) ≡ true
+    later-apart j lo' hi' = cells-apart t t j k λ _ same. absurd omega
+
+    wrote : Stored h t k parts.value parts.next
+    wrote = set-inv h t k parts.value parts.next parts.stored
+
+    first-element : get after t k ≡ get h s k
+    first-element =
+        Heap.Views.get-inside after t k wrote.inside ∙
+        copy-frame n (suc k) parts.next s t after (cell t k) parts.rest later-apart ∙
+        sym (Heap.Views.get-inside parts.next t k wrote.inside) ∙
+        set-get h t k parts.value parts.next parts.stored ∙
+        sym parts.source

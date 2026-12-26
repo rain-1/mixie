@@ -1,0 +1,168 @@
+-- Decoder and encoder of packed MIR values, driven by the grammar in Schema.
+-- Both are total. `fuel` bounds the nesting depth.
+from InstrTable.Bytes use shape, unsupported, noncanonical, arity, fuel, Result, ok, error, bind, Parser, yield, fail, andthen, byte, le, compact, flag, region, length, to-le, to-compact
+from InstrTable.Schema use Kind, k-statement, Wire, w-u32, w-u64, w-u128, w-bool, w-i64, w-list, w-single, w-option, w-enum, w-struct, variants, struct-fields
+from Prim.Native.Nat use ℕ, zero, suc, ◌-◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+
+mutual
+  pub data Node : Type 0 where
+      num : ℕ → Node
+      con : ℕ → Nodes → Node
+      seq : Nodes → Node
+      absent : Node
+      present : Node → Node
+      -- Payload byte offset of a statement. The encoder ignores it.
+      at : ℕ → Node → Node
+
+  pub data Nodes : Type 0 where
+      nnil : Nodes
+      ncons : Node → Nodes → Nodes
+
+abbrev pub lookup-variant : ℕ → List (Option (List Wire)) → Option (List Wire)
+lookup-variant zero (x ∷ xs) = x
+lookup-variant (suc n) (x ∷ xs) = lookup-variant n xs
+lookup-variant _ [] = none
+
+abbrev pub repeat : Parser Node → ℕ → Parser Nodes
+repeat one zero = yield nnil
+repeat one (suc n) = andthen one λ x. andthen (repeat one n) λ xs. yield (ncons x xs)
+
+abbrev pub decode-fields : (Wire → Parser Node) → List Wire → Parser Nodes
+decode-fields one [] = yield nnil
+decode-fields one (w ∷ ws) =
+    andthen (one w) λ x. andthen (decode-fields one ws) λ xs. yield (ncons x xs)
+
+-- A packed list is compact (count + 1), a u32 byte length, then the elements,
+-- which must fill that length exactly. The empty list is the single byte 0.
+abbrev pub packed : Parser Node → ℕ → Parser Node
+packed one count = andthen (le 4) λ size.
+    region size (andthen (repeat one count) λ xs. yield (seq xs))
+
+abbrev pub packed-list : Parser Node → Parser Node
+packed-list one = andthen compact λ c.
+    elim (eqb c 0) [
+        true ↦ yield (seq nnil)
+      | false ↦ elim (eqb c 1) [ true ↦ fail noncanonical | false ↦ packed one (c - 1) ] ]
+
+abbrev pub packed-single : Parser Node → Parser Node
+packed-single one = andthen compact λ c.
+    elim (eqb c 2) [ true ↦ packed one 1 | false ↦ fail arity ]
+
+abbrev pub packed-option : Parser Node → Parser Node
+packed-option one = andthen flag λ set.
+    elim (eqb set 0) [ true ↦ yield absent | false ↦ andthen one λ x. yield (present x) ]
+
+abbrev pub annotate : Kind → ℕ → Node → Node
+annotate k-statement offset node = at offset node
+annotate _ offset node = node
+
+abbrev pub decode-variant : (Wire → Parser Node) → Kind → ℕ → ℕ → Option (List Wire) → Parser Node
+decode-variant one kind offset tag none = fail unsupported
+decode-variant one kind offset tag (some fields) =
+    andthen (decode-fields one fields) λ xs. yield (annotate kind offset (con tag xs))
+
+abbrev pub decode : ℕ → Wire → Parser Node
+decode zero w = fail fuel
+decode (suc n) w-u32 = andthen compact λ v. yield (num v)
+decode (suc n) w-u64 = andthen (le 8) λ v. yield (num v)
+decode (suc n) w-u128 = andthen byte λ mode.
+    elim (eqb mode 0) [ true ↦ andthen compact (λ v. yield (num v)) | false ↦ fail unsupported ]
+decode (suc n) w-bool = andthen flag λ v. yield (num v)
+decode (suc n) w-i64 = fail unsupported
+decode (suc n) (w-list t) = packed-list (decode n t)
+decode (suc n) (w-single t) = packed-single (decode n t)
+decode (suc n) (w-option t) = packed-option (decode n t)
+decode (suc n) (w-enum k) = λ offset xs. andthen byte (λ tag.
+    decode-variant (decode n) k offset tag (lookup-variant tag (variants k))) offset xs
+decode (suc n) (w-struct k) =
+    andthen (decode-fields (decode n) (struct-fields k)) λ xs. yield (con 0 xs)
+
+abbrev pub bytes-out : Type 0
+bytes-out = Result (List ℕ)
+
+abbrev pub append : bytes-out → bytes-out → bytes-out
+append a b = bind a λ x. bind b λ y. ok (x ++ y)
+
+abbrev pub when : Bool → List ℕ → bytes-out
+when true xs = ok xs
+when false xs = error shape
+
+abbrev pub count-nodes : Nodes → ℕ
+count-nodes nnil = 0
+count-nodes (ncons x xs) = suc (count-nodes xs)
+
+abbrev pub encode-repeat : (Node → bytes-out) → Nodes → bytes-out
+encode-repeat one nnil = ok []
+encode-repeat one (ncons x xs) = append (one x) (encode-repeat one xs)
+
+abbrev pub encode-fields : (Wire → Node → bytes-out) → List Wire → Nodes → bytes-out
+encode-fields one [] nnil = ok []
+encode-fields one [] (ncons x xs) = error shape
+encode-fields one (w ∷ ws) nnil = error shape
+encode-fields one (w ∷ ws) (ncons x xs) = append (one w x) (encode-fields one ws xs)
+
+abbrev pub encode-packed : (Node → bytes-out) → Nodes → bytes-out
+encode-packed one xs = bind (encode-repeat one xs) λ body.
+    ok (to-compact (suc (count-nodes xs)) ++ to-le 4 (length body) ++ body)
+
+abbrev pub encode-variant : (Wire → Node → bytes-out) → ℕ → Nodes → Option (List Wire) → bytes-out
+encode-variant one tag xs none = error unsupported
+encode-variant one tag xs (some fields) =
+    bind (encode-fields one fields xs) λ body. ok (tag ∷ body)
+
+abbrev pub encode-list : (Node → bytes-out) → Node → bytes-out
+encode-list one (seq nnil) = ok [ 0 ]
+encode-list one (seq (ncons x xs)) = encode-packed one (ncons x xs)
+encode-list one _ = error shape
+
+abbrev pub encode-single : (Node → bytes-out) → Node → bytes-out
+encode-single one (seq (ncons x nnil)) = encode-packed one (ncons x nnil)
+encode-single one _ = error shape
+
+abbrev pub encode-option : (Node → bytes-out) → Node → bytes-out
+encode-option one absent = ok [ 0 ]
+encode-option one (present x) = append (ok [ 1 ]) (one x)
+encode-option one _ = error shape
+
+abbrev pub encode-enum : (Wire → Node → bytes-out) → Kind → Node → bytes-out
+encode-enum one k (at offset (con tag xs)) =
+    encode-variant one tag xs (lookup-variant tag (variants k))
+encode-enum one k (con tag xs) = encode-variant one tag xs (lookup-variant tag (variants k))
+encode-enum one k _ = error shape
+
+abbrev pub encode-struct : (Wire → Node → bytes-out) → Kind → Node → bytes-out
+encode-struct one k (con zero xs) = encode-fields one (struct-fields k) xs
+encode-struct one k _ = error shape
+
+abbrev pub encode-u32 : Node → bytes-out
+encode-u32 (num v) = when (ltb v 4294967296) (to-compact v)
+encode-u32 _ = error shape
+
+abbrev pub encode-u64 : Node → bytes-out
+encode-u64 (num v) = when (ltb v 18446744073709551616) (to-le 8 v)
+encode-u64 _ = error shape
+
+abbrev pub encode-u128 : Node → bytes-out
+encode-u128 (num v) = when (ltb v 4294967296) (0 ∷ to-compact v)
+encode-u128 _ = error shape
+
+abbrev pub encode-bool : Node → bytes-out
+encode-bool (num v) = when (ltb v 2) [ v ]
+encode-bool _ = error shape
+
+abbrev pub encode : ℕ → Wire → Node → bytes-out
+encode zero w x = error fuel
+encode (suc n) w-u32 x = encode-u32 x
+encode (suc n) w-u64 x = encode-u64 x
+encode (suc n) w-u128 x = encode-u128 x
+encode (suc n) w-bool x = encode-bool x
+encode (suc n) w-i64 x = error unsupported
+encode (suc n) (w-list t) x = encode-list (encode n t) x
+encode (suc n) (w-single t) x = encode-single (encode n t) x
+encode (suc n) (w-option t) x = encode-option (encode n t) x
+encode (suc n) (w-enum k) x = encode-enum (encode n) k x
+encode (suc n) (w-struct k) x = encode-struct (encode n) k x

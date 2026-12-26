@@ -127,3 +127,23 @@ The proof combines Z3 checks of production MIR, a written composition
 argument and induction in both AnTT kernels. Source and native correspondence
 are checked separately. For dependencies and replay instructions see
 [`make -C mir source-producer`](producer7/README.md#replay).
+
+## Producer proofs, verifier experiments and trust policy
+
+Run these targets from the repository root with the toolchain above.
+They are independent so the timing experiments and sealed evaluations
+can stay separate from ordinary proof replay.
+
+* `make -C mir source-wave8` checks the [theorem interface](theorem8/README.md)
+  and five proof packages recovered from Grok's Mixie checkout. Start with
+  the [instruction table](instrtable/README.md), then the
+  [typed transitions](mirsem/README.md), [heap](heap/README.md),
+  [core calls](corecalls/README.md) and [segment certificates](segcert/README.md).
+  The interface binds the exact linked image to the decoder. Deriving
+  the stable trace and publication facts for every producer run remains open.
+* `make -C mir source-wave9` summarizes the [recorded profiles](profile9/README.md)
+  and runs the public [holdout protocol](holdout9/corpus/README.md) checks.
+  The profile guide describes how to collect fresh samples. The two
+  reserved rounds require separate custody and stay sealed during replay.
+* `make -C mir source-wave10` exercises the [trust policy](trust10/README.md)
+  on synthetic candidates. Production verifier admission remains separate.

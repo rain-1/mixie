@@ -1,0 +1,153 @@
+-- The replay inserts the exact packed linked graph before this interface.
+-- All public producer claims below concern that graph at dispatch tag 1.
+
+abbrev in-range : ℕ → ℕ → Op → Bool
+in-range pc count (jump dst) = ltb dst count
+in-range pc count (split reg nonzero ifzero) = ltb nonzero count && ltb ifzero count
+in-range pc count (return-word reg) = true
+in-range pc count stop = true
+in-range pc count op = ltb (pc + 1) count
+
+abbrev control-ok : ℕ → ℕ → List Op → Bool
+control-ok pc count [] = true
+control-ok pc count (op ∷ ops) = in-range pc count op && control-ok (pc + 1) count ops
+
+pub record Subject : Type 0 where
+    pub code : List Op
+    pub bindings : List ℕ
+    pub inputs : ℕ
+    pub registers : ℕ
+
+abbrev pub source-words : Subject → List ℕ
+source-words s = image (length s.bindings) s.inputs s.registers s.code
+
+abbrev pub valid-subject : Subject → Bool
+valid-subject s = ltb 0 (length s.code) && leb s.inputs s.registers && leb s.registers 65536 &&
+    leb (length s.bindings) 32 && leb (length (source-words s)) 1024 && words s.bindings &&
+    layout s.registers (length s.bindings) s.code && control-ok 0 (length s.code) s.code
+
+abbrev pub target-words : Subject → List Op → List ℕ
+target-words s target = image (length s.bindings) s.inputs s.registers target
+
+abbrev pub expected-packet : Subject → List Op → List ℕ
+expected-packet s target = packet (request (source-words s) s.bindings) (target-words s target)
+
+pub record Buffers : Type 0 where
+    pub out-before : List ℕ
+    pub work-before : List ℕ
+    pub entry-budget : ℕ
+
+-- RIV-128–131 supply the operational instantiation. The transition relation
+-- runs on machine states, independently of any B1 evaluator or packet law.
+pub record MachineModel : Type 1 where
+    pub State : Type 0
+    pub Separated : Buffers → Type 0
+    pub Enter : List ℕ → ℕ → List ℕ → List ℕ → Buffers → State → Type 0
+    pub Step : List ℕ → State → State → Type 0
+    pub Return : State → ℕ → ℕ → List ℕ → Type 0
+
+mod _ (m : MachineModel) (graph : List ℕ) where
+    pub data RawSteps : std.Nat.ℕ → m.State → m.State → Type 0 where
+        raw-refl : (x : m.State) → RawSteps zero x x
+        raw-step : (n : std.Nat.ℕ) (x y z : m.State) → m.Step graph x y →
+            RawSteps n y z → RawSteps (suc n) x z
+
+    pub record RawExecution (tag : ℕ) (subject arg : List ℕ) (buf : Buffers)
+                            (status count : ℕ) (out : List ℕ) : Type 0 where
+        pub first : m.State
+        pub last : m.State
+        pub ticks : std.Nat.ℕ
+        pub started : m.Enter graph tag subject arg buf first
+        pub executed : RawSteps ticks first last
+        pub within-budget : leb (fuel-count ticks) buf.entry-budget ≡ true
+        pub returned : m.Return last status count out
+
+abbrev pub RawSuccess : MachineModel → Subject → Buffers → ℕ → List ℕ → Type 0
+RawSuccess m s buf count out = RawExecution m linked-S 1 (source-words s) s.bindings buf 0 count out
+
+pub record WorkRows : Type 1 where
+    pub admits : Predicate
+    pub dirty : Flags
+
+abbrev transfer-to : Subject → WorkRows → ℕ → Memory → Type 0
+transfer-to s after pc r = successors s.bindings after.admits
+    (resolve s.bindings r (get_or s.code pc stop)) pc r
+
+pub record InitialRows (s : Subject) (start : WorkRows) : Type 0 where
+    pub clean-dead : (pc : ℕ) (r : Memory) → start.dirty pc ≡ false → start.admits pc r → ⊥
+    pub contains-inputs : (xs : Memory) → start.admits 0
+        (λ i. elim (ltb i s.inputs) [ true ↦ xs i | false ↦ 0 ])
+
+pub record WorkIteration (s : Subject) (before after : WorkRows) : Type 0 where
+    pub popped : Flags
+    pub grows : contains before.admits after.admits
+    pub clean-unchanged : (pc : ℕ) (r : Memory) → after.dirty pc ≡ false →
+        after.admits pc r → before.admits pc r
+    pub only-pop-clears : (pc : ℕ) → popped pc ≡ false → after.dirty pc ≡ false → before.dirty pc ≡ false
+    pub propagates : (pc : ℕ) (r : Memory) → popped pc ≡ true → before.admits pc r → transfer-to s after pc r
+
+pub data WorklistTrace (s : Subject) : WorkRows → Type 1 where
+    initialized : (start : WorkRows) → InitialRows s start → WorklistTrace s start
+    iterated : (before after : WorkRows) → WorklistTrace s before → WorkIteration s before after → WorklistTrace s after
+
+pub trace-stability : (s : Subject) (finish : WorkRows) → WorklistTrace s finish →
+    Stable s.code s.bindings finish.admits finish.dirty
+trace-stability s finish (initialized start init) = λ pc r clean admitted. absurd (init.clean-dead pc r clean admitted)
+trace-stability s finish (iterated before after prefix iteration) =
+    preserve s.code s.bindings before.admits after.admits before.dirty after.dirty iteration.popped
+        iteration.grows (trace-stability s before prefix) iteration.clean-unchanged iteration.only-pop-clears iteration.propagates
+
+pub trace-contains-inputs : (s : Subject) (finish : WorkRows) → WorklistTrace s finish →
+    (xs : Memory) → finish.admits 0 (λ i. elim (ltb i s.inputs) [ true ↦ xs i | false ↦ 0 ])
+trace-contains-inputs s finish (initialized start init) xs = init.contains-inputs xs
+trace-contains-inputs s finish (iterated before after prefix iteration) xs =
+    iteration.grows 0 _ (trace-contains-inputs s before prefix xs)
+
+-- RIV-137 extracts this from the actual successful run. It contains the
+-- finite trace and its exit guard, with no stability field.
+pub record AnalysisExit (s : Subject) : Type 1 where
+    pub finish : WorkRows
+    pub trace : WorklistTrace s finish
+    pub no-pending : (pc : ℕ) → finish.dirty pc ≡ false
+
+abbrev pub output-prefix : ℕ → List ℕ → List ℕ
+output-prefix Prim.Native.Nat.zero xs = []
+output-prefix (Prim.Native.Nat.suc n) [] = []
+output-prefix (Prim.Native.Nat.suc n) (x ∷ xs) = x ∷ output-prefix n xs
+
+-- RIV-138 obtains the one target and the local emission fact from the
+-- machine's append and publication steps, using the extracted exit rows.
+pub record Published (s : Subject) (finish : WorkRows) (count : ℕ) (out : List ℕ) : Type 0 where
+    pub target : List Op
+    pub count-exact : count ≡ length (expected-packet s target)
+    pub packet-exact : output-prefix count out ≡ expected-packet s target
+    pub rewrite-row : (pc : ℕ) (r : Memory) → finish.admits pc r →
+        resolve s.bindings r (get_or s.code pc stop) ≡ resolve s.bindings r (get_or target pc stop)
+
+abbrev pub Observations : Subject → List Op → Type 0
+Observations s target = (xs mem : List ℕ) (rd len wr cap : ℕ) (f : std.Nat.ℕ) →
+    checked target s.bindings s.inputs xs mem rd len wr cap f ≡ checked s.code s.bindings s.inputs xs mem rd len wr cap f
+
+pub record TheoremEight (s : Subject) (count : ℕ) (out : List ℕ) : Type 0 where
+    pub target : List Op
+    pub count-exact : count ≡ length (expected-packet s target)
+    pub packet-exact : output-prefix count out ≡ expected-packet s target
+    pub observations : Observations s target
+
+pub record MachinePremises (m : MachineModel) : Type 1 where
+    pub exit-from-run : (s : Subject) (buf : Buffers) (count : ℕ) (out : List ℕ) →
+        valid-subject s ≡ true → m.Separated buf → RawSuccess m s buf count out → AnalysisExit s
+    pub publication-from-run : (s : Subject) (buf : Buffers) (count : ℕ) (out : List ℕ)
+        (valid : valid-subject s ≡ true) (separate : m.Separated buf) (run : RawSuccess m s buf count out) →
+        Published s (exit-from-run s buf count out valid separate run).finish count out
+
+pub theorem-eight : (m : MachineModel) (premises : MachinePremises m) →
+    (s : Subject) (buf : Buffers) (count : ℕ) (out : List ℕ) →
+    valid-subject s ≡ true → m.Separated buf → RawSuccess m s buf count out → TheoremEight s count out
+theorem-eight m premises s buf count out valid separate run =
+    let exit = premises.exit-from-run s buf count out valid separate run in
+    let emit = premises.publication-from-run s buf count out valid separate run in
+    record { target = emit.target; count-exact = emit.count-exact; packet-exact = emit.packet-exact;
+        observations = specialization s.code s.bindings emit.target exit.finish.admits exit.finish.dirty
+            (trace-stability s exit.finish exit.trace) exit.no-pending emit.rewrite-row
+            s.inputs (trace-contains-inputs s exit.finish exit.trace) }

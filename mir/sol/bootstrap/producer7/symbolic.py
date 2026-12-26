@@ -13,7 +13,12 @@ from machine import OPS, width
 
 LIMIT = 2**64
 # Cutpoints and liveness arguments refer to this linked image only.
-artifact = (HERE.parents[3] / "out/sw4/s.bin").read_bytes()
+# The linked image: the build output, or else the committed copy of the same
+# bytes. The digest below pins it either way.
+image = HERE.parents[3] / "out/sw4/s.bin"
+if not image.exists():
+    image = HERE.parent / "instrtable/pinned/s.bin"
+artifact = image.read_bytes()
 if sha256(artifact).hexdigest() != "b123d384fbe714d82b7e675e69585b4f89b07356185c8312b596b3a115d6b560":
     raise ValueError("review the changed producer before reusing its proof cutpoints")
 machine = Graph(unpack(artifact)).machine
@@ -65,6 +70,8 @@ class State:
     path: tuple = ()
     calls: tuple = ()
     result: object = None
+    # (pc, taken) for every branch on the way here.
+    trace: tuple = ()
 
     def read(self, operand):
         if operand.kind == "Copy":
@@ -215,8 +222,9 @@ def paths(name, start, stop, regs, mem, *domain):
                     for target, cond in ((yes, predicate), (no, z.Not(predicate))):
                         path = state.path + (z.simplify(cond),)
                         if possible(path):
+                            taken = state.trace + ((pc - 1, target == yes),)
                             work.append((target, replace(state, path=path, r=state.r.copy(),
-                                                         mem=state.mem.copy()), visited))
+                                                         mem=state.mem.copy(), trace=taken), visited))
                     break
                 case ("Return", operand):
                     state.result = state.read(operand)

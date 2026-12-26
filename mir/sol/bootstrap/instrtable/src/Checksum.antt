@@ -1,0 +1,57 @@
+-- Rattle's wire checksum: four 64-bit lanes. It detects accidental damage
+-- only; integrity comes from literal byte identity with the pinned image.
+from InstrTable.Bytes use value-le, to-le, length
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌/◌, ◌%◌, bit_xor, shift_left, shift_right
+from std.List use List, [], ◌∷◌
+
+abbrev pub checksum-state : ℕ
+checksum-state = 10320795882804747133
+
+abbrev pub checksum-word : ℕ
+checksum-word = 15470230391354665207
+
+abbrev pub mix : ℕ → ℕ → ℕ
+mix state word =
+    let v = bit_xor state ((word * checksum-word) % 18446744073709551616) in
+    ((shift_left v 29 % 18446744073709551616 + shift_right v 35) * checksum-state)
+        % 18446744073709551616
+
+pub record Lanes : Type 0 where
+    pub a : ℕ
+    pub b : ℕ
+    pub c : ℕ
+    pub d : ℕ
+
+abbrev pub take-front : ℕ → List ℕ → List ℕ
+take-front zero xs = []
+take-front (suc n) [] = []
+take-front (suc n) (x ∷ xs) = x ∷ take-front n xs
+
+abbrev pub drop-front : ℕ → List ℕ → List ℕ
+drop-front zero xs = xs
+drop-front (suc n) [] = []
+drop-front (suc n) (x ∷ xs) = drop-front n xs
+
+abbrev pub word-at : ℕ → List ℕ → ℕ
+word-at i xs = value-le (take-front 8 (drop-front (8 * i) xs))
+
+abbrev pub block : Lanes → List ℕ → Lanes
+block l xs = record {
+    a = mix l.a (word-at 0 xs); b = mix l.b (word-at 1 xs);
+    c = mix l.c (word-at 2 xs); d = mix l.d (word-at 3 xs) }
+
+-- `blocks` counts the whole 32-byte blocks. The remainder (possibly empty) is
+-- always mixed once more; missing bytes read as zero.
+abbrev pub lanes : ℕ → Lanes → List ℕ → Lanes
+lanes zero l xs = block l xs
+lanes (suc blocks) l xs = lanes blocks (block l xs) (drop-front 32 xs)
+
+abbrev pub finish : ℕ → Lanes → ℕ
+finish n l = mix (mix (mix (mix n l.a) l.b) l.c) l.d
+
+abbrev pub checksum : List ℕ → List ℕ
+checksum xs =
+    let n = length xs in
+    to-le 8 (finish n (lanes (n / 32)
+        (record { a = checksum-state; b = checksum-state; c = checksum-state; d = checksum-state })
+        xs))

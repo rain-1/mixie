@@ -1,0 +1,108 @@
+-- The pinned producer bytes are the producer table, and only they are.
+from InstrTable.Bytes use Err, image-mismatch, Result, ok, error, bind, guard, bytes-eq
+from InstrTable.Image use Table, decode-image, encode-image, parse-image, canonical
+from InstrTable.Pinned use pinned-image
+from InstrTable.Table use producer-table
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, true, false, ◌&&◌, false≢true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌, sym, ap, ◌∙◌
+
+-- The computation: the kernel decodes every pinned byte, checks the result and
+-- finds it equal to the generated literal.
+pub decode-pinned : decode-image pinned-image ≡ ok producer-table
+decode-pinned = refl
+
+-- The boundary: decoding succeeds, and the input is the pinned image.
+abbrev pub bind-image : List ℕ → Result Table
+bind-image image =
+    bind (decode-image image) λ t.
+    guard (bytes-eq image pinned-image) image-mismatch (ok t)
+
+abbrev and-left : (a b : Bool) → a && b ≡ true → a ≡ true
+and-left true b h = refl
+and-left false b h = absurd (false≢true h)
+
+abbrev and-right : (a b : Bool) → a && b ≡ true → b ≡ true
+and-right true b h = h
+and-right false b h = absurd (false≢true h)
+
+pub bytes-eq-sound : (xs ys : List ℕ) → bytes-eq xs ys ≡ true → xs ≡ ys
+bytes-eq-sound [] [] h = refl
+bytes-eq-sound [] (y ∷ ys) h = absurd (false≢true h)
+bytes-eq-sound (x ∷ xs) [] h = absurd (false≢true h)
+bytes-eq-sound (x ∷ xs) (y ∷ ys) h =
+    let head : x ≡ y = (eqb-eq-true_iff x y).0 (and-left (eqb x y) (bytes-eq xs ys) h) in
+    let tail : xs ≡ ys = bytes-eq-sound xs ys (and-right (eqb x y) (bytes-eq xs ys) h) in
+    λ i. head i ∷ tail i
+
+abbrev succeeded : {A : Type 0} → Result A → Bool
+succeeded (ok a) = true
+succeeded (error e) = false
+
+abbrev error-is-not-ok : {A : Type 0} {e : Err} {a : A} → error e ≡ ok a → ⊥
+error-is-not-ok h = false≢true (ap succeeded h)
+
+abbrev from-ok : {A : Type 0} → A → Result A → A
+from-ok d (ok a) = a
+from-ok d (error e) = d
+
+abbrev ok-injective : {A : Type 0} {a b : A} → ok a ≡ ok b → a ≡ b
+ok-injective {a = a} h = ap (from-ok a) h
+
+pub bind-inversion : {A B : Type 0} (m : Result A) (f : A → Result B) (v : B) →
+    bind m f ≡ ok v → (a : A) × (m ≡ ok a) × (f a ≡ ok v)
+bind-inversion (error e) f v h = absurd (error-is-not-ok h)
+bind-inversion (ok a) f v h = (a, refl, h)
+
+pub guard-inversion : {A : Type 0} (c : Bool) (e : Err) (k : Result A) (v : A) →
+    guard c e k ≡ ok v → (c ≡ true) × (k ≡ ok v)
+guard-inversion true e k v h = (refl, h)
+guard-inversion false e k v h = absurd (error-is-not-ok h)
+
+abbrev canonical-inversion : (image : List ℕ) (t u : Table) (again : Result (List ℕ)) →
+    canonical image t again ≡ ok u → (t ≡ u) × (again ≡ ok image)
+canonical-inversion image t u (error e) h = absurd (error-is-not-ok h)
+canonical-inversion image t u (ok again) h =
+    let checked = guard-inversion (bytes-eq again image) Err.noncanonical (ok t) u h in
+    (ok-injective checked.1, ap ok (bytes-eq-sound again image checked.0))
+
+-- For every input, not only the pinned one: whatever `decode-image` accepts is
+-- reproduced byte for byte by `encode-image`.
+pub decode-canonical : (image : List ℕ) (t : Table) →
+    decode-image image ≡ ok t → encode-image t ≡ ok image
+decode-canonical image t h =
+    let parsed = bind-inversion (parse-image image)
+            (λ u. canonical image u (encode-image u)) t h in
+    let checked = canonical-inversion image parsed.0 t (encode-image parsed.0) parsed.2 in
+    ap encode-image (sym checked.0) ∙ checked.1
+
+pub encode-pinned : encode-image producer-table ≡ ok pinned-image
+encode-pinned = decode-canonical pinned-image producer-table decode-pinned
+
+pub bind-sound : (image : List ℕ) (t : Table) →
+    bind-image image ≡ ok t → (image ≡ pinned-image) × (t ≡ producer-table)
+bind-sound image t h =
+    let decoded = bind-inversion (decode-image image)
+            (λ u. guard (bytes-eq image pinned-image) image-mismatch (ok u)) t h in
+    let checked = guard-inversion (bytes-eq image pinned-image) image-mismatch
+            (ok decoded.0) t decoded.2 in
+    let same : image ≡ pinned-image = bytes-eq-sound image pinned-image checked.0 in
+    let table : decode-image pinned-image ≡ ok decoded.0 =
+        ap decode-image (sym same) ∙ decoded.1 in
+    (same, ok-injective (sym checked.1 ∙ sym table ∙ decode-pinned))
+
+abbrev bytes-eq-refl : (xs : List ℕ) → bytes-eq xs xs ≡ true
+bytes-eq-refl [] = refl
+bytes-eq-refl (x ∷ xs) =
+    let head : eqb x x ≡ true = (eqb-eq-true_iff x x).1 refl in
+    λ i. head i && bytes-eq-refl xs i
+
+pub bind-pinned : bind-image pinned-image ≡ ok producer-table
+bind-pinned =
+    let decoded : bind-image pinned-image ≡
+            guard (bytes-eq pinned-image pinned-image) image-mismatch (ok producer-table) =
+        ap (λ r. bind r λ t. guard (bytes-eq pinned-image pinned-image) image-mismatch (ok t))
+            decode-pinned in
+    decoded ∙ ap (λ c. guard c image-mismatch (ok producer-table)) (bytes-eq-refl pinned-image)

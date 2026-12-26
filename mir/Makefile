@@ -420,3 +420,69 @@ source-producer: source-law
 	PYTHONPATH=../out/sw7/deps python3 -B sol/bootstrap/producer7/check.py
 	PYTHONPATH=../out/sw7/deps python3 -B sol/bootstrap/producer7/mutations.py
 	python3 -B sol/bootstrap/producer7/kernel.py
+
+# The pinned producer image bound to a checked instruction table.
+INSTRTABLE := sol/bootstrap/instrtable
+# Typed transitions and exact arithmetic over that table.
+MIRSEM := sol/bootstrap/mirsem
+# The memory of record behind those transitions, with its separation laws.
+HEAP := sol/bootstrap/heap
+# Exact behavior of the linked core routines, and composition across calls.
+CORECALLS := sol/bootstrap/corecalls
+# Checked segment certificates and the proof that replaying one is sound.
+SEGCERT := sol/bootstrap/segcert
+
+.PHONY: check-instrtable source-instrtable check-mirsem source-mirsem check-heap source-heap check-corecalls source-corecalls check-segcert source-segcert
+check-instrtable:
+	python3 -B $(INSTRTABLE)/witness.py --check
+	antt check --no-cache $(INSTRTABLE)/src
+
+source-instrtable:
+	python3 -B $(INSTRTABLE)/check.py
+	python3 -B $(INSTRTABLE)/controls.py
+
+check-mirsem:
+	antt check --no-cache $(MIRSEM)/src
+
+source-mirsem:
+	python3 -B $(MIRSEM)/check.py
+	python3 -B $(MIRSEM)/differential.py
+	python3 -B $(MIRSEM)/edges.py
+	python3 -B $(MIRSEM)/controls.py
+
+check-heap:
+	antt check --no-cache $(HEAP)/src
+
+source-heap:
+	python3 -B $(HEAP)/check.py
+	python3 -B $(HEAP)/executions.py
+	python3 -B $(HEAP)/controls.py
+
+check-corecalls:
+	antt check --no-cache $(CORECALLS)/src
+
+source-corecalls:
+	python3 -B $(CORECALLS)/check.py
+	python3 -B $(CORECALLS)/differential.py
+	python3 -B $(CORECALLS)/controls.py
+
+check-segcert:
+	antt check --no-cache $(SEGCERT)/src
+
+source-segcert:
+	python3 -B $(SEGCERT)/check.py
+	python3 -B $(SEGCERT)/differential.py
+	python3 -B $(SEGCERT)/controls.py
+
+.PHONY: source-wave8 source-wave9 source-wave10
+source-wave8: source-instrtable source-mirsem source-heap source-corecalls source-segcert
+	python3 -B sol/bootstrap/theorem8/replay.py
+
+source-wave9:
+	python3 -B sol/bootstrap/profile9/summarize.py sol/bootstrap/profile9/*.jsonl
+	python3 -B sol/bootstrap/holdout9/corpus/replay.py development
+	python3 -B sol/bootstrap/holdout9/corpus/replay.py negative-controls
+	python3 -B sol/bootstrap/holdout9/corpus/test_replay.py
+
+source-wave10:
+	python3 -B sol/bootstrap/trust10/fixtures.py

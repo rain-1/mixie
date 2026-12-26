@@ -1,0 +1,102 @@
+-- `core::slice::index::impl-SliceIndex-a-T-for-Range-usize::index`.
+from InstrTable.Table use producer-table
+from InstrTable.Fn.CoreSliceIndexImplSliceIndexATForRangeUsizeIndex use fn-core-slice-index-impl-SliceIndex-a-T-for-Range-usize-index
+from InstrTable.Fn.CoreSliceIndexBetween use fn-core-slice-index-between
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some
+from std.Path use ◌≡◌, refl
+from MirSem.Value use v-ptr, v-array, Values, count-values
+from MirSem.Fault use done
+from MirSem.Syntax use copy
+from MirSem.Frame use Frame, make-frame
+from MirSem.Step use config, running, unwind
+from Heap.Model use Ptr, Mem, Block, open-block, heap-memory
+from CoreCalls.Exec use Summary, summary, reaches, seq, call-returns, pending-after
+from CoreCalls.Prelude use u64, word, Go, alive-after, ptr, usize, slice, pair, range, origin, put, unset, holding, yes-lt
+from CoreCalls.Between use between-start, between-entered, between-run
+
+abbrev pub range-index-start : Ptr → ℕ → ℕ → ℕ → ℕ → Frame Ptr
+range-index-start q lo hi n dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-Range-usize-index; env = [ u64 ]; pc = 0;
+    slots = some (range lo hi) ∷ some (slice q n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-Range-usize-index.locals; dst = dst }
+
+pub range-index-entered : (q : Ptr) (lo hi n : ℕ) (dst : ℕ) → ltb (lo) word ≡ true → ltb (hi) word ≡ true → ltb (n) word ≡ true →
+    make-frame producer-table.declarations fn-core-slice-index-impl-SliceIndex-a-T-for-Range-usize-index [ u64 ] [ range lo hi, slice q n ] dst
+      ≡ done (range-index-start q lo hi n dst)
+range-index-entered q lo hi n dst lofits hifits nfits = rw (lofits, hifits, nfits) refl
+
+-- `&s[lo..hi]` for a shared slice.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n : ℕ) (lo hi : ℕ) (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (backed : origin idx + n ≤ count-values xs)
+    (addressable : (origin idx + n) * 8 < word)
+    (ordered : lo ≤ hi) (within : hi ≤ n) where
+  nfits : ltb (n) word ≡ true
+  nfits = yes-lt (n) word omega
+
+  lofits : ltb (lo) word ≡ true
+  lofits = yes-lt (lo) word omega
+
+  hifits : ltb (hi) word ≡ true
+  hifits = yes-lt (hi) word omega
+
+  rlo : ltb (n - lo) word ≡ true
+  rlo = yes-lt (n - lo) word omega
+
+  rhi : ltb (n - hi) word ≡ true
+  rhi = yes-lt (n - hi) word omega
+
+  mid : ltb (hi - lo) word ≡ true
+  mid = yes-lt (hi - lo) word omega
+
+  abbrev pub range-index-at0 : ℕ → Frame Ptr
+  range-index-at0 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-Range-usize-index; env = [ u64 ]; pc = 5;
+      slots = put 7 (usize hi) (put 6 (usize lo) (put 5 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr a idx w)) (put 10 (usize n) (some (range lo hi) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-Range-usize-index.locals))))); dst = dst }
+
+  abbrev pub range-index-at1 : ℕ → Frame Ptr
+  range-index-at1 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-Range-usize-index; env = [ u64 ]; pc = 6;
+      slots = put 4 (slice (ptr a (some (origin idx + lo)) w) (hi - lo)) (put 7 (usize hi) (put 6 (usize lo) (put 5 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr a idx w)) (put 10 (usize n) (some (range lo hi) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-Range-usize-index.locals)))))); dst = dst }
+
+  range-index-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 5 (running (config m (range-index-start (ptr a idx w) lo hi n dst) stack))
+        (running (config m (range-index-at0 dst) stack))
+  range-index-step0 dst stack = reaches heap-memory producer-table 5 _ _ (rw (nfits, nfits, lofits, hifits) refl)
+
+  range-index-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 59 (running (config m (range-index-at0 dst) stack))
+        (running (config (holding m (pair (slice (ptr a idx w) lo) (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))) (range-index-at1 dst) stack))
+  range-index-step1 dst stack = reaches heap-memory producer-table 59 _ _
+      (call-returns heap-memory producer-table (config m (range-index-at0 dst) stack)
+        4 12707034111367852832 [ 0 ] [ copy 5, copy 6, copy 7 ] [ u64 ] [ slice (ptr a idx w) n, usize lo, usize hi ]
+        fn-core-slice-index-between (between-start (ptr a idx w) n lo hi 4) 57 (holding m (pair (slice (ptr a idx w) lo) (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))) (slice (ptr a (some (origin idx + lo)) w) (hi - lo)) _
+        refl refl (refl) refl
+        (between-entered (ptr a idx w) n lo hi 4 (yes-lt n word omega) (yes-lt lo word omega) (yes-lt hi word omega))
+        (λ s. (between-run m a idx w n lo hi b xs opened content backed addressable ordered within 4 s).eq)
+        (rw (mid) refl))
+
+  range-index-step2 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 7 (running (config (holding m (pair (slice (ptr a idx w) lo) (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))) (range-index-at1 dst) stack))
+        (unwind producer-table (holding m (pair (slice (ptr a idx w) lo) (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))) stack dst (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))
+  range-index-step2 dst stack = reaches heap-memory producer-table 7 _ _ (rw (mid, mid, mid, mid, mid) refl)
+
+  pub range-index-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 71 (running (config m (range-index-start (ptr a idx w) lo hi n dst) stack))
+        (unwind producer-table (holding m (pair (slice (ptr a idx w) lo) (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))) stack dst (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))
+  range-index-run dst stack = (seq heap-memory producer-table 5 66 (range-index-step0 dst stack) (seq heap-memory producer-table 59 7 (range-index-step1 dst stack) (range-index-step2 dst stack)))
+
+  range-index-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 6 (running (config (holding m (pair (slice (ptr a idx w) lo) (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))) (range-index-at1 dst) stack)) ≡ true
+  range-index-short dst stack = rw (mid, mid, mid, mid) refl
+
+  pub range-index-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 70 (running (config m (range-index-start (ptr a idx w) lo hi n dst) stack)) ≡ true
+  range-index-pending dst stack = (pending-after heap-memory producer-table 5 65 (range-index-step0 dst stack) (pending-after heap-memory producer-table 59 6 (range-index-step1 dst stack) (range-index-short dst stack)))
+
+  pub range-index-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (range-index-start (ptr a idx w) lo hi n dst) stack) 70
+        (unwind producer-table (holding m (pair (slice (ptr a idx w) lo) (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))) stack dst (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))
+  range-index-summary dst stack =
+      summary heap-memory producer-table (config m (range-index-start (ptr a idx w) lo hi n dst) stack) 70 _
+        (range-index-run dst stack).eq (range-index-pending dst stack)

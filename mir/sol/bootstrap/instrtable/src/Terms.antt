@@ -1,0 +1,7 @@
+-- Notation used by the generated literals.
+from InstrTable.Wire use Node, Nodes, nnil, ncons
+from std.List use List, [], ◌∷◌
+
+abbrev pub ns : List Node → Nodes
+ns [] = nnil
+ns (x ∷ xs) = ncons x (ns xs)

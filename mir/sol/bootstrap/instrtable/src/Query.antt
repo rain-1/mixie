@@ -1,0 +1,82 @@
+-- Lookup by item id, and the instruction positions of a table.
+from InstrTable.Image use Table
+from InstrTable.Unit use Item
+from InstrTable.Types use Function
+from InstrTable.Lower use Instr, Op, assign, store, allocate, call, branch, goto, return-op
+from Prim.Native.Nat use ℕ, suc, ◌+◌
+from native.Bool use eqb
+from std.Bool use Bool, true, false, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+
+abbrev pub lookup-in : List Function → ℕ → Option Function
+lookup-in [] id = none
+lookup-in (f ∷ fs) id = elim (eqb f.id id) [ true ↦ some f | false ↦ lookup-in fs id ]
+
+abbrev pub lookup : Table → ℕ → Option Function
+lookup t id = lookup-in t.functions id
+
+abbrev pub declaration-in : List Item → ℕ → Option Item
+declaration-in [] id = none
+declaration-in (d ∷ ds) id = elim (eqb d.id id) [ true ↦ some d | false ↦ declaration-in ds id ]
+
+abbrev pub lookup-declaration : Table → ℕ → Option Item
+lookup-declaration t id = declaration-in t.declarations id
+
+abbrev pub positions-from : ℕ → ℕ → List Instr → List (ℕ × ℕ × ℕ)
+positions-from id pc [] = []
+positions-from id pc (x ∷ xs) = (id, pc, x.offset) ∷ positions-from id (pc + 1) xs
+
+abbrev pub positions : List Function → List (ℕ × ℕ × ℕ)
+positions [] = []
+positions (f ∷ fs) = positions-from f.id 0 f.code ++ positions fs
+
+abbrev pub count-list : {A : Type 0} → List A → ℕ
+count-list [] = 0
+count-list (x ∷ xs) = suc (count-list xs)
+
+-- Instructions per function, in payload order.
+abbrev pub sizes : List Function → List ℕ
+sizes [] = []
+sizes (f ∷ fs) = count-list f.code ∷ sizes fs
+
+abbrev pub kind : Op → ℕ
+kind (assign a b) = 0
+kind (goto a) = 1
+kind (branch a b c) = 2
+kind (call a b c d) = 3
+kind (return-op a) = 4
+kind (store a b) = 5
+kind (allocate a b) = 6
+
+abbrev pub tally : ℕ → List Instr → ℕ
+tally k [] = 0
+tally k (x ∷ xs) = elim (eqb (kind x.op) k) [ true ↦ suc (tally k xs) | false ↦ tally k xs ]
+
+abbrev pub tally-all : ℕ → List Function → ℕ
+tally-all k [] = 0
+tally-all k (f ∷ fs) = tally k f.code + tally-all k fs
+
+-- (caller, pc, callee) for every call instruction.
+abbrev pub edges-from : ℕ → ℕ → List Instr → List (ℕ × ℕ × ℕ)
+edges-from id pc [] = []
+edges-from id pc (x ∷ xs) =
+    elim x.op [
+        call dst callee generics args ↦ (id, pc, callee) ∷ edges-from id (pc + 1) xs
+      | _ ↦ edges-from id (pc + 1) xs ]
+
+abbrev pub edges : List Function → List (ℕ × ℕ × ℕ)
+edges [] = []
+edges (f ∷ fs) = edges-from f.id 0 f.code ++ edges fs
+
+abbrev pub member : ℕ → List ℕ → Bool
+member x [] = false
+member x (y ∷ ys) = eqb x y || member x ys
+
+abbrev pub found : {A : Type 0} → Option A → Bool
+found none = false
+found (some a) = true
+
+abbrev pub all-found : List Function → List ℕ → Bool
+all-found fs [] = true
+all-found fs (x ∷ xs) = found (lookup-in fs x) && all-found fs xs

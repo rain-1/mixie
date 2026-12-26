@@ -1,0 +1,93 @@
+-- `core::slice::index::to_mut`.
+from InstrTable.Table use producer-table
+from InstrTable.Fn.CoreSliceIndexToMut use fn-core-slice-index-to-mut
+from InstrTable.Fn.CoreSliceImplMutSliceATSplitAtMut use fn-core-slice-impl-MutSlice-a-T-split-at-mut
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some
+from std.Path use ◌≡◌, refl
+from MirSem.Value use v-ptr, v-array, Values, count-values
+from MirSem.Fault use done
+from MirSem.Syntax use copy
+from MirSem.Frame use Frame, make-frame
+from MirSem.Step use config, running, unwind
+from Heap.Model use Ptr, Mem, Block, open-block, heap-memory
+from CoreCalls.Exec use Summary, summary, reaches, seq, call-returns, pending-after
+from CoreCalls.Prelude use u64, word, Go, alive-after, ptr, usize, slice, pair, origin, put, unset, yes-lt
+from CoreCalls.SplitAtMut use split-at-mut-start, split-at-mut-entered, split-at-mut-run
+
+abbrev pub to-mut-start : Ptr → ℕ → ℕ → ℕ → Frame Ptr
+to-mut-start q n k dst = record { fn = fn-core-slice-index-to-mut; env = [ u64 ]; pc = 0;
+    slots = some (slice q n) ∷ some (usize k) ∷ unset fn-core-slice-index-to-mut.locals; dst = dst }
+
+pub to-mut-entered : (q : Ptr) (n k : ℕ) (dst : ℕ) → ltb (n) word ≡ true → ltb (k) word ≡ true →
+    make-frame producer-table.declarations fn-core-slice-index-to-mut [ u64 ] [ slice q n, usize k ] dst
+      ≡ done (to-mut-start q n k dst)
+to-mut-entered q n k dst nfits kfits = rw (nfits, kfits) refl
+
+-- `to_mut` is one half of `split_at_mut`, writable exactly when the input is.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n : ℕ) (k : ℕ) (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (backed : origin idx + n ≤ count-values xs)
+    (addressable : (origin idx + n) * 8 < word)
+    (within : k ≤ n) where
+  nfits : ltb (n) word ≡ true
+  nfits = yes-lt (n) word omega
+
+  kfits : ltb (k) word ≡ true
+  kfits = yes-lt (k) word omega
+
+  rfits : ltb (n - k) word ≡ true
+  rfits = yes-lt (n - k) word omega
+
+  abbrev pub to-mut-at0 : ℕ → Frame Ptr
+  to-mut-at0 dst = record { fn = fn-core-slice-index-to-mut; env = [ u64 ]; pc = 3;
+      slots = put 7 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr a idx w)) (put 10 (usize n) (some (slice (ptr a idx w) n) ∷ some (usize k) ∷ unset fn-core-slice-index-to-mut.locals))); dst = dst }
+
+  abbrev pub to-mut-at1 : ℕ → Frame Ptr
+  to-mut-at1 dst = record { fn = fn-core-slice-index-to-mut; env = [ u64 ]; pc = 4;
+      slots = put 6 (pair (slice (ptr a idx w) k) (slice (ptr a (some (origin idx + k)) w) (n - k))) (put 7 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr a idx w)) (put 10 (usize n) (some (slice (ptr a idx w) n) ∷ some (usize k) ∷ unset fn-core-slice-index-to-mut.locals)))); dst = dst }
+
+  to-mut-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 3 (running (config m (to-mut-start (ptr a idx w) n k dst) stack))
+        (running (config m (to-mut-at0 dst) stack))
+  to-mut-step0 dst stack = reaches heap-memory producer-table 3 _ _ (rw (nfits, nfits) refl)
+
+  to-mut-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 24 (running (config m (to-mut-at0 dst) stack))
+        (running (config m (to-mut-at1 dst) stack))
+  to-mut-step1 dst stack = reaches heap-memory producer-table 24 _ _
+      (call-returns heap-memory producer-table (config m (to-mut-at0 dst) stack)
+        6 1532128302821434415 [ 0 ] [ copy 7, copy 1 ] [ u64 ] [ slice (ptr a idx w) n, usize k ]
+        fn-core-slice-impl-MutSlice-a-T-split-at-mut (split-at-mut-start (ptr a idx w) n k 6) 22 m (pair (slice (ptr a idx w) k) (slice (ptr a (some (origin idx + k)) w) (n - k))) _
+        refl refl (refl) refl
+        (split-at-mut-entered (ptr a idx w) n k 6 (yes-lt n word omega) (yes-lt k word omega))
+        (λ s. (split-at-mut-run m a idx w n k b xs opened content backed addressable within 6 s).eq)
+        (rw (kfits, rfits) refl))
+
+  to-mut-step2 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 9 (running (config m (to-mut-at1 dst) stack))
+        (unwind producer-table m stack dst (slice (ptr a idx w) k))
+  to-mut-step2 dst stack = reaches heap-memory producer-table 9 _ _ (rw (kfits, rfits, kfits, kfits, kfits, kfits, kfits) refl)
+
+  pub to-mut-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 36 (running (config m (to-mut-start (ptr a idx w) n k dst) stack))
+        (unwind producer-table m stack dst (slice (ptr a idx w) k))
+  to-mut-run dst stack = (seq heap-memory producer-table 3 33 (to-mut-step0 dst stack) (seq heap-memory producer-table 24 9 (to-mut-step1 dst stack) (to-mut-step2 dst stack)))
+
+  to-mut-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 8 (running (config m (to-mut-at1 dst) stack)) ≡ true
+  to-mut-short dst stack = rw (kfits, rfits, kfits, kfits, kfits, kfits) refl
+
+  pub to-mut-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 35 (running (config m (to-mut-start (ptr a idx w) n k dst) stack)) ≡ true
+  to-mut-pending dst stack = (pending-after heap-memory producer-table 3 32 (to-mut-step0 dst stack) (pending-after heap-memory producer-table 24 8 (to-mut-step1 dst stack) (to-mut-short dst stack)))
+
+  pub to-mut-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (to-mut-start (ptr a idx w) n k dst) stack) 35
+        (unwind producer-table m stack dst (slice (ptr a idx w) k))
+  to-mut-summary dst stack =
+      summary heap-memory producer-table (config m (to-mut-start (ptr a idx w) n k dst) stack) 35 _
+        (to-mut-run dst stack).eq (to-mut-pending dst stack)

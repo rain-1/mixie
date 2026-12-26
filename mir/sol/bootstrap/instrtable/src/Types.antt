@@ -1,0 +1,390 @@
+-- Declared-type consistency of every lowered instruction. Types are compared
+-- structurally after resolving each `Term` index through the function's term
+-- table, and each callee signature under the caller's generic arguments.
+from InstrTable.Bytes use Err, shape, fuel, local-index, local-type, field-index, missing-item, item-kind, arity, Result, ok, error, bind, ensure
+from InstrTable.Schema use t-ty-usize, t-ty-int, t-ty-term, t-term-type, t-term-named, t-term-const, t-term-array, t-term-impl, t-operand-copy, t-operand-constant, t-projection-field, t-projection-element, t-projection-further, t-rvalue-operand, t-rvalue-unary, t-rvalue-binary, t-rvalue-cast, t-rvalue-construct, t-rvalue-extract, t-rvalue-load, t-rvalue-address-of, t-rvalue-size-of, t-rvalue-const-value, t-rvalue-static-pointer, t-rvalue-intrinsic, t-binary-op-eq, t-binary-op-ne, t-binary-op-ge, t-intrinsic-addr, t-intrinsic-with-addr, t-declaration-type
+from InstrTable.Wire use Node, num, con, seq, absent, present, at, Nodes, nnil, ncons, count-nodes
+from InstrTable.Unit use Item
+from InstrTable.Lower use Op, assign, store, allocate, call, branch, goto, return-op, Instr
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+
+pub record Function : Type 0 where
+    pub id : ℕ
+    pub name : List ℕ
+    -- number of generic parameters, and the term table
+    pub params : ℕ
+    pub terms : Nodes
+    pub inputs : Nodes
+    pub ret : Node
+    pub locals : Nodes
+    pub body : Nodes
+    pub code : List Instr
+
+abbrev mutual
+  pub node-eq : Node → Node → Bool
+  node-eq (num a) (num b) = eqb a b
+  node-eq (con s xs) (con t ys) = eqb s t && nodes-eq xs ys
+  node-eq (seq xs) (seq ys) = nodes-eq xs ys
+  node-eq absent absent = true
+  node-eq (present x) (present y) = node-eq x y
+  node-eq (at i x) (at j y) = eqb i j && node-eq x y
+  node-eq _ _ = false
+
+  pub nodes-eq : Nodes → Nodes → Bool
+  nodes-eq nnil nnil = true
+  nodes-eq (ncons x xs) (ncons y ys) = node-eq x y && nodes-eq xs ys
+  nodes-eq _ _ = false
+
+abbrev pub nth : Err → ℕ → Nodes → Result Node
+nth e _ nnil = error e
+nth e zero (ncons x xs) = ok x
+nth e (suc n) (ncons x xs) = nth e n xs
+
+abbrev pub append-nodes : Nodes → Nodes → Nodes
+append-nodes nnil ys = ys
+append-nodes (ncons x xs) ys = ncons x (append-nodes xs ys)
+
+abbrev pub nth-env : ℕ → List Node → Result Node
+nth-env _ [] = error local-index
+nth-env zero (x ∷ xs) = ok x
+nth-env (suc n) (x ∷ xs) = nth-env n xs
+
+-- Resolved shapes reuse `Node`. A `Ty` keeps its constructor tag; a term is
+-- tagged 100 + its `Term` tag, and an opaque generic parameter is 200.
+abbrev pub unit-ty : Node
+unit-ty = con 0 nnil
+abbrev pub bool-ty : Node
+bool-ty = con 1 nnil
+abbrev pub usize-ty : Node
+usize-ty = con 2 nnil
+abbrev pub rawptr-ty : Node
+rawptr-ty = con 4 nnil
+abbrev pub nonnull-ty : Node
+nonnull-ty = con 5 nnil
+
+abbrev pub params-from : ℕ → ℕ → List Node
+params-from zero i = []
+params-from (suc n) i = con 200 (ncons (num i) nnil) ∷ params-from n (i + 1)
+
+abbrev pub resolve-ty : (ℕ → Result Node) → Node → Result Node
+resolve-ty rec (con tag (ncons (num index) nnil)) =
+    elim (eqb tag t-ty-term) [ true ↦ rec index | false ↦ ok (con tag (ncons (num index) nnil)) ]
+resolve-ty rec (con tag fields) = ok (con tag fields)
+resolve-ty rec _ = error shape
+
+abbrev pub resolve-each : (ℕ → Result Node) → Nodes → Result Nodes
+resolve-each rec nnil = ok nnil
+resolve-each rec (ncons (num i) xs) =
+    bind (rec i) λ x. bind (resolve-each rec xs) λ rest. ok (ncons x rest)
+resolve-each rec (ncons _ xs) = error shape
+
+abbrev pub resolve-term : (ℕ → Result Node) → Node → Result Node
+resolve-term rec (con tag (ncons a nnil)) =
+    elim (eqb tag t-term-type) [
+        true ↦ resolve-ty rec a
+      | false ↦ elim (eqb tag t-term-const) [ true ↦ ok (con 105 (ncons a nnil)) | false ↦ error shape ] ]
+resolve-term rec (con tag (ncons (num a) (ncons (num b) nnil))) =
+    elim (eqb tag t-term-array) [
+        true ↦ bind (rec a) λ x. bind (rec b) λ y. ok (con 106 (ncons x (ncons y nnil)))
+      | false ↦ error shape ]
+resolve-term rec (con tag (ncons (num id) (ncons (seq args) nnil))) =
+    elim (eqb tag t-term-named) [
+        true ↦ bind (resolve-each rec args) λ xs. ok (con 104 (ncons (num id) (ncons (seq xs) nnil)))
+      | false ↦ elim (eqb tag t-term-impl) [
+            true ↦ bind (resolve-each rec args) λ xs. ok (con 108 (ncons (num id) (ncons (seq xs) nnil)))
+          | false ↦ error shape ] ]
+resolve-term rec _ = error shape
+
+-- Index `i` names parameter `i` below `params`, else term `i - params`.
+abbrev pub resolve-index : ℕ → ℕ → Nodes → List Node → ℕ → Result Node
+resolve-index zero params terms env i = error fuel
+resolve-index (suc n) params terms env i =
+    elim (ltb i params) [
+        true ↦ nth-env i env
+      | false ↦ bind (nth local-index (i - params) terms)
+            (resolve-term (resolve-index n params terms env)) ]
+
+abbrev pub depth : ℕ
+depth = 32
+
+pub record Scope : Type 0 where
+    pub params : ℕ
+    pub terms : Nodes
+    pub env : List Node
+
+abbrev pub scope : ℕ → Nodes → List Node → Scope
+scope p t e = record { params = p; terms = t; env = e }
+
+abbrev pub ty-in : Scope → Node → Result Node
+ty-in s t = resolve-ty (resolve-index depth s.params s.terms s.env) t
+
+abbrev pub tys-in : Scope → Nodes → Result Nodes
+tys-in s nnil = ok nnil
+tys-in s (ncons x xs) = bind (ty-in s x) λ y. bind (tys-in s xs) λ ys. ok (ncons y ys)
+
+pub record Context : Type 0 where
+    pub here : Scope
+    pub vars : Nodes
+    pub result : Node
+    pub functions : List Function
+    pub declarations : List Item
+
+abbrev pub same : Node → Node → Result ℕ
+same a b = ensure (node-eq a b) local-type
+
+abbrev pub var : Context → ℕ → Result Node
+var c i = bind (nth local-index i c.vars) (ty-in c.here)
+
+abbrev pub operand-fields : Context → ℕ → Nodes → Result Node
+operand-fields c tag (ncons (num i) nnil) =
+    elim (eqb tag t-operand-copy) [ true ↦ var c i | false ↦ error shape ]
+operand-fields c tag (ncons t (ncons (num v) nnil)) =
+    elim (eqb tag t-operand-constant) [ true ↦ ty-in c.here t | false ↦ error shape ]
+operand-fields c tag _ = error shape
+
+abbrev pub operand : Context → Node → Result Node
+operand c (con tag fields) = operand-fields c tag fields
+operand c _ = error shape
+
+abbrev pub operands : Context → Nodes → Result Nodes
+operands c nnil = ok nnil
+operands c (ncons x xs) = bind (operand c x) λ y. bind (operands c xs) λ ys. ok (ncons y ys)
+
+abbrev pub find-item : ℕ → List Item → Result Item
+find-item id [] = error missing-item
+find-item id (x ∷ xs) = elim (eqb x.id id) [ true ↦ ok x | false ↦ find-item id xs ]
+
+-- Field types of one variant of a declared type at the given arguments.
+abbrev pub variant-of : ℕ → Nodes → Node → Result Nodes
+variant-of v args (con tag (ncons (con z (ncons (con g (ncons (num params) (ncons (seq terms) nnil))) (ncons (seq variants) rest))) nnil)) =
+    elim (eqb tag t-declaration-type) [
+        false ↦ error item-kind
+      | true ↦ bind (nth field-index v variants) λ fields.
+            elim fields [
+                seq tys ↦ tys-in (scope params terms (to-list args)) tys
+              | _ ↦ error shape ] ]
+  where
+    to-list : Nodes → List Node
+    to-list nnil = []
+    to-list (ncons x xs) = x ∷ to-list xs
+variant-of v args _ = error item-kind
+
+abbrev pub declared : Context → Node → ℕ → Result Nodes
+declared c (con tag (ncons (num id) (ncons (seq args) nnil))) v =
+    elim (eqb tag 104) [
+        true ↦ bind (find-item id c.declarations) λ d. variant-of v args d.value
+      | false ↦ error local-type ]
+declared c _ v = error local-type
+
+abbrev pub project : Context → Node → Node → Result Node
+project c cur (con tag (ncons (num v) (ncons (num f) nnil))) =
+    elim (eqb tag t-projection-field) [
+        true ↦ bind (declared c cur v) (nth field-index f)
+      | false ↦ error shape ]
+project c cur (con tag (ncons index nnil)) =
+    bind (operand c index) λ i. bind (same i usize-ty) λ _.
+    elim (eqb tag t-projection-further) [
+        true ↦ ok cur
+      | false ↦ elim (eqb tag t-projection-element) [
+            true ↦ elim cur [
+                con t (ncons element (ncons length nnil)) ↦
+                    elim (eqb t 106) [ true ↦ ok element | false ↦ error local-type ]
+              | _ ↦ error local-type ]
+          | false ↦ error shape ] ]
+project c cur _ = error shape
+
+abbrev pub projections : Context → Node → Nodes → Result Node
+projections c cur nnil = ok cur
+projections c cur (ncons p ps) = bind (project c cur p) λ next. projections c next ps
+
+-- A place is a NonNull base operand, a pointee type, and projections.
+abbrev pub place : Context → Node → Result Node
+place c (con z (ncons base (ncons t (ncons (seq ps) nnil)))) =
+    bind (operand c base) λ b. bind (same b nonnull-ty) λ _.
+    bind (ty-in c.here t) λ cur. projections c cur ps
+place c _ = error shape
+
+abbrev pub is-integer : Node → Bool
+is-integer (con tag fields) = eqb tag t-ty-usize || eqb tag t-ty-int
+is-integer _ = false
+
+abbrev pub is-pointer : Node → Bool
+is-pointer t = node-eq t nonnull-ty || node-eq t rawptr-ty
+
+abbrev pub require : Bool → Result ℕ
+require b = ensure b local-type
+
+abbrev pub binary : Context → Node → ℕ → Node → Node → Node → Result ℕ
+binary c dst op t left right =
+    bind (ty-in c.here t) λ ty.
+    bind (operand c left) λ l. bind (same l ty) λ _.
+    bind (operand c right) λ r. bind (same r ty) λ _.
+    elim (eqb op t-binary-op-eq || eqb op t-binary-op-ne) [
+        true ↦ bind (require (is-integer ty || node-eq ty bool-ty)) λ _. same dst bool-ty
+      | false ↦ bind (require (is-integer ty)) λ _.
+            elim (ltb t-binary-op-ne op && ltb op (t-binary-op-ge + 1)) [
+                true ↦ same dst bool-ty
+              | false ↦ same dst ty ] ]
+
+abbrev pub all-are : Node → Nodes → Bool
+all-are t nnil = true
+all-are t (ncons x xs) = node-eq t x && all-are t xs
+
+-- An array construction: `n` operands of the element type.
+abbrev pub construct-array : Node → Node → Nodes → Result ℕ
+construct-array element (con k (ncons (num n) nnil)) actual =
+    bind (ensure (eqb k 105) local-type) λ _.
+    bind (ensure (eqb (count-nodes actual) n) arity) λ _.
+    require (all-are element actual)
+construct-array element length actual = error local-type
+
+abbrev pub construct-shape : Context → Node → ℕ → Nodes → Result ℕ
+construct-shape c (con tag (ncons element (ncons length nnil))) variant actual =
+    elim (eqb tag 106) [
+        true ↦ construct-array element length actual
+      | false ↦ bind (declared c (con tag (ncons element (ncons length nnil))) variant) λ fields.
+            require (nodes-eq actual fields) ]
+construct-shape c shape-ty variant actual =
+    bind (declared c shape-ty variant) λ fields. require (nodes-eq actual fields)
+
+abbrev pub construct : Context → Node → Node → ℕ → Nodes → Result ℕ
+construct c dst t variant args =
+    bind (ty-in c.here t) λ shape-ty.
+    bind (same dst shape-ty) λ _.
+    bind (operands c args) λ actual.
+    construct-shape c shape-ty variant actual
+
+abbrev pub extract : Context → Node → Node → ℕ → ℕ → Result ℕ
+extract c dst value v f =
+    bind (operand c value) λ from-ty.
+    bind (declared c from-ty v) λ fields.
+    bind (nth field-index f fields) (same dst)
+
+abbrev pub intrinsic : Context → Node → Node → Nodes → Result ℕ
+intrinsic c dst (con tag nnil) (ncons p nnil) =
+    bind (require (eqb tag t-intrinsic-addr)) λ _.
+    bind (operand c p) λ pointer. bind (require (is-pointer pointer)) λ _. same dst usize-ty
+intrinsic c dst (con tag nnil) (ncons p (ncons a nnil)) =
+    bind (require (eqb tag t-intrinsic-with-addr)) λ _.
+    bind (operand c p) λ pointer. bind (require (is-pointer pointer)) λ _.
+    bind (operand c a) λ address. bind (same address usize-ty) λ _. same dst pointer
+intrinsic c dst _ _ = error shape
+
+-- Unary right-hand sides: one field.
+abbrev pub rvalue1 : Context → Node → ℕ → Node → Result ℕ
+rvalue1 c dst tag (num i) =
+    elim (eqb tag t-rvalue-const-value) [
+        true ↦ bind (resolve-index depth c.here.params c.here.terms c.here.env i) λ k.
+            elim k [
+                con t fields ↦ bind (require (eqb t 105 || eqb t 200)) λ _. same dst usize-ty
+              | _ ↦ error shape ]
+      | false ↦ elim (eqb tag t-rvalue-static-pointer) [ true ↦ same dst nonnull-ty | false ↦ error shape ] ]
+rvalue1 c dst tag x =
+    elim (eqb tag t-rvalue-operand) [
+        true ↦ bind (operand c x) λ a.
+            -- The pinned MIR copies between `NonNull` and `RawPointer` in both directions.
+            require (node-eq a dst || is-pointer a && is-pointer dst)
+      | false ↦ elim (eqb tag t-rvalue-load) [
+            true ↦ bind (place c x) (same dst)
+          | false ↦ elim (eqb tag t-rvalue-address-of) [
+                true ↦ bind (place c x) λ _. same dst nonnull-ty
+              | false ↦ elim (eqb tag t-rvalue-size-of) [
+                    true ↦ bind (ty-in c.here x) λ _. same dst usize-ty
+                  | false ↦ error shape ] ] ] ]
+
+abbrev pub cast : Context → Node → Node → Node → Node → Result ℕ
+cast c dst from to x =
+    bind (ty-in c.here from) λ source. bind (ty-in c.here to) λ target.
+    bind (require (is-integer source && is-integer target)) λ _.
+    bind (operand c x) λ a. bind (same a source) λ _. same dst target
+
+abbrev pub unary : Context → Node → Node → Node → Result ℕ
+unary c dst t x =
+    bind (ty-in c.here t) λ ty.
+    bind (require (is-integer ty || node-eq ty bool-ty)) λ _.
+    bind (operand c x) λ a. bind (same a ty) λ _. same dst ty
+
+abbrev pub extract-fields : Context → Node → Node → Node → Node → Result ℕ
+extract-fields c dst value (num v) (num f) = extract c dst value v f
+extract-fields c dst value _ _ = error shape
+
+abbrev pub construct-fields : Context → Node → Node → Node → Node → Result ℕ
+construct-fields c dst t (num variant) (seq args) = construct c dst t variant args
+construct-fields c dst t _ _ = error shape
+
+-- Right-hand sides with three fields. The constructor tag alone selects the rule.
+abbrev pub rvalue3 : Context → Node → ℕ → Node → Node → Node → Result ℕ
+rvalue3 c dst tag a b x =
+    elim (eqb tag t-rvalue-unary) [
+        true ↦ unary c dst b x
+      | false ↦ elim (eqb tag t-rvalue-extract) [
+            true ↦ extract-fields c dst a b x
+          | false ↦ elim (eqb tag t-rvalue-construct) [
+                true ↦ construct-fields c dst a b x
+              | false ↦ elim (eqb tag t-rvalue-cast) [ true ↦ cast c dst a b x | false ↦ error shape ] ] ] ]
+
+abbrev pub rvalue : Context → Node → Node → Result ℕ
+rvalue c dst (con tag (ncons x nnil)) = rvalue1 c dst tag x
+rvalue c dst (con tag (ncons k (ncons (seq args) nnil))) =
+    elim (eqb tag t-rvalue-intrinsic) [ true ↦ intrinsic c dst k args | false ↦ error shape ]
+rvalue c dst (con tag (ncons a (ncons b (ncons x nnil)))) = rvalue3 c dst tag a b x
+rvalue c dst (con tag (ncons (con o m) (ncons t (ncons l (ncons r nnil))))) =
+    elim (eqb tag t-rvalue-binary) [ true ↦ binary c dst o t l r | false ↦ error shape ]
+rvalue c dst _ = error shape
+
+abbrev pub find-function : ℕ → List Function → Result Function
+find-function id [] = error missing-item
+find-function id (x ∷ xs) = elim (eqb x.id id) [ true ↦ ok x | false ↦ find-function id xs ]
+
+-- The caller's resolved generic arguments become the callee's parameters.
+abbrev pub arguments : Context → Nodes → Result (List Node)
+arguments c nnil = ok []
+arguments c (ncons (con k (ncons (num i) nnil)) xs) =
+    bind (resolve-index depth c.here.params c.here.terms c.here.env i) λ x.
+    bind (arguments c xs) λ rest. ok (x ∷ rest)
+arguments c (ncons _ xs) = error shape
+
+abbrev pub check-call : Context → Node → Function → Nodes → Nodes → Result ℕ
+check-call c dst f generics args =
+    bind (ensure (eqb (count-nodes generics) f.params) arity) λ _.
+    bind (ensure (eqb (count-nodes args) (count-nodes f.inputs)) arity) λ _.
+    bind (arguments c generics) λ env.
+    let theirs = scope f.params f.terms env in
+    bind (tys-in theirs f.inputs) λ formal.
+    bind (operands c args) λ actual.
+    bind (require (nodes-eq actual formal)) λ _.
+    bind (ty-in theirs f.ret) (same dst)
+
+abbrev pub check-op : Context → Op → Result ℕ
+check-op c (assign dst value) = bind (var c dst) λ d. rvalue c d value
+check-op c (store target value) =
+    bind (place c target) λ t. bind (operand c value) (same t)
+check-op c (allocate local element) =
+    bind (var c local) λ l. bind (ty-in c.here element) λ _. same l nonnull-ty
+check-op c (call dst callee generics args) =
+    bind (var c dst) λ d. bind (find-function callee c.functions) λ f.
+    check-call c d f generics args
+check-op c (branch test then-pc else-pc) = bind (operand c test) (same bool-ty)
+check-op c (goto target) = ok 0
+check-op c (return-op value) = bind (operand c value) (same c.result)
+
+abbrev pub check-code : Context → List Instr → Result ℕ
+check-code c [] = ok 0
+check-code c (x ∷ xs) = bind (check-op c x.op) λ _. check-code c xs
+
+abbrev pub context : List Function → List Item → Function → Result Context
+context functions declarations f =
+    let here = scope f.params f.terms (params-from f.params 0) in
+    bind (ty-in here f.ret) λ result.
+    ok (record {
+        here = here; vars = append-nodes f.inputs f.locals; result = result;
+        functions = functions; declarations = declarations })
+
+abbrev pub check-types : List Function → List Item → List Function → Result ℕ
+check-types functions declarations [] = ok 0
+check-types functions declarations (f ∷ fs) =
+    bind (context functions declarations f) λ c.
+    bind (check-code c f.code) λ _. check-types functions declarations fs

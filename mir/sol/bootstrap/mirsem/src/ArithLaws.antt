@@ -1,0 +1,399 @@
+-- Exactness and closure of the scalar operations.
+--
+-- Exactness: on in-range words an operation is the operation of ℕ, a trap
+-- exactly where the result does not fit, or reduction modulo the width where
+-- wrapping is explicit. Closure: whatever an operation returns, on any
+-- arguments, has the result type and lies in range.
+from Prim.Native.Nat use ℕ, zero, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌
+from native.Bool use eqb, ltb, ltb-eq-true_iff
+from native.Nat use mod-lt, sub-le, div-le_self, lt_of_le_of_lt
+from std.Bool use Bool, true, false, not, ◌&&◌, false≢true
+from std.Path use ◌≡◌, refl, sym, ap, subst, ◌∙◌
+from MirSem.Value use IntKind, k-u32, k-u64, k-usize, k-i32, bound, is-unsigned, kind-code, Value, v-unit, v-bool, v-int, v-ptr, v-struct, v-array
+from MirSem.Fault use done, fail, bind, refused, trapped-with, guard, trap, refuse, overflow, divide-by-zero, signed-range, unknown-operation, ill-typed
+from MirSem.Arith use Mode, strict, wrapping, BinOp, op-add, op-sub, op-mul, op-div, op-eq, op-ne, op-lt, op-le, op-gt, op-ge, ScalarTy, s-bool, s-int, word-of, bool-of, checked, reduced, compared, unsigned-op, signed-op, word-op, bool-op, binary, complement, cast-word
+from MirSem.Preservation use Bound, bind-done, done-injective, fail≢done, and-right
+
+-- ------------------------------------------------------------------- operands
+
+pub bound-positive : (k : IntKind) → zero < bound k
+bound-positive k-u32 = (ltb-eq-true_iff 0 4294967296).0 refl
+bound-positive k-u64 = (ltb-eq-true_iff 0 18446744073709551616).0 refl
+bound-positive k-usize = (ltb-eq-true_iff 0 18446744073709551616).0 refl
+bound-positive k-i32 = (ltb-eq-true_iff 0 2147483648).0 refl
+
+mod _ {P : Type 0} where
+  pub word-of-self : (k : IntKind) (a : ℕ) → ltb a (bound k) ≡ true →
+      word-of {P = P} k (v-int k a) ≡ done a
+  word-of-self k-u32 a h = ap (λ b. guard b ill-typed a) h
+  word-of-self k-u64 a h = ap (λ b. guard b ill-typed a) h
+  word-of-self k-usize a h = ap (λ b. guard b ill-typed a) h
+  word-of-self k-i32 a h = ap (λ b. guard b ill-typed a) h
+
+  binary-words : (op : BinOp) (k : IntKind) (a b : ℕ) →
+      ltb a (bound k) ≡ true → ltb b (bound k) ≡ true →
+      binary {P = P} op (s-int k) (v-int k a) (v-int k b) ≡ word-op op k a b
+  binary-words op k a b ha hb =
+      ap (λ r. bind r (λ x. bind (word-of {P = P} k (v-int k b)) (λ y. word-op op k x y)))
+        (word-of-self k a ha) ∙
+      ap (λ r. bind r (λ y. word-op {P = P} op k a y)) (word-of-self k b hb)
+
+  -- --------------------------------------------------- unsigned exactness
+
+  mod _ (k : IntKind) (a b : ℕ) (unsigned : is-unsigned k ≡ true)
+      (ha : ltb a (bound k) ≡ true) (hb : ltb b (bound k) ≡ true) where
+    pub unsigned-binary : (op : BinOp) →
+        binary {P = P} op (s-int k) (v-int k a) (v-int k b) ≡ unsigned-op op k a b
+    unsigned-binary op =
+        binary-words op k a b ha hb ∙
+        ap (λ u. elim u [ true ↦ unsigned-op {P = P} op k a b | false ↦ signed-op op a b ]) unsigned
+
+    pub add-exact : ltb (a + b) (bound k) ≡ true →
+        binary {P = P} (op-add strict) (s-int k) (v-int k a) (v-int k b) ≡ done (v-int k (a + b))
+    add-exact fits =
+        unsigned-binary (op-add strict) ∙
+        ap (λ t. elim t [ true ↦ done (v-int k (a + b)) | false ↦ trapped-with overflow ]) fits
+
+    pub add-overflows : ltb (a + b) (bound k) ≡ false →
+        binary {P = P} (op-add strict) (s-int k) (v-int k a) (v-int k b) ≡ fail (trap overflow)
+    add-overflows full =
+        unsigned-binary (op-add strict) ∙
+        ap (λ t. elim t [ true ↦ done (v-int k (a + b)) | false ↦ trapped-with overflow ]) full
+
+    pub sub-exact : ltb a b ≡ false →
+        binary {P = P} (op-sub strict) (s-int k) (v-int k a) (v-int k b) ≡ done (v-int k (a - b))
+    sub-exact enough =
+        unsigned-binary (op-sub strict) ∙
+        ap (λ t. elim t [ true ↦ trapped-with overflow | false ↦ done (v-int k (a - b)) ]) enough
+
+    pub sub-underflows : ltb a b ≡ true →
+        binary {P = P} (op-sub strict) (s-int k) (v-int k a) (v-int k b) ≡ fail (trap overflow)
+    sub-underflows short =
+        unsigned-binary (op-sub strict) ∙
+        ap (λ t. elim t [ true ↦ trapped-with overflow | false ↦ done (v-int k (a - b)) ]) short
+
+    pub mul-exact : ltb (a * b) (bound k) ≡ true →
+        binary {P = P} (op-mul strict) (s-int k) (v-int k a) (v-int k b) ≡ done (v-int k (a * b))
+    mul-exact fits =
+        unsigned-binary (op-mul strict) ∙
+        ap (λ t. elim t [ true ↦ done (v-int k (a * b)) | false ↦ trapped-with overflow ]) fits
+
+    pub mul-overflows : ltb (a * b) (bound k) ≡ false →
+        binary {P = P} (op-mul strict) (s-int k) (v-int k a) (v-int k b) ≡ fail (trap overflow)
+    mul-overflows full =
+        unsigned-binary (op-mul strict) ∙
+        ap (λ t. elim t [ true ↦ done (v-int k (a * b)) | false ↦ trapped-with overflow ]) full
+
+    pub div-exact : (m : Mode) → eqb b 0 ≡ false →
+        binary {P = P} (op-div m) (s-int k) (v-int k a) (v-int k b) ≡ done (v-int k (a / b))
+    div-exact m nonzero =
+        unsigned-binary (op-div m) ∙
+        ap (λ t. elim t [ true ↦ trapped-with divide-by-zero | false ↦ done (v-int k (a / b)) ])
+          nonzero
+
+    pub div-by-zero : (m : Mode) → eqb b 0 ≡ true →
+        binary {P = P} (op-div m) (s-int k) (v-int k a) (v-int k b) ≡ fail (trap divide-by-zero)
+    div-by-zero m zeroed =
+        unsigned-binary (op-div m) ∙
+        ap (λ t. elim t [ true ↦ trapped-with divide-by-zero | false ↦ done (v-int k (a / b)) ])
+          zeroed
+
+    pub add-wraps : binary {P = P} (op-add wrapping) (s-int k) (v-int k a) (v-int k b) ≡
+        done (v-int k ((a + b) % bound k))
+    add-wraps = unsigned-binary (op-add wrapping)
+
+    pub sub-wraps : binary {P = P} (op-sub wrapping) (s-int k) (v-int k a) (v-int k b) ≡
+        done (v-int k ((a + bound k - b) % bound k))
+    sub-wraps = unsigned-binary (op-sub wrapping)
+
+    pub mul-wraps : binary {P = P} (op-mul wrapping) (s-int k) (v-int k a) (v-int k b) ≡
+        done (v-int k ((a * b) % bound k))
+    mul-wraps = unsigned-binary (op-mul wrapping)
+
+    pub eq-exact : binary {P = P} op-eq (s-int k) (v-int k a) (v-int k b) ≡ done (v-bool (eqb a b))
+    eq-exact = unsigned-binary op-eq
+
+    pub ne-exact : binary {P = P} op-ne (s-int k) (v-int k a) (v-int k b) ≡ done (v-bool (not (eqb a b)))
+    ne-exact = unsigned-binary op-ne
+
+    pub lt-exact : binary {P = P} op-lt (s-int k) (v-int k a) (v-int k b) ≡ done (v-bool (ltb a b))
+    lt-exact = unsigned-binary op-lt
+
+    pub le-exact : binary {P = P} op-le (s-int k) (v-int k a) (v-int k b) ≡ done (v-bool (not (ltb b a)))
+    le-exact = unsigned-binary op-le
+
+    pub gt-exact : binary {P = P} op-gt (s-int k) (v-int k a) (v-int k b) ≡ done (v-bool (ltb b a))
+    gt-exact = unsigned-binary op-gt
+
+    pub ge-exact : binary {P = P} op-ge (s-int k) (v-int k a) (v-int k b) ≡ done (v-bool (not (ltb a b)))
+    ge-exact = unsigned-binary op-ge
+
+  -- --------------------------------------------------- the signed counter
+
+  mod _ (a b : ℕ) (ha : ltb a 2147483648 ≡ true) (hb : ltb b 2147483648 ≡ true) where
+    pub counter-add-overflows : ltb (a + b) 2147483648 ≡ false →
+        binary {P = P} (op-add strict) (s-int k-i32) (v-int k-i32 a) (v-int k-i32 b) ≡ fail (trap overflow)
+    counter-add-overflows full =
+        binary-words (op-add strict) k-i32 a b ha hb ∙
+        ap (λ t. elim t [ true ↦ done (v-int k-i32 (a + b)) | false ↦ trapped-with overflow ]) full
+
+    pub counter-negative-is-refused : ltb a b ≡ true →
+        binary {P = P} (op-sub strict) (s-int k-i32) (v-int k-i32 a) (v-int k-i32 b) ≡
+        fail (refuse signed-range)
+    counter-negative-is-refused short =
+        binary-words (op-sub strict) k-i32 a b ha hb ∙
+        ap (λ t. elim t [ true ↦ refused {A = Value P} signed-range | false ↦ done (v-int k-i32 (a - b)) ])
+          short
+
+    pub counter-order-is-refused :
+        binary {P = P} op-lt (s-int k-i32) (v-int k-i32 a) (v-int k-i32 b) ≡ fail (refuse unknown-operation)
+    counter-order-is-refused = binary-words op-lt k-i32 a b ha hb
+
+  -- -------------------------------------------------------------- closure
+
+  abbrev pub is-comparison : BinOp → Bool
+  is-comparison (op-add m) = false
+  is-comparison (op-sub m) = false
+  is-comparison (op-mul m) = false
+  is-comparison (op-div m) = false
+  is-comparison _ = true
+
+  abbrev pub is-bool : Value P → Bool
+  is-bool (v-bool b) = true
+  is-bool _ = false
+
+  -- A word of the operand type, in range.
+  abbrev pub in-type : ScalarTy → Value P → Bool
+  in-type s-bool (v-bool b) = true
+  in-type (s-int k) (v-int j n) = eqb (kind-code k) (kind-code j) && ltb n (bound k)
+  in-type _ _ = false
+
+  -- Comparisons give a boolean; arithmetic gives a word of the operand type.
+  abbrev pub result-ok : BinOp → ScalarTy → Value P → Bool
+  result-ok op s v = elim (is-comparison op) [ true ↦ is-bool v | false ↦ in-type s v ]
+
+  word-in-type : (k : IntKind) (n : ℕ) → ltb n (bound k) ≡ true → in-type (s-int k) (v-int k n) ≡ true
+  word-in-type k-u32 n h = h
+  word-in-type k-u64 n h = h
+  word-in-type k-usize n h = h
+  word-in-type k-i32 n h = h
+
+  pub record Guarded (b : Bool) (x y : ℕ) : Type 0 where
+      pub held : b ≡ true
+      pub same : x ≡ y
+
+  guard-done : (b : Bool) (x y : ℕ) → guard b ill-typed x ≡ done y → Guarded b x y
+  guard-done true x y h = record { held = refl; same = done-injective h }
+  guard-done false x y h = fail≢done h
+
+  pub word-range : (k : IntKind) (x : Value P) (a : ℕ) → word-of k x ≡ done a → ltb a (bound k) ≡ true
+  word-range k (v-int j n) a h =
+      subst (λ m. ltb m (bound k) ≡ true) checks.same
+        (and-right (eqb (kind-code k) (kind-code j)) (ltb n (bound k)) checks.held)
+    where
+      checks : Guarded (eqb (kind-code k) (kind-code j) && ltb n (bound k)) n a
+      checks = guard-done _ n a h
+  word-range k v-unit a h = fail≢done h
+  word-range k (v-bool b) a h = fail≢done h
+  word-range k (v-ptr p) a h = fail≢done h
+  word-range k (v-struct t fs) a h = fail≢done h
+  word-range k (v-array xs) a h = fail≢done h
+
+  checked-closed : (k : IntKind) (n : ℕ) (v : Value P) → checked k n ≡ done v →
+      in-type (s-int k) v ≡ true
+  checked-closed k n v h = go (ltb n (bound k)) refl h
+    where
+      go : (b : Bool) → ltb n (bound k) ≡ b →
+          elim b [ true ↦ done (v-int k n) | false ↦ trapped-with overflow ] ≡ done v →
+          in-type (s-int k) v ≡ true
+      go true fits same = ap (in-type (s-int k)) (sym (done-injective same)) ∙ word-in-type k n fits
+      go false fits same = fail≢done same
+
+  reduced-closed : (k : IntKind) (n : ℕ) (v : Value P) → reduced k n ≡ done v →
+      in-type (s-int k) v ≡ true
+  reduced-closed k n v h =
+      ap (in-type (s-int k)) (sym (done-injective h)) ∙
+      word-in-type k (n % bound k)
+        ((ltb-eq-true_iff (n % bound k) (bound k)).1 (mod-lt n (bound-positive k)))
+
+  -- A word no larger than an in-range word is in range.
+  smaller-closed : (k : IntKind) (m a : ℕ) → ltb a (bound k) ≡ true → m Prim.Native.Nat.≤ a →
+      in-type (s-int k) (v-int k m) ≡ true
+  smaller-closed k m a ha le =
+      word-in-type k m
+        ((ltb-eq-true_iff m (bound k)).1 (lt_of_le_of_lt le ((ltb-eq-true_iff a (bound k)).0 ha)))
+
+  compared-bool : (b : Bool) (v : Value P) → compared b ≡ done v → is-bool v ≡ true
+  compared-bool b v h = ap is-bool (sym (done-injective h))
+
+  unsigned-closed : (op : BinOp) (k : IntKind) (a b : ℕ) (v : Value P) → ltb a (bound k) ≡ true →
+      unsigned-op op k a b ≡ done v → result-ok op (s-int k) v ≡ true
+  unsigned-closed (op-add strict) k a b v ha h = checked-closed k (a + b) v h
+  unsigned-closed (op-add wrapping) k a b v ha h = reduced-closed k (a + b) v h
+  unsigned-closed (op-sub strict) k a b v ha h = go (ltb a b) h
+    where
+      go : (c : Bool) →
+          elim c [ true ↦ trapped-with overflow | false ↦ done (v-int k (a - b)) ] ≡ done v →
+          in-type (s-int k) v ≡ true
+      go true same = fail≢done same
+      go false same =
+          ap (in-type (s-int k)) (sym (done-injective same)) ∙ smaller-closed k (a - b) a ha (sub-le a b)
+  unsigned-closed (op-sub wrapping) k a b v ha h = reduced-closed k (a + bound k - b) v h
+  unsigned-closed (op-mul strict) k a b v ha h = checked-closed k (a * b) v h
+  unsigned-closed (op-mul wrapping) k a b v ha h = reduced-closed k (a * b) v h
+  unsigned-closed (op-div m) k a b v ha h = go (eqb b 0) h
+    where
+      go : (c : Bool) →
+          elim c [ true ↦ trapped-with divide-by-zero | false ↦ done (v-int k (a / b)) ] ≡ done v →
+          in-type (s-int k) v ≡ true
+      go true same = fail≢done same
+      go false same =
+          ap (in-type (s-int k)) (sym (done-injective same)) ∙
+          smaller-closed k (a / b) a ha (div-le_self a b)
+  unsigned-closed op-eq k a b v ha h = compared-bool _ v h
+  unsigned-closed op-ne k a b v ha h = compared-bool _ v h
+  unsigned-closed op-lt k a b v ha h = compared-bool _ v h
+  unsigned-closed op-le k a b v ha h = compared-bool _ v h
+  unsigned-closed op-gt k a b v ha h = compared-bool _ v h
+  unsigned-closed op-ge k a b v ha h = compared-bool _ v h
+
+  signed-closed : (op : BinOp) (a b : ℕ) (v : Value P) → ltb a 2147483648 ≡ true →
+      signed-op op a b ≡ done v → result-ok op (s-int k-i32) v ≡ true
+  signed-closed (op-add strict) a b v ha h = checked-closed k-i32 (a + b) v h
+  signed-closed (op-add wrapping) a b v ha h = fail≢done h
+  signed-closed (op-sub strict) a b v ha h = go (ltb a b) h
+    where
+      go : (c : Bool) →
+          elim c [ true ↦ refused {A = Value P} signed-range | false ↦ done (v-int k-i32 (a - b)) ] ≡ done v →
+          in-type (s-int k-i32) v ≡ true
+      go true same = fail≢done same
+      go false same =
+          ap (in-type (s-int k-i32)) (sym (done-injective same)) ∙
+          smaller-closed k-i32 (a - b) a ha (sub-le a b)
+  signed-closed (op-sub wrapping) a b v ha h = fail≢done h
+  signed-closed (op-mul m) a b v ha h = fail≢done h
+  signed-closed (op-div m) a b v ha h = fail≢done h
+  signed-closed op-eq a b v ha h = compared-bool _ v h
+  signed-closed op-ne a b v ha h = compared-bool _ v h
+  signed-closed op-lt a b v ha h = fail≢done h
+  signed-closed op-le a b v ha h = fail≢done h
+  signed-closed op-gt a b v ha h = fail≢done h
+  signed-closed op-ge a b v ha h = fail≢done h
+
+  bool-closed : (op : BinOp) (x y : Bool) (v : Value P) → bool-op op x y ≡ done v →
+      result-ok op s-bool v ≡ true
+  bool-closed op-eq x y v h = compared-bool _ v h
+  bool-closed op-ne x y v h = compared-bool _ v h
+  bool-closed (op-add m) x y v h = fail≢done h
+  bool-closed (op-sub m) x y v h = fail≢done h
+  bool-closed (op-mul m) x y v h = fail≢done h
+  bool-closed (op-div m) x y v h = fail≢done h
+  bool-closed op-lt x y v h = fail≢done h
+  bool-closed op-le x y v h = fail≢done h
+  bool-closed op-gt x y v h = fail≢done h
+  bool-closed op-ge x y v h = fail≢done h
+
+  -- Every binary operation, on any arguments.
+  pub binary-closed : (op : BinOp) (s : ScalarTy) (x y v : Value P) →
+      binary op s x y ≡ done v → result-ok op s v ≡ true
+  binary-closed op s-bool x y v h =
+      bool-closed op left.value right.value v right.second
+    where
+      left : Bound (bool-of x) (λ a. bind (bool-of y) (λ b. bool-op op a b)) v
+      left = bind-done _ _ v h
+
+      right : Bound (bool-of y) (λ b. bool-op op left.value b) v
+      right = bind-done _ _ v left.second
+  binary-closed op (s-int k) x y v h = go (is-unsigned k) refl right.second
+    where
+      left : Bound (word-of k x) (λ a. bind (word-of k y) (λ b. word-op op k a b)) v
+      left = bind-done _ _ v h
+
+      right : Bound (word-of k y) (λ b. word-op op k left.value b) v
+      right = bind-done _ _ v left.second
+
+      range : ltb left.value (bound k) ≡ true
+      range = word-range k x left.value left.first
+
+      signed : (j : IntKind) → is-unsigned j ≡ false → ltb left.value (bound j) ≡ true →
+          signed-op op left.value right.value ≡ done v → result-ok op (s-int j) v ≡ true
+      signed k-i32 u r same = signed-closed op left.value right.value v r same
+      signed k-u32 u r same = elim (false≢true (sym u)) [ ]
+      signed k-u64 u r same = elim (false≢true (sym u)) [ ]
+      signed k-usize u r same = elim (false≢true (sym u)) [ ]
+
+      go : (u : Bool) → is-unsigned k ≡ u →
+          elim u [ true ↦ unsigned-op {P = P} op k left.value right.value
+                 | false ↦ signed-op op left.value right.value ] ≡ done v →
+          result-ok op (s-int k) v ≡ true
+      go true u same = unsigned-closed op k left.value right.value v range same
+      go false u same = signed k u range same
+
+  -- Complement stays in the operand type.
+  pub complement-closed : (s : ScalarTy) (x v : Value P) → complement s x ≡ done v → in-type s v ≡ true
+  complement-closed s-bool x v h = ap (in-type s-bool) (sym (done-injective inner.second))
+    where
+      inner : Bound (bool-of x) (λ a. done (v-bool (not a))) v
+      inner = bind-done _ _ v h
+  complement-closed (s-int k) x v h = go (is-unsigned k) h
+    where
+      top : (j : IntKind) (a : ℕ) → in-type (s-int j) (v-int j (bound j - 1 - a)) ≡ true
+      top k-u32 a = smaller-closed k-u32 (4294967295 - a) 4294967295 refl (sub-le 4294967295 a)
+      top k-u64 a =
+          smaller-closed k-u64 (18446744073709551615 - a) 18446744073709551615 refl
+            (sub-le 18446744073709551615 a)
+      top k-usize a =
+          smaller-closed k-usize (18446744073709551615 - a) 18446744073709551615 refl
+            (sub-le 18446744073709551615 a)
+      top k-i32 a = smaller-closed k-i32 (2147483647 - a) 2147483647 refl (sub-le 2147483647 a)
+
+      go : (u : Bool) →
+          elim u [ true ↦ bind (word-of k x) (λ a. done (v-int k (bound k - 1 - a)))
+                 | false ↦ refused unknown-operation ] ≡ done v →
+          in-type (s-int k) v ≡ true
+      go false same = fail≢done same
+      go true same = ap (in-type (s-int k)) (sym (done-injective inner.second)) ∙ top k inner.value
+        where
+          inner : Bound (word-of k x) (λ a. done (v-int k (bound k - 1 - a))) v
+          inner = bind-done _ _ v same
+
+  -- A successful cast keeps the word and gives it the target type.
+  pub cast-closed : (from to : IntKind) (x v : Value P) → cast-word from to x ≡ done v →
+      in-type (s-int to) v ≡ true
+  cast-closed from to x v h = go (is-unsigned from && is-unsigned to) h
+    where
+      go : (u : Bool) →
+          elim u [ true ↦ bind (word-of from x) (λ a.
+                       elim (ltb a (bound to)) [ true ↦ done (v-int to a)
+                                                | false ↦ refused MirSem.Fault.lossy-cast ])
+                 | false ↦ refused unknown-operation ] ≡ done v →
+          in-type (s-int to) v ≡ true
+      go false same = fail≢done same
+      go true same = narrow (ltb inner.value (bound to)) refl inner.second
+        where
+          inner : Bound (word-of from x) (λ a.
+              elim (ltb a (bound to)) [ true ↦ done (v-int to a)
+                                       | false ↦ refused MirSem.Fault.lossy-cast ]) v
+          inner = bind-done _ _ v same
+
+          narrow : (f : Bool) → ltb inner.value (bound to) ≡ f →
+              elim f [ true ↦ done (v-int to inner.value)
+                     | false ↦ refused MirSem.Fault.lossy-cast ] ≡ done v →
+              in-type (s-int to) v ≡ true
+          narrow true fits eq = ap (in-type (s-int to)) (sym (done-injective eq)) ∙
+              word-in-type to inner.value fits
+          narrow false fits eq = fail≢done eq
+
+  pub cast-exact : (from to : IntKind) (a : ℕ) → is-unsigned from ≡ true → is-unsigned to ≡ true →
+      ltb a (bound from) ≡ true → ltb a (bound to) ≡ true →
+      cast-word {P = P} from to (v-int from a) ≡ done (v-int to a)
+  cast-exact from to a uf ut ha fits =
+      ap (λ u. elim u [ true ↦ bind (word-of {P = P} from (v-int from a)) (λ x.
+                            elim (ltb x (bound to)) [ true ↦ done (v-int to x)
+                                                     | false ↦ refused MirSem.Fault.lossy-cast ])
+                      | false ↦ refused unknown-operation ])
+        (ap (λ p. p && is-unsigned to) uf ∙ ut) ∙
+      ap (λ r. bind r (λ x. elim (ltb x (bound to)) [ true ↦ done (v-int to x)
+                                                     | false ↦ refused MirSem.Fault.lossy-cast ]))
+        (word-of-self from a ha) ∙
+      ap (λ t. elim t [ true ↦ done (v-int to a) | false ↦ refused MirSem.Fault.lossy-cast ]) fits

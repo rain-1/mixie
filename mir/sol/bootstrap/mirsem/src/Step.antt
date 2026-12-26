@@ -1,0 +1,250 @@
+-- One transition per lowered instruction, as `Machine.call` performs it.
+-- `effect` evaluates the instruction; `commit` is the only place where the
+-- configuration changes.
+from InstrTable.Wire use Node, num, con, nnil, ncons
+from InstrTable.Types use resolve-index, depth, find-function
+from InstrTable.Lower use Instr
+from InstrTable.Image use Table
+from InstrTable.Bytes use ok, error
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from MirSem.Value use IntKind, k-u32, k-u64, k-usize, k-i32, bound, Value, v-unit, v-bool, v-int, v-ptr, v-struct, v-array, Values, vnil, vcons, count-values
+from MirSem.Fault use Fault, Res, done, fail, bind, refused, guard, unknown-operation, bad-pc, unknown-function, unresolved-type, ill-typed, bad-constant, inactive-variant, unknown-layout, arity-mismatch
+from MirSem.Arith use ScalarTy, s-int, word-of, bool-of, binary, complement, cast-word
+from MirSem.Syntax use Operand, copy, constant, Selector, sel-field, sel-index, Place, mk-place, Rvalue, r-use, r-not, r-binary, r-cast, r-construct, r-extract, r-load, r-address-of, r-size-of, r-const-value, r-static, r-addr, r-with-addr, Inst, i-assign, i-store, i-alloc, i-call, i-branch, i-goto, i-return, decode
+from MirSem.Typing use int-kind, is-unit-ty, is-bool-ty, scalar-of, resolved, t-resolved-const, t-resolved-array
+from MirSem.Memory use Memory, PathStep, step-field, step-offset
+from MirSem.Frame use Frame, frame-scope, variables, at-pc, with-slots, holds, write-slot, read-slot, make-frame
+
+pub record Config (P S : Type 0) : Type 0 where
+    pub mem : S
+    pub frame : Frame P
+    pub stack : List (Frame P)
+
+pub data Effect (P S : Type 0) : Type 0 where
+    -- local, value, memory after the instruction
+    e-write : ℕ → Value P → S → Effect P S
+    e-memory : S → Effect P S
+    e-jump : ℕ → Effect P S
+    -- destination, callee id, resolved generic arguments, arguments
+    e-call : ℕ → ℕ → List Node → List (Value P) → Effect P S
+    e-return : Value P → Effect P S
+
+pub data Next (P S : Type 0) : Type 0 where
+    running : Config P S → Next P S
+    finished : Value P → S → Next P S
+    faulted : Fault → Next P S
+
+abbrev pub config : {P S : Type 0} → S → Frame P → List (Frame P) → Config P S
+config m f s = record { mem = m; frame = f; stack = s }
+
+-- A literal of a resolved scalar type. A word out of range is refused.
+abbrev pub word-literal : {P : Type 0} → IntKind → ℕ → Res (Value P)
+word-literal k n = guard (ltb n (bound k)) bad-constant (v-int k n)
+
+abbrev pub literal : {P : Type 0} → Node → ℕ → Res (Value P)
+literal t n =
+    elim (is-unit-ty t) [
+        true ↦ guard (eqb n 0) bad-constant v-unit
+      | false ↦ elim (is-bool-ty t) [
+            true ↦ guard (ltb n 2) bad-constant (v-bool (eqb n 1))
+          | false ↦ elim (int-kind t) [
+                some k ↦ word-literal k n
+              | none ↦ refused unknown-operation ] ] ]
+
+abbrev pub pointer-of : {P : Type 0} → Value P → Res P
+pointer-of (v-ptr p) = done p
+pointer-of _ = refused ill-typed
+
+abbrev pub array-shape : {P : Type 0} → Bool → Values P → Res (Value P)
+array-shape true items = done (v-array items)
+array-shape false items = refused arity-mismatch
+
+abbrev pub aggregate : {P : Type 0} → Node → ℕ → Values P → Res (Value P)
+aggregate (con k (ncons element (ncons (con j (ncons (num n) nnil)) nnil))) variant items =
+    elim (eqb k t-resolved-array) [
+        true ↦ array-shape (eqb variant 0 && eqb j t-resolved-const && eqb (count-values items) n) items
+      | false ↦ done (v-struct variant items) ]
+aggregate t variant items = done (v-struct variant items)
+
+abbrev pub nth-value : {P : Type 0} → ℕ → Values P → Res (Value P)
+nth-value _ vnil = refused ill-typed
+nth-value zero (vcons x xs) = done x
+nth-value (suc n) (vcons x xs) = nth-value n xs
+
+abbrev pub field-of : {P : Type 0} → ℕ → ℕ → Value P → Res (Value P)
+field-of variant index (v-struct actual fields) =
+    elim (eqb actual variant) [
+        true ↦ nth-value index fields
+      | false ↦ refused inactive-variant ]
+field-of variant index _ = refused ill-typed
+
+-- Bytes of a sized scalar. Other layouts belong to the memory model.
+abbrev pub size-of-kind : IntKind → ℕ
+size-of-kind k-u32 = 4
+size-of-kind k-u64 = 8
+size-of-kind k-usize = 8
+size-of-kind k-i32 = 4
+
+abbrev pub size-of : {P : Type 0} → Node → Res (Value P)
+size-of t =
+    elim (int-kind t) [
+        some k ↦ done (v-int k-usize (size-of-kind k))
+      | none ↦ refused unknown-layout ]
+
+abbrev pub const-generic : {P : Type 0} → Node → Res (Value P)
+const-generic (con tag (ncons (num n) nnil)) =
+    elim (eqb tag t-resolved-const) [ true ↦ word-literal k-usize n | false ↦ refused unresolved-type ]
+const-generic _ = refused unresolved-type
+
+-- Casts are defined between integer types only.
+abbrev pub cast-between : {P : Type 0} → ScalarTy → ScalarTy → Value P → Res (Value P)
+cast-between (s-int i) (s-int j) a = cast-word i j a
+cast-between _ _ a = refused unknown-operation
+
+mod _ {P S : Type 0} (memory : Memory P S) (table : Table) (m : S) (f : Frame P) where
+  abbrev pub term-at : ℕ → Res Node
+  term-at i =
+      elim (resolve-index depth f.fn.params f.fn.terms f.env i) [
+          ok t ↦ done t
+        | error e ↦ refused unresolved-type ]
+
+  abbrev pub read : Operand → Res (Value P)
+  read (copy i) = read-slot table.declarations (frame-scope f) i f.slots
+  read (constant t n) = bind (resolved (frame-scope f) t) λ ty. literal ty n
+
+  abbrev pub read-all : List Operand → Res (List (Value P))
+  read-all [] = done []
+  read-all (x ∷ xs) = bind (read x) λ a. bind (read-all xs) λ rest. done (a ∷ rest)
+
+  abbrev pub read-values : List Operand → Res (Values P)
+  read-values [] = done vnil
+  read-values (x ∷ xs) = bind (read x) λ a. bind (read-values xs) λ rest. done (vcons a rest)
+
+  abbrev pub path : List Selector → Res (List PathStep)
+  path [] = done []
+  path (sel-field v i ∷ rest) = bind (path rest) λ tail. done (step-field v i ∷ tail)
+  path (sel-index x ∷ rest) =
+      bind (read x) λ index. bind (word-of k-usize index) λ n.
+      bind (path rest) λ tail. done (step-offset n ∷ tail)
+
+  -- Base pointer, resolved pointee type and evaluated projections.
+  abbrev pub place : Place → Res (P × Node × List PathStep)
+  place (mk-place base t selectors) =
+      bind (read base) λ b. bind (pointer-of b) λ p.
+      bind (resolved (frame-scope f) t) λ pointee.
+      bind (path selectors) λ steps. done (p, pointee, steps)
+
+  abbrev pub eval : Rvalue → Res (Value P)
+  eval (r-use x) = read x
+  eval (r-not t x) =
+      bind (resolved (frame-scope f) t) λ ty. bind (scalar-of ty) λ s.
+      bind (read x) λ a. complement s a
+  eval (r-binary op t x y) =
+      bind (resolved (frame-scope f) t) λ ty. bind (scalar-of ty) λ s.
+      bind (read x) λ a. bind (read y) λ b. binary op s a b
+  eval (r-cast from to x) =
+      bind (resolved (frame-scope f) from) λ source. bind (resolved (frame-scope f) to) λ target.
+      bind (scalar-of source) λ s. bind (scalar-of target) λ d.
+      bind (read x) λ a. cast-between s d a
+  eval (r-construct t variant xs) =
+      bind (resolved (frame-scope f) t) λ ty. bind (read-values xs) λ items.
+      aggregate ty variant items
+  eval (r-extract x variant index) = bind (read x) λ a. field-of variant index a
+  eval (r-load p) =
+      bind (place p) λ where-to.
+      memory.load m where-to.0 where-to.1 where-to.2
+  eval (r-address-of p) =
+      bind (place p) λ where-to.
+      bind (memory.address m where-to.0 where-to.1 where-to.2) λ q. done (v-ptr q)
+  eval (r-size-of t) = bind (resolved (frame-scope f) t) λ ty. size-of ty
+  eval (r-const-value i) = bind (term-at i) λ t. const-generic t
+  eval (r-static id) = bind (memory.static m id) λ p. done (v-ptr p)
+  eval (r-addr x) =
+      bind (read x) λ a. bind (pointer-of a) λ p.
+      bind (memory.addr m p) λ n. word-literal k-usize n
+  eval (r-with-addr x y) =
+      bind (read x) λ a. bind (pointer-of a) λ p.
+      bind (read y) λ b. bind (word-of k-usize b) λ n.
+      bind (memory.with-addr m p n) λ q. done (v-ptr q)
+
+  abbrev pub generics : List ℕ → Res (List Node)
+  generics [] = done []
+  generics (i ∷ rest) = bind (term-at i) λ t. bind (generics rest) λ ts. done (t ∷ ts)
+
+  abbrev pub returned-value : Bool → Value P → Res (Effect P S)
+  returned-value true v = done (e-return v)
+  returned-value false v = refused ill-typed
+
+  abbrev pub effect : Inst → Res (Effect P S)
+  effect (i-assign dst value) = bind (eval value) λ v. done (e-write dst v m)
+  effect (i-store p x) =
+      bind (place p) λ where-to. bind (read x) λ v.
+      bind (memory.store m where-to.0 where-to.1 where-to.2 v) λ after. done (e-memory after)
+  effect (i-alloc dst element) =
+      bind (resolved (frame-scope f) element) λ ty.
+      bind (memory.allocate m ty) λ fresh. done (e-write dst (v-ptr fresh.0) fresh.1)
+  effect (i-call dst callee gs xs) =
+      bind (generics gs) λ env. bind (read-all xs) λ args. done (e-call dst callee env args)
+  effect (i-branch test then-pc else-pc) =
+      bind (read test) λ a. bind (bool-of a) λ b.
+      done (e-jump (elim b [ true ↦ then-pc | false ↦ else-pc ]))
+  effect (i-goto target) = done (e-jump target)
+  effect (i-return x) =
+      bind (read x) λ v.
+      returned-value (holds table.declarations (frame-scope f) f.fn.ret v) v
+
+abbrev pub nth-instr : ℕ → List Instr → Res Instr
+nth-instr _ [] = refused bad-pc
+nth-instr zero (x ∷ xs) = done x
+nth-instr (suc n) (x ∷ xs) = nth-instr n xs
+
+abbrev pub decoded : Option Inst → Res Inst
+decoded none = refused unknown-operation
+decoded (some i) = done i
+
+abbrev pub fetch : {P : Type 0} → Frame P → Res Inst
+fetch f = bind (nth-instr f.pc f.fn.code) λ x. decoded (decode x.op)
+
+mod _ {P S : Type 0} (table : Table) where
+  abbrev pub settle : (List (Option (Value P)) → Next P S) → Res (List (Option (Value P))) → Next P S
+  settle k (done s) = k s
+  settle k (fail e) = faulted e
+
+  abbrev pub invoke : Config P S → ℕ → List Node → List (Value P) → ℕ → Next P S
+  invoke c callee env args dst =
+      elim (find-function callee table.functions) [
+          ok g ↦ elim (make-frame table.declarations g env args dst) [
+              done fresh ↦ running (config c.mem fresh (at-pc c.frame (c.frame.pc + 1) ∷ c.stack))
+            | fail e ↦ faulted e ]
+        | error e ↦ faulted (MirSem.Fault.refuse unknown-function) ]
+
+  -- Store a result into a suspended caller and resume it.
+  abbrev pub resume : S → Frame P → List (Frame P) → ℕ → Value P → Next P S
+  resume m caller rest dst v =
+      settle (λ s. running (config m (with-slots caller s) rest))
+        (write-slot table.declarations (frame-scope caller) (variables caller.fn) dst v caller.slots)
+
+  abbrev pub unwind : S → List (Frame P) → ℕ → Value P → Next P S
+  unwind m [] dst v = finished v m
+  unwind m (caller ∷ rest) dst v = resume m caller rest dst v
+
+  abbrev pub commit : Config P S → Effect P S → Next P S
+  commit c (e-write dst v after) =
+      settle (λ s. running (config after (with-slots (at-pc c.frame (c.frame.pc + 1)) s) c.stack))
+        (write-slot table.declarations (frame-scope c.frame) (variables c.frame.fn) dst v c.frame.slots)
+  commit c (e-memory after) = running (config after (at-pc c.frame (c.frame.pc + 1)) c.stack)
+  commit c (e-jump target) = running (config c.mem (at-pc c.frame target) c.stack)
+  commit c (e-call dst callee env args) = invoke c callee env args dst
+  commit c (e-return v) = unwind c.mem c.stack c.frame.dst v
+
+  abbrev pub dispatch : Config P S → Res (Effect P S) → Next P S
+  dispatch c (done e) = commit c e
+  dispatch c (fail e) = faulted e
+
+  abbrev pub step : Memory P S → Config P S → Next P S
+  step memory c =
+      dispatch c (bind (fetch c.frame) λ i. effect memory table c.mem c.frame i)

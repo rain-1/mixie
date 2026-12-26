@@ -1,0 +1,211 @@
+-- Typed view of one lowered instruction of the RIV-128 table. Decoding is
+-- total: anything outside the fragment is `none`, which `Step` reports as
+-- `unknown-operation`.
+from InstrTable.Schema use t-operand-copy, t-operand-constant, t-projection-field, t-projection-element, t-projection-further, t-generic-arg-known, t-rvalue-operand, t-rvalue-unary, t-rvalue-binary, t-rvalue-cast, t-rvalue-construct, t-rvalue-extract, t-rvalue-load, t-rvalue-address-of, t-rvalue-size-of, t-rvalue-const-value, t-rvalue-static-pointer, t-rvalue-intrinsic, t-unary-op-not, t-binary-op-add, t-binary-op-sub, t-binary-op-mul, t-binary-op-div, t-binary-op-eq, t-binary-op-ne, t-binary-op-lt, t-binary-op-le, t-binary-op-gt, t-binary-op-ge, t-mode-strict, t-mode-wrapping, t-intrinsic-addr, t-intrinsic-with-addr
+from InstrTable.Wire use Node, num, con, seq, Nodes, nnil, ncons
+from InstrTable.Lower use Op, assign, store, allocate, call, branch, goto, return-op
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from MirSem.Arith use Mode, strict, wrapping, BinOp, op-add, op-sub, op-mul, op-div, op-eq, op-ne, op-lt, op-le, op-gt, op-ge
+
+pub data Operand : Type 0 where
+    copy : ℕ → Operand
+    -- declared type, literal word
+    constant : Node → ℕ → Operand
+
+pub data Selector : Type 0 where
+    -- variant tag, field index
+    sel-field : ℕ → ℕ → Selector
+    -- element offset
+    sel-index : Operand → Selector
+
+pub data Place : Type 0 where
+    -- base pointer operand, pointee type, projections
+    mk-place : Operand → Node → List Selector → Place
+
+pub data Rvalue : Type 0 where
+    r-use : Operand → Rvalue
+    r-not : Node → Operand → Rvalue
+    r-binary : BinOp → Node → Operand → Operand → Rvalue
+    r-cast : Node → Node → Operand → Rvalue
+    r-construct : Node → ℕ → List Operand → Rvalue
+    r-extract : Operand → ℕ → ℕ → Rvalue
+    r-load : Place → Rvalue
+    r-address-of : Place → Rvalue
+    r-size-of : Node → Rvalue
+    r-const-value : ℕ → Rvalue
+    r-static : ℕ → Rvalue
+    r-addr : Operand → Rvalue
+    r-with-addr : Operand → Operand → Rvalue
+
+pub data Inst : Type 0 where
+    i-assign : ℕ → Rvalue → Inst
+    i-store : Place → Operand → Inst
+    i-alloc : ℕ → Node → Inst
+    -- destination, callee id, generic term indices, arguments
+    i-call : ℕ → ℕ → List ℕ → List Operand → Inst
+    i-branch : Operand → ℕ → ℕ → Inst
+    i-goto : ℕ → Inst
+    i-return : Operand → Inst
+
+abbrev pub bind-option : {A B : Type 0} → Option A → (A → Option B) → Option B
+bind-option none f = none
+bind-option (some a) f = f a
+
+abbrev pub only : {A : Type 0} → Bool → A → Option A
+only true a = some a
+only false a = none
+
+abbrev pub operand-fields : ℕ → Nodes → Option Operand
+operand-fields tag (ncons (num i) nnil) = only (eqb tag t-operand-copy) (copy i)
+operand-fields tag (ncons t (ncons (num v) nnil)) = only (eqb tag t-operand-constant) (constant t v)
+operand-fields tag _ = none
+
+abbrev pub operand : Node → Option Operand
+operand (con tag fields) = operand-fields tag fields
+operand _ = none
+
+abbrev pub operands : Nodes → Option (List Operand)
+operands nnil = some []
+operands (ncons x xs) =
+    bind-option (operand x) λ a. bind-option (operands xs) λ rest. some (a ∷ rest)
+
+abbrev pub selector : Node → Option Selector
+selector (con tag (ncons (num v) (ncons (num f) nnil))) =
+    only (eqb tag t-projection-field) (sel-field v f)
+selector (con tag (ncons index nnil)) =
+    elim (eqb tag t-projection-element) [
+        true ↦ bind-option (operand index) λ i. some (sel-index i)
+      | false ↦ elim (eqb tag t-projection-further) [
+            true ↦ bind-option (operand index) λ i. some (sel-index i)
+          | false ↦ none ] ]
+selector _ = none
+
+abbrev pub selectors : Nodes → Option (List Selector)
+selectors nnil = some []
+selectors (ncons x xs) =
+    bind-option (selector x) λ a. bind-option (selectors xs) λ rest. some (a ∷ rest)
+
+abbrev pub place : Node → Option Place
+place (con z (ncons base (ncons t (ncons (seq ps) nnil)))) =
+    bind-option (operand base) λ b. bind-option (selectors ps) λ path. some (mk-place b t path)
+place _ = none
+
+abbrev pub mode : Node → Option Mode
+mode (con tag nnil) =
+    elim (eqb tag t-mode-strict) [
+        true ↦ some strict
+      | false ↦ only (eqb tag t-mode-wrapping) wrapping ]
+mode _ = none
+
+abbrev pub arithmetic : ℕ → Mode → Option BinOp
+arithmetic tag m =
+    elim (eqb tag t-binary-op-add) [ true ↦ some (op-add m) | false ↦
+    elim (eqb tag t-binary-op-sub) [ true ↦ some (op-sub m) | false ↦
+    elim (eqb tag t-binary-op-mul) [ true ↦ some (op-mul m) | false ↦
+    elim (eqb tag t-binary-op-div) [ true ↦ some (op-div m) | false ↦ none ] ] ] ]
+
+abbrev pub comparison : ℕ → Option BinOp
+comparison tag =
+    elim (eqb tag t-binary-op-eq) [ true ↦ some op-eq | false ↦
+    elim (eqb tag t-binary-op-ne) [ true ↦ some op-ne | false ↦
+    elim (eqb tag t-binary-op-lt) [ true ↦ some op-lt | false ↦
+    elim (eqb tag t-binary-op-le) [ true ↦ some op-le | false ↦
+    elim (eqb tag t-binary-op-gt) [ true ↦ some op-gt | false ↦
+    elim (eqb tag t-binary-op-ge) [ true ↦ some op-ge | false ↦ none ] ] ] ] ] ]
+
+abbrev pub binop : Node → Option BinOp
+binop (con tag nnil) = comparison tag
+binop (con tag (ncons m nnil)) = bind-option (mode m) (arithmetic tag)
+binop _ = none
+
+abbrev pub unary-not : Node → Node → Node → Option Rvalue
+unary-not (con k nnil) t x =
+    elim (eqb k t-unary-op-not) [
+        true ↦ bind-option (operand x) λ a. some (r-not t a)
+      | false ↦ none ]
+unary-not _ t x = none
+
+-- Right-hand sides with one field.
+abbrev pub rvalue1 : ℕ → Node → Option Rvalue
+rvalue1 tag (num i) =
+    elim (eqb tag t-rvalue-const-value) [
+        true ↦ some (r-const-value i)
+      | false ↦ only (eqb tag t-rvalue-static-pointer) (r-static i) ]
+rvalue1 tag x =
+    elim (eqb tag t-rvalue-operand) [
+        true ↦ bind-option (operand x) λ a. some (r-use a)
+      | false ↦ elim (eqb tag t-rvalue-load) [
+            true ↦ bind-option (place x) λ p. some (r-load p)
+          | false ↦ elim (eqb tag t-rvalue-address-of) [
+                true ↦ bind-option (place x) λ p. some (r-address-of p)
+              | false ↦ only (eqb tag t-rvalue-size-of) (r-size-of x) ] ] ]
+
+abbrev pub intrinsic : Node → Nodes → Option Rvalue
+intrinsic (con tag nnil) (ncons p nnil) =
+    elim (eqb tag t-intrinsic-addr) [
+        true ↦ bind-option (operand p) λ a. some (r-addr a)
+      | false ↦ none ]
+intrinsic (con tag nnil) (ncons p (ncons q nnil)) =
+    elim (eqb tag t-intrinsic-with-addr) [
+        true ↦ bind-option (operand p) λ a. bind-option (operand q) λ b. some (r-with-addr a b)
+      | false ↦ none ]
+intrinsic _ _ = none
+
+abbrev pub construct : Node → Node → Node → Option Rvalue
+construct t (num variant) (seq args) =
+    bind-option (operands args) λ xs. some (r-construct t variant xs)
+construct t _ _ = none
+
+abbrev pub extract : Node → Node → Node → Option Rvalue
+extract value (num v) (num f) = bind-option (operand value) λ a. some (r-extract a v f)
+extract value _ _ = none
+
+abbrev pub cast : Node → Node → Node → Option Rvalue
+cast from to x = bind-option (operand x) λ a. some (r-cast from to a)
+
+abbrev pub rvalue3 : ℕ → Node → Node → Node → Option Rvalue
+rvalue3 tag a b x =
+    elim (eqb tag t-rvalue-unary) [
+        true ↦ unary-not a b x
+      | false ↦ elim (eqb tag t-rvalue-extract) [
+            true ↦ extract a b x
+          | false ↦ elim (eqb tag t-rvalue-construct) [
+                true ↦ construct a b x
+              | false ↦ elim (eqb tag t-rvalue-cast) [ true ↦ cast a b x | false ↦ none ] ] ] ]
+
+abbrev pub rvalue : Node → Option Rvalue
+rvalue (con tag (ncons x nnil)) = rvalue1 tag x
+rvalue (con tag (ncons k (ncons (seq args) nnil))) =
+    elim (eqb tag t-rvalue-intrinsic) [ true ↦ intrinsic k args | false ↦ none ]
+rvalue (con tag (ncons a (ncons b (ncons x nnil)))) = rvalue3 tag a b x
+rvalue (con tag (ncons o (ncons t (ncons l (ncons r nnil))))) =
+    elim (eqb tag t-rvalue-binary) [
+        true ↦ bind-option (binop o) λ op.
+            bind-option (operand l) λ a. bind-option (operand r) λ b. some (r-binary op t a b)
+      | false ↦ none ]
+rvalue _ = none
+
+abbrev pub generic-indices : Nodes → Option (List ℕ)
+generic-indices nnil = some []
+generic-indices (ncons (con k (ncons (num i) nnil)) xs) =
+    elim (eqb k t-generic-arg-known) [
+        true ↦ bind-option (generic-indices xs) λ rest. some (i ∷ rest)
+      | false ↦ none ]
+generic-indices (ncons _ xs) = none
+
+abbrev pub decode : Op → Option Inst
+decode (assign dst value) = bind-option (rvalue value) λ r. some (i-assign dst r)
+decode (store target value) =
+    bind-option (place target) λ p. bind-option (operand value) λ a. some (i-store p a)
+decode (allocate local element) = some (i-alloc local element)
+decode (call dst callee generics args) =
+    bind-option (generic-indices generics) λ gs.
+    bind-option (operands args) λ xs. some (i-call dst callee gs xs)
+decode (branch test then-pc else-pc) =
+    bind-option (operand test) λ a. some (i-branch a then-pc else-pc)
+decode (goto target) = some (i-goto target)
+decode (return-op value) = bind-option (operand value) λ a. some (i-return a)

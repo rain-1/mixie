@@ -1,0 +1,24 @@
+-- The interface between the pure transitions and a memory model. The
+-- transitions never inspect a pointer; every access goes through these
+-- operations. RIV-130 supplies the model and proves its separation laws.
+from InstrTable.Wire use Node
+from Prim.Native.Nat use ℕ
+from std.List use List
+from MirSem.Value use Value
+from MirSem.Fault use Res
+
+-- A place projection with its index operand already evaluated.
+pub data PathStep : Type 0 where
+    step-field : ℕ → ℕ → PathStep
+    step-offset : ℕ → PathStep
+
+pub record Memory (P S : Type 0) : Type 0 where
+    -- pointer, resolved pointee type, path
+    pub load : S → P → Node → List PathStep → Res (Value P)
+    pub address : S → P → Node → List PathStep → Res P
+    pub store : S → P → Node → List PathStep → Value P → Res S
+    -- resolved element type
+    pub allocate : S → Node → Res (P × S)
+    pub static : S → ℕ → Res P
+    pub addr : S → P → Res ℕ
+    pub with-addr : S → P → ℕ → Res P

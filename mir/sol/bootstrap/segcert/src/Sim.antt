@@ -1,0 +1,808 @@
+-- The simulation itself: operators, casts, field extraction, loads, element
+-- addresses, stores, and then one instruction and any number of them.
+from InstrTable.Wire use Node
+from InstrTable.Wire use Node
+from InstrTable.Types use Function
+from InstrTable.Image use Table
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌≤◌, ◌<◌
+from native.Bool use ltb, leb, leb-eq-true_iff
+from std.Bool use Bool, true, false, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl, ap, ◌∙◌, subst
+from MirSem.Value use IntKind, k-u64, k-usize, bound, is-unsigned, Value, v-int, v-ptr, v-array, count-values
+from MirSem.Fault use Res, done
+from MirSem.Arith use ScalarTy, s-bool, s-int, strict, wrapping, BinOp, op-add, op-sub, op-mul, op-div, op-eq, op-ne, op-lt, op-le, op-gt, op-ge, word-of, checked, binary
+from MirSem.Syntax use Operand, copy, constant, sel-field, sel-index, Place, mk-place, Rvalue, r-use, r-not, r-binary, r-cast, r-construct, r-extract, r-load, r-address-of, r-size-of, r-const-value, r-static, r-addr, r-with-addr, Inst, i-assign, i-store, i-alloc, i-call, i-branch, i-goto, i-return, bind-option, only
+from MirSem.Typing use is-unit-ty, scalar-of, resolved
+from MirSem.Memory use step-offset
+from MirSem.Frame use Frame, variables
+from MirSem.Step use Config, config, running, step, read, literal, place, eval as evaluate, effect, field-of, cast-between
+from Heap.Model use Ptr, pointer-to, Mem, memory-of, Block, block, heap-memory, length, open-block, set-item
+from CoreCalls.Exec use after
+from SegCert.Linear use Term, Words, t-lit, t-add, t-sub, t-mul, t-sel, s-cons, none≢some, some-injective
+from SegCert.Facts use Fact, fle, Ev, All, all-append
+from SegCert.State use f-lt, f-eq, f-ne, SVal, v-flag, v-word, v-ref, v-slice, SSlot, SBlock, b-cell, b-array, SState, state, Env, word, contents, offset, words-of, count, conc, conc-slots, conc-block, conc-blocks, limit, Below, InRange, Ranges, BlockOk, BlocksOk, Valid, valid
+from SegCert.Step use res-opt, top, proven, as-word, as-ref, literal-sym, operand-sym, Value3, plain, bounded, word-sym, unsigned-sym, binary-sym, widened, cast-sym, extract-sym, nth-block, set-block, loaded, base-offset, addressed, stored, base-ref, load-sym, address-sym, store-block, store-to, store-sym, used, eval-sym, write-sym, scope-of, code-at, Stepped, effect-sym, step-sym, run-sym
+from SegCert.Sound use bind-some, only-some, res-some, proven-sound, below-top, less-true, less-false, count-words, item-words, set-words, count-put, below-nth, below-put, block-ok, blocks-ok-set, find-shifted, put-shifted, read-sound, write-sound, Result, literal-sound, word-sound, word-shape, Wrote
+
+-- ------------------------------------------------------------------ operators
+
+abbrev pub Computed : (w : Words) (base : ℕ) (e : Env) (got : Res (Value Ptr)) (r : Value3) → Type 0
+Computed w base e got r = (got ≡ done (conc base e r.0)) × InRange e r.0 × All w r.1
+
+pub checked-sound : (k : IntKind) (x : ℕ) → x < bound k → checked {P = Ptr} k x ≡ done (v-int k x)
+checked-sound k x h =
+    ap (λ b. elim b [ true ↦ done (v-int k x) | false ↦ MirSem.Fault.trapped-with MirSem.Fault.overflow ])
+      (less-true x (bound k) h)
+
+bounded-sound : (base : ℕ) (e : Env) (k : IntKind) (t : Term) (fs : List Fact) (evs : List Ev)
+    (r : Value3) → All e.words fs → bounded k t fs evs ≡ some r →
+    (word e t < bound k) × (v-word k t ≡ r.0) × (All e.words r.1)
+bounded-sound base e k t fs evs r all h =
+    let p : (rest : List Ev) × (proven fs t (top k) evs ≡ some rest) × (some (plain (v-word k t) rest) ≡ some r) =
+        bind-some _ _ _ h in
+    let le : word e t ≤ bound k - 1 = proven-sound e.words fs all t (top k) evs p.0 p.1 in
+    let same : plain (v-word k t) p.0 ≡ r = some-injective p.2 in
+    (below-top k (word e t) le, ap (λ q. q.0) same, subst (λ q. All e.words q.1) same tt)
+
+ran : (b : Bool) (p : ℕ) (v : Value3) (r : Value3) → some v ≡ some r → v ≡ r
+ran b p v r h = some-injective h
+
+abbrev Produces : (w : Words) (base : ℕ) (e : Env) (got : Res (Value Ptr)) → Value3 → Type 0
+Produces w base e got r = Computed w base e got r
+
+produced : (w : Words) (base : ℕ) (e : Env) (got : Res (Value Ptr)) (v : SVal) (evs : List Ev)
+    (r : Value3) → some (plain v evs) ≡ some r → got ≡ done (conc base e v) → InRange e v →
+    Computed w base e got r
+produced w base e got v evs r h g range =
+    subst (λ q. Computed w base e got q) (some-injective h) (g, range, tt)
+
+word-op-sound : (base : ℕ) (e : Env) (op : BinOp) (k : IntKind) (a b : Term) (fs : List Fact)
+    (evs : List Ev) (r : Value3) → All e.words fs → word e a < bound k → word e b < bound k →
+    word-sym op k a b fs evs ≡ some r →
+    Computed e.words base e (MirSem.Arith.unsigned-op {P = Ptr} op k (word e a) (word e b)) r
+word-op-sound base e (op-add strict) k a b fs evs r all ha hb h =
+    let p : (word e (t-add a b) < bound k) × (v-word k (t-add a b) ≡ r.0) × (All e.words r.1) =
+        bounded-sound base e k (t-add a b) fs evs r all h in
+    (checked-sound k (word e a + word e b) p.0 ∙ ap (λ v. done (conc base e v)) p.1,
+     subst (λ v. InRange e v) p.1 p.0, p.2)
+word-op-sound base e (op-mul strict) k a b fs evs r all ha hb h =
+    let p : (word e (t-mul a b) < bound k) × (v-word k (t-mul a b) ≡ r.0) × (All e.words r.1) =
+        bounded-sound base e k (t-mul a b) fs evs r all h in
+    (checked-sound k (word e a * word e b) p.0 ∙ ap (λ v. done (conc base e v)) p.1,
+     subst (λ v. InRange e v) p.1 p.0, p.2)
+word-op-sound base e (op-sub strict) k a b fs evs r all ha hb h =
+    let p : (rest : List Ev) × (proven fs b a evs ≡ some rest) ×
+          (some (v-word k (t-sub a b),
+             [ fle (t-add (t-sub a b) b) a, fle a (t-add (t-sub a b) b) ], rest) ≡ some r) =
+        bind-some _ _ _ h in
+    let le : word e b ≤ word e a = proven-sound e.words fs all b a evs p.0 p.1 in
+    let got : MirSem.Arith.unsigned-op {P = Ptr} (op-sub strict) k (word e a) (word e b)
+          ≡ done (v-int k (word e a - word e b)) =
+        ap (λ c. elim c [ true ↦ MirSem.Fault.trapped-with MirSem.Fault.overflow | false ↦ done (v-int k (word e a - word e b)) ])
+          (less-false (word e a) (word e b) le) in
+    let small : word e a - word e b < bound k = omega in
+    let one : (word e a - word e b) + word e b ≤ word e a = omega in
+    let two : word e a ≤ (word e a - word e b) + word e b = omega in
+    subst (λ q. Computed e.words base e (MirSem.Arith.unsigned-op {P = Ptr} (op-sub strict) k (word e a) (word e b)) q)
+      (some-injective p.2) (got, small, (one, (two, tt)))
+word-op-sound base e op-eq k a b fs evs r all ha hb h =
+    produced e.words base e _ (v-flag (f-eq a b)) evs r h refl tt
+word-op-sound base e op-ne k a b fs evs r all ha hb h =
+    produced e.words base e _ (v-flag (f-ne a b)) evs r h refl tt
+word-op-sound base e op-lt k a b fs evs r all ha hb h =
+    produced e.words base e _ (v-flag (f-lt a b)) evs r h refl tt
+word-op-sound base e (op-add wrapping) k a b fs evs r all ha hb h = none≢some h
+word-op-sound base e (op-sub wrapping) k a b fs evs r all ha hb h = none≢some h
+word-op-sound base e (op-mul wrapping) k a b fs evs r all ha hb h = none≢some h
+word-op-sound base e (op-div m) k a b fs evs r all ha hb h = none≢some h
+word-op-sound base e op-le k a b fs evs r all ha hb h = none≢some h
+word-op-sound base e op-gt k a b fs evs r all ha hb h = none≢some h
+word-op-sound base e op-ge k a b fs evs r all ha hb h = none≢some h
+
+unsigned-sound : (base : ℕ) (e : Env) (u : Bool) (op : BinOp) (k : IntKind) (x y : SVal)
+    (fs : List Fact) (evs : List Ev) (r : Value3) → All e.words fs → InRange e x → InRange e y →
+    is-unsigned k ≡ u → unsigned-sym u op k x y fs evs ≡ some r →
+    Computed e.words base e (binary {P = Ptr} op (s-int k) (conc base e x) (conc base e y)) r
+unsigned-sound base e false op k x y fs evs r all hx hy eq h = none≢some h
+unsigned-sound base e true op k x y fs evs r all hx hy eq h =
+    let p : (a : Term) × (as-word k x ≡ some a) ×
+          (bind-option (as-word k y) (λ b. word-sym op k a b fs evs) ≡ some r) = bind-some _ _ _ h in
+    let q : (b : Term) × (as-word k y ≡ some b) × (word-sym op k p.0 b fs evs ≡ some r) =
+        bind-some _ _ _ p.2 in
+    let left : (word-of k (conc base e x) ≡ done (word e p.0)) × (word e p.0 < bound k) =
+        word-sound base e k x p.0 p.1 hx in
+    let right : (word-of k (conc base e y) ≡ done (word e q.0)) × (word e q.0 < bound k) =
+        word-sound base e k y q.0 q.1 hy in
+    let done-op : Computed e.words base e
+          (MirSem.Arith.unsigned-op {P = Ptr} op k (word e p.0) (word e q.0)) r =
+        word-op-sound base e op k p.0 q.0 fs evs r all left.1 right.1 q.2 in
+    let same : binary {P = Ptr} op (s-int k) (conc base e x) (conc base e y)
+          ≡ MirSem.Arith.unsigned-op {P = Ptr} op k (word e p.0) (word e q.0) =
+        ap (λ z. MirSem.Fault.bind z (λ a. MirSem.Fault.bind (word-of k (conc base e y)) (λ b. MirSem.Arith.word-op {P = Ptr} op k a b))) left.0 ∙
+        ap (λ z. MirSem.Fault.bind z (λ b. MirSem.Arith.word-op {P = Ptr} op k (word e p.0) b)) right.0 ∙
+        ap (λ s. elim s [ true ↦ MirSem.Arith.unsigned-op {P = Ptr} op k (word e p.0) (word e q.0) | false ↦ MirSem.Arith.signed-op {P = Ptr} op (word e p.0) (word e q.0) ]) eq in
+    (same ∙ done-op.0, done-op.1, done-op.2)
+
+pub binary-sound : (base : ℕ) (e : Env) (op : BinOp) (s : ScalarTy) (x y : SVal) (fs : List Fact)
+    (evs : List Ev) (r : Value3) → All e.words fs → InRange e x → InRange e y →
+    binary-sym op s x y fs evs ≡ some r →
+    Computed e.words base e (binary {P = Ptr} op s (conc base e x) (conc base e y)) r
+binary-sound base e op s-bool x y fs evs r all hx hy h = none≢some h
+binary-sound base e op (s-int k) x y fs evs r all hx hy h =
+    unsigned-sound base e (is-unsigned k) op k x y fs evs r all hx hy refl h
+
+-- ------------------------------------------------------- casts and extraction
+
+widened-sound : (base : ℕ) (e : Env) (i j : IntKind) (a : Term) (b : Bool) (fs : List Fact)
+    (evs : List Ev) (r : Value3) → All e.words fs → word e a < bound i → leb (bound i) (bound j) ≡ b →
+    widened b j a fs evs ≡ some r → (word e a < bound j) × (v-word j a ≡ r.0) × (All e.words r.1)
+widened-sound base e i j a true fs evs r all small wide h =
+    let le : bound i ≤ bound j = (leb-eq-true_iff (bound i) (bound j)).0 wide in
+    let same : plain (v-word j a) evs ≡ r = some-injective h in
+    (omega, ap (λ q. q.0) same, subst (λ q. All e.words q.1) same tt)
+widened-sound base e i j a false fs evs r all small wide h = bounded-sound base e j a fs evs r all h
+
+pub cast-sound : (base : ℕ) (e : Env) (s d : ScalarTy) (x : SVal) (fs : List Fact) (evs : List Ev)
+    (r : Value3) → All e.words fs → InRange e x → cast-sym s d x fs evs ≡ some r →
+    Computed e.words base e (cast-between {P = Ptr} s d (conc base e x)) r
+cast-sound base e s-bool s-bool x fs evs r all hx h = none≢some h
+cast-sound base e s-bool (s-int j) x fs evs r all hx h = none≢some h
+cast-sound base e (s-int i) s-bool x fs evs r all hx h = none≢some h
+cast-sound base e (s-int i) (s-int j) x fs evs r all hx h =
+    let g : (z : ℕ) × (only (is-unsigned i && is-unsigned j) zero ≡ some z) ×
+          (bind-option (as-word i x) (λ a. widened (leb (bound i) (bound j)) j a fs evs) ≡ some r) =
+        bind-some _ _ _ h in
+    let unsigned : ((is-unsigned i && is-unsigned j) ≡ true) × (zero ≡ g.0) = only-some _ _ _ g.1 in
+    let p : (a : Term) × (as-word i x ≡ some a) × (widened (leb (bound i) (bound j)) j a fs evs ≡ some r) =
+        bind-some _ _ _ g.2 in
+    let got : (word-of i (conc base e x) ≡ done (word e p.0)) × (word e p.0 < bound i) =
+        word-sound base e i x p.0 p.1 hx in
+    let fits : (word e p.0 < bound j) × (v-word j p.0 ≡ r.0) × (All e.words r.1) =
+        widened-sound base e i j p.0 (leb (bound i) (bound j)) fs evs r all got.1 refl p.2 in
+    let same : cast-between {P = Ptr} (s-int i) (s-int j) (conc base e x) ≡ done (v-int j (word e p.0)) =
+        ap (λ c. elim c [
+              true ↦ MirSem.Fault.bind (word-of i (conc base e x)) (λ a. elim (ltb a (bound j)) [ true ↦ done (v-int j a) | false ↦ MirSem.Fault.refused MirSem.Fault.lossy-cast ])
+            | false ↦ MirSem.Fault.refused MirSem.Fault.unknown-operation ]) unsigned.0 ∙
+        ap (λ z. MirSem.Fault.bind z (λ a. elim (ltb a (bound j)) [ true ↦ done (v-int j a) | false ↦ MirSem.Fault.refused MirSem.Fault.lossy-cast ])) got.0 ∙
+        ap (λ c. elim c [ true ↦ done (v-int j (word e p.0)) | false ↦ MirSem.Fault.refused MirSem.Fault.lossy-cast ])
+          (less-true (word e p.0) (bound j) fits.0) in
+    (same ∙ ap (λ v. done (conc base e v)) fits.1, subst (λ v. InRange e v) fits.1 fits.0, fits.2)
+
+pub extract-sound : (base : ℕ) (e : Env) (variant index : ℕ) (x v : SVal) →
+    extract-sym variant index x ≡ some v → InRange e x →
+    Result base e (field-of {P = Ptr} variant index (conc base e x)) v
+extract-sound base e zero zero (v-slice i o n w) v h r =
+    let same : v-ref i (some o) w ≡ v = some-injective h in
+    (ap (λ u. done (conc base e u)) same, subst (λ u. InRange e u) same tt)
+extract-sound base e zero (suc zero) (v-slice i o n w) v h r =
+    let same : v-word k-usize n ≡ v = some-injective h in
+    (ap (λ u. done (conc base e u)) same, subst (λ u. InRange e u) same r)
+extract-sound base e zero (suc (suc index)) x v h r = none≢some h
+extract-sound base e (suc variant) index x v h r = none≢some h
+extract-sound base e zero zero (v-flag f) v h r = none≢some h
+extract-sound base e zero zero (v-word k t) v h r = none≢some h
+extract-sound base e zero zero (v-ref i at w) v h r = none≢some h
+extract-sound base e zero (suc zero) (v-flag f) v h r = none≢some h
+extract-sound base e zero (suc zero) (v-word k t) v h r = none≢some h
+extract-sound base e zero (suc zero) (v-ref i at w) v h r = none≢some h
+
+-- ---------------------------------------------------- the concrete side of a state
+
+abbrev pub mem-of : List Block → List Block → List (ℕ × ℕ) → Env → List SBlock → Mem
+mem-of pre post statics e bs = memory-of (pre ++ (conc-blocks e bs ++ post)) statics
+
+abbrev pub frame-of : Function → ℕ → Env → ℕ → ℕ → List SSlot → Frame Ptr
+frame-of fn base e dst pc slots =
+    record { fn = fn; env = []; pc = pc; slots = conc-slots base e slots; dst = dst }
+
+mod _ (table : Table) (fn : Function) (pre post : List Block) (statics : List (ℕ × ℕ)) (e : Env)
+    (dst pc : ℕ) (slots : List SSlot) (ranges : Ranges e slots) (blocks : List SBlock) where
+  pub operand-sound : (x : Operand) (v : SVal) → operand-sym (scope-of fn) slots x ≡ some v →
+      Result (length pre) e
+        (read {P = Ptr} {S = Mem} heap-memory table (mem-of pre post statics e blocks)
+          (frame-of fn (length pre) e dst pc slots) x) v
+  operand-sound (copy i) v h =
+      read-sound table (scope-of fn) (length pre) e i slots v h ranges
+  operand-sound (constant t n) v h =
+      let p : (ty : Node) × (res-opt (resolved (scope-of fn) t) ≡ some ty) ×
+            (literal-sym (is-unit-ty ty) ty n ≡ some v) = bind-some _ _ _ h in
+      let found : resolved (scope-of fn) t ≡ done p.0 = res-some _ _ p.1 in
+      let lit : Result (length pre) e (literal p.0 n) v =
+          literal-sound (length pre) e (is-unit-ty p.0) p.0 n v refl p.2 in
+      (ap (λ r. MirSem.Fault.bind r (λ ty. literal {P = Ptr} ty n)) found ∙ lit.0, lit.1)
+
+pub as-ref-some : (v : SVal) (r : ℕ × Option Term × Bool) → as-ref v ≡ some r → v ≡ v-ref r.0 r.1 r.2
+as-ref-some (v-ref i at w) r h = ap (λ q. v-ref q.0 q.1 q.2) (some-injective h)
+as-ref-some (v-flag f) r h = none≢some h
+as-ref-some (v-word k t) r h = none≢some h
+as-ref-some (v-slice i o n w) r h = none≢some h
+
+mod _ (table : Table) (fn : Function) (pre post : List Block) (statics : List (ℕ × ℕ)) (e : Env)
+    (dst pc : ℕ) (s : SState) (valid-s : Valid e s) where
+  abbrev here : Mem
+  here = mem-of pre post statics e s.blocks
+
+  abbrev top-frame : Frame Ptr
+  top-frame = frame-of fn (length pre) e dst pc s.slots
+
+  operand : (x : Operand) (v : SVal) → operand-sym (scope-of fn) s.slots x ≡ some v →
+      Result (length pre) e (read {P = Ptr} {S = Mem} heap-memory table here top-frame x) v
+  operand x v h =
+      operand-sound table fn pre post statics e dst pc s.slots valid-s.ranges s.blocks x v h
+
+  abbrev pointer : ℕ × Option Term × Bool → Ptr
+  pointer r = pointer-to (length pre + r.0) (offset e r.1) [] r.2
+
+  -- The base of a place reads as a pointer, and its pointee type resolves.
+  pub record Based (x : Operand) (t : Node) (r : ℕ × Option Term × Bool) : Type 0 where
+      pub reads : read {P = Ptr} {S = Mem} heap-memory table here top-frame x ≡ done (v-ptr (pointer r))
+      pub pointee : Node
+      pub resolves : resolved (scope-of fn) t ≡ done pointee
+
+  base-sound : (x : Operand) (t : Node) (r : ℕ × Option Term × Bool) →
+      base-ref (scope-of fn) s.slots x t ≡ some r → Based x t r
+  base-sound x t r h =
+      let p : (v : SVal) × (operand-sym (scope-of fn) s.slots x ≡ some v) ×
+            (bind-option (as-ref v) (λ q. bind-option (res-opt (resolved (scope-of fn) t)) (λ _. some q))
+              ≡ some r) = bind-some _ _ _ h in
+      let q : (u : ℕ × Option Term × Bool) × (as-ref p.0 ≡ some u) ×
+            (bind-option (res-opt (resolved (scope-of fn) t)) (λ _. some u) ≡ some r) =
+          bind-some _ _ _ p.2 in
+      let z : (ty : Node) × (res-opt (resolved (scope-of fn) t) ≡ some ty) × (some q.0 ≡ some r) =
+          bind-some _ _ _ q.2 in
+      let same : p.0 ≡ v-ref r.0 r.1 r.2 =
+          as-ref-some p.0 q.0 q.1 ∙ ap (λ u. v-ref u.0 u.1 u.2) (some-injective z.2) in
+      let got : Result (length pre) e (read {P = Ptr} {S = Mem} heap-memory table here top-frame x) p.0 =
+          operand x p.0 p.1 in
+      record {
+          reads = got.0 ∙ ap (λ v. done (conc (length pre) e v)) same;
+          pointee = z.0;
+          resolves = res-some _ _ z.1 }
+
+  -- A place without projections.
+  plain-place : (x : Operand) (t : Node) (r : ℕ × Option Term × Bool) (b : Based x t r) →
+      place {P = Ptr} {S = Mem} heap-memory table here top-frame (mk-place x t [])
+        ≡ done (pointer r, b.pointee, [])
+  plain-place x t r b =
+      ap (λ z. MirSem.Fault.bind z (λ v. MirSem.Fault.bind (MirSem.Step.pointer-of v) (λ p.
+            MirSem.Fault.bind (resolved (scope-of fn) t) (λ pointee. done (p, pointee, []))))) b.reads ∙
+      ap (λ z. MirSem.Fault.bind z (λ pointee. done (pointer r, pointee, []))) b.resolves
+
+  opened : (i : ℕ) (b : SBlock) → nth-block i s.blocks ≡ some b →
+      open-block here (length pre + i) ≡ done (conc-block e b)
+  opened i b found =
+      ap (λ z. MirSem.Fault.bind z (λ c. Heap.Model.alive c.live c))
+        (find-shifted e post pre i s.blocks b found) ∙
+      alive-block b
+    where
+      alive-block : (b : SBlock) →
+          Heap.Model.alive (conc-block e b).live (conc-block e b) ≡ done (conc-block e b)
+      alive-block (b-cell k t) = refl
+      alive-block (b-array a n q) = refl
+
+  -- ----------------------------------------------------------------------- load
+
+  abbrev Loads : (x : Operand) (t : Node) → Value3 → Type 0
+  Loads x t r = Computed e.words (length pre) e
+      (evaluate {P = Ptr} {S = Mem} heap-memory table here top-frame (r-load (mk-place x t []))) r
+
+  loaded-sound : (x : Operand) (t : Node) (i : ℕ) (at : Option Term) (w : Bool)
+      (bd : Based x t (i, at, w)) (b : SBlock) → nth-block i s.blocks ≡ some b → BlockOk e b →
+      (evs : List Ev) (r : Value3) → loaded b at s.facts evs ≡ some r → Loads x t r
+
+  loaded-sound x t i none w bd (b-cell k u) found fine evs r h =
+      let same : plain (v-word k u) evs ≡ r = some-injective h in
+      let got : evaluate {P = Ptr} {S = Mem} heap-memory table here top-frame (r-load (mk-place x t []))
+            ≡ done (v-int k (word e u)) =
+          ap (λ z. MirSem.Fault.bind z (λ q. heap-memory.load here q.0 q.1 q.2))
+            (plain-place x t (i, none, w) bd) ∙
+          ap (λ z. MirSem.Fault.bind z (λ c. Heap.Model.select c.value none []))
+            (opened i (b-cell k u) found) in
+      subst (λ q. Loads x t q) same (got, fine, tt)
+  loaded-sound x t i (some j) w bd (b-cell k u) found fine evs r h = none≢some h
+  loaded-sound x t i none w bd (b-array a n q) found fine evs r h = none≢some h
+  loaded-sound x t i (some j) w bd (b-array a n q) found fine evs r h =
+      let p : (rest : List Ev) × (proven s.facts (t-add j (t-lit 1)) n evs ≡ some rest) ×
+            (some (v-word k-u64 (t-sel a q j), [ fle (t-sel a q j) (top k-u64) ], rest) ≡ some r) =
+          bind-some _ _ _ h in
+      let le : word e (t-add j (t-lit 1)) ≤ word e n =
+          proven-sound e.words s.facts valid-s.facts (t-add j (t-lit 1)) n evs p.0 p.1 in
+      let inside : word e j < count (contents e a q) = omega (le, fine.0) in
+      let got : evaluate {P = Ptr} {S = Mem} heap-memory table here top-frame (r-load (mk-place x t []))
+            ≡ done (v-int k-u64 (word e (t-sel a q j))) =
+          ap (λ z. MirSem.Fault.bind z (λ q'. heap-memory.load here q'.0 q'.1 q'.2))
+            (plain-place x t (i, some j, w) bd) ∙
+          ap (λ z. MirSem.Fault.bind z (λ c. Heap.Model.select c.value (some (word e j)) []))
+            (opened i (b-array a n q) found) ∙
+          ap (λ z. MirSem.Fault.bind z (λ v. done v)) (item-words (word e j) (contents e a q) inside) in
+      let small : word e (t-sel a q j) < limit = below-nth (word e j) (contents e a q) fine.1 in
+      let fact : word e (t-sel a q j) ≤ limit - 1 = omega in
+      subst (λ z. Loads x t z) (some-injective p.2) (got, small, (fact, tt))
+
+  load-sound : (p : Place) (evs : List Ev) (r : Value3) → load-sym (scope-of fn) s p evs ≡ some r →
+      Computed e.words (length pre) e
+        (evaluate {P = Ptr} {S = Mem} heap-memory table here top-frame (r-load p)) r
+  load-sound (mk-place x t (sel ∷ sels)) evs r h = none≢some h
+  load-sound (mk-place x t []) evs r h =
+      let p : (q : ℕ × Option Term × Bool) × (base-ref (scope-of fn) s.slots x t ≡ some q) ×
+            (bind-option (nth-block q.0 s.blocks) (λ b. loaded b q.1 s.facts evs) ≡ some r) =
+          bind-some _ _ _ h in
+      let z : (b : SBlock) × (nth-block p.0.0 s.blocks ≡ some b) × (loaded b p.0.1 s.facts evs ≡ some r) =
+          bind-some _ _ _ p.2 in
+      loaded-sound x t p.0.0 p.0.1 p.0.2 (base-sound x t p.0 p.1) z.0 z.1
+        (block-ok e p.0.0 s.blocks z.0 z.1 valid-s.blocks) evs r z.2
+
+  -- ----------------------------------------------------------- element address
+
+  abbrev Addresses : (x : Operand) (t : Node) (y : Operand) → Value3 → Type 0
+  Addresses x t y r = Computed e.words (length pre) e
+      (evaluate {P = Ptr} {S = Mem} heap-memory table here top-frame
+        (r-address-of (mk-place x t [ sel-index y ]))) r
+
+  indexed-place : (x : Operand) (t : Node) (y : Operand) (r : ℕ × Option Term × Bool)
+      (bd : Based x t r) (m : ℕ)
+      (index : (v : Value Ptr) × (read {P = Ptr} {S = Mem} heap-memory table here top-frame y ≡ done v) ×
+        (word-of {P = Ptr} k-usize v ≡ done m)) →
+      place {P = Ptr} {S = Mem} heap-memory table here top-frame (mk-place x t [ sel-index y ])
+        ≡ done (pointer r, bd.pointee, [ step-offset m ])
+  indexed-place x t y r bd m index =
+      ap (λ z. MirSem.Fault.bind z (λ v. MirSem.Fault.bind (MirSem.Step.pointer-of v) (λ p.
+            MirSem.Fault.bind (resolved (scope-of fn) t) (λ pointee.
+            MirSem.Fault.bind (MirSem.Step.path {P = Ptr} {S = Mem} heap-memory table here top-frame [ sel-index y ])
+              (λ steps. done (p, pointee, steps)))))) bd.reads ∙
+      ap (λ z. MirSem.Fault.bind z (λ pointee.
+            MirSem.Fault.bind (MirSem.Step.path {P = Ptr} {S = Mem} heap-memory table here top-frame [ sel-index y ])
+              (λ steps. done (pointer r, pointee, steps)))) bd.resolves ∙
+      ap (λ z. MirSem.Fault.bind z (λ steps. done (pointer r, bd.pointee, steps)))
+        (ap (λ z. MirSem.Fault.bind z (λ i. MirSem.Fault.bind (word-of {P = Ptr} k-usize i) (λ n.
+              MirSem.Fault.bind (MirSem.Step.path {P = Ptr} {S = Mem} heap-memory table here top-frame [])
+                (λ tail. done (step-offset n ∷ tail))))) index.1 ∙
+         ap (λ z. MirSem.Fault.bind z (λ n.
+              MirSem.Fault.bind (MirSem.Step.path {P = Ptr} {S = Mem} heap-memory table here top-frame [])
+                (λ tail. done (step-offset n ∷ tail)))) index.2)
+
+  addressed-sound : (x : Operand) (t : Node) (y : Operand) (i : ℕ) (at : Option Term) (w : Bool)
+      (bd : Based x t (i, at, w)) (m : Term)
+      (index : (v : Value Ptr) × (read {P = Ptr} {S = Mem} heap-memory table here top-frame y ≡ done v) ×
+        (word-of {P = Ptr} k-usize v ≡ done (word e m)))
+      (b : SBlock) → nth-block i s.blocks ≡ some b → BlockOk e b →
+      (evs : List Ev) (r : Value3) → addressed b i at w m s.facts evs ≡ some r → Addresses x t y r
+  addressed-sound x t y i at w bd m index (b-cell k u) found fine evs r h = none≢some h
+  addressed-sound x t y i at w bd m index (b-array a n q) found fine evs r h =
+      let p : (rest : List Ev) × (proven s.facts (t-add (base-offset at) m) n evs ≡ some rest) ×
+            (some (plain (v-ref i (some (t-add (base-offset at) m)) w) rest) ≡ some r) =
+          bind-some _ _ _ h in
+      let le : word e (t-add (base-offset at) m) ≤ word e n =
+          proven-sound e.words s.facts valid-s.facts (t-add (base-offset at) m) n evs p.0 p.1 in
+      let start : MirSem.Fault.bind (word-of {P = Ptr} k-usize (v-int k-usize 0)) (λ z. done z) ≡ done 0 = refl in
+      let zero-or : Heap.Model.index-or-zero (offset e at) ≡ word e (base-offset at) = same-offset at in
+      let target : Heap.Model.index-or-zero (offset e at) + word e m ≡ word e (t-add (base-offset at) m) =
+          ap (λ z. z + word e m) zero-or in
+      let inside : ltb (Heap.Model.index-or-zero (offset e at) + word e m)
+            (count-values (words-of (contents e a q)) + 1) ≡ true =
+          less-true _ _ (omega (le, target, count-words (contents e a q), fine.0)) in
+      let moved : heap-memory.address here (pointer (i, at, w)) bd.pointee [ step-offset (word e m) ]
+            ≡ done (pointer (i, some (t-add (base-offset at) m), w)) =
+          ap (λ z. MirSem.Fault.bind (MirSem.Fault.bind z (λ entry. MirSem.Fault.bind (Heap.Model.elements entry.value) (λ xs.
+                Heap.Model.within (ltb (Heap.Model.index-or-zero (offset e at) + word e m) (count-values xs + 1))
+                  (pointer (i, at, w)) (Heap.Model.index-or-zero (offset e at) + word e m))))
+              (λ q'. Heap.Model.follow-steps here [] q'))
+            (opened i (b-array a n q) found) ∙
+          ap (λ c. MirSem.Fault.bind (Heap.Model.within c (pointer (i, at, w))
+                (Heap.Model.index-or-zero (offset e at) + word e m))
+              (λ q'. Heap.Model.follow-steps here [] q')) inside ∙
+          ap (λ z. done (pointer-to (length pre + i) (some z) [] w)) target in
+      let got : evaluate {P = Ptr} {S = Mem} heap-memory table here top-frame
+              (r-address-of (mk-place x t [ sel-index y ]))
+            ≡ done (v-ptr (pointer (i, some (t-add (base-offset at) m), w))) =
+          ap (λ z. MirSem.Fault.bind z (λ q'. MirSem.Fault.bind (heap-memory.address here q'.0 q'.1 q'.2)
+                (λ u. done (v-ptr u))))
+            (indexed-place x t y (i, at, w) bd (word e m) index) ∙
+          ap (λ z. MirSem.Fault.bind z (λ u. done (v-ptr u))) moved in
+      subst (λ z. Addresses x t y z) (some-injective p.2) (got, tt, tt)
+    where
+      same-offset : (at : Option Term) →
+          Heap.Model.index-or-zero (offset e at) ≡ word e (base-offset at)
+      same-offset none = refl
+      same-offset (some t) = refl
+
+  address-sound : (p : Place) (evs : List Ev) (r : Value3) →
+      address-sym (scope-of fn) s p evs ≡ some r →
+      Computed e.words (length pre) e
+        (evaluate {P = Ptr} {S = Mem} heap-memory table here top-frame (r-address-of p)) r
+  address-sound (mk-place x t []) evs r h = none≢some h
+  address-sound (mk-place x t (sel-field v i ∷ sels)) evs r h = none≢some h
+  address-sound (mk-place x t (sel-index y ∷ sel ∷ sels)) evs r h = none≢some h
+  address-sound (mk-place x t (sel-index y ∷ [])) evs r h =
+      let p : (q : ℕ × Option Term × Bool) × (base-ref (scope-of fn) s.slots x t ≡ some q) ×
+            (bind-option (operand-sym (scope-of fn) s.slots y) (λ v.
+              bind-option (as-word k-usize v) (λ m.
+              bind-option (nth-block q.0 s.blocks) (λ b. addressed b q.0 q.1 q.2 m s.facts evs)))
+              ≡ some r) = bind-some _ _ _ h in
+      let o : (v : SVal) × (operand-sym (scope-of fn) s.slots y ≡ some v) ×
+            (bind-option (as-word k-usize v) (λ m.
+              bind-option (nth-block p.0.0 s.blocks) (λ b. addressed b p.0.0 p.0.1 p.0.2 m s.facts evs))
+              ≡ some r) = bind-some _ _ _ p.2 in
+      let k : (m : Term) × (as-word k-usize o.0 ≡ some m) ×
+            (bind-option (nth-block p.0.0 s.blocks) (λ b. addressed b p.0.0 p.0.1 p.0.2 m s.facts evs)
+              ≡ some r) = bind-some _ _ _ o.2 in
+      let z : (b : SBlock) × (nth-block p.0.0 s.blocks ≡ some b) ×
+            (addressed b p.0.0 p.0.1 p.0.2 k.0 s.facts evs ≡ some r) = bind-some _ _ _ k.2 in
+      let got : Result (length pre) e (read {P = Ptr} {S = Mem} heap-memory table here top-frame y) o.0 =
+          operand y o.0 o.1 in
+      let asked : (word-of {P = Ptr} k-usize (conc (length pre) e o.0) ≡ done (word e k.0)) ×
+            (word e k.0 < bound k-usize) = word-sound (length pre) e k-usize o.0 k.0 k.1 got.1 in
+      addressed-sound x t y p.0.0 p.0.1 p.0.2 (base-sound x t p.0 p.1) k.0
+        (conc (length pre) e o.0, got.0, asked.0) z.0 z.1
+        (block-ok e p.0.0 s.blocks z.0 z.1 valid-s.blocks) evs r z.2
+
+  -- ---------------------------------------------------------------------- store
+
+  pub record Stores-to (x : Operand) (t : Node) (y : Operand) (blocks : List SBlock) : Type 0 where
+      pub ran : effect {P = Ptr} {S = Mem} heap-memory table here top-frame (i-store (mk-place x t []) y)
+          ≡ done (MirSem.Step.e-memory (mem-of pre post statics e blocks))
+      pub fine : BlocksOk e blocks
+
+  stored-run : (x : Operand) (t : Node) (y : Operand) (i : ℕ) (at : Option Term)
+      (bd : Based x t (i, at, true)) (old : SBlock) (found : nth-block i s.blocks ≡ some old)
+      (v held : Value Ptr) (read-y : read {P = Ptr} {S = Mem} heap-memory table here top-frame y ≡ done v)
+      (replaced : Heap.Model.replace-at (offset e at) v (conc-block e old).value ≡ done held)
+      (new : SBlock) (shaped : block true false (some held) ≡ conc-block e new) →
+      effect {P = Ptr} {S = Mem} heap-memory table here top-frame (i-store (mk-place x t []) y)
+        ≡ done (MirSem.Step.e-memory (mem-of pre post statics e (set-block i new s.blocks)))
+  stored-run x t y i at bd old found v held read-y replaced new shaped =
+      let write : Heap.Model.write here (pointer (i, at, true)) v
+            ≡ done (mem-of pre post statics e (set-block i new s.blocks)) =
+          ap (λ z. MirSem.Fault.bind z (λ b.
+                MirSem.Fault.bind (Heap.Model.updated-value [] v (offset e at) b.value) (λ updated.
+                MirSem.Fault.bind (Heap.Model.not-readonly b.readonly) (λ r.
+                MirSem.Fault.bind (Heap.Model.may-write true) (λ w.
+                MirSem.Fault.bind (Heap.Model.replace-at (offset e at) updated b.value) (λ u.
+                Heap.Model.install here (length pre + i) b u))))))
+            (opened i old found) ∙
+          ap (λ b. MirSem.Fault.bind (Heap.Model.not-readonly b) (λ r.
+                MirSem.Fault.bind (Heap.Model.replace-at (offset e at) v (conc-block e old).value) (λ u.
+                Heap.Model.install here (length pre + i) (conc-block e old) u)))
+            (writable old) ∙
+          ap (λ z. MirSem.Fault.bind z (λ u. Heap.Model.install here (length pre + i) (conc-block e old) u))
+            replaced ∙
+          ap (λ b. done (Heap.Model.with-block here (length pre + i) b)) (flags old held) ∙
+          ap (λ b. done (Heap.Model.with-block here (length pre + i) b)) shaped ∙
+          ap (λ bs. done (memory-of bs statics)) (put-shifted e post pre i new s.blocks old found) in
+      ap (λ z. MirSem.Fault.bind z (λ q'. MirSem.Fault.bind
+              (read {P = Ptr} {S = Mem} heap-memory table here top-frame y) (λ v'.
+              MirSem.Fault.bind (heap-memory.store here q'.0 q'.1 q'.2 v') (λ after'.
+              done (MirSem.Step.e-memory after')))))
+        (plain-place x t (i, at, true) bd) ∙
+      ap (λ z. MirSem.Fault.bind z (λ v'.
+              MirSem.Fault.bind (heap-memory.store here (pointer (i, at, true)) bd.pointee [] v') (λ after'.
+              done (MirSem.Step.e-memory after')))) read-y ∙
+      ap (λ z. MirSem.Fault.bind z (λ after'. done (MirSem.Step.e-memory after'))) write
+    where
+      writable : (b : SBlock) → (conc-block e b).readonly ≡ false
+      writable (b-cell k u) = refl
+      writable (b-array a n q) = refl
+
+      flags : (b : SBlock) (held : Value Ptr) →
+          block (conc-block e b).live (conc-block e b).readonly (some held) ≡ block true false (some held)
+      flags (b-cell k u) held = refl
+      flags (b-array a n q) held = refl
+
+  stored-sound : (x : Operand) (t : Node) (y : Operand) (i : ℕ) (at : Option Term)
+      (bd : Based x t (i, at, true)) (v : SVal) (got : Result (length pre) e
+        (read {P = Ptr} {S = Mem} heap-memory table here top-frame y) v)
+      (old : SBlock) (found : nth-block i s.blocks ≡ some old) (fine : BlockOk e old)
+      (evs : List Ev) (r : SBlock × List Ev) → stored old at v s.facts evs ≡ some r →
+      Stores-to x t y (set-block i r.0 s.blocks)
+
+  stored-sound x t y i none bd v got (b-cell k u) found fine evs r h =
+      let p : (u' : Term) × (as-word k v ≡ some u') × (some (b-cell k u', evs) ≡ some r) =
+          bind-some _ _ _ h in
+      let w : (word-of {P = Ptr} k (conc (length pre) e v) ≡ done (word e p.0)) × (word e p.0 < bound k) =
+          word-sound (length pre) e k v p.0 p.1 got.1 in
+      let shaped : conc (length pre) e v ≡ v-int k (word e p.0) = word-shape (length pre) e k v p.0 p.1 in
+      let same : b-cell k p.0 ≡ r.0 = ap (λ q. q.0) (some-injective p.2) in
+      let ran : effect {P = Ptr} {S = Mem} heap-memory table here top-frame (i-store (mk-place x t []) y)
+            ≡ done (MirSem.Step.e-memory (mem-of pre post statics e (set-block i (b-cell k p.0) s.blocks))) =
+          stored-run x t y i none bd (b-cell k u) found (conc (length pre) e v) (conc (length pre) e v)
+            got.0 refl (b-cell k p.0) (ap (λ z. block true false (some z)) shaped) in
+      let ok : BlocksOk e (set-block i (b-cell k p.0) s.blocks) =
+          blocks-ok-set e i (b-cell k p.0) s.blocks w.1 valid-s.blocks in
+      subst (λ b. Stores-to x t y (set-block i b s.blocks)) same (record { ran = ran; fine = ok })
+  stored-sound x t y i (some j) bd v got (b-cell k u) found fine evs r h = none≢some h
+  stored-sound x t y i none bd v got (b-array a n q) found fine evs r h = none≢some h
+  stored-sound x t y i (some j) bd v got (b-array a n q) found fine evs r h =
+      let p : (u' : Term) × (as-word k-u64 v ≡ some u') ×
+            (bind-option (proven s.facts (t-add j (t-lit 1)) n evs)
+               (λ rest. some (b-array a n (s-cons j u' q), rest)) ≡ some r) = bind-some _ _ _ h in
+      let z : (rest : List Ev) × (proven s.facts (t-add j (t-lit 1)) n evs ≡ some rest) ×
+            (some (b-array a n (s-cons j p.0 q), rest) ≡ some r) = bind-some _ _ _ p.2 in
+      let w : (word-of {P = Ptr} k-u64 (conc (length pre) e v) ≡ done (word e p.0)) × (word e p.0 < bound k-u64) =
+          word-sound (length pre) e k-u64 v p.0 p.1 got.1 in
+      let shaped : conc (length pre) e v ≡ v-int k-u64 (word e p.0) = word-shape (length pre) e k-u64 v p.0 p.1 in
+      let le : word e (t-add j (t-lit 1)) ≤ word e n =
+          proven-sound e.words s.facts valid-s.facts (t-add j (t-lit 1)) n evs z.0 z.1 in
+      let inside : word e j < count (contents e a q) = omega (le, fine.0) in
+      let after' : List ℕ = contents e a (s-cons j p.0 q) in
+      let replaced : Heap.Model.replace-at (some (word e j)) (conc (length pre) e v)
+              (some (v-array (words-of (contents e a q))))
+            ≡ done (v-array (words-of after')) =
+          ap (λ z'. MirSem.Fault.bind z' (λ found'. Heap.Model.replace-item found' (word e j)
+                (conc (length pre) e v) (words-of (contents e a q))))
+            (item-words (word e j) (contents e a q) inside) ∙
+          ap (λ z'. done (v-array (set-item (word e j) z' (words-of (contents e a q))))) shaped ∙
+          ap (λ ws. done (v-array ws)) (set-words (word e j) (word e p.0) (contents e a q)) in
+      let ran : effect {P = Ptr} {S = Mem} heap-memory table here top-frame (i-store (mk-place x t []) y)
+            ≡ done (MirSem.Step.e-memory
+                (mem-of pre post statics e (set-block i (b-array a n (s-cons j p.0 q)) s.blocks))) =
+          stored-run x t y i (some j) bd (b-array a n q) found (conc (length pre) e v)
+            (v-array (words-of after')) got.0 replaced (b-array a n (s-cons j p.0 q)) refl in
+      let sized : count after' ≡ word e n = count-put (word e j) (word e p.0) (contents e a q) ∙ fine.0 in
+      let small : Below after' = below-put (word e j) (word e p.0) (contents e a q) w.1 fine.1 in
+      let ok : BlocksOk e (set-block i (b-array a n (s-cons j p.0 q)) s.blocks) =
+          blocks-ok-set e i (b-array a n (s-cons j p.0 q)) s.blocks (sized, small) valid-s.blocks in
+      let same : b-array a n (s-cons j p.0 q) ≡ r.0 = ap (λ q'. q'.0) (some-injective z.2) in
+      subst (λ b. Stores-to x t y (set-block i b s.blocks)) same (record { ran = ran; fine = ok })
+
+  store-checked : (x : Operand) (t : Node) (y : Operand) (i : ℕ) (at : Option Term) (w : Bool)
+      (bd : Based x t (i, at, w)) (v : SVal) (got : Result (length pre) e
+        (read {P = Ptr} {S = Mem} heap-memory table here top-frame y) v)
+      (evs : List Ev) (r : List SBlock × List Ev) → store-to i at w v s evs ≡ some r →
+      (effect {P = Ptr} {S = Mem} heap-memory table here top-frame (i-store (mk-place x t []) y)
+        ≡ done (MirSem.Step.e-memory (mem-of pre post statics e r.0))) × BlocksOk e r.0
+  store-checked x t y i at false bd v got evs r h = none≢some h
+  store-checked x t y i at true bd v got evs r h =
+      let p : (old : SBlock) × (nth-block i s.blocks ≡ some old) ×
+            (store-block i (stored old at v s.facts evs) s.blocks ≡ some r) = bind-some _ _ _ h in
+      let z : (c : SBlock × List Ev) × (stored p.0 at v s.facts evs ≡ some c) ×
+            (some (set-block i c.0 s.blocks, c.1) ≡ some r) = bind-some _ _ _ p.2 in
+      let done-store : Stores-to x t y (set-block i z.0.0 s.blocks) =
+          stored-sound x t y i at bd v got p.0 p.1 (block-ok e i s.blocks p.0 p.1 valid-s.blocks)
+            evs z.0 z.1 in
+      let same : set-block i z.0.0 s.blocks ≡ r.0 = ap (λ q. q.0) (some-injective z.2) in
+      subst (λ bs. (effect {P = Ptr} {S = Mem} heap-memory table here top-frame (i-store (mk-place x t []) y)
+          ≡ done (MirSem.Step.e-memory (mem-of pre post statics e bs))) × BlocksOk e bs) same
+        (done-store.ran, done-store.fine)
+
+  store-sound : (p : Place) (y : Operand) (evs : List Ev) (r : List SBlock × List Ev) →
+      store-sym (scope-of fn) s p y evs ≡ some r →
+      (effect {P = Ptr} {S = Mem} heap-memory table here top-frame (i-store p y)
+        ≡ done (MirSem.Step.e-memory (mem-of pre post statics e r.0))) × BlocksOk e r.0
+  store-sound (mk-place x t (sel ∷ sels)) y evs r h = none≢some h
+  store-sound (mk-place x t []) y evs r h =
+      let p : (q : ℕ × Option Term × Bool) × (base-ref (scope-of fn) s.slots x t ≡ some q) ×
+            (bind-option (operand-sym (scope-of fn) s.slots y) (λ v. store-to q.0 q.1 q.2 v s evs)
+              ≡ some r) = bind-some _ _ _ h in
+      let o : (v : SVal) × (operand-sym (scope-of fn) s.slots y ≡ some v) ×
+            (store-to p.0.0 p.0.1 p.0.2 v s evs ≡ some r) = bind-some _ _ _ p.2 in
+      store-checked x t y p.0.0 p.0.1 p.0.2 (base-sound x t p.0 p.1) o.0 (operand y o.0 o.1) evs r o.2
+
+  -- ----------------------------------------------------------- right-hand sides
+
+  abbrev Evaluates : Rvalue → Value3 → Type 0
+  Evaluates rv r = Computed e.words (length pre) e
+      (evaluate {P = Ptr} {S = Mem} heap-memory table here top-frame rv) r
+
+  used-sound : (got : Res (Value Ptr)) (o : Option SVal) (evs : List Ev) (r : Value3) →
+      ((v : SVal) → o ≡ some v → Result (length pre) e got v) → used o evs ≡ some r →
+      Computed e.words (length pre) e got r
+  used-sound got o evs r sound h =
+      let p : (v : SVal) × (o ≡ some v) × (some (plain v evs) ≡ some r) = bind-some _ _ _ h in
+      let res : Result (length pre) e got p.0 = sound p.0 p.1 in
+      produced e.words (length pre) e got p.0 evs r p.2 res.0 res.1
+
+  eval-sound : (rv : Rvalue) (evs : List Ev) (r : Value3) →
+      eval-sym (scope-of fn) s rv evs ≡ some r → Evaluates rv r
+  eval-sound (r-use x) evs r h =
+      used-sound _ _ evs r (λ v g. operand x v g) h
+  eval-sound (r-binary op t x y) evs r h =
+      let a : (ty : Node) × (res-opt (resolved (scope-of fn) t) ≡ some ty) ×
+            (bind-option (res-opt (scalar-of ty)) (λ k.
+              bind-option (operand-sym (scope-of fn) s.slots x) (λ l.
+              bind-option (operand-sym (scope-of fn) s.slots y) (λ m. binary-sym op k l m s.facts evs)))
+              ≡ some r) = bind-some _ _ _ h in
+      let b : (k : ScalarTy) × (res-opt (scalar-of a.0) ≡ some k) ×
+            (bind-option (operand-sym (scope-of fn) s.slots x) (λ l.
+              bind-option (operand-sym (scope-of fn) s.slots y) (λ m. binary-sym op k l m s.facts evs))
+              ≡ some r) = bind-some _ _ _ a.2 in
+      let c : (l : SVal) × (operand-sym (scope-of fn) s.slots x ≡ some l) ×
+            (bind-option (operand-sym (scope-of fn) s.slots y) (λ m. binary-sym op b.0 l m s.facts evs)
+              ≡ some r) = bind-some _ _ _ b.2 in
+      let d : (m : SVal) × (operand-sym (scope-of fn) s.slots y ≡ some m) ×
+            (binary-sym op b.0 c.0 m s.facts evs ≡ some r) = bind-some _ _ _ c.2 in
+      let left : Result (length pre) e (read {P = Ptr} {S = Mem} heap-memory table here top-frame x) c.0 =
+          operand x c.0 c.1 in
+      let right : Result (length pre) e (read {P = Ptr} {S = Mem} heap-memory table here top-frame y) d.0 =
+          operand y d.0 d.1 in
+      let run : Computed e.words (length pre) e
+            (binary {P = Ptr} op b.0 (conc (length pre) e c.0) (conc (length pre) e d.0)) r =
+          binary-sound (length pre) e op b.0 c.0 d.0 s.facts evs r valid-s.facts left.1 right.1 d.2 in
+      let same : evaluate {P = Ptr} {S = Mem} heap-memory table here top-frame (r-binary op t x y)
+            ≡ binary {P = Ptr} op b.0 (conc (length pre) e c.0) (conc (length pre) e d.0) =
+          ap (λ z. MirSem.Fault.bind z (λ ty. MirSem.Fault.bind (scalar-of ty) (λ k.
+                MirSem.Fault.bind (read {P = Ptr} {S = Mem} heap-memory table here top-frame x) (λ l.
+                MirSem.Fault.bind (read {P = Ptr} {S = Mem} heap-memory table here top-frame y) (λ m.
+                binary {P = Ptr} op k l m))))) (res-some _ _ a.1) ∙
+          ap (λ z. MirSem.Fault.bind z (λ k.
+                MirSem.Fault.bind (read {P = Ptr} {S = Mem} heap-memory table here top-frame x) (λ l.
+                MirSem.Fault.bind (read {P = Ptr} {S = Mem} heap-memory table here top-frame y) (λ m.
+                binary {P = Ptr} op k l m)))) (res-some _ _ b.1) ∙
+          ap (λ z. MirSem.Fault.bind z (λ l.
+                MirSem.Fault.bind (read {P = Ptr} {S = Mem} heap-memory table here top-frame y) (λ m.
+                binary {P = Ptr} op b.0 l m))) left.0 ∙
+          ap (λ z. MirSem.Fault.bind z (λ m. binary {P = Ptr} op b.0 (conc (length pre) e c.0) m)) right.0 in
+      (same ∙ run.0, run.1, run.2)
+  eval-sound (r-cast from to x) evs r h =
+      let a : (f : Node) × (res-opt (resolved (scope-of fn) from) ≡ some f) ×
+            (bind-option (res-opt (resolved (scope-of fn) to)) (λ target.
+              bind-option (res-opt (scalar-of f)) (λ i. bind-option (res-opt (scalar-of target)) (λ j.
+              bind-option (operand-sym (scope-of fn) s.slots x) (λ l. cast-sym i j l s.facts evs))))
+              ≡ some r) = bind-some _ _ _ h in
+      let b : (g : Node) × (res-opt (resolved (scope-of fn) to) ≡ some g) ×
+            (bind-option (res-opt (scalar-of a.0)) (λ i. bind-option (res-opt (scalar-of g)) (λ j.
+              bind-option (operand-sym (scope-of fn) s.slots x) (λ l. cast-sym i j l s.facts evs)))
+              ≡ some r) = bind-some _ _ _ a.2 in
+      let c : (i : ScalarTy) × (res-opt (scalar-of a.0) ≡ some i) ×
+            (bind-option (res-opt (scalar-of b.0)) (λ j.
+              bind-option (operand-sym (scope-of fn) s.slots x) (λ l. cast-sym i j l s.facts evs))
+              ≡ some r) = bind-some _ _ _ b.2 in
+      let d : (j : ScalarTy) × (res-opt (scalar-of b.0) ≡ some j) ×
+            (bind-option (operand-sym (scope-of fn) s.slots x) (λ l. cast-sym c.0 j l s.facts evs)
+              ≡ some r) = bind-some _ _ _ c.2 in
+      let f : (l : SVal) × (operand-sym (scope-of fn) s.slots x ≡ some l) ×
+            (cast-sym c.0 d.0 l s.facts evs ≡ some r) = bind-some _ _ _ d.2 in
+      let got : Result (length pre) e (read {P = Ptr} {S = Mem} heap-memory table here top-frame x) f.0 =
+          operand x f.0 f.1 in
+      let run : Computed e.words (length pre) e
+            (cast-between {P = Ptr} c.0 d.0 (conc (length pre) e f.0)) r =
+          cast-sound (length pre) e c.0 d.0 f.0 s.facts evs r valid-s.facts got.1 f.2 in
+      let same : evaluate {P = Ptr} {S = Mem} heap-memory table here top-frame (r-cast from to x)
+            ≡ cast-between {P = Ptr} c.0 d.0 (conc (length pre) e f.0) =
+          ap (λ z. MirSem.Fault.bind z (λ source. MirSem.Fault.bind (resolved (scope-of fn) to) (λ target.
+                MirSem.Fault.bind (scalar-of source) (λ i. MirSem.Fault.bind (scalar-of target) (λ j.
+                MirSem.Fault.bind (read {P = Ptr} {S = Mem} heap-memory table here top-frame x) (λ l.
+                cast-between {P = Ptr} i j l)))))) (res-some _ _ a.1) ∙
+          ap (λ z. MirSem.Fault.bind z (λ target.
+                MirSem.Fault.bind (scalar-of a.0) (λ i. MirSem.Fault.bind (scalar-of target) (λ j.
+                MirSem.Fault.bind (read {P = Ptr} {S = Mem} heap-memory table here top-frame x) (λ l.
+                cast-between {P = Ptr} i j l))))) (res-some _ _ b.1) ∙
+          ap (λ z. MirSem.Fault.bind z (λ i. MirSem.Fault.bind (scalar-of b.0) (λ j.
+                MirSem.Fault.bind (read {P = Ptr} {S = Mem} heap-memory table here top-frame x) (λ l.
+                cast-between {P = Ptr} i j l)))) (res-some _ _ c.1) ∙
+          ap (λ z. MirSem.Fault.bind z (λ j.
+                MirSem.Fault.bind (read {P = Ptr} {S = Mem} heap-memory table here top-frame x) (λ l.
+                cast-between {P = Ptr} c.0 j l))) (res-some _ _ d.1) ∙
+          ap (λ z. MirSem.Fault.bind z (λ l. cast-between {P = Ptr} c.0 d.0 l)) got.0 in
+      (same ∙ run.0, run.1, run.2)
+  eval-sound (r-extract x variant index) evs r h =
+      let a : (l : SVal) × (operand-sym (scope-of fn) s.slots x ≡ some l) ×
+            (used (extract-sym variant index l) evs ≡ some r) = bind-some _ _ _ h in
+      let got : Result (length pre) e (read {P = Ptr} {S = Mem} heap-memory table here top-frame x) a.0 =
+          operand x a.0 a.1 in
+      let same : evaluate {P = Ptr} {S = Mem} heap-memory table here top-frame (r-extract x variant index)
+            ≡ field-of {P = Ptr} variant index (conc (length pre) e a.0) =
+          ap (λ z. MirSem.Fault.bind z (λ l. field-of {P = Ptr} variant index l)) got.0 in
+      used-sound _ _ evs r
+        (λ v g. let res : Result (length pre) e (field-of {P = Ptr} variant index (conc (length pre) e a.0)) v =
+                    extract-sound (length pre) e variant index a.0 v g got.1 in
+                (same ∙ res.0, res.1)) a.2
+  eval-sound (r-load p) evs r h = load-sound p evs r h
+  eval-sound (r-address-of p) evs r h = address-sound p evs r h
+  eval-sound (r-not t x) evs r h = none≢some h
+  eval-sound (r-construct t v xs) evs r h = none≢some h
+  eval-sound (r-size-of t) evs r h = none≢some h
+  eval-sound (r-const-value i) evs r h = none≢some h
+  eval-sound (r-static i) evs r h = none≢some h
+  eval-sound (r-addr x) evs r h = none≢some h
+  eval-sound (r-with-addr x y) evs r h = none≢some h
+
+-- -------------------------------------------- one instruction, then any number
+
+abbrev pub conf : List Block → List Block → List (ℕ × ℕ) → List (Frame Ptr) → Function → Env → ℕ →
+    SState → Config Ptr Mem
+conf pre post statics stack fn e dst s =
+    config (mem-of pre post statics e s.blocks) (frame-of fn (length pre) e dst s.pc s.slots) stack
+
+mod _ (table : Table) (fn : Function) (pre post : List Block) (statics : List (ℕ × ℕ))
+    (stack : List (Frame Ptr)) (e : Env) (dst : ℕ) where
+  abbrev Takes : SState → SState → Type 0
+  Takes s s' = (step table heap-memory (conf pre post statics stack fn e dst s)
+      ≡ running (conf pre post statics stack fn e dst s')) × Valid e s'
+
+  -- The concrete step, given what the instruction does.
+  pub stepped : (s : SState) (i : Inst) (x : MirSem.Step.Effect Ptr Mem) →
+      code-at fn s.pc ≡ done i →
+      effect {P = Ptr} {S = Mem} heap-memory table (mem-of pre post statics e s.blocks)
+          (frame-of fn (length pre) e dst s.pc s.slots) i ≡ done x →
+      step table heap-memory (conf pre post statics stack fn e dst s)
+        ≡ MirSem.Step.commit table (conf pre post statics stack fn e dst s) x
+  stepped s i x fetched did =
+      ap (λ z. MirSem.Step.dispatch table (conf pre post statics stack fn e dst s)
+            (MirSem.Fault.bind z (λ i'. effect {P = Ptr} {S = Mem} heap-memory table
+              (mem-of pre post statics e s.blocks) (frame-of fn (length pre) e dst s.pc s.slots) i')))
+        fetched ∙
+      ap (λ z. MirSem.Step.dispatch table (conf pre post statics stack fn e dst s) z) did
+
+  effect-sound : (s : SState) → Valid e s → (i : Inst) → code-at fn s.pc ≡ done i →
+      (evs : List Ev) (r : Stepped) → effect-sym fn s i evs ≡ some r → Takes s r.0
+  effect-sound s valid-s (i-assign to rv) fetched evs r h =
+      let p : (v : Value3) × (eval-sym (scope-of fn) s rv evs ≡ some v) ×
+            (bind-option (write-sym (scope-of fn) (variables fn) to v.0 s.slots) (λ slots.
+              some (state (s.pc + 1) slots s.blocks (s.facts ++ v.1), v.2)) ≡ some r) =
+          bind-some _ _ _ h in
+      let q : (slots : List SSlot) × (write-sym (scope-of fn) (variables fn) to p.0.0 s.slots ≡ some slots) ×
+            (some (state (s.pc + 1) slots s.blocks (s.facts ++ p.0.1), p.0.2) ≡ some r) =
+          bind-some _ _ _ p.2 in
+      let got : Computed e.words (length pre) e
+            (evaluate {P = Ptr} {S = Mem} heap-memory table (mem-of pre post statics e s.blocks)
+              (frame-of fn (length pre) e dst s.pc s.slots) rv) p.0 =
+          eval-sound table fn pre post statics e dst s.pc s valid-s rv evs p.0 p.1 in
+      let written : Wrote table (scope-of fn) (length pre) e (variables fn) to p.0.0 s.slots q.0 =
+          write-sound table (scope-of fn) (length pre) e (variables fn) to p.0.0 s.slots q.0 q.1 got.1
+            valid-s.ranges in
+      let next : SState = state (s.pc + 1) q.0 s.blocks (s.facts ++ p.0.1) in
+      let did : effect {P = Ptr} {S = Mem} heap-memory table (mem-of pre post statics e s.blocks)
+              (frame-of fn (length pre) e dst s.pc s.slots) (i-assign to rv)
+            ≡ done (MirSem.Step.e-write to (conc (length pre) e p.0.0) (mem-of pre post statics e s.blocks)) =
+          ap (λ z. MirSem.Fault.bind z (λ v. done (MirSem.Step.e-write to v (mem-of pre post statics e s.blocks))))
+            got.0 in
+      let moved : step table heap-memory (conf pre post statics stack fn e dst s)
+            ≡ running (conf pre post statics stack fn e dst next) =
+          stepped s (i-assign to rv) _ fetched did ∙
+          ap (λ z. MirSem.Step.settle table (λ xs. running (config (mem-of pre post statics e s.blocks)
+                (frame-of' next.pc xs) stack)) z) written.0 in
+      let still : Valid e next =
+          valid e next (all-append e.words s.facts p.0.1 valid-s.facts got.2) written.1 valid-s.blocks in
+      subst (λ z. Takes s z) (ap (λ u. u.0) (some-injective q.2)) (moved, still)
+    where
+      frame-of' : ℕ → List (Option (Value Ptr)) → Frame Ptr
+      frame-of' pc xs = record { fn = fn; env = []; pc = pc; slots = xs; dst = dst }
+  effect-sound s valid-s (i-store place' x) fetched evs r h =
+      let p : (v : List SBlock × List Ev) × (store-sym (scope-of fn) s place' x evs ≡ some v) ×
+            (some (state (s.pc + 1) s.slots v.0 s.facts, v.1) ≡ some r) = bind-some _ _ _ h in
+      let got : (effect {P = Ptr} {S = Mem} heap-memory table (mem-of pre post statics e s.blocks)
+              (frame-of fn (length pre) e dst s.pc s.slots) (i-store place' x)
+            ≡ done (MirSem.Step.e-memory (mem-of pre post statics e p.0.0))) × BlocksOk e p.0.0 =
+          store-sound table fn pre post statics e dst s.pc s valid-s place' x evs p.0 p.1 in
+      let next : SState = state (s.pc + 1) s.slots p.0.0 s.facts in
+      let moved : step table heap-memory (conf pre post statics stack fn e dst s)
+            ≡ running (conf pre post statics stack fn e dst next) =
+          stepped s (i-store place' x) _ fetched got.0 in
+      let still : Valid e next = valid e next valid-s.facts valid-s.ranges got.1 in
+      subst (λ z. Takes s z) (ap (λ u. u.0) (some-injective p.2)) (moved, still)
+  effect-sound s valid-s (i-goto target) fetched evs r h =
+      let next : SState = state target s.slots s.blocks s.facts in
+      let moved : step table heap-memory (conf pre post statics stack fn e dst s)
+            ≡ running (conf pre post statics stack fn e dst next) =
+          stepped s (i-goto target) _ fetched refl in
+      let still : Valid e next = valid e next valid-s.facts valid-s.ranges valid-s.blocks in
+      subst (λ z. Takes s z) (ap (λ u. u.0) (some-injective h)) (moved, still)
+  effect-sound s valid-s (i-alloc a b) fetched evs r h = none≢some h
+  effect-sound s valid-s (i-call a b c d) fetched evs r h = none≢some h
+  effect-sound s valid-s (i-branch a b c) fetched evs r h = none≢some h
+  effect-sound s valid-s (i-return a) fetched evs r h = none≢some h
+
+  step-sound : (s : SState) → Valid e s → (evs : List Ev) (r : Stepped) → step-sym fn s evs ≡ some r →
+      Takes s r.0
+  step-sound s valid-s evs r h =
+      let p : (i : Inst) × (res-opt (code-at fn s.pc) ≡ some i) × (effect-sym fn s i evs ≡ some r) =
+          bind-some _ _ _ h in
+      effect-sound s valid-s p.0 (res-some _ _ p.1) evs r p.2
+
+  abbrev pub Runs : ℕ → SState → SState → Type 0
+  Runs n s s' = (after heap-memory table n (running (conf pre post statics stack fn e dst s))
+      ≡ running (conf pre post statics stack fn e dst s')) × Valid e s'
+
+  pub run-sound : (n : ℕ) (s : SState) → Valid e s → (evs : List Ev) (r : Stepped) →
+      run-sym fn n s evs ≡ some r → Runs n s r.0
+  run-sound zero s valid-s evs r h =
+      let same : s ≡ r.0 = ap (λ u. u.0) (some-injective h) in
+      subst (λ z. Runs zero s z) same (refl, valid-s)
+  run-sound (suc n) s valid-s evs r h =
+      let p : (v : Stepped) × (step-sym fn s evs ≡ some v) × (run-sym fn n v.0 v.1 ≡ some r) =
+          bind-some _ _ _ h in
+      let one : Takes s p.0.0 = step-sound s valid-s evs p.0 p.1 in
+      let rest : Runs n p.0.0 r.0 = run-sound n p.0.0 one.1 p.0.1 r p.2 in
+      (ap (λ z. after heap-memory table n z) one.0 ∙ rest.0, rest.1)

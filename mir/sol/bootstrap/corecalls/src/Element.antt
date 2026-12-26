@@ -1,0 +1,147 @@
+-- `core::slice::element`: the address of element `i` of a slice.
+from InstrTable.Table use producer-table
+from InstrTable.Fn.CoreSliceElement use fn-core-slice-element
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌
+from native.Bool use ltb
+from native.Nat use zero-add
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some
+from std.Path use ◌≡◌, refl
+from MirSem.Value use Value, v-ptr, v-array, Values, count-values
+from MirSem.Fault use done, refuse, memory-fault
+from Heap.Model use m-outside, heap-memory
+from MirSem.Frame use Frame, make-frame
+from MirSem.Step use config, running, faulted, unwind
+from Heap.Model use Ptr, Mem, Block, open-block
+from CoreCalls.Exec use Summary, summary, reaches
+from CoreCalls.Prelude use u64, word, Go, ptr, usize, origin, yes-lt, unset, alive-after
+
+abbrev pub element-start : Ptr → ℕ → ℕ → Frame Ptr
+element-start p i dst = record { fn = fn-core-slice-element; env = [ u64 ]; pc = 0;
+    slots = some (v-ptr p) ∷ some (usize i) ∷ unset fn-core-slice-element.locals; dst = dst }
+
+pub element-entered : (p : Ptr) (i dst : ℕ) → ltb i word ≡ true →
+    make-frame producer-table.declarations fn-core-slice-element [ u64 ] [ v-ptr p, usize i ] dst
+      ≡ done (element-start p i dst)
+element-entered p i dst fits = rw fits refl
+
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (i : ℕ) (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (inside : ltb (origin idx + i) (count-values xs + 1) ≡ true)
+    (addressable : (origin idx + i) * 8 < word) where
+  abbrev pub element-result : Value Ptr
+  element-result = v-ptr (ptr a (some (origin idx + i)) w)
+
+  pub element-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 8 (running (config m (element-start (ptr a idx w) i dst) stack))
+        (unwind producer-table m stack dst element-result)
+  element-run dst stack = reaches heap-memory producer-table 8 _ _ (rw (base, base, index, offset, offset, base, offset, sum, sum, sum, aligned, halved, shifted, opened, content, inside) refl)
+    where
+      index : ltb i word ≡ true
+      index = yes-lt i word omega
+
+      base : ltb (origin idx * 8) word ≡ true
+      base = yes-lt (origin idx * 8) word omega
+
+      offset : ltb (i * 8) word ≡ true
+      offset = yes-lt (i * 8) word omega
+
+      sum : ltb (origin idx * 8 + i * 8) word ≡ true
+      sum = yes-lt (origin idx * 8 + i * 8) word omega
+
+      aligned : (origin idx * 8 + i * 8) % 8 ≡ 0
+      aligned = omega
+
+      halved : (origin idx * 8 + i * 8) / 8 ≡ origin idx + i
+      halved = omega
+
+      shifted : 0 + (origin idx + i) ≡ origin idx + i
+      shifted = zero-add (origin idx + i)
+
+-- The exact budget: eight instructions, and not fewer.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (i : ℕ) (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (inside : ltb (origin idx + i) (count-values xs + 1) ≡ true)
+    (addressable : (origin idx + i) * 8 < word) where
+  pub element-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 7 (running (config m (element-start (ptr a idx w) i dst) stack)) ≡ true
+  element-pending dst stack = rw (base, base, index, offset, offset, base, offset, sum, sum, sum, aligned, halved, shifted, opened, content, inside) refl
+    where
+      index : ltb i word ≡ true
+      index = yes-lt i word omega
+
+      base : ltb (origin idx * 8) word ≡ true
+      base = yes-lt (origin idx * 8) word omega
+
+      offset : ltb (i * 8) word ≡ true
+      offset = yes-lt (i * 8) word omega
+
+      sum : ltb (origin idx * 8 + i * 8) word ≡ true
+      sum = yes-lt (origin idx * 8 + i * 8) word omega
+
+      aligned : (origin idx * 8 + i * 8) % 8 ≡ 0
+      aligned = omega
+
+      halved : (origin idx * 8 + i * 8) / 8 ≡ origin idx + i
+      halved = omega
+
+      shifted : 0 + (origin idx + i) ≡ origin idx + i
+      shifted = zero-add (origin idx + i)
+
+  pub element-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (element-start (ptr a idx w) i dst) stack) 7
+        (unwind producer-table m stack dst
+          (v-ptr (ptr a (some (origin idx + i)) w)))
+  element-summary dst stack =
+      summary heap-memory producer-table (config m (element-start (ptr a idx w) i dst) stack) 7 _
+        (element-run m a idx w i b xs opened content inside addressable dst stack).eq
+        (element-pending dst stack)
+
+-- An element past the end of the allocation is refused by the address
+-- computation; nothing is returned.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (i : ℕ) (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (past : ltb (origin idx + i) (count-values xs + 1) ≡ false)
+    (addressable : (origin idx + i) * 8 < word) where
+  pub element-outside-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 6 (running (config m (element-start (ptr a idx w) i dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  element-outside-run dst stack = reaches heap-memory producer-table 6 _ _ (rw (base, base, index, offset, offset, base, offset, sum, sum, sum, aligned, halved, shifted, opened, content, past) refl)
+    where
+      index : ltb i word ≡ true
+      index = yes-lt i word omega
+
+      base : ltb (origin idx * 8) word ≡ true
+      base = yes-lt (origin idx * 8) word omega
+
+      offset : ltb (i * 8) word ≡ true
+      offset = yes-lt (i * 8) word omega
+
+      sum : ltb (origin idx * 8 + i * 8) word ≡ true
+      sum = yes-lt (origin idx * 8 + i * 8) word omega
+
+      aligned : (origin idx * 8 + i * 8) % 8 ≡ 0
+      aligned = omega
+
+      halved : (origin idx * 8 + i * 8) / 8 ≡ origin idx + i
+      halved = omega
+
+      shifted : 0 + (origin idx + i) ≡ origin idx + i
+      shifted = zero-add (origin idx + i)
+
+  pub element-outside-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 5 (running (config m (element-start (ptr a idx w) i dst) stack)) ≡ true
+  element-outside-pending dst stack = rw (base, base, index, offset, offset, base, offset, sum, sum) refl
+    where
+      index : ltb i word ≡ true
+      index = yes-lt i word omega
+
+      base : ltb (origin idx * 8) word ≡ true
+      base = yes-lt (origin idx * 8) word omega
+
+      offset : ltb (i * 8) word ≡ true
+      offset = yes-lt (i * 8) word omega
+
+      sum : ltb (origin idx * 8 + i * 8) word ≡ true
+      sum = yes-lt (origin idx * 8 + i * 8) word omega

@@ -1,0 +1,159 @@
+-- Symbolic states and what they stand for. A state is a program counter, one
+-- function's local slots, a few memory blocks and the facts known so far. Its
+-- meaning, under values for the variables, is a configuration of `MirSem` over
+-- the `Heap` memory: the blocks sit between any blocks `pre` and `post`.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌<◌
+from std.Bool use Bool, true, false, not
+from native.Bool use eqb, ltb
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+from MirSem.Value use IntKind, k-u64, k-usize, bound, Value, v-bool, v-int, v-ptr, v-struct, Values, vnil, vcons, v-array
+from Heap.Model use Ptr, pointer-to, Block, block
+from SegCert.Linear use Term, Stores, Words, eval, applied, nth-words
+from SegCert.Facts use Fact, All
+
+pub data Formula : Type 0 where
+    f-lit : Bool → Formula
+    f-var : ℕ → Formula
+    f-lt : Term → Term → Formula
+    f-eq : Term → Term → Formula
+    f-ne : Term → Term → Formula
+
+-- A symbolic value of the fragment.
+pub data SVal : Type 0 where
+    v-flag : Formula → SVal
+    v-word : IntKind → Term → SVal
+    -- block, element offset, write permission
+    v-ref : ℕ → Option Term → Bool → SVal
+    -- `&[u64]`: block, element offset, length, write permission
+    v-slice : ℕ → Term → Term → Bool → SVal
+
+pub data SSlot : Type 0 where
+    sl-none : SSlot
+    sl-val : SVal → SSlot
+    -- a slot nothing is known about; it cannot be read before it is written
+    sl-any : ℕ → SSlot
+
+pub data SBlock : Type 0 where
+    b-cell : IntKind → Term → SBlock
+    -- array variable, length, stores (newest first)
+    b-array : ℕ → Term → Stores → SBlock
+
+pub record SState : Type 0 where
+    pub pc : ℕ
+    pub slots : List SSlot
+    pub blocks : List SBlock
+    pub facts : List Fact
+
+abbrev pub state : ℕ → List SSlot → List SBlock → List Fact → SState
+state p s b f = record { pc = p; slots = s; blocks = b; facts = f }
+
+-- Values for the variables.
+pub record Env : Type 0 where
+    pub words : Words
+    pub bools : List Bool
+    pub anys : List (Option (Value Ptr))
+
+abbrev pub word : Env → Term → ℕ
+word e t = eval e.words t
+
+abbrev pub contents : Env → ℕ → Stores → List ℕ
+contents e a s = applied e.words s (nth-words a e.words.arrays)
+
+abbrev pub nth-bool : ℕ → List Bool → Bool
+nth-bool i [] = false
+nth-bool zero (x ∷ xs) = x
+nth-bool (suc i) (x ∷ xs) = nth-bool i xs
+
+abbrev pub truth : Env → Formula → Bool
+truth e (f-lit b) = b
+truth e (f-var i) = nth-bool i e.bools
+truth e (f-lt a b) = ltb (word e a) (word e b)
+truth e (f-eq a b) = eqb (word e a) (word e b)
+truth e (f-ne a b) = not (eqb (word e a) (word e b))
+
+abbrev pub nth-any : ℕ → List (Option (Value Ptr)) → Option (Value Ptr)
+nth-any i [] = none
+nth-any zero (x ∷ xs) = x
+nth-any (suc i) (x ∷ xs) = nth-any i xs
+
+abbrev pub offset : Env → Option Term → Option ℕ
+offset e none = none
+offset e (some t) = some (word e t)
+
+abbrev pub words-of : List ℕ → Values Ptr
+words-of [] = vnil
+words-of (x ∷ xs) = vcons (v-int k-u64 x) (words-of xs)
+
+abbrev pub count : List ℕ → ℕ
+count [] = 0
+count (x ∷ xs) = suc (count xs)
+
+-- `base` is the number of blocks in front of the symbolic ones.
+mod _ (base : ℕ) (e : Env) where
+  abbrev pub conc : SVal → Value Ptr
+  conc (v-flag f) = v-bool (truth e f)
+  conc (v-word k t) = v-int k (word e t)
+  conc (v-ref i at w) = v-ptr (pointer-to (base + i) (offset e at) [] w)
+  conc (v-slice i o n w) =
+      v-struct 0 (vcons (v-ptr (pointer-to (base + i) (some (word e o)) [] w))
+        (vcons (v-int k-usize (word e n)) vnil))
+
+  abbrev pub conc-slot : SSlot → Option (Value Ptr)
+  conc-slot sl-none = none
+  conc-slot (sl-val v) = some (conc v)
+  conc-slot (sl-any j) = nth-any j e.anys
+
+  abbrev pub conc-slots : List SSlot → List (Option (Value Ptr))
+  conc-slots [] = []
+  conc-slots (x ∷ xs) = conc-slot x ∷ conc-slots xs
+
+abbrev pub conc-block : Env → SBlock → Block
+conc-block e (b-cell k t) = block true false (some (v-int k (word e t)))
+conc-block e (b-array a n s) = block true false (some (v-array (words-of (contents e a s))))
+
+abbrev pub conc-blocks : Env → List SBlock → List Block
+conc-blocks e [] = []
+conc-blocks e (b ∷ bs) = conc-block e b ∷ conc-blocks e bs
+
+-- --------------------------------------------------------------------- validity
+
+abbrev pub limit : ℕ
+limit = 18446744073709551616
+
+abbrev pub Below : List ℕ → Type 0
+Below [] = Unit {0}
+Below (x ∷ xs) = (x < limit) × Below xs
+
+abbrev pub InRange : Env → SVal → Type 0
+InRange e (v-flag f) = Unit {0}
+InRange e (v-word k t) = word e t < bound k
+InRange e (v-ref i at w) = Unit {0}
+InRange e (v-slice i o n w) = word e n < limit
+
+abbrev pub SlotRange : Env → SSlot → Type 0
+SlotRange e sl-none = Unit {0}
+SlotRange e (sl-val v) = InRange e v
+SlotRange e (sl-any j) = Unit {0}
+
+abbrev pub Ranges : Env → List SSlot → Type 0
+Ranges e [] = Unit {0}
+Ranges e (x ∷ xs) = SlotRange e x × Ranges e xs
+
+abbrev pub BlockOk : Env → SBlock → Type 0
+BlockOk e (b-cell k t) = word e t < bound k
+BlockOk e (b-array a n s) = (count (contents e a s) ≡ word e n) × Below (contents e a s)
+
+abbrev pub BlocksOk : Env → List SBlock → Type 0
+BlocksOk e [] = Unit {0}
+BlocksOk e (b ∷ bs) = BlockOk e b × BlocksOk e bs
+
+pub record Valid (e : Env) (s : SState) : Type 0 where
+    pub facts : All e.words s.facts
+    pub ranges : Ranges e s.slots
+    pub blocks : BlocksOk e s.blocks
+
+abbrev pub valid : (e : Env) (s : SState) → All e.words s.facts → Ranges e s.slots →
+    BlocksOk e s.blocks → Valid e s
+valid e s f r b = record { facts = f; ranges = r; blocks = b }

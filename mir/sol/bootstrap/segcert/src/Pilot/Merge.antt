@@ -1,0 +1,294 @@
+-- analysis::merge, from its certificates. The loop head is the only cutpoint,
+-- so two segments cover every number of iterations.
+--
+--   merge-safe     whatever the words hold, the machine never faults
+--   fresh-returns  a jump that first reaches its target and writes no register
+--                  (`regs <= dst`) returns `true`
+--
+-- The premises say the slice lies inside its allocation and holds the fact rows
+-- of `pc` and `target`; nothing is assumed about the other arguments.
+from InstrTable.Table use producer-table
+from InstrTable.Fn.AnalysisMerge use fn-analysis-merge
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false, false≢true
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, some
+from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌, subst
+from MirSem.Value use v-bool, v-int, v-ptr, v-struct, v-array, vcons, vnil, k-u64, k-usize
+from MirSem.Syntax use bind-option
+from MirSem.Frame use Frame
+from MirSem.Step use config, Next, running, finished
+from Heap.Model use Ptr, Mem, Block, block, pointer-to, memory-of, heap-memory, length
+from CoreCalls.Exec use after, after-add
+from CoreCalls.Prelude use unset, usize
+from SegCert.Linear use t-var, t-lit, t-add, t-mul, t-sel, s-nil, nth-word, some-injective
+from SegCert.State use Env, SState, SSlot, sl-none, sl-val, sl-any, SVal, Valid, valid, word, f-eq, v-flag, b-array, words-of, count, Below, Ranges, BlocksOk
+from SegCert.Sim use mem-of
+use SegCert.Pilot.MergeCert
+use SegCert.Pilot.FreshCert
+from SegCert.Cert use Segment, Subst, Tree, nth-segment, certified-accepted
+from SegCert.Replay use Exit, x-ret, x-cut, Leaf, follow, Reached, replay-sound, never-faults, faulted-next, Arrives, at-state, instance-of
+
+abbrev pub limit-u64 : ℕ
+limit-u64 = 18446744073709551616
+
+abbrev Merged : List Segment
+Merged = MergeCert.program
+
+abbrev Arriving : List Segment
+Arriving = FreshCert.program
+
+-- The arguments of one call, the words behind the slice, and the two values the
+-- cutpoints name that are not arguments.
+abbrev pub values : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ → Env
+values cap off len regs target pc dst tag value r g words = record {
+    words = record {
+      vars = [ cap, off, len, regs, target, pc, dst, tag, value, r, g ];
+      arrays = [ words ] };
+    bools = []; anys = [] }
+
+abbrev pub stride : ℕ → ℕ
+stride regs = 1 + 2 * regs
+
+abbrev pub merge-memory : List Block → List Block → List (ℕ × ℕ) → List ℕ → Mem
+merge-memory pre post statics words =
+    memory-of (pre ++ (block true false (some (v-array (words-of words))) ∷ post)) statics
+
+-- The frame of `merge(facts, regs, target, pc, dst, tag, value)` as entered,
+-- with `facts` the slice at `off` of length `len` in the block after `pre`.
+abbrev pub merge-start : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Frame Ptr
+merge-start at off len regs target pc dst tag value result = record {
+    fn = fn-analysis-merge; env = []; pc = 0;
+    slots = some (v-struct 0 (vcons (v-ptr (pointer-to at (some off) [] true))
+              (vcons (v-int k-usize len) vnil))) ∷
+            some (usize regs) ∷ some (usize target) ∷ some (usize pc) ∷ some (usize dst) ∷
+            some (v-int k-u64 tag) ∷ some (v-int k-u64 value) ∷ unset fn-analysis-merge.locals;
+    dst = result }
+
+-- Everything a caller has to know.
+pub record Call (cap off len regs target pc dst tag value : ℕ) (words : List ℕ) : Type 0 where
+    pub held : count words ≡ cap
+    pub words-u64 : Below words
+    pub slice : off + len ≤ cap
+    pub cap-u64 : cap < limit-u64
+    pub row-pc : stride regs * pc + stride regs ≤ len
+    pub row-target : stride regs * target + stride regs ≤ len
+    pub regs-u64 : regs < limit-u64
+    pub target-u64 : target < limit-u64
+    pub pc-u64 : pc < limit-u64
+    pub dst-u64 : dst < limit-u64
+    pub tag-u64 : tag < limit-u64
+    pub value-u64 : value < limit-u64
+
+abbrev pub nones : ℕ → List SSlot
+nones zero = []
+nones (suc n) = sl-none ∷ nones n
+
+-- Slots the cutpoint says nothing about impose nothing.
+abbrev pub vacant : List SSlot → Bool
+vacant [] = true
+vacant (sl-none ∷ xs) = vacant xs
+vacant _ = false
+
+pub vacant-ranges : (e : Env) (xs : List SSlot) → vacant xs ≡ true → Ranges e xs
+vacant-ranges e [] h = tt
+vacant-ranges e (sl-none ∷ xs) h = (tt, vacant-ranges e xs h)
+vacant-ranges e (sl-val v ∷ xs) h = elim (false≢true h) [ ]
+vacant-ranges e (sl-any j ∷ xs) h = elim (false≢true h) [ ]
+
+mod _ (cap off len regs target pc dst tag value : ℕ) (words : List ℕ) (pre post : List Block)
+    (statics : List (ℕ × ℕ)) (result : ℕ)
+    (call : Call cap off len regs target pc dst tag value words) where
+  abbrev entry-env : Env
+  entry-env = values cap off len regs target pc dst tag value 0 0 words
+
+  abbrev pub start : Next Ptr Mem
+  start = running (config (merge-memory pre post statics words)
+      (merge-start (length pre) off len regs target pc dst tag value result) [])
+
+  abbrev At : Env → SState → Next Ptr Mem
+  At e s = at-state producer-table fn-analysis-merge Merged pre post statics [] result e s
+
+  abbrev AtFresh : Env → SState → Next Ptr Mem
+  AtFresh e s = at-state producer-table fn-analysis-merge Arriving pre post statics [] result e s
+
+  -- The certificate numbers its block from the end of `pre`.
+  start-is : start ≡ At entry-env MergeCert.cut-0
+  start-is =
+      let here : length pre ≡ length pre + 0 = omega in
+      ap (λ n. running (config (merge-memory pre post statics words)
+            (merge-start n off len regs target pc dst tag value result) [])) here
+
+  slots-ok : Ranges entry-env MergeCert.cut-0.slots
+  slots-ok =
+      let short : len < limit-u64 = omega (call.slice, call.cap-u64) in
+      (short, (call.regs-u64, (call.target-u64, (call.pc-u64, (call.dst-u64, (call.tag-u64,
+        (call.value-u64, vacant-ranges entry-env (nones 44) refl)))))))
+
+  block-ok : BlocksOk entry-env MergeCert.cut-0.blocks
+  block-ok = ((call.held, call.words-u64), tt)
+
+  entry-valid : Valid entry-env MergeCert.cut-0
+  entry-valid =
+      let top : cap ≤ 18446744073709551615 = omega (call.cap-u64) in
+      valid entry-env MergeCert.cut-0 (call.slice, (top, (call.row-pc, (call.row-target, tt))))
+        slots-ok block-ok
+
+  -- No input satisfying `Call` makes merge fault, at any step count.
+  pub merge-safe : (n : ℕ) → faulted-next (after heap-memory producer-table n start) ≡ false
+  merge-safe n =
+      let safe : faulted-next (after heap-memory producer-table n (At entry-env MergeCert.cut-0)) ≡ false =
+          never-faults producer-table fn-analysis-merge Merged pre post statics result
+            (certified-accepted MergeCert.code fn-analysis-merge Merged MergeCert.replayed)
+            0 (record { cut = MergeCert.cut-0; tree = MergeCert.tree-0 }) refl entry-env entry-valid n in
+      ap (λ x. faulted-next (after heap-memory producer-table n x)) start-is ∙ safe
+
+  -- ------------------------------------------------------------ the fresh jump
+
+  abbrev outline : Option Leaf → Option (ℕ × Exit)
+  outline o = bind-option o (λ l. some (l.steps, l.exit))
+
+  abbrev Ends : Next Ptr Mem → Type 0
+  Ends x = (k : ℕ) × (m : Mem) × (after heap-memory producer-table k x ≡ finished (v-bool true) m)
+
+  abbrev Walk : Env → SState → Tree → Type 0
+  Walk e s t = Reached producer-table fn-analysis-merge Arriving pre post statics [] result e s
+      (follow fn-analysis-merge e s t)
+
+  walk : (j : ℕ) (seg : Segment) → nth-segment j Arriving ≡ some seg → (e : Env) → Valid e seg.cut →
+      Walk e seg.cut seg.tree
+  walk j seg found e ok =
+      replay-sound producer-table fn-analysis-merge Arriving pre post statics [] result
+        (certified-accepted FreshCert.code fn-analysis-merge Arriving FreshCert.replayed) j seg found e ok
+
+  -- Arriving at the loop head, as `follow` says it does.
+  arrived : (e : Env) (s : SState) (t : Tree) → Walk e s t → (k : ℕ) (sb : Subst) →
+      outline (follow fn-analysis-merge e s t) ≡ some (k, x-cut 1 sb) →
+      (now : SState) × (AtFresh e s ≡ AtFresh e s) ×
+        (after heap-memory producer-table k (AtFresh e s)
+          ≡ AtFresh (instance-of (length pre) e sb now) FreshCert.cut-1) ×
+        Valid (instance-of (length pre) e sb now) FreshCert.cut-1
+  arrived e s t (l, found, reached) k sb says =
+      let same : (l.steps, l.exit) ≡ (k, x-cut 1 sb) = some-injective (sym (ap outline found) ∙ says) in
+      let there : Arrives producer-table fn-analysis-merge Arriving pre post statics [] result e s k l.now
+            (x-cut 1 sb) =
+          subst (λ q. Arrives producer-table fn-analysis-merge Arriving pre post statics [] result e s
+              q.0 l.now q.1) same reached in
+      unpack l.now there
+    where
+      unpack : (now : SState) →
+          Arrives producer-table fn-analysis-merge Arriving pre post statics [] result e s k now (x-cut 1 sb) →
+          (now : SState) × (AtFresh e s ≡ AtFresh e s) ×
+            (after heap-memory producer-table k (AtFresh e s)
+              ≡ AtFresh (instance-of (length pre) e sb now) FreshCert.cut-1) ×
+            Valid (instance-of (length pre) e sb now) FreshCert.cut-1
+      unpack now (seg, at, run, ok, positive) =
+          let head : record { cut = FreshCert.cut-1; tree = FreshCert.tree-1 } ≡ seg = some-injective at in
+          (now, refl,
+           subst (λ g. after heap-memory producer-table k (AtFresh e s)
+                ≡ AtFresh (instance-of (length pre) e sb now) g.cut) (sym head) run,
+           subst (λ g. Valid (instance-of (length pre) e sb now) g.cut) (sym head) ok)
+
+  abbrev next-row : Subst
+  next-row = record { vars = [ t-var 0, t-var 1, t-var 2, t-var 3, t-var 4, t-var 5, t-var 6, t-var 7, t-var 8, t-add (t-var 9) (t-lit 1), t-var 10 ]; bools = [] }
+
+  then-ends : (k : ℕ) (x y : Next Ptr Mem) → after heap-memory producer-table k x ≡ y → Ends y → Ends x
+  then-ends k x y moved (j, m, done-at) =
+      (k + j, m, after-add heap-memory producer-table k j x ∙ ap (after heap-memory producer-table j) moved ∙ done-at)
+
+  abbrev claim : SVal
+  claim = v-flag (f-eq (t-var 10) (t-lit 0))
+
+  -- From the loop head with `r` rows done, by induction on the rows left.
+  leaves : (e : Env) → Valid e FreshCert.cut-1 → ltb (word e (t-var 9)) (word e (t-var 3)) ≡ false →
+      Ends (AtFresh e FreshCert.cut-1)
+  leaves e ok over =
+      let zeroed : word e (t-var 10) ≤ 0 = ok.facts.1.1.1.1.1.0 in
+      let zero-is : eqb (word e (t-var 10)) 0 ≡ true =
+          (native.Bool.eqb-eq-true_iff (word e (t-var 10)) 0).1 (omega zeroed) in
+      let got : Walk e FreshCert.cut-1 FreshCert.tree-1 =
+          walk 1 (record { cut = FreshCert.cut-1; tree = FreshCert.tree-1 }) refl e ok in
+      finish got (rw over refl) zero-is
+    where
+      finish : Walk e FreshCert.cut-1 FreshCert.tree-1 →
+          outline (follow fn-analysis-merge e FreshCert.cut-1 FreshCert.tree-1)
+            ≡ some (4, x-ret claim [ b-array 0 (t-var 0) s-nil ]) →
+          eqb (word e (t-var 10)) 0 ≡ true → Ends (AtFresh e FreshCert.cut-1)
+      finish (l, found, reached) says zero-is =
+          let same : (l.steps, l.exit) ≡ (4, x-ret claim [ b-array 0 (t-var 0) s-nil ]) =
+              some-injective (sym (ap outline found) ∙ says) in
+          let there : Arrives producer-table fn-analysis-merge Arriving pre post statics [] result e
+                FreshCert.cut-1 4 l.now (x-ret claim [ b-array 0 (t-var 0) s-nil ]) =
+              subst (λ q. Arrives producer-table fn-analysis-merge Arriving pre post statics [] result e
+                  FreshCert.cut-1 q.0 l.now q.1) same reached in
+          (5, mem-of pre post statics e [ b-array 0 (t-var 0) s-nil ],
+           there.0 ∙ ap (λ b. finished (v-bool b) (mem-of pre post statics e [ b-array 0 (t-var 0) s-nil ])) zero-is)
+
+  continues : (e : Env) → Valid e FreshCert.cut-1 → ltb (word e (t-var 9)) (word e (t-var 3)) ≡ true →
+      (now : SState) × (after heap-memory producer-table 43 (AtFresh e FreshCert.cut-1)
+          ≡ AtFresh (instance-of (length pre) e next-row now) FreshCert.cut-1) ×
+        Valid (instance-of (length pre) e next-row now) FreshCert.cut-1
+  continues e ok under =
+      let below : word e (t-var 9) < word e (t-var 3) =
+          (native.Bool.ltb-eq-true_iff (word e (t-var 9)) (word e (t-var 3))).0 under in
+      let bounded : word e (t-var 3) ≤ word e (t-var 6) = ok.facts.1.1.1.1.1.1.0 in
+      let zeroed : word e (t-var 10) ≤ 0 = ok.facts.1.1.1.1.1.0 in
+      let other : eqb (word e (t-var 9)) (word e (t-var 6)) ≡ false =
+          (native.Bool.eqb-eq-false_iff (word e (t-var 9)) (word e (t-var 6))).1 (λ eq. absurd (omega (below, bounded, eq))) in
+      let zero-is : eqb (word e (t-var 10)) 0 ≡ true =
+          (native.Bool.eqb-eq-true_iff (word e (t-var 10)) 0).1 (omega zeroed) in
+      let got : Walk e FreshCert.cut-1 FreshCert.tree-1 =
+          walk 1 (record { cut = FreshCert.cut-1; tree = FreshCert.tree-1 }) refl e ok in
+      let step = arrived e FreshCert.cut-1 FreshCert.tree-1 got 43 next-row (rw (under, other, zero-is) refl) in
+      (step.0, step.2, step.3)
+
+  head-ends : (rows : ℕ) (e : Env) → word e (t-var 3) ≤ word e (t-var 9) + rows → Valid e FreshCert.cut-1 →
+      Ends (AtFresh e FreshCert.cut-1)
+  head-ends zero e enough ok =
+      let over : ltb (word e (t-var 9)) (word e (t-var 3)) ≡ false =
+          (native.Bool.ltb-eq-false_iff (word e (t-var 9)) (word e (t-var 3))).1 (omega enough) in
+      leaves e ok over
+  head-ends (suc rows) e enough ok = choose (λ e2 le2 ok2. head-ends rows e2 le2 ok2)
+        (ltb (word e (t-var 9)) (word e (t-var 3))) refl
+    where
+      choose : ((e2 : Env) → word e2 (t-var 3) ≤ word e2 (t-var 9) + rows → Valid e2 FreshCert.cut-1 →
+            Ends (AtFresh e2 FreshCert.cut-1)) →
+          (b : Bool) → ltb (word e (t-var 9)) (word e (t-var 3)) ≡ b → Ends (AtFresh e FreshCert.cut-1)
+      choose again false over = leaves e ok over
+      choose again true under =
+          let step = continues e ok under in
+          let e2 : Env = instance-of (length pre) e next-row step.0 in
+          let regs-same : word e2 (t-var 3) ≡ word e (t-var 3) = refl in
+          let row-up : word e2 (t-var 9) ≡ word e (t-var 9) + 1 = refl in
+          let less : word e2 (t-var 3) ≤ word e2 (t-var 9) + rows = omega (enough, regs-same, row-up) in
+          then-ends 43 (AtFresh e FreshCert.cut-1) (AtFresh e2 FreshCert.cut-1) step.1
+            (again e2 less step.2)
+
+  abbrev first-row : Subst
+  first-row = record { vars = [ t-var 0, t-var 1, t-var 2, t-var 3, t-var 4, t-var 5, t-var 6, t-var 7, t-var 8, t-lit 0,
+      t-sel 0 s-nil (t-add (t-var 1) (t-mul (t-add (t-lit 1) (t-mul (t-lit 2) (t-var 3))) (t-var 4))) ]; bools = [] }
+
+  -- A first arrival by a jump that writes no register returns `true`: it
+  -- terminates, and whatever else is in the words does not matter.
+  pub fresh-returns : nth-word (off + stride regs * target) words ≡ 0 → regs ≤ dst → Ends start
+  fresh-returns empty no-write =
+      let first : nth-word (off + stride regs * target) words ≤ 0 = omega empty in
+      let top : cap ≤ 18446744073709551615 = omega (call.cap-u64) in
+      let ok : Valid entry-env FreshCert.cut-0 =
+          valid entry-env FreshCert.cut-0
+            (call.slice, (top, (call.row-pc, (call.row-target, (first, (no-write, tt))))))
+            slots-ok block-ok in
+      let got : Walk entry-env FreshCert.cut-0 FreshCert.tree-0 =
+          walk 0 (record { cut = FreshCert.cut-0; tree = FreshCert.tree-0 }) refl entry-env ok in
+      let entered = arrived entry-env FreshCert.cut-0 FreshCert.tree-0 got 21 first-row refl in
+      let e1 : Env = instance-of (length pre) entry-env first-row entered.0 in
+      let enough : word e1 (t-var 3) ≤ word e1 (t-var 9) + regs =
+          let a : word e1 (t-var 3) ≡ regs = refl in
+          let b : word e1 (t-var 9) ≡ 0 = refl in
+          omega (a, b) in
+      let looped : Ends (AtFresh e1 FreshCert.cut-1) = head-ends regs e1 enough entered.3 in
+      let through : Ends (AtFresh entry-env FreshCert.cut-0) =
+          then-ends 21 (AtFresh entry-env FreshCert.cut-0) (AtFresh e1 FreshCert.cut-1) entered.2 looped in
+      let same : start ≡ AtFresh entry-env FreshCert.cut-0 = start-is in
+      subst (λ x. Ends x) (sym same) through

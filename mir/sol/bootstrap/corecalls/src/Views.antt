@@ -1,0 +1,90 @@
+-- The slices the linked routines return are the `Heap.Views` views: the two
+-- halves of `split-at`, the `subspan` of `between` and the `cell` of
+-- `element`. A write through a returned view is seen through the caller's view
+-- and leaves the other half alone.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use leb, leb-eq-true_iff, leb-eq-false_iff
+from std.Bool use Bool, true, false, ◌&&◌
+from std.Option use Option, some
+from std.Path use ◌≡◌, refl, ap, ◌∙◌
+from MirSem.Value use Value
+from MirSem.Fault use done
+from Heap.Model use Ptr, Mem, Block, block, open-block, m-split, fault
+from Heap.Laws use find-append, open-inv, open-intro
+from Heap.Views use span, cell, get, set, cut, split-at, subspan, slice-if, Separate, separate-sym, adjacent-separate, set-frame, alias-sees-write
+from CoreCalls.Prelude use ptr, origin, viewed, holding
+
+-- The view `element` addresses.
+pub element-is-cell : (a : ℕ) (idx : Option ℕ) (w : Bool) (n i : ℕ) →
+    cell (viewed a idx w n) i ≡ ptr a (some (origin idx + i)) w
+element-is-cell a idx w n i = refl
+
+-- The two results of `split_at`/`split_at_mut` are `split-at` of the input view.
+pub split-is-split-at : (a : ℕ) (idx : Option ℕ) (w : Bool) (n k : ℕ) → k ≤ n →
+    split-at (viewed a idx w n) k
+      ≡ done (viewed a idx w k, viewed a (some (origin idx + k)) w (n - k))
+split-is-split-at a idx w n k within =
+    ap (λ b. cut b (viewed a idx w n) k) ((leb-eq-true_iff k n).1 within) ∙ first
+  where
+    shift : origin idx + 0 ≡ origin idx
+    shift = omega
+
+    first : cut true (viewed a idx w n) k
+        ≡ done (viewed a idx w k, viewed a (some (origin idx + k)) w (n - k))
+    first = ap (λ s. done (span a s k w, viewed a (some (origin idx + k)) w (n - k))) shift
+
+-- Where the code faults, the view operation is refused too.
+pub split-past-is-refused : (a : ℕ) (idx : Option ℕ) (w : Bool) (n k : ℕ) → n < k →
+    split-at (viewed a idx w n) k ≡ fault m-split
+split-past-is-refused a idx w n k past =
+    ap (λ b. cut b (viewed a idx w n) k) ((leb-eq-false_iff k n).1 past)
+
+-- `between` (and so ranged indexing) is `subspan`.
+pub between-is-subspan : (a : ℕ) (idx : Option ℕ) (w : Bool) (n lo hi : ℕ) → lo ≤ hi → hi ≤ n →
+    subspan (viewed a idx w n) lo hi ≡ done (viewed a (some (origin idx + lo)) w (hi - lo))
+between-is-subspan a idx w n lo hi ordered within =
+    ap (λ b. slice-if b (viewed a idx w n) lo hi) both
+  where
+    both : (leb lo hi && leb hi n) ≡ true
+    both = ap (λ b. b && leb hi n) ((leb-eq-true_iff lo hi).1 ordered) ∙ (leb-eq-true_iff hi n).1 within
+
+-- The halves of a split share no element.
+pub halves-separate : (a : ℕ) (idx : Option ℕ) (w : Bool) (n k : ℕ) →
+    Separate (viewed a idx w k) (viewed a (some (origin idx + k)) w (n - k))
+halves-separate a idx w n k =
+    adjacent-separate (viewed a idx w k) (viewed a (some (origin idx + k)) w (n - k)) omega
+
+-- After the call: a write through the second half is read through the input
+-- view at the shifted index.
+pub write-second-seen : (h : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n k j : ℕ)
+    (x : Value Ptr) (after' : Mem) →
+    set h (viewed a (some (origin idx + k)) w (n - k)) j x ≡ done after' → k + j < n →
+    get after' (viewed a idx w n) (k + j) ≡ done x
+write-second-seen h a idx w n k j x after' written inside =
+    alias-sees-write h (viewed a (some (origin idx + k)) w (n - k)) (viewed a idx w n) j (k + j)
+      x after' written refl same inside
+  where
+    same : origin idx + (k + j) ≡ origin idx + k + j
+    same = omega
+
+-- ... and the first half is not changed by it.
+pub write-second-keeps-first : (h : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n k i j : ℕ)
+    (x : Value Ptr) (after' : Mem) →
+    set h (viewed a (some (origin idx + k)) w (n - k)) j x ≡ done after' →
+    get after' (viewed a idx w k) i ≡ get h (viewed a idx w k) i
+write-second-keeps-first h a idx w n k i j x after' written =
+    set-frame h (viewed a (some (origin idx + k)) w (n - k)) (viewed a idx w k) j i x after' written
+      (separate-sym (viewed a idx w k) (viewed a (some (origin idx + k)) w (n - k))
+        (halves-separate a idx w n k))
+
+-- The temporary cell a routine leaves behind changes no block that was open and
+-- no static.
+pub holding-open : (m : Mem) (v : Value Ptr) (a : ℕ) (b : Block) → open-block m a ≡ done b →
+    open-block (holding m v) a ≡ done b
+holding-open m v a b opened =
+    open-intro (holding m v) a b
+      (find-append a m.blocks (block true false (some v)) b (open-inv m a b opened).found)
+      (open-inv m a b opened).live
+
+pub holding-statics : (m : Mem) (v : Value Ptr) → (holding m v).statics ≡ m.statics
+holding-statics m v = refl

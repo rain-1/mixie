@@ -1,0 +1,92 @@
+-- Runtime conformance of a value to a resolved type of the instruction table.
+-- Type resolution and declared field types are those of `InstrTable.Types`.
+from InstrTable.Schema use t-ty-unit, t-ty-bool, t-ty-usize, t-ty-raw-pointer, t-ty-non-null, t-ty-int, t-int-ty-u32, t-int-ty-u64, t-int-ty-i32
+from InstrTable.Bytes use ok, error
+from InstrTable.Wire use Node, num, con, seq, Nodes, nnil, ncons
+from InstrTable.Unit use Item
+from InstrTable.Types use Scope, ty-in, find-item, variant-of
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false, ◌&&◌, ◌||◌
+from std.Option use Option, none, some
+from std.List use List
+from MirSem.Value use IntKind, k-u32, k-u64, k-usize, k-i32, bound, kind-code, Value, v-unit, v-bool, v-int, v-ptr, v-struct, v-array, Values, vnil, vcons, count-values
+from MirSem.Fault use Res, done, refused, unresolved-type, unknown-operation
+from MirSem.Arith use ScalarTy, s-bool, s-int
+
+-- Tags of resolved named, constant and array terms (100 + `Term` tag).
+abbrev pub t-resolved-named : ℕ
+t-resolved-named = 104
+abbrev pub t-resolved-const : ℕ
+t-resolved-const = 105
+abbrev pub t-resolved-array : ℕ
+t-resolved-array = 106
+
+abbrev pub int-tag : ℕ → Option IntKind
+int-tag tag =
+    elim (eqb tag t-int-ty-u32) [ true ↦ some k-u32 | false ↦
+    elim (eqb tag t-int-ty-u64) [ true ↦ some k-u64 | false ↦
+    elim (eqb tag t-int-ty-i32) [ true ↦ some k-i32 | false ↦ none ] ] ]
+
+-- The integer kind a resolved type names, if it is one of the fragment's.
+abbrev pub int-kind : Node → Option IntKind
+int-kind (con tag nnil) = elim (eqb tag t-ty-usize) [ true ↦ some k-usize | false ↦ none ]
+int-kind (con tag (ncons (con i nnil) nnil)) =
+    elim (eqb tag t-ty-int) [ true ↦ int-tag i | false ↦ none ]
+int-kind _ = none
+
+abbrev pub is-unit-ty : Node → Bool
+is-unit-ty (con tag nnil) = eqb tag t-ty-unit
+is-unit-ty _ = false
+
+abbrev pub is-bool-ty : Node → Bool
+is-bool-ty (con tag nnil) = eqb tag t-ty-bool
+is-bool-ty _ = false
+
+abbrev pub is-pointer-ty : Node → Bool
+is-pointer-ty (con tag nnil) = eqb tag t-ty-raw-pointer || eqb tag t-ty-non-null
+is-pointer-ty _ = false
+
+abbrev pub scalar-of : Node → Res ScalarTy
+scalar-of t =
+    elim (is-bool-ty t) [
+        true ↦ done s-bool
+      | false ↦ elim (int-kind t) [ some k ↦ done (s-int k) | none ↦ refused unknown-operation ] ]
+
+abbrev pub resolved : Scope → Node → Res Node
+resolved sc t = elim (ty-in sc t) [ ok ty ↦ done ty | error e ↦ refused unresolved-type ]
+
+abbrev pub int-conforms : IntKind → ℕ → Node → Bool
+int-conforms k n t =
+    elim (int-kind t) [
+        some j ↦ eqb (kind-code j) (kind-code k) && ltb n (bound k)
+      | none ↦ false ]
+
+mod _ {P : Type 0} (declarations : List Item) where
+  abbrev mutual
+    pub conforms : Value P → Node → Bool
+    conforms v-unit t = is-unit-ty t
+    conforms (v-bool b) t = is-bool-ty t
+    conforms (v-int k n) t = int-conforms k n t
+    conforms (v-ptr p) t = is-pointer-ty t
+    conforms (v-struct tag fields) (con k (ncons (num id) (ncons (seq args) nnil))) =
+        eqb k t-resolved-named &&
+        elim (find-item id declarations) [
+            ok d ↦ elim (variant-of tag args d.value) [
+                ok tys ↦ fields-conform fields tys
+              | error e ↦ false ]
+          | error e ↦ false ]
+    conforms (v-struct tag fields) _ = false
+    conforms (v-array items) (con k (ncons element (ncons (con j (ncons (num n) nnil)) nnil))) =
+        eqb k t-resolved-array && eqb j t-resolved-const && eqb (count-values items) n &&
+        items-conform items element
+    conforms (v-array items) _ = false
+
+    pub fields-conform : Values P → Nodes → Bool
+    fields-conform vnil nnil = true
+    fields-conform (vcons x xs) (ncons t ts) = conforms x t && fields-conform xs ts
+    fields-conform _ _ = false
+
+    pub items-conform : Values P → Node → Bool
+    items-conform vnil t = true
+    items-conform (vcons x xs) t = conforms x t && items-conform xs t

@@ -1,0 +1,135 @@
+-- The `rattle 178810e5606b0129 mir` unit format: header, versions and limits
+-- sections, then the body with its functions and declarations.
+from InstrTable.Bytes use Err, header, checksum, version, unsupported, bad-name, trailing, truncated, Result, ok, error, bind, guard, Parser, yield, fail, andthen, le, compact, region, take, length, to-le, to-compact, bytes-eq
+from InstrTable.Checksum use checksum as wire-checksum, take-front, drop-front
+from InstrTable.Schema use Wire, w-struct, w-enum, k-function, k-declaration
+from InstrTable.Wire use Node, decode, encode, bytes-out, append
+from Prim.Native.Nat use ℕ, zero, suc, ◌-◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌
+
+pub record Item : Type 0 where
+    pub id : ℕ
+    pub name : List ℕ
+    pub value : Node
+
+pub record Unit : Type 0 where
+    pub depth : ℕ
+    pub functions : List Item
+    pub declarations : List Item
+
+-- The bytes of "rattle 178810e5606b0129 mir\n".
+abbrev pub magic : List ℕ
+magic = [ 114, 97, 116, 116, 108, 101, 32, 49, 55, 56, 56, 49, 48, 101, 53, 54, 48, 54, 98, 48, 49, 50, 57, 32, 109, 105, 114, 10 ]
+
+-- Nesting depth of the packed grammar.
+abbrev pub nesting : ℕ
+nesting = 64
+
+abbrev pub expect : List ℕ → Err → Parser (List ℕ)
+expect wanted reason = andthen (take (length wanted)) λ found.
+    elim (bytes-eq found wanted) [ true ↦ yield found | false ↦ fail reason ]
+
+-- Split off the trailing 8-byte checksum of a section and verify it.
+abbrev pub open-section : List ℕ → Result (List ℕ)
+open-section bytes =
+    let n = length bytes in
+    guard (ltb 7 n) truncated
+        (let body = take-front (n - 8) bytes in
+         guard (bytes-eq (drop-front (n - 8) bytes) (wire-checksum body)) checksum (ok body))
+
+abbrev pub seal : List ℕ → List ℕ
+seal body = body ++ wire-checksum body
+
+-- Names are ASCII: the pinned symbols are, and nothing else is admitted.
+abbrev pub ascii : List ℕ → Bool
+ascii [] = true
+ascii (x ∷ xs) = ltb x 128 && ascii xs
+
+abbrev pub decode-value : Wire → ℕ → Parser Node
+decode-value wire size = region size (decode nesting wire)
+
+abbrev pub item : Wire → Parser Item
+item wire =
+    andthen (le 8) λ id.
+    andthen compact λ name-size.
+    andthen (take name-size) λ name.
+    andthen (le 4) λ size.
+    andthen (decode-value wire size) λ value.
+    elim (ascii name) [
+        true ↦ yield (record { id = id; name = name; value = value })
+      | false ↦ fail bad-name ]
+
+abbrev pub items : Wire → ℕ → Parser (List Item)
+items wire zero = yield []
+items wire (suc n) =
+    andthen (item wire) λ x. andthen (items wire n) λ xs. yield (x ∷ xs)
+
+abbrev pub counted : Wire → Parser (List Item)
+counted wire = andthen compact λ n. items wire n
+
+-- The body sits at this offset of the payload: header 28, versions 8 + 10,
+-- limits 12.
+abbrev pub body-offset : ℕ
+body-offset = 58
+
+abbrev pub parse-body : ℕ → Parser Unit
+parse-body depth =
+    andthen (counted (w-struct k-function)) λ functions.
+    andthen (counted (w-enum k-declaration)) λ declarations.
+    andthen compact λ foreign.
+    elim (eqb foreign 0) [
+        true ↦ yield (record { depth = depth; functions = functions; declarations = declarations })
+      | false ↦ fail unsupported ]
+
+abbrev pub finished : {A : Type 0} → List ℕ → A → Result A
+finished [] a = ok a
+finished (x ∷ xs) a = error trailing
+
+abbrev pub decode-body : ℕ → List ℕ → Result Unit
+decode-body depth bytes =
+    bind (open-section bytes) λ body.
+    bind (parse-body depth body-offset body) λ r.
+    finished r.rest r.value
+
+abbrev pub sections : Parser ℕ
+sections =
+    andthen (expect magic header) λ _.
+    andthen (le 8) λ size.
+    andthen (take size) λ versions.
+    andthen (take 12) λ limits.
+    λ pos rest.
+        bind (open-section versions) λ table.
+        guard (bytes-eq table [ 0, 0 ]) version
+            (bind (open-section limits) λ depth.
+             bind (le 4 0 depth) λ r.
+             finished r.rest (record { value = r.value; pos = pos; rest = rest }))
+
+abbrev pub decode-unit : List ℕ → Result Unit
+decode-unit payload =
+    bind (sections 0 payload) λ r. decode-body r.value r.rest
+
+abbrev pub encode-item : Wire → Item → bytes-out
+encode-item wire x =
+    bind (encode nesting wire x.value) λ packed.
+    ok (to-le 8 x.id ++ to-compact (length x.name) ++ x.name ++ to-le 4 (length packed) ++ packed)
+
+abbrev pub encode-items : Wire → List Item → bytes-out
+encode-items wire [] = ok []
+encode-items wire (x ∷ xs) = append (encode-item wire x) (encode-items wire xs)
+
+abbrev pub count-items : List Item → ℕ
+count-items [] = 0
+count-items (x ∷ xs) = suc (count-items xs)
+
+abbrev pub encode-counted : Wire → List Item → bytes-out
+encode-counted wire xs = append (ok (to-compact (count-items xs))) (encode-items wire xs)
+
+abbrev pub encode-unit : Unit → bytes-out
+encode-unit u =
+    bind (encode-counted (w-struct k-function) u.functions) λ functions.
+    bind (encode-counted (w-enum k-declaration) u.declarations) λ declarations.
+    let versions = seal [ 0, 0 ] in
+    ok (magic ++ to-le 8 (length versions) ++ versions ++ seal (to-le 4 u.depth)
+        ++ seal (functions ++ declarations ++ to-compact 0))

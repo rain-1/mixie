@@ -1,0 +1,140 @@
+-- `core::slice::index::between`, the two splits behind ranged indexing.
+from InstrTable.Table use producer-table
+from InstrTable.Fn.CoreSliceIndexBetween use fn-core-slice-index-between
+from InstrTable.Fn.CoreSliceImplRefSliceATSplitAt use fn-core-slice-impl-RefSlice-a-T-split-at
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl
+from MirSem.Value use v-ptr, v-array, Values, count-values
+from MirSem.Fault use done
+from MirSem.Syntax use copy
+from MirSem.Frame use Frame, make-frame
+from MirSem.Step use config, running, unwind
+from Heap.Model use Ptr, Mem, Block, block, open-block, find-block, put-block, heap-memory, length, extended
+from Heap.Laws use find-append-new
+from CoreCalls.Exec use Summary, summary, reaches, seq, call-returns, pending-after
+from CoreCalls.Prelude use u64, word, Go, alive-after, ptr, usize, slice, pair, origin, put, unset, holding, put-append-new, extended-open, yes-lt
+from CoreCalls.Prelude use span-fits, span-addressable
+from CoreCalls.SplitAt use split-at-start, split-at-entered, split-at-run
+
+abbrev pub between-start : Ptr → ℕ → ℕ → ℕ → ℕ → Frame Ptr
+between-start q n lo hi dst = record { fn = fn-core-slice-index-between; env = [ u64 ]; pc = 0;
+    slots = some (slice q n) ∷ some (usize lo) ∷ some (usize hi) ∷ unset fn-core-slice-index-between.locals; dst = dst }
+
+pub between-entered : (q : Ptr) (n lo hi : ℕ) (dst : ℕ) → ltb (n) word ≡ true → ltb (lo) word ≡ true → ltb (hi) word ≡ true →
+    make-frame producer-table.declarations fn-core-slice-index-between [ u64 ] [ slice q n, usize lo, usize hi ] dst
+      ≡ done (between-start q n lo hi dst)
+between-entered q n lo hi dst nfits lofits hifits = rw (nfits, lofits, hifits) refl
+
+-- `between(s, lo, hi)` is the view `[lo, hi)`; it allocates one temporary cell.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n : ℕ) (lo hi : ℕ) (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (backed : origin idx + n ≤ count-values xs)
+    (addressable : (origin idx + n) * 8 < word)
+    (ordered : lo ≤ hi) (within : hi ≤ n) where
+  nfits : ltb (n) word ≡ true
+  nfits = yes-lt (n) word omega
+
+  lofits : ltb (lo) word ≡ true
+  lofits = yes-lt (lo) word omega
+
+  hifits : ltb (hi) word ≡ true
+  hifits = yes-lt (hi) word omega
+
+  rlo : ltb (n - lo) word ≡ true
+  rlo = yes-lt (n - lo) word omega
+
+  rhi : ltb (n - hi) word ≡ true
+  rhi = yes-lt (n - hi) word omega
+
+  mid : ltb (hi - lo) word ≡ true
+  mid = yes-lt (hi - lo) word omega
+
+  found-empty : find-block (length m.blocks) (m.blocks ++ [ block true false none ]) ≡ done (block true false none)
+  found-empty = find-append-new m.blocks (block true false none)
+
+  stored : put-block (length m.blocks) (block true false (some (pair (slice (ptr a idx w) lo) (slice (ptr a (some (origin idx + lo)) w) (hi - lo))))) (m.blocks ++ [ block true false none ])
+      ≡ m.blocks ++ [ block true false (some (pair (slice (ptr a idx w) lo) (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))) ]
+  stored = put-append-new m.blocks (block true false none) (block true false (some (pair (slice (ptr a idx w) lo) (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))))
+
+  found-full : find-block (length m.blocks) (m.blocks ++ [ block true false (some (pair (slice (ptr a idx w) lo) (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))) ])
+      ≡ done (block true false (some (pair (slice (ptr a idx w) lo) (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))))
+  found-full = find-append-new m.blocks (block true false (some (pair (slice (ptr a idx w) lo) (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))))
+
+  abbrev pub between-at0 : ℕ → Frame Ptr
+  between-at0 dst = record { fn = fn-core-slice-index-between; env = [ u64 ]; pc = 1;
+      slots = put 5 (v-ptr (ptr (length m.blocks) none true)) (some (slice (ptr a idx w) n) ∷ some (usize lo) ∷ some (usize hi) ∷ unset fn-core-slice-index-between.locals); dst = dst }
+
+  abbrev pub between-at1 : ℕ → Frame Ptr
+  between-at1 dst = record { fn = fn-core-slice-index-between; env = [ u64 ]; pc = 2;
+      slots = put 7 (pair (slice (ptr a idx w) hi) (slice (ptr a (some (origin idx + hi)) w) (n - hi))) (put 5 (v-ptr (ptr (length m.blocks) none true)) (some (slice (ptr a idx w) n) ∷ some (usize lo) ∷ some (usize hi) ∷ unset fn-core-slice-index-between.locals)); dst = dst }
+
+  abbrev pub between-at2 : ℕ → Frame Ptr
+  between-at2 dst = record { fn = fn-core-slice-index-between; env = [ u64 ]; pc = 3;
+      slots = put 6 (slice (ptr a idx w) hi) (put 7 (pair (slice (ptr a idx w) hi) (slice (ptr a (some (origin idx + hi)) w) (n - hi))) (put 5 (v-ptr (ptr (length m.blocks) none true)) (some (slice (ptr a idx w) n) ∷ some (usize lo) ∷ some (usize hi) ∷ unset fn-core-slice-index-between.locals))); dst = dst }
+
+  abbrev pub between-at3 : ℕ → Frame Ptr
+  between-at3 dst = record { fn = fn-core-slice-index-between; env = [ u64 ]; pc = 4;
+      slots = put 8 (pair (slice (ptr a idx w) lo) (slice (ptr a (some (origin idx + lo)) w) (hi - lo))) (put 6 (slice (ptr a idx w) hi) (put 7 (pair (slice (ptr a idx w) hi) (slice (ptr a (some (origin idx + hi)) w) (n - hi))) (put 5 (v-ptr (ptr (length m.blocks) none true)) (some (slice (ptr a idx w) n) ∷ some (usize lo) ∷ some (usize hi) ∷ unset fn-core-slice-index-between.locals)))); dst = dst }
+
+  between-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 1 (running (config m (between-start (ptr a idx w) n lo hi dst) stack))
+        (running (config (extended m) (between-at0 dst) stack))
+  between-step0 dst stack = reaches heap-memory producer-table 1 _ _ (refl)
+
+  between-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 24 (running (config (extended m) (between-at0 dst) stack))
+        (running (config (extended m) (between-at1 dst) stack))
+  between-step1 dst stack = reaches heap-memory producer-table 24 _ _
+      (call-returns heap-memory producer-table (config (extended m) (between-at0 dst) stack)
+        7 88727284822158001 [ 0 ] [ copy 0, copy 2 ] [ u64 ] [ slice (ptr a idx w) n, usize hi ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) n hi 7) 22 (extended m) (pair (slice (ptr a idx w) hi) (slice (ptr a (some (origin idx + hi)) w) (n - hi))) _
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) n hi 7 (yes-lt n word omega) (yes-lt hi word omega))
+        (λ s. (split-at-run (extended m) a idx w n hi b xs (extended-open m a b opened) content backed addressable within 7 s).eq)
+        (rw (hifits, rhi) refl))
+
+  between-step2 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 1 (running (config (extended m) (between-at1 dst) stack))
+        (running (config (extended m) (between-at2 dst) stack))
+  between-step2 dst stack = reaches heap-memory producer-table 1 _ _ (rw (hifits) refl)
+
+  between-step3 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 24 (running (config (extended m) (between-at2 dst) stack))
+        (running (config (extended m) (between-at3 dst) stack))
+  between-step3 dst stack = reaches heap-memory producer-table 24 _ _
+      (call-returns heap-memory producer-table (config (extended m) (between-at2 dst) stack)
+        8 88727284822158001 [ 0 ] [ copy 6, copy 1 ] [ u64 ] [ slice (ptr a idx w) hi, usize lo ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) hi lo 8) 22 (extended m) (pair (slice (ptr a idx w) lo) (slice (ptr a (some (origin idx + lo)) w) (hi - lo))) _
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) hi lo 8 (yes-lt hi word omega) (yes-lt lo word omega))
+        (λ s. (split-at-run (extended m) a idx w hi lo b xs (extended-open m a b opened) content (span-fits idx hi n (count-values xs) within backed) (span-addressable idx hi n within addressable) ordered 8 s).eq)
+        (rw (lofits, mid) refl))
+
+  between-step4 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 8 (running (config (extended m) (between-at3 dst) stack))
+        (unwind producer-table (holding m (pair (slice (ptr a idx w) lo) (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))) stack dst (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))
+  between-step4 dst stack = reaches heap-memory producer-table 8 _ _ (rw (found-empty, stored, found-full, mid, found-full, mid, mid, mid, mid) refl)
+
+  pub between-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 58 (running (config m (between-start (ptr a idx w) n lo hi dst) stack))
+        (unwind producer-table (holding m (pair (slice (ptr a idx w) lo) (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))) stack dst (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))
+  between-run dst stack = (seq heap-memory producer-table 1 57 (between-step0 dst stack) (seq heap-memory producer-table 24 33 (between-step1 dst stack) (seq heap-memory producer-table 1 32 (between-step2 dst stack) (seq heap-memory producer-table 24 8 (between-step3 dst stack) (between-step4 dst stack)))))
+
+  between-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 7 (running (config (extended m) (between-at3 dst) stack)) ≡ true
+  between-short dst stack = rw (found-empty, stored, found-full, mid, found-full, mid, mid, mid) refl
+
+  pub between-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 57 (running (config m (between-start (ptr a idx w) n lo hi dst) stack)) ≡ true
+  between-pending dst stack = (pending-after heap-memory producer-table 1 56 (between-step0 dst stack) (pending-after heap-memory producer-table 24 32 (between-step1 dst stack) (pending-after heap-memory producer-table 1 31 (between-step2 dst stack) (pending-after heap-memory producer-table 24 7 (between-step3 dst stack) (between-short dst stack)))))
+
+  pub between-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (between-start (ptr a idx w) n lo hi dst) stack) 57
+        (unwind producer-table (holding m (pair (slice (ptr a idx w) lo) (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))) stack dst (slice (ptr a (some (origin idx + lo)) w) (hi - lo)))
+  between-summary dst stack =
+      summary heap-memory producer-table (config m (between-start (ptr a idx w) n lo hi dst) stack) 57 _
+        (between-run dst stack).eq (between-pending dst stack)

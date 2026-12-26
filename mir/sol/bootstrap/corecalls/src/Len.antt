@@ -1,0 +1,51 @@
+-- `core::slice::len`: the length word of a slice. Nothing is read or written.
+from InstrTable.Table use producer-table
+from InstrTable.Fn.CoreSliceImplRefSliceAT3Len use fn-core-slice-impl-RefSlice-a-T-3-len
+from Prim.Native.Nat use ℕ
+from native.Bool use ltb
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌, refl
+from MirSem.Fault use done
+from MirSem.Frame use Frame, make-frame
+from MirSem.Step use config, running, unwind
+from Heap.Model use Ptr, Mem, heap-memory
+from CoreCalls.Exec use Summary, summary, reaches
+from CoreCalls.Prelude use u64, word, Go, alive-after, usize, slice, unset
+
+
+abbrev pub len-start : Ptr → ℕ → ℕ → Frame Ptr
+len-start q n dst = record { fn = fn-core-slice-impl-RefSlice-a-T-3-len; env = [ u64 ]; pc = 0;
+    slots = some (slice q n) ∷ unset fn-core-slice-impl-RefSlice-a-T-3-len.locals; dst = dst }
+
+pub len-entered : (q : Ptr) (n : ℕ) (dst : ℕ) → ltb (n) word ≡ true →
+    make-frame producer-table.declarations fn-core-slice-impl-RefSlice-a-T-3-len [ u64 ] [ slice q n ] dst
+      ≡ done (len-start q n dst)
+len-entered q n dst nfits = rw (nfits) refl
+
+mod _ (m : Mem) (q : Ptr) (n : ℕ) (nfits : ltb n word ≡ true) where
+  len-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 2 (running (config m (len-start q n dst) stack))
+        (unwind producer-table m stack dst (usize n))
+  len-step0 dst stack = reaches heap-memory producer-table 2 _ _ (rw (nfits, nfits) refl)
+
+  pub len-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 2 (running (config m (len-start q n dst) stack))
+        (unwind producer-table m stack dst (usize n))
+  len-run dst stack = (len-step0 dst stack)
+
+  len-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 1 (running (config m (len-start q n dst) stack)) ≡ true
+  len-short dst stack = rw (nfits) refl
+
+  pub len-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 1 (running (config m (len-start q n dst) stack)) ≡ true
+  len-pending dst stack = (len-short dst stack)
+
+  pub len-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (len-start q n dst) stack) 1
+        (unwind producer-table m stack dst (usize n))
+  len-summary dst stack =
+      summary heap-memory producer-table (config m (len-start q n dst) stack) 1 _
+        (len-run dst stack).eq (len-pending dst stack)

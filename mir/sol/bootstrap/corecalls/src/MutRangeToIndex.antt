@@ -1,0 +1,93 @@
+-- `core::slice::index::impl-SliceIndex-a-mut-T-for-RangeTo-usize::index`: `&mut s[..x]`.
+from InstrTable.Table use producer-table
+from InstrTable.Fn.CoreSliceIndexImplSliceIndexAMutTForRangeToUsizeIndex use fn-core-slice-index-impl-SliceIndex-a-mut-T-for-RangeTo-usize-index
+from InstrTable.Fn.CoreSliceIndexToMut use fn-core-slice-index-to-mut
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some
+from std.Path use ◌≡◌, refl
+from MirSem.Value use v-ptr, v-array, Values, count-values
+from MirSem.Fault use done
+from MirSem.Syntax use copy
+from MirSem.Frame use Frame, make-frame
+from MirSem.Step use config, running, unwind
+from Heap.Model use Ptr, Mem, Block, open-block, heap-memory
+from CoreCalls.Exec use Summary, summary, reaches, seq, call-returns, pending-after
+from CoreCalls.Prelude use u64, word, Go, alive-after, ptr, usize, slice, bound-at, origin, put, unset, yes-lt
+from CoreCalls.ToMut use to-mut-start, to-mut-entered, to-mut-run
+
+abbrev pub mut-to-index-start : Ptr → ℕ → ℕ → ℕ → Frame Ptr
+mut-to-index-start q x n dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-mut-T-for-RangeTo-usize-index; env = [ u64 ]; pc = 0;
+    slots = some (bound-at x) ∷ some (slice q n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-mut-T-for-RangeTo-usize-index.locals; dst = dst }
+
+pub mut-to-index-entered : (q : Ptr) (x n : ℕ) (dst : ℕ) → ltb (x) word ≡ true → ltb (n) word ≡ true →
+    make-frame producer-table.declarations fn-core-slice-index-impl-SliceIndex-a-mut-T-for-RangeTo-usize-index [ u64 ] [ bound-at x, slice q n ] dst
+      ≡ done (mut-to-index-start q x n dst)
+mut-to-index-entered q x n dst xfits nfits = rw (xfits, nfits) refl
+
+-- `core::slice::index::impl-SliceIndex-a-mut-T-for-RangeTo-usize::index`: `&mut s[..x]`.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n : ℕ) (x : ℕ) (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (backed : origin idx + n ≤ count-values xs)
+    (addressable : (origin idx + n) * 8 < word)
+    (within : x ≤ n) where
+  nfits : ltb (n) word ≡ true
+  nfits = yes-lt (n) word omega
+
+  xfits : ltb (x) word ≡ true
+  xfits = yes-lt (x) word omega
+
+  rfits : ltb (n - x) word ≡ true
+  rfits = yes-lt (n - x) word omega
+
+  abbrev pub mut-to-index-at0 : ℕ → Frame Ptr
+  mut-to-index-at0 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-mut-T-for-RangeTo-usize-index; env = [ u64 ]; pc = 4;
+      slots = put 6 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr a idx w)) (put 10 (usize n) (put 7 (usize x) (some (bound-at x) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-mut-T-for-RangeTo-usize-index.locals)))); dst = dst }
+
+  abbrev pub mut-to-index-at1 : ℕ → Frame Ptr
+  mut-to-index-at1 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-mut-T-for-RangeTo-usize-index; env = [ u64 ]; pc = 5;
+      slots = put 4 (slice (ptr a idx w) x) (put 6 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr a idx w)) (put 10 (usize n) (put 7 (usize x) (some (bound-at x) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-mut-T-for-RangeTo-usize-index.locals))))); dst = dst }
+
+  mut-to-index-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 4 (running (config m (mut-to-index-start (ptr a idx w) x n dst) stack))
+        (running (config m (mut-to-index-at0 dst) stack))
+  mut-to-index-step0 dst stack = reaches heap-memory producer-table 4 _ _ (rw (xfits, nfits, nfits) refl)
+
+  mut-to-index-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 37 (running (config m (mut-to-index-at0 dst) stack))
+        (running (config m (mut-to-index-at1 dst) stack))
+  mut-to-index-step1 dst stack = reaches heap-memory producer-table 37 _ _
+      (call-returns heap-memory producer-table (config m (mut-to-index-at0 dst) stack)
+        4 6788270656305902766 [ 0 ] [ copy 6, copy 7 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-index-to-mut (to-mut-start (ptr a idx w) n x 4) 35 m (slice (ptr a idx w) x) _
+        refl refl (refl) refl
+        (to-mut-entered (ptr a idx w) n x 4 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. (to-mut-run m a idx w n x b xs opened content backed addressable within 4 s).eq)
+        (rw (xfits) refl))
+
+  mut-to-index-step2 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 7 (running (config m (mut-to-index-at1 dst) stack))
+        (unwind producer-table m stack dst (slice (ptr a idx w) x))
+  mut-to-index-step2 dst stack = reaches heap-memory producer-table 7 _ _ (rw (xfits, xfits, xfits, xfits, xfits) refl)
+
+  pub mut-to-index-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 48 (running (config m (mut-to-index-start (ptr a idx w) x n dst) stack))
+        (unwind producer-table m stack dst (slice (ptr a idx w) x))
+  mut-to-index-run dst stack = (seq heap-memory producer-table 4 44 (mut-to-index-step0 dst stack) (seq heap-memory producer-table 37 7 (mut-to-index-step1 dst stack) (mut-to-index-step2 dst stack)))
+
+  mut-to-index-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 6 (running (config m (mut-to-index-at1 dst) stack)) ≡ true
+  mut-to-index-short dst stack = rw (xfits, xfits, xfits, xfits) refl
+
+  pub mut-to-index-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 47 (running (config m (mut-to-index-start (ptr a idx w) x n dst) stack)) ≡ true
+  mut-to-index-pending dst stack = (pending-after heap-memory producer-table 4 43 (mut-to-index-step0 dst stack) (pending-after heap-memory producer-table 37 6 (mut-to-index-step1 dst stack) (mut-to-index-short dst stack)))
+
+  pub mut-to-index-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (mut-to-index-start (ptr a idx w) x n dst) stack) 47
+        (unwind producer-table m stack dst (slice (ptr a idx w) x))
+  mut-to-index-summary dst stack =
+      summary heap-memory producer-table (config m (mut-to-index-start (ptr a idx w) x n dst) stack) 47 _
+        (mut-to-index-run dst stack).eq (mut-to-index-pending dst stack)

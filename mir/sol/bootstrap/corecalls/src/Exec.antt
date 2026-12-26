@@ -1,0 +1,223 @@
+-- Iterating the transition, composing runs, and the general call/return laws.
+-- Everything here holds for every memory model and every instruction table.
+from InstrTable.Wire use Node
+from InstrTable.Image use Table
+from InstrTable.Types use Function, find-function
+from InstrTable.Bytes use ok, error
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from native.Nat use zero-add, suc-add
+from std.Bool use Bool, true, false, false≢true
+from std.List use List, ◌∷◌
+from std.Option use Option
+from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌
+from MirSem.Value use Value
+from MirSem.Fault use Fault, done, fail, bind
+from MirSem.Memory use Memory
+from MirSem.Syntax use Operand, i-call
+from MirSem.Frame use Frame, frame-scope, variables, at-pc, with-slots, write-slot, make-frame
+from MirSem.Step use Config, config, Next, running, finished, faulted, step, fetch, effect, dispatch, generics, read-all, unwind, settle, e-call
+from MirSem.Run use Outcome, returned, exhausted, run, of-fault, continue-with
+
+mod _ {P S : Type 0} (memory : Memory P S) (table : Table) where
+  -- `n` transitions. A finished or faulted state stays as it is.
+  abbrev pub after : ℕ → Next P S → Next P S
+  after zero x = x
+  after (suc n) (running c) = after n (step table memory c)
+  after (suc n) (finished v m) = finished v m
+  after (suc n) (faulted e) = faulted e
+
+  pub after-zero-fixed : (x : Next P S) → after zero x ≡ x
+  after-zero-fixed x = refl
+
+  after-finished : (k : ℕ) (w : Value P) (s : S) → after k (finished w s) ≡ finished w s
+  after-finished zero w s = refl
+  after-finished (suc k) w s = refl
+
+  -- A fault absorbs any further budget.
+  pub stays-faulted : (k : ℕ) (e : Fault) → after k (faulted e) ≡ faulted e
+  stays-faulted zero e = refl
+  stays-faulted (suc k) e = refl
+
+  pub after-add : (a b : ℕ) (x : Next P S) → after (a + b) x ≡ after b (after a x)
+  after-add zero b x = ap (λ k. after k x) (zero-add b)
+  after-add (suc a) b (running c) =
+      ap (λ k. after k (running c)) (suc-add a b) ∙ after-add a b (step table memory c)
+  after-add (suc a) b (finished v m) = after-finished (suc a + b) v m ∙ sym (after-finished b v m)
+  after-add (suc a) b (faulted e) = stays-faulted (suc a + b) e ∙ sym (stays-faulted b e)
+
+  -- `n` transitions take `x` to `y`. A record, so that segments compose by
+  -- their end points.
+  pub record Reaches (n : ℕ) (x y : Next P S) : Type 0 where
+      pub eq : after n x ≡ y
+
+  pub reaches : (n : ℕ) (x y : Next P S) → after n x ≡ y → Reaches n x y
+  reaches n x y h = record { eq = h }
+
+  -- Run one segment, then the next.
+  pub seq : (a b : ℕ) {x y z : Next P S} → Reaches a x y → Reaches b y z → Reaches (a + b) x z
+  seq a b {x} first second =
+      record { eq = after-add a b x ∙ ap (after b) first.eq ∙ second.eq }
+
+  -- ------------------------------------------------------------------- budget
+
+  abbrev pub live : Next P S → Bool
+  live (running c) = true
+  live _ = false
+
+  abbrev pub outcome-with : (Config P S → Outcome P S) → Next P S → Outcome P S
+  outcome-with rest x = continue-with rest x
+
+  outcome-finished : (k j : ℕ) (w : Value P) (s : S) →
+      outcome-with (run memory table k) (after j (finished w s)) ≡ returned w s
+  outcome-finished k j w s = ap (outcome-with (run memory table k)) (after-finished j w s)
+
+  outcome-faulted : (k j : ℕ) (e : Fault) →
+      outcome-with (run memory table k) (after j (faulted e)) ≡ of-fault e
+  outcome-faulted k j e = ap (outcome-with (run memory table k)) (stays-faulted j e)
+
+  run-through : (n k : ℕ) → ((d : Config P S) → run memory table (n + k) d
+        ≡ outcome-with (run memory table k) (after n (running d))) →
+      (x : Next P S) → continue-with (run memory table (n + k)) x
+        ≡ outcome-with (run memory table k) (after n x)
+  run-through n k ih (running d) = ih d
+  run-through n k ih (finished v m) = sym (outcome-finished k n v m)
+  run-through n k ih (faulted e) = sym (outcome-faulted k n e)
+
+  -- `run` is `after` followed by `run` on what is left of the budget.
+  pub run-after : (n k : ℕ) (c : Config P S) →
+      run memory table (n + k) c ≡ outcome-with (run memory table k) (after n (running c))
+  run-after zero k c = ap (λ j. run memory table j c) (zero-add k)
+  run-after (suc n) k c =
+      ap (λ j. run memory table j c) (suc-add n k) ∙
+      run-through n k (λ d. run-after n k d) (step table memory c)
+
+  dead-finished : (j : ℕ) (w : Value P) (s : S) → live (after j (finished w s)) ≡ false
+  dead-finished j w s = ap live (after-finished j w s)
+
+  dead-faulted : (j : ℕ) (e : Fault) → live (after j (faulted e)) ≡ false
+  dead-faulted j e = ap live (stays-faulted j e)
+
+  exhausts-through : (n : ℕ) → ((d : Config P S) → live (after n (running d)) ≡ true →
+        run memory table n d ≡ exhausted) →
+      (x : Next P S) → live (after n x) ≡ true → continue-with (run memory table n) x ≡ exhausted
+  exhausts-through n ih (running d) g = ih d g
+  exhausts-through n ih (finished v m) g = elim (false≢true (sym (dead-finished n v m) ∙ g)) [ ]
+  exhausts-through n ih (faulted e) g = elim (false≢true (sym (dead-faulted n e) ∙ g)) [ ]
+
+  -- A state that is still running after `n` transitions has not returned within
+  -- budget `n`.
+  pub live-exhausts : (n : ℕ) (c : Config P S) → live (after n (running c)) ≡ true →
+      run memory table n c ≡ exhausted
+  live-exhausts zero c h = refl
+  live-exhausts (suc n) c h =
+      exhausts-through n (λ d g. live-exhausts n d g) (step table memory c) h
+
+  -- A behavioural summary with its exact budget: from `c`, the `suc n`-th
+  -- transition gives `out`, and the machine is still running before it.
+  pub record Summary (c : Config P S) (n : ℕ) (out : Next P S) : Type 0 where
+      pub returns : after (suc n) (running c) ≡ out
+      pub pending : live (after n (running c)) ≡ true
+
+  pub summary : (c : Config P S) (n : ℕ) (out : Next P S) → after (suc n) (running c) ≡ out →
+      live (after n (running c)) ≡ true → Summary c n out
+  summary c n out r p = record { returns = r; pending = p }
+
+  pub pending-after : (a b : ℕ) {x y : Next P S} → Reaches a x y → live (after b y) ≡ true →
+      live (after (a + b) x) ≡ true
+  pending-after a b {x} first rest =
+      ap live (after-add a b x ∙ ap (after b) first.eq) ∙ rest
+
+  -- What a summary says about `run`, `Machine`'s fuel-indexed execution.
+  pub summary-exhausts : (c : Config P S) (n : ℕ) (out : Next P S) → Summary c n out →
+      run memory table n c ≡ exhausted
+  summary-exhausts c n out s = live-exhausts n c s.pending
+
+  pub summary-returns : (c : Config P S) (n k : ℕ) (v : Value P) (m : S) →
+      Summary c n (finished v m) → run memory table (suc n + k) c ≡ returned v m
+  summary-returns c n k v m s =
+      run-after (suc n) k c ∙ ap (outcome-with (run memory table k)) s.returns
+
+  pub summary-faults : (c : Config P S) (n k : ℕ) (e : Fault) →
+      Summary c n (faulted e) → run memory table (suc n + k) c ≡ of-fault e
+  summary-faults c n k e s =
+      run-after (suc n) k c ∙ ap (outcome-with (run memory table k)) s.returns
+
+  -- --------------------------------------------------------------------- calls
+
+  -- The call instruction of any caller enters a fresh frame of the callee, with
+  -- the caller suspended at the next instruction.
+  pub call-enters : (c : Config P S) (dst callee : ℕ) (gs : List ℕ) (xs : List Operand)
+      (env : List Node) (args : List (Value P)) (g : Function) (fresh : Frame P) →
+      fetch c.frame ≡ done (i-call dst callee gs xs) →
+      generics memory table c.mem c.frame gs ≡ done env →
+      read-all memory table c.mem c.frame xs ≡ done args →
+      find-function callee table.functions ≡ ok g →
+      make-frame table.declarations g env args dst ≡ done fresh →
+      step table memory c ≡ running (config c.mem fresh (at-pc c.frame (c.frame.pc + 1) ∷ c.stack))
+  call-enters c dst callee gs xs env args g fresh f hg ha found entered =
+      ap (λ r. dispatch table c (bind r (λ i. effect memory table c.mem c.frame i))) f ∙
+      ap (λ r. dispatch table c
+            (bind r (λ e. bind (read-all memory table c.mem c.frame xs) λ a. done (e-call dst callee e a)))) hg ∙
+      ap (λ r. dispatch table c (bind r (λ a. done (e-call dst callee env a)))) ha ∙
+      ap (λ r. elim r [
+            ok h ↦ elim (make-frame table.declarations h env args dst) [
+                done fr ↦ running (config c.mem fr (at-pc c.frame (c.frame.pc + 1) ∷ c.stack))
+              | fail e ↦ faulted e ]
+          | error e ↦ faulted (MirSem.Fault.refuse MirSem.Fault.unknown-function) ]) found ∙
+      ap (λ r. elim r [
+            done fr ↦ running (config c.mem fr (at-pc c.frame (c.frame.pc + 1) ∷ c.stack))
+          | fail e ↦ faulted e ]) entered
+
+  -- General call/return composition. If the callee, entered under any stack,
+  -- returns `v` with memory `m'` after `suc n` transitions, then the caller's
+  -- call instruction and the callee together take `suc (suc n)` transitions and
+  -- leave the caller at `pc + 1` with `v` written to the destination.
+  pub call-returns : (c : Config P S) (dst callee : ℕ) (gs : List ℕ) (xs : List Operand)
+      (env : List Node) (args : List (Value P)) (g : Function) (fresh : Frame P)
+      (n : ℕ) (m' : S) (v : Value P) (slots : List (Option (Value P))) →
+      fetch c.frame ≡ done (i-call dst callee gs xs) →
+      generics memory table c.mem c.frame gs ≡ done env →
+      read-all memory table c.mem c.frame xs ≡ done args →
+      find-function callee table.functions ≡ ok g →
+      make-frame table.declarations g env args dst ≡ done fresh →
+      ((stack : List (Frame P)) → after (suc n) (running (config c.mem fresh stack))
+          ≡ unwind table m' stack dst v) →
+      write-slot table.declarations (frame-scope c.frame) (variables c.frame.fn) dst v c.frame.slots
+          ≡ done slots →
+      after (suc (suc n)) (running c)
+          ≡ running (config m' (with-slots (at-pc c.frame (c.frame.pc + 1)) slots) c.stack)
+  call-returns c dst callee gs xs env args g fresh n m' v slots f hg ha found entered body written =
+      ap (after (suc n)) (call-enters c dst callee gs xs env args g fresh f hg ha found entered) ∙
+      body (at-pc c.frame (c.frame.pc + 1) ∷ c.stack) ∙
+      ap (λ r. settle table (λ s. running (config m' (with-slots (at-pc c.frame (c.frame.pc + 1)) s) c.stack)) r)
+        written
+
+  -- A callee that faults faults the caller: nothing is returned.
+  pub call-faults : (c : Config P S) (dst callee : ℕ) (gs : List ℕ) (xs : List Operand)
+      (env : List Node) (args : List (Value P)) (g : Function) (fresh : Frame P)
+      (n : ℕ) (e : Fault) →
+      fetch c.frame ≡ done (i-call dst callee gs xs) →
+      generics memory table c.mem c.frame gs ≡ done env →
+      read-all memory table c.mem c.frame xs ≡ done args →
+      find-function callee table.functions ≡ ok g →
+      make-frame table.declarations g env args dst ≡ done fresh →
+      ((stack : List (Frame P)) → after n (running (config c.mem fresh stack)) ≡ faulted e) →
+      after (suc n) (running c) ≡ faulted e
+  call-faults c dst callee gs xs env args g fresh n e f hg ha found entered body =
+      ap (after n) (call-enters c dst callee gs xs env args g fresh f hg ha found entered) ∙
+      body (at-pc c.frame (c.frame.pc + 1) ∷ c.stack)
+
+  -- Entering a callee that is still running after `n` transitions leaves the
+  -- caller running after `suc n`.
+  pub call-alive : (c : Config P S) (dst callee : ℕ) (gs : List ℕ) (xs : List Operand)
+      (env : List Node) (args : List (Value P)) (g : Function) (fresh : Frame P) (n : ℕ) →
+      fetch c.frame ≡ done (i-call dst callee gs xs) →
+      generics memory table c.mem c.frame gs ≡ done env →
+      read-all memory table c.mem c.frame xs ≡ done args →
+      find-function callee table.functions ≡ ok g →
+      make-frame table.declarations g env args dst ≡ done fresh →
+      ((stack : List (Frame P)) → live (after n (running (config c.mem fresh stack))) ≡ true) →
+      live (after (suc n) (running c)) ≡ true
+  call-alive c dst callee gs xs env args g fresh n f hg ha found entered body =
+      ap (λ x. live (after n x)) (call-enters c dst callee gs xs env args g fresh f hg ha found entered) ∙
+      body (at-pc c.frame (c.frame.pc + 1) ∷ c.stack)

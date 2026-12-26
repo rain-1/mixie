@@ -1,0 +1,82 @@
+-- These probes specify the public boundary independently of the theorem body.
+pub audit-theorem : (m : MachineModel) (premises : MachinePremises m) →
+    (s : Subject) (buf : Buffers) (n : ℕ) (out : List ℕ) →
+    valid-subject s ≡ true → m.Separated buf →
+    RawExecution m linked-S 1 (source-words s) s.bindings buf 0 n out → TheoremEight s n out
+audit-theorem = theorem-eight
+
+pub audit-packet : (s : Subject) (n : ℕ) (out : List ℕ) (proof : TheoremEight s n out) →
+    (n ≡ length (packet (request (source-words s) s.bindings) (target-words s proof.target))) ×
+    (output-prefix n out ≡ packet (request (source-words s) s.bindings) (target-words s proof.target))
+audit-packet s n out proof = (proof.count-exact, proof.packet-exact)
+
+pub audit-observations : (s : Subject) (n : ℕ) (out : List ℕ) (proof : TheoremEight s n out) →
+    (xs mem : List ℕ) (rd len wr cap : ℕ) (f : std.Nat.ℕ) →
+    checked proof.target s.bindings s.inputs xs mem rd len wr cap f ≡ checked s.code s.bindings s.inputs xs mem rd len wr cap f
+audit-observations s n out proof = proof.observations
+
+pub audit-premises : (m : MachineModel) →
+    (extract : (s : Subject) (buf : Buffers) (count : ℕ) (out : List ℕ) →
+        valid-subject s ≡ true → m.Separated buf →
+        RawExecution m linked-S 1 (source-words s) s.bindings buf 0 count out → AnalysisExit s) →
+    ((s : Subject) (buf : Buffers) (count : ℕ) (out : List ℕ)
+        (ok : valid-subject s ≡ true) (sep : m.Separated buf)
+        (exec : RawExecution m linked-S 1 (source-words s) s.bindings buf 0 count out) →
+        Published s (extract s buf count out ok sep exec).finish count out) → MachinePremises m
+audit-premises m extract publish = record { exit-from-run = extract; publication-from-run = publish }
+
+pub audit-exit : (s : Subject) (finish : WorkRows) → WorklistTrace s finish →
+    ((pc : ℕ) → finish.dirty pc ≡ false) → AnalysisExit s
+audit-exit s finish trace done = record { finish = finish; trace = trace; no-pending = done }
+
+pub audit-publication : (s : Subject) (finish : WorkRows) (count : ℕ) (out : List ℕ) (target : List Op) →
+    count ≡ length (expected-packet s target) → output-prefix count out ≡ expected-packet s target →
+    ((pc : ℕ) (r : Memory) → finish.admits pc r →
+        resolve s.bindings r (get_or s.code pc stop) ≡ resolve s.bindings r (get_or target pc stop)) →
+    Published s finish count out
+audit-publication s finish count out target n bytes local =
+    record { target = target; count-exact = n; packet-exact = bytes; rewrite-row = local }
+
+pub audit-self-cycle : valid-subject (record { code = [ jump 0 ]; bindings = []; inputs = 0; registers = 0 }) ≡ true
+audit-self-cycle = refl
+
+pub audit-raw : (m : MachineModel) (s : Subject) (buf : Buffers) (n : ℕ) (out : List ℕ)
+    (first last : m.State) (ticks : std.Nat.ℕ) →
+    m.Enter linked-S 1 (source-words s) s.bindings buf first → RawSteps m linked-S ticks first last →
+    leb (fuel-count ticks) buf.entry-budget ≡ true → m.Return last 0 n out → RawSuccess m s buf n out
+audit-raw m s buf n out first last ticks start steps bound finish =
+    record { first = first; last = last; ticks = ticks; started = start; executed = steps;
+        within-budget = bound; returned = finish }
+
+pub audit-initial : (s : Subject) (rows : WorkRows) →
+    ((pc : ℕ) (r : Memory) → rows.dirty pc ≡ false → rows.admits pc r → ⊥) →
+    ((xs : Memory) → rows.admits 0 (λ i. elim (ltb i s.inputs) [ true ↦ xs i | false ↦ 0 ])) →
+    WorklistTrace s rows
+audit-initial s rows dead entry = initialized rows (record { clean-dead = dead; contains-inputs = entry })
+
+pub audit-back-edge : valid-subject (record { code = [ constant 0 1, split 0 0 2, stop ];
+    bindings = []; inputs = 0; registers = 1 }) ≡ true
+audit-back-edge = refl
+
+pub audit-fallthrough-range : valid-subject (record { code = [ constant 0 1 ];
+    bindings = []; inputs = 0; registers = 1 }) ≡ false
+audit-fallthrough-range = refl
+
+pub audit-model : (state : Type 0) → (Buffers → Type 0) →
+    (List ℕ → ℕ → List ℕ → List ℕ → Buffers → state → Type 0) →
+    (List ℕ → state → state → Type 0) → (state → ℕ → ℕ → List ℕ → Type 0) → MachineModel
+audit-model state separated enter tick returned =
+    record { State = state; Separated = separated; Enter = enter; Step = tick; Return = returned }
+
+pub audit-rows : Predicate → Flags → WorkRows
+audit-rows admits dirty = record { admits = admits; dirty = dirty }
+
+pub audit-iteration : (s : Subject) (before after : WorkRows) (popped : Flags) →
+    ((pc : ℕ) (r : Memory) → before.admits pc r → after.admits pc r) →
+    ((pc : ℕ) (r : Memory) → after.dirty pc ≡ false → after.admits pc r → before.admits pc r) →
+    ((pc : ℕ) → popped pc ≡ false → after.dirty pc ≡ false → before.dirty pc ≡ false) →
+    ((pc : ℕ) (r : Memory) → popped pc ≡ true → before.admits pc r →
+        successors s.bindings after.admits (resolve s.bindings r (get_or s.code pc stop)) pc r) →
+    WorkIteration s before after
+audit-iteration s before after popped grows same cleared propagated =
+    record { popped = popped; grows = grows; clean-unchanged = same; only-pop-clears = cleared; propagates = propagated }

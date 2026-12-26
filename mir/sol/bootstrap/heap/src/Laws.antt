@@ -1,0 +1,576 @@
+-- The laws of the memory of record: what a write, an allocation and a release
+-- leave unchanged, what a write is seen to do, and which accesses are refused.
+from Prim.Native.Nat use ℕ, zero, suc
+from native.Bool use eqb
+from std.Bool use Bool, true, false, false≢true, true≢false
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌
+from MirSem.Value use Value, v-struct, v-array, Values
+from MirSem.Fault use Res, done, fail, bind
+from MirSem.Preservation use Bound, bind-done, fail≢done, done-injective
+from Heap.Model use Ptr, freeze, Block, block, Mem, length, find-block, put-block, alive, open-block, with-block, item, set-item, present, items-of, base-value, follow, rewrite-path, select, read, updated-value, replace-item, replace-at, not-readonly, may-write, install, write, fresh-pointer, extended, allocate, retire, release, fault, m-uninitialized, m-dead
+from Heap.Separation use eqb-true, eqb-false, eqb-apart, suc-apart, item-set-same, item-set-other, diverge, follow-rewrite, follow-other, apart, apart-at, places-apart, indices-apart
+
+-- --------------------------------------------------------------- block lists
+
+pub find-put-same : (i : ℕ) (new old : Block) (bs : List Block) → find-block i bs ≡ done old →
+    find-block i (put-block i new bs) ≡ done new
+find-put-same i new old [] h = fail≢done h
+find-put-same zero new old (x ∷ xs) h = refl
+find-put-same (suc i) new old (x ∷ xs) h = find-put-same i new old xs h
+
+pub find-put-other : (i j : ℕ) (new : Block) (bs : List Block) → i ≢ j →
+    find-block j (put-block i new bs) ≡ find-block j bs
+find-put-other i j new [] h = refl
+find-put-other zero zero new (x ∷ xs) h = elim (h refl) [ ]
+find-put-other zero (suc j) new (x ∷ xs) h = refl
+find-put-other (suc i) zero new (x ∷ xs) h = refl
+find-put-other (suc i) (suc j) new (x ∷ xs) h = find-put-other i j new xs (suc-apart i j h)
+
+pub find-append : (i : ℕ) (bs : List Block) (x b : Block) → find-block i bs ≡ done b →
+    find-block i (bs ++ [ x ]) ≡ done b
+find-append i [] x b h = fail≢done h
+find-append zero (y ∷ ys) x b h = h
+find-append (suc i) (y ∷ ys) x b h = find-append i ys x b h
+
+pub find-append-other : (i : ℕ) (bs : List Block) (x : Block) → i ≢ length bs →
+    find-block i (bs ++ [ x ]) ≡ find-block i bs
+find-append-other zero [] x h = elim (h refl) [ ]
+find-append-other (suc i) [] x h = refl
+find-append-other zero (y ∷ ys) x h = refl
+find-append-other (suc i) (y ∷ ys) x h = find-append-other i ys x (λ e. h (ap suc e))
+
+pub find-append-new : (bs : List Block) (x : Block) → find-block (length bs) (bs ++ [ x ]) ≡ done x
+find-append-new [] x = refl
+find-append-new (y ∷ ys) x = find-append-new ys x
+
+-- ------------------------------------------------------------------- opening
+
+pub record Opened (h : Mem) (a : ℕ) (b : Block) : Type 0 where
+    pub found : find-block a h.blocks ≡ done b
+    pub live : b.live ≡ true
+
+alive-inv : (l : Bool) (b c : Block) → b.live ≡ l → alive l b ≡ done c →
+    (b ≡ c) × (c.live ≡ true)
+alive-inv true b c e h = (done-injective h, sym (ap (λ x. x.live) (done-injective h)) ∙ e)
+alive-inv false b c e h = fail≢done h
+
+pub open-inv : (h : Mem) (a : ℕ) (b : Block) → open-block h a ≡ done b → Opened h a b
+open-inv h a b o =
+    record {
+      found = first.first ∙ ap done (checked.0);
+      live = checked.1 }
+  where
+    first : Bound (find-block a h.blocks) (λ c. alive c.live c) b
+    first = bind-done _ _ b o
+
+    checked : (first.value ≡ b) × (b.live ≡ true)
+    checked = alive-inv first.value.live first.value b refl first.second
+
+pub open-intro : (h : Mem) (a : ℕ) (b : Block) → find-block a h.blocks ≡ done b → b.live ≡ true →
+    open-block h a ≡ done b
+open-intro h a b f l =
+    ap (λ r. bind r (λ c. alive c.live c)) f ∙ ap (λ x. alive x b) l
+
+-- Reading depends only on the block the pointer names.
+pub read-same-block : (h k : Mem) (q : Ptr) → find-block q.alloc h.blocks ≡ find-block q.alloc k.blocks →
+    read h q ≡ read k q
+read-same-block h k q same =
+    ap (λ r. bind (bind r (λ c. alive c.live c)) (λ b. select b.value q.index q.fields)) same
+
+pub read-open : (h : Mem) (q : Ptr) (b : Block) → open-block h q.alloc ≡ done b →
+    read h q ≡ select b.value q.index q.fields
+read-open h q b o = ap (λ r. bind r (λ c. select c.value q.index q.fields)) o
+
+-- -------------------------------------------------------------------- writes
+
+-- Everything a successful write established.
+pub record Written (h : Mem) (p : Ptr) (new : Value Ptr) (after : Mem) : Type 0 where
+    pub old : Block
+    pub opened : open-block h p.alloc ≡ done old
+    pub updated : Value Ptr
+    pub rebuilt : updated-value p.fields new p.index old.value ≡ done updated
+    pub mutable-block : old.readonly ≡ false
+    pub mutable-view : p.writable ≡ true
+    pub result : Value Ptr
+    pub placed : replace-at p.index updated old.value ≡ done result
+    pub shape : after ≡ with-block h p.alloc (block old.live old.readonly (some result))
+
+readonly-inv : (ro : Bool) (r : Bool) → not-readonly ro ≡ done r → ro ≡ false
+readonly-inv true r h = fail≢done h
+readonly-inv false r h = refl
+
+writable-inv : (w : Bool) (r : Bool) → may-write w ≡ done r → w ≡ true
+writable-inv true r h = refl
+writable-inv false r h = fail≢done h
+
+pub write-inv : (h : Mem) (p : Ptr) (new : Value Ptr) (after : Mem) → write h p new ≡ done after →
+    Written h p new after
+write-inv h p new after w =
+    record {
+      old = one.value;
+      opened = one.first;
+      updated = two.value;
+      rebuilt = two.first;
+      mutable-block = readonly-inv one.value.readonly three.value three.first;
+      mutable-view = writable-inv p.writable four.value four.first;
+      result = five.value;
+      placed = five.first;
+      shape = sym (done-injective five.second) }
+  where
+    one : Bound (open-block h p.alloc)
+        (λ b. bind (updated-value p.fields new p.index b.value) λ updated.
+              bind (not-readonly b.readonly) λ r. bind (may-write p.writable) λ m.
+              bind (replace-at p.index updated b.value) λ v. install h p.alloc b v) after
+    one = bind-done _ _ after w
+
+    two : Bound (updated-value p.fields new p.index one.value.value)
+        (λ updated. bind (not-readonly one.value.readonly) λ r. bind (may-write p.writable) λ m.
+              bind (replace-at p.index updated one.value.value) λ v. install h p.alloc one.value v) after
+    two = bind-done _ _ after one.second
+
+    three : Bound (not-readonly one.value.readonly)
+        (λ r. bind (may-write p.writable) λ m.
+              bind (replace-at p.index two.value one.value.value) λ v. install h p.alloc one.value v) after
+    three = bind-done _ _ after two.second
+
+    four : Bound (may-write p.writable)
+        (λ m. bind (replace-at p.index two.value one.value.value) λ v. install h p.alloc one.value v) after
+    four = bind-done _ _ after three.second
+
+    five : Bound (replace-at p.index two.value one.value.value) (λ v. install h p.alloc one.value v) after
+    five = bind-done _ _ after four.second
+
+-- A write leaves the written block in place with the new content.
+pub write-found-same : (h : Mem) (p : Ptr) (new : Value Ptr) (after : Mem) (w : Written h p new after) →
+    find-block p.alloc after.blocks ≡ done (block w.old.live w.old.readonly (some w.result))
+write-found-same h p new after w =
+    ap (λ m. find-block p.alloc m.blocks) w.shape ∙
+    find-put-same p.alloc _ w.old h.blocks (open-inv h p.alloc w.old w.opened).found
+
+pub write-found-other : (h : Mem) (p : Ptr) (new : Value Ptr) (after : Mem) (w : Written h p new after)
+    (a : ℕ) → p.alloc ≢ a → find-block a after.blocks ≡ find-block a h.blocks
+write-found-other h p new after w a ne =
+    ap (λ m. find-block a m.blocks) w.shape ∙ find-put-other p.alloc a _ h.blocks ne
+
+pub write-keeps-statics : (h : Mem) (p : Ptr) (new : Value Ptr) (after : Mem) →
+    write h p new ≡ done after → after.statics ≡ h.statics
+write-keeps-statics h p new after wr = ap (λ m. m.statics) (write-inv h p new after wr).shape
+
+-- ------------------------------------------------- the value inside a block
+
+-- The pieces of an element write.
+pub record Element (i : ℕ) (updated : Value Ptr) (content : Option (Value Ptr)) (result : Value Ptr) :
+    Type 0 where
+    pub items : Values Ptr
+    pub found : Value Ptr
+    pub was : content ≡ some (v-array items)
+    pub there : item i items ≡ done found
+    pub now : result ≡ v-array (set-item i updated items)
+
+present-inv : (c : Option (Value Ptr)) (v : Value Ptr) → present c ≡ done v → c ≡ some v
+present-inv none v h = fail≢done h
+present-inv (some w) v h = ap some (done-injective h)
+
+items-inv : (v : Value Ptr) (xs : Values Ptr) → items-of v ≡ done xs → v ≡ v-array xs
+items-inv MirSem.Value.v-unit xs h = fail≢done h
+items-inv (MirSem.Value.v-bool b) xs h = fail≢done h
+items-inv (MirSem.Value.v-int k n) xs h = fail≢done h
+items-inv (MirSem.Value.v-ptr p) xs h = fail≢done h
+items-inv (v-struct t fs) xs h = fail≢done h
+items-inv (v-array ys) xs h = ap v-array (done-injective h)
+
+pub element-inv : (i : ℕ) (updated : Value Ptr) (content : Option (Value Ptr)) (result : Value Ptr) →
+    replace-at (some i) updated content ≡ done result → Element i updated content result
+element-inv i updated content result h =
+    record {
+      items = two.value;
+      found = three.value;
+      was = present-inv content one.value one.first ∙ ap some (items-inv one.value two.value two.first);
+      there = three.first;
+      now = sym (done-injective three.second) }
+  where
+    one : Bound (present content)
+        (λ v. bind (items-of v) λ xs. bind (item i xs) λ found. replace-item found i updated xs) result
+    one = bind-done _ _ result h
+
+    two : Bound (items-of one.value) (λ xs. bind (item i xs) λ found. replace-item found i updated xs)
+        result
+    two = bind-done _ _ result one.second
+
+    three : Bound (item i two.value) (λ found. replace-item found i updated two.value) result
+    three = bind-done _ _ result two.second
+
+-- A field write rewrites the part of the value the element offset designates.
+updated-follow : (fields : List (ℕ × ℕ)) (new : Value Ptr) (index : Option ℕ)
+    (content : Option (Value Ptr)) (updated old found : Value Ptr) → content ≡ some old →
+    base-value old index ≡ done found → updated-value fields new index content ≡ done updated →
+    follow fields updated ≡ done new
+updated-follow [] new index content updated old found was base h =
+    ap done (sym (done-injective h))
+updated-follow (q ∷ qs) new index content updated old found was base h =
+    follow-rewrite (q ∷ qs) new found updated
+      (ap (λ r. bind r (rewrite-path (q ∷ qs) new)) (sym base) ∙
+       ap (λ c. bind (present c) λ v. bind (base-value v index) (rewrite-path (q ∷ qs) new)) (sym was) ∙ h)
+
+updated-other : (fields others : List (ℕ × ℕ)) (new : Value Ptr) (index : Option ℕ)
+    (content : Option (Value Ptr)) (updated old found : Value Ptr) → diverge fields others ≡ true →
+    content ≡ some old → base-value old index ≡ done found →
+    updated-value fields new index content ≡ done updated →
+    follow others updated ≡ follow others found
+updated-other [] others new index content updated old found d was base h = elim (false≢true d) [ ]
+updated-other (q ∷ qs) others new index content updated old found d was base h =
+    follow-other (q ∷ qs) others new found updated d
+      (ap (λ r. bind r (rewrite-path (q ∷ qs) new)) (sym base) ∙
+       ap (λ c. bind (present c) λ v. bind (base-value v index) (rewrite-path (q ∷ qs) new)) (sym was) ∙ h)
+
+-- The place written holds the new value.
+select-same : (index : Option ℕ) (fields : List (ℕ × ℕ)) (new updated result : Value Ptr)
+    (content : Option (Value Ptr)) → updated-value fields new index content ≡ done updated →
+    replace-at index updated content ≡ done result →
+    select (some result) index fields ≡ done new
+select-same none [] new updated result content rebuilt placed =
+    ap done (sym (done-injective placed) ∙ sym (done-injective rebuilt))
+select-same none (q ∷ qs) new updated result content rebuilt placed =
+    ap (follow (q ∷ qs)) (sym (done-injective placed)) ∙
+    updated-follow (q ∷ qs) new none content updated first.value first.value
+      (present-inv content first.value first.first) refl rebuilt
+  where
+    first : Bound (present content)
+        (λ v. bind (base-value v none) (rewrite-path (q ∷ qs) new)) updated
+    first = bind-done _ _ updated rebuilt
+select-same (some i) fields new updated result content rebuilt placed =
+    ap (λ r. select (some r) (some i) fields) parts.now ∙
+    ap (λ r. bind r (follow fields))
+      (item-set-same i updated parts.found parts.items parts.there) ∙
+    updated-follow fields new (some i) content updated (v-array parts.items) parts.found parts.was
+      parts.there rebuilt
+  where
+    parts : Element i updated content result
+    parts = element-inv i updated content result placed
+
+-- Every separate place inside the same block is unchanged, faults included.
+select-frame : (index other : Option ℕ) (fields others : List (ℕ × ℕ)) (new updated result : Value Ptr)
+    (content : Option (Value Ptr)) → updated-value fields new index content ≡ done updated →
+    replace-at index updated content ≡ done result →
+    places-apart index other fields others ≡ true →
+    select (some result) other others ≡ select content other others
+select-frame none (some j) fields others new updated result content rebuilt placed sep =
+    elim (false≢true sep) [ ]
+select-frame (some i) none fields others new updated result content rebuilt placed sep =
+    elim (false≢true sep) [ ]
+select-frame none none [] others new updated result content rebuilt placed sep =
+    elim (false≢true sep) [ ]
+select-frame none none (q ∷ qs) others new updated result content rebuilt placed sep =
+    ap (follow others) (sym (done-injective placed)) ∙
+    updated-other (q ∷ qs) others new none content updated first.value first.value sep
+      (present-inv content first.value first.first) refl rebuilt ∙
+    ap (λ c. select c none others) (sym (present-inv content first.value first.first))
+  where
+    first : Bound (present content)
+        (λ v. bind (base-value v none) (rewrite-path (q ∷ qs) new)) updated
+    first = bind-done _ _ updated rebuilt
+select-frame (some i) (some j) fields others new updated result content rebuilt placed sep =
+    ap (λ r. select (some r) (some j) others) parts.now ∙
+    by (λ d. updated-other fields others new (some i) content updated (v-array parts.items)
+          parts.found d parts.was parts.there rebuilt)
+      (eqb i j) refl sep ∙
+    ap (λ c. select c (some j) others) (sym parts.was)
+  where
+    parts : Element i updated content result
+    parts = element-inv i updated content result placed
+
+    by : (diverge fields others ≡ true → follow others updated ≡ follow others parts.found) →
+        (b : Bool) → eqb i j ≡ b → indices-apart b fields others ≡ true →
+        bind (item j (set-item i updated parts.items)) (follow others) ≡
+          bind (item j parts.items) (follow others)
+    by below false e d =
+        ap (λ r. bind r (follow others))
+          (item-set-other i j updated parts.items (eqb-false i j e))
+    by below true e d =
+        ap (λ k. bind (item k (set-item i updated parts.items)) (follow others))
+          (sym (eqb-true i j e)) ∙
+        ap (λ r. bind r (follow others))
+          (item-set-same i updated parts.found parts.items parts.there) ∙
+        below d ∙
+        ap (λ r. bind r (follow others)) (sym parts.there) ∙
+        ap (λ k. bind (item k parts.items) (follow others)) (eqb-true i j e)
+
+-- ------------------------------------------------------------ the two laws
+
+-- Reading the place just written returns the value written.
+pub read-after-write : (h : Mem) (p : Ptr) (new : Value Ptr) (after : Mem) →
+    write h p new ≡ done after → read after p ≡ done new
+read-after-write h p new after wr =
+    read-open after p (block w.old.live w.old.readonly (some w.result))
+      (open-intro after p.alloc _ (write-found-same h p new after w)
+        (open-inv h p.alloc w.old w.opened).live) ∙
+    select-same p.index p.fields new w.updated w.result w.old.value w.rebuilt w.placed
+  where
+    w : Written h p new after
+    w = write-inv h p new after wr
+
+-- A write changes no separate place: same value, or the same refusal.
+pub write-frame : (h : Mem) (p q : Ptr) (new : Value Ptr) (after : Mem) →
+    write h p new ≡ done after → apart p q ≡ true → read after q ≡ read h q
+write-frame h p q new after wr sep = by (eqb p.alloc q.alloc) refl sep
+  where
+    w : Written h p new after
+    w = write-inv h p new after wr
+
+    by : (b : Bool) → eqb p.alloc q.alloc ≡ b → apart-at b p q ≡ true → read after q ≡ read h q
+    by false e d =
+        read-same-block after h q
+          (write-found-other h p new after w q.alloc (eqb-false p.alloc q.alloc e))
+    by true e d =
+        read-open after q (block w.old.live w.old.readonly (some w.result))
+          (open-intro after q.alloc _
+            (ap (λ a. find-block a after.blocks) (sym (eqb-true p.alloc q.alloc e)) ∙
+             write-found-same h p new after w)
+            (open-inv h p.alloc w.old w.opened).live) ∙
+        select-frame p.index q.index p.fields q.fields new w.updated w.result w.old.value w.rebuilt
+          w.placed d ∙
+        sym (read-open h q w.old
+          (ap (open-block h) (sym (eqb-true p.alloc q.alloc e)) ∙ w.opened))
+
+-- ---------------------------------------------------------------- allocation
+
+pub allocate-inv : (h : Mem) (p : Ptr) (after : Mem) → allocate h ≡ done (p, after) →
+    (p ≡ fresh-pointer h) × (after ≡ extended h)
+allocate-inv h p after a =
+    (sym (ap (λ x. x.0) (done-injective a)), sym (ap (λ x. x.1) (done-injective a)))
+
+-- Allocation changes no read of any other identity, faults included.
+pub allocate-frame : (h : Mem) (q : Ptr) → q.alloc ≢ length h.blocks → read (extended h) q ≡ read h q
+allocate-frame h q other =
+    read-same-block (extended h) h q (find-append-other q.alloc h.blocks _ other)
+
+is-zero : ℕ → Bool
+is-zero zero = true
+is-zero (suc n) = false
+
+predecessor : ℕ → ℕ
+predecessor zero = zero
+predecessor (suc n) = n
+
+pub find-below : (a : ℕ) (bs : List Block) (b : Block) → find-block a bs ≡ done b → a ≢ length bs
+unfolding is-zero predecessor
+find-below a [] b f e = fail≢done f
+find-below zero (x ∷ xs) b f e = elim (true≢false (ap is-zero e)) [ ]
+find-below (suc a) (x ∷ xs) b f e = find-below a xs b f (ap predecessor e)
+
+-- A place that can be read now is unaffected by allocation, and the new
+-- allocation is separate from it.
+pub allocate-fresh : (h : Mem) (q : Ptr) (v : Value Ptr) → read h q ≡ done v →
+    (read (extended h) q ≡ done v) × (apart (fresh-pointer h) q ≡ true)
+allocate-fresh h q v r =
+    (allocate-frame h q below ∙ r,
+     ap (λ b. apart-at b (fresh-pointer h) q)
+       (eqb-apart (length h.blocks) q.alloc (λ e. below (sym e))))
+  where
+    first : Bound (open-block h q.alloc) (λ b. select b.value q.index q.fields) v
+    first = bind-done _ _ v r
+
+    below : q.alloc ≢ length h.blocks
+    below =
+        find-below q.alloc h.blocks first.value (open-inv h q.alloc first.value first.first).found
+
+pub allocate-uninitialized : (h : Mem) →
+    read (extended h) (fresh-pointer h) ≡ fault m-uninitialized
+allocate-uninitialized h =
+    read-open (extended h) (fresh-pointer h) (block true false none)
+      (open-intro (extended h) (length h.blocks) _ (find-append-new h.blocks _) refl)
+
+-- ------------------------------------------------------------------- release
+
+pub record Released (h : Mem) (a : ℕ) (after : Mem) : Type 0 where
+    pub old : Block
+    pub opened : open-block h a ≡ done old
+    pub mutable-block : old.readonly ≡ false
+    pub shape : after ≡ with-block h a (block false old.readonly none)
+
+pub release-inv : (h : Mem) (a : ℕ) (after : Mem) → release h a ≡ done after → Released h a after
+release-inv h a after r =
+    record {
+      old = one.value;
+      opened = one.first;
+      mutable-block = readonly-inv one.value.readonly two.value two.first;
+      shape = sym (done-injective two.second) }
+  where
+    one : Bound (open-block h a)
+        (λ b. bind (not-readonly b.readonly) λ ok. retire h a b ok) after
+    one = bind-done _ _ after r
+
+    two : Bound (not-readonly one.value.readonly) (λ ok. retire h a one.value ok) after
+    two = bind-done _ _ after one.second
+
+pub release-frame : (h : Mem) (a : ℕ) (after : Mem) (q : Ptr) → release h a ≡ done after →
+    a ≢ q.alloc → read after q ≡ read h q
+release-frame h a after q r ne =
+    read-same-block after h q
+      (ap (λ m. find-block q.alloc m.blocks) (release-inv h a after r).shape ∙
+       find-put-other a q.alloc _ h.blocks ne)
+
+-- ----------------------------------------------------------- ended lifetimes
+
+-- An allocation whose lifetime is over. Identities are never reused, so every
+-- pointer to it is stale from then on.
+pub record Ended (h : Mem) (a : ℕ) : Type 0 where
+    pub slot : Block
+    pub found : find-block a h.blocks ≡ done slot
+    pub dead : slot.live ≡ false
+
+pub ended-open : (h : Mem) (a : ℕ) → Ended h a → open-block h a ≡ fault m-dead
+ended-open h a e =
+    ap (λ r. bind r (λ c. alive c.live c)) e.found ∙ ap (λ x. alive x e.slot) e.dead
+
+pub stale-read : (h : Mem) (p : Ptr) → Ended h p.alloc → read h p ≡ fault m-dead
+stale-read h p e = ap (λ r. bind r (λ b. select b.value p.index p.fields)) (ended-open h p.alloc e)
+
+pub stale-write : (h : Mem) (p : Ptr) (new : Value Ptr) → Ended h p.alloc →
+    write h p new ≡ fault m-dead
+stale-write h p new e =
+    ap (λ r. bind r (λ b. bind (updated-value p.fields new p.index b.value) λ updated.
+          bind (not-readonly b.readonly) λ ro. bind (may-write p.writable) λ m.
+          bind (replace-at p.index updated b.value) λ v. install h p.alloc b v))
+      (ended-open h p.alloc e)
+
+pub release-ends : (h : Mem) (a : ℕ) (after : Mem) → release h a ≡ done after → Ended after a
+release-ends h a after r =
+    record {
+      slot = block false w.old.readonly none;
+      found = ap (λ m. find-block a m.blocks) w.shape ∙
+        find-put-same a _ w.old h.blocks (open-inv h a w.old w.opened).found;
+      dead = refl }
+  where
+    w : Released h a after
+    w = release-inv h a after r
+
+open-ended : (h : Mem) (a : ℕ) (b : Block) (Z : Type 0) → Ended h a → open-block h a ≡ done b → Z
+open-ended h a b Z e o = fail≢done (sym (ended-open h a e) ∙ o)
+
+-- No later write, allocation or release revives an ended allocation.
+pub write-keeps-ended : (h : Mem) (p : Ptr) (new : Value Ptr) (after : Mem) (a : ℕ) →
+    write h p new ≡ done after → Ended h a → Ended after a
+write-keeps-ended h p new after a wr e = by (eqb p.alloc a) refl
+  where
+    w : Written h p new after
+    w = write-inv h p new after wr
+
+    by : (b : Bool) → eqb p.alloc a ≡ b → Ended after a
+    by true same =
+        open-ended h a w.old (Ended after a) e
+          (ap (open-block h) (sym (eqb-true p.alloc a same)) ∙ w.opened)
+    by false ne =
+        record {
+          slot = e.slot;
+          found = write-found-other h p new after w a (eqb-false p.alloc a ne) ∙ e.found;
+          dead = e.dead }
+
+pub allocate-keeps-ended : (h : Mem) (a : ℕ) → Ended h a → Ended (extended h) a
+allocate-keeps-ended h a e =
+    record {
+      slot = e.slot;
+      found = find-append a h.blocks _ e.slot e.found;
+      dead = e.dead }
+
+pub release-keeps-ended : (h : Mem) (a c : ℕ) (after : Mem) → release h c ≡ done after →
+    Ended h a → Ended after a
+release-keeps-ended h a c after r e = by (eqb c a) refl
+  where
+    w : Released h c after
+    w = release-inv h c after r
+
+    by : (b : Bool) → eqb c a ≡ b → Ended after a
+    by true same =
+        open-ended h a w.old (Ended after a) e (ap (open-block h) (sym (eqb-true c a same)) ∙ w.opened)
+    by false ne =
+        record {
+          slot = e.slot;
+          found = ap (λ m. find-block a m.blocks) w.shape ∙
+            find-put-other c a _ h.blocks (eqb-false c a ne) ∙ e.found;
+          dead = e.dead }
+
+-- ---------------------------------------------------------- read-only blocks
+
+-- A live block holding `b` that no operation may change.
+pub record Frozen (h : Mem) (a : ℕ) (b : Block) : Type 0 where
+    pub found : find-block a h.blocks ≡ done b
+    pub readonly : b.readonly ≡ true
+
+frozen-untouched : (h : Mem) (a c : ℕ) (b old : Block) (Z : Type 0) → Frozen h a b →
+    open-block h c ≡ done old → old.readonly ≡ false → c ≡ a → Z
+frozen-untouched h a c b old Z f o ro same =
+    elim (false≢true (sym ro ∙ ap (λ x. x.readonly) equal ∙ f.readonly)) [ ]
+  where
+    value-or : Block → Res Block → Block
+    value-or d (done x) = x
+    value-or d (fail e) = d
+
+    equal : old ≡ b
+    equal =
+        ap (value-or old)
+          (sym (open-inv h c old o).found ∙ ap (λ x. find-block x h.blocks) same ∙ f.found)
+
+pub write-keeps-frozen : (h : Mem) (p : Ptr) (new : Value Ptr) (after : Mem) (a : ℕ) (b : Block) →
+    write h p new ≡ done after → Frozen h a b → Frozen after a b
+write-keeps-frozen h p new after a b wr f = by (eqb p.alloc a) refl
+  where
+    w : Written h p new after
+    w = write-inv h p new after wr
+
+    by : (c : Bool) → eqb p.alloc a ≡ c → Frozen after a b
+    by true same =
+        frozen-untouched h a p.alloc b w.old (Frozen after a b) f w.opened w.mutable-block
+          (eqb-true p.alloc a same)
+    by false ne =
+        record {
+          found = write-found-other h p new after w a (eqb-false p.alloc a ne) ∙ f.found;
+          readonly = f.readonly }
+
+pub allocate-keeps-frozen : (h : Mem) (a : ℕ) (b : Block) → Frozen h a b → Frozen (extended h) a b
+allocate-keeps-frozen h a b f =
+    record { found = find-append a h.blocks _ b f.found; readonly = f.readonly }
+
+pub release-keeps-frozen : (h : Mem) (c : ℕ) (after : Mem) (a : ℕ) (b : Block) →
+    release h c ≡ done after → Frozen h a b → Frozen after a b
+release-keeps-frozen h c after a b r f = by (eqb c a) refl
+  where
+    w : Released h c after
+    w = release-inv h c after r
+
+    by : (x : Bool) → eqb c a ≡ x → Frozen after a b
+    by true same =
+        frozen-untouched h a c b w.old (Frozen after a b) f w.opened w.mutable-block
+          (eqb-true c a same)
+    by false ne =
+        record {
+          found = ap (λ m. find-block a m.blocks) w.shape ∙
+            find-put-other c a _ h.blocks (eqb-false c a ne) ∙ f.found;
+          readonly = f.readonly }
+
+-- A write through any pointer into a read-only block never succeeds.
+pub readonly-never-written : (h : Mem) (p : Ptr) (new : Value Ptr) (after : Mem) (b : Block) →
+    Frozen h p.alloc b → write h p new ≡ done after → ⊥
+readonly-never-written h p new after b f wr =
+    frozen-untouched h p.alloc p.alloc b w.old ⊥ f w.opened w.mutable-block refl
+  where
+    w : Written h p new after
+    w = write-inv h p new after wr
+
+-- -------------------------------------------------------------- shared views
+
+pub freeze-reads-same : (h : Mem) (p : Ptr) → read h (freeze p) ≡ read h p
+freeze-reads-same h p = refl
+
+-- A write needs a writable pointer to a live block that is not read-only.
+pub write-needs-permission : (h : Mem) (p : Ptr) (new : Value Ptr) (after : Mem) →
+    write h p new ≡ done after → p.writable ≡ true
+write-needs-permission h p new after wr = (write-inv h p new after wr).mutable-view
+
+pub frozen-pointer-never-writes : (h : Mem) (p : Ptr) (new : Value Ptr) (after : Mem) →
+    write h (freeze p) new ≡ done after → ⊥
+frozen-pointer-never-writes h p new after wr =
+    elim (false≢true (write-needs-permission h (freeze p) new after wr)) [ ]

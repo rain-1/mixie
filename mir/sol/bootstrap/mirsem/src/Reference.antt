@@ -1,0 +1,236 @@
+-- A memory model for differential testing only, transcribing `Cell`,
+-- `Pointer` and `Field` of ../lowering/machine.py. It proves nothing about
+-- aliasing or lifetimes: the model of record is RIV-130's.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌/◌, ◌%◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from MirSem.Value use Value, v-unit, v-bool, v-int, v-ptr, v-struct, v-array, Values, vnil, vcons, count-values
+from MirSem.Fault use Res, done, bind, refused, memory-fault, Trap, Why
+from MirSem.Memory use Memory, PathStep, step-field, step-offset
+from MirSem.Run use Outcome, returned, trapped, unsupported, exhausted
+
+-- Reason codes, one per `Unsupported` message of the Python model.
+abbrev pub m-uninitialized : ℕ
+m-uninitialized = 1
+abbrev pub m-one-past : ℕ
+m-one-past = 2
+abbrev pub m-read-only : ℕ
+m-read-only = 3
+abbrev pub m-outside : ℕ
+m-outside = 4
+abbrev pub m-inactive : ℕ
+m-inactive = 5
+abbrev pub m-shape : ℕ
+m-shape = 6
+
+pub record Ptr : Type 0 where
+    pub cell : ℕ
+    pub index : Option ℕ
+    -- (variant, field), outermost first
+    pub fields : List (ℕ × ℕ)
+
+abbrev pub ptr : ℕ → Option ℕ → List (ℕ × ℕ) → Ptr
+ptr c i f = record { cell = c; index = i; fields = f }
+
+pub record Cell : Type 0 where
+    pub readonly : Bool
+    pub value : Option (Value Ptr)
+
+abbrev pub cell : Bool → Option (Value Ptr) → Cell
+cell r v = record { readonly = r; value = v }
+
+pub record Heap : Type 0 where
+    pub cells : List Cell
+    -- static id to cell
+    pub statics : List (ℕ × ℕ)
+
+abbrev pub heap : List Cell → List (ℕ × ℕ) → Heap
+heap c s = record { cells = c; statics = s }
+
+abbrev pub fault : {A : Type 0} → ℕ → Res A
+fault code = refused (memory-fault code)
+
+abbrev pub length : {A : Type 0} → List A → ℕ
+length [] = 0
+length (x ∷ xs) = suc (length xs)
+
+abbrev pub get-cell : ℕ → List Cell → Res Cell
+get-cell _ [] = fault m-outside
+get-cell zero (x ∷ xs) = done x
+get-cell (suc n) (x ∷ xs) = get-cell n xs
+
+abbrev pub set-cell : ℕ → Cell → List Cell → List Cell
+set-cell _ c [] = []
+set-cell zero c (x ∷ xs) = c ∷ xs
+set-cell (suc n) c (x ∷ xs) = x ∷ set-cell n c xs
+
+abbrev pub item : ℕ → Values Ptr → Res (Value Ptr)
+item _ vnil = fault m-one-past
+item zero (vcons x xs) = done x
+item (suc n) (vcons x xs) = item n xs
+
+abbrev pub set-item : ℕ → Value Ptr → Values Ptr → Values Ptr
+set-item _ v vnil = vnil
+set-item zero v (vcons x xs) = vcons v xs
+set-item (suc n) v (vcons x xs) = vcons x (set-item n v xs)
+
+abbrev pub present-value : Option (Value Ptr) → Res (Value Ptr)
+present-value none = fault m-uninitialized
+present-value (some v) = done v
+
+abbrev pub items-of : Value Ptr → Res (Values Ptr)
+items-of (v-array xs) = done xs
+items-of _ = fault m-shape
+
+-- The value a pointer without field projections designates.
+abbrev pub base-value : Value Ptr → Option ℕ → Res (Value Ptr)
+base-value v none = done v
+base-value v (some i) = bind (items-of v) λ xs. item i xs
+
+abbrev pub member : ℕ → ℕ → Value Ptr → Res (Value Ptr)
+member tag i (v-struct actual fields) =
+    elim (eqb actual tag) [ true ↦ item i fields | false ↦ fault m-inactive ]
+member tag i _ = fault m-shape
+
+abbrev pub follow : List (ℕ × ℕ) → Value Ptr → Res (Value Ptr)
+follow [] v = done v
+follow (p ∷ rest) v = bind (member p.0 p.1 v) λ inner. follow rest inner
+
+abbrev pub replace-member : ℕ → ℕ → Value Ptr → Value Ptr → Res (Value Ptr)
+replace-member tag i new (v-struct actual fields) =
+    elim (eqb actual tag) [
+        true ↦ done (v-struct actual (set-item i new fields))
+      | false ↦ fault m-inactive ]
+replace-member tag i new _ = fault m-shape
+
+abbrev pub rewrite-path : List (ℕ × ℕ) → Value Ptr → Value Ptr → Res (Value Ptr)
+rewrite-path [] new old = done new
+rewrite-path (p ∷ rest) new old =
+    bind (member p.0 p.1 old) λ inner.
+    bind (rewrite-path rest new inner) λ updated. replace-member p.0 p.1 updated old
+
+abbrev pub read-ptr : Heap → Ptr → Res (Value Ptr)
+read-ptr h p =
+    bind (get-cell p.cell h.cells) λ c.
+    bind (present-value c.value) λ v.
+    bind (base-value v p.index) λ base. follow p.fields base
+
+abbrev pub replace-at : Option ℕ → Value Ptr → Option (Value Ptr) → Res (Value Ptr)
+replace-at none new old = done new
+replace-at (some i) new old =
+    bind (present-value old) λ v. bind (items-of v) λ xs.
+    bind (item i xs) λ _. done (v-array (set-item i new xs))
+
+abbrev pub writable : Bool → Res ℕ
+writable true = fault m-read-only
+writable false = done 0
+
+-- The whole element or cell value after replacing the field at `path` in it.
+abbrev pub updated-value : List (ℕ × ℕ) → Value Ptr → Option ℕ → Option (Value Ptr) → Res (Value Ptr)
+updated-value [] new index old = done new
+updated-value (q ∷ qs) new index old =
+    bind (present-value old) λ v. bind (base-value v index) λ base.
+    rewrite-path (q ∷ qs) new base
+
+abbrev pub write-ptr : Heap → Ptr → Value Ptr → Res Heap
+write-ptr h p new =
+    bind (get-cell p.cell h.cells) λ c.
+    bind (updated-value p.fields new p.index c.value) λ updated.
+    bind (writable c.readonly) λ _.
+    bind (replace-at p.index updated c.value) λ v.
+    done (heap (set-cell p.cell (cell false (some v)) h.cells) h.statics)
+
+abbrev pub within : Bool → ℕ → ℕ → Res Ptr
+within true c i = done (ptr c (some i) [])
+within false c i = fault m-outside
+
+abbrev pub index-or-zero : Option ℕ → ℕ
+index-or-zero none = 0
+index-or-zero (some i) = i
+
+abbrev pub offset-in : Heap → ℕ → Option ℕ → ℕ → List (ℕ × ℕ) → Res Ptr
+offset-in h c index amount [] =
+    bind (get-cell c h.cells) λ entry.
+    bind (present-value entry.value) λ v.
+    bind (items-of v) λ xs.
+    let target = index-or-zero index + amount in
+    within (ltb target (count-values xs + 1)) c target
+offset-in h c index amount (q ∷ qs) = fault m-shape
+
+abbrev pub follow-steps : Heap → List PathStep → Ptr → Res Ptr
+follow-steps h [] p = done p
+follow-steps h (step-field v i ∷ rest) p =
+    follow-steps h rest (ptr p.cell p.index (p.fields ++ [ (v, i) ]))
+follow-steps h (step-offset n ∷ rest) p =
+    bind (offset-in h p.cell p.index n p.fields) λ q. follow-steps h rest q
+
+abbrev pub find-static : ℕ → List (ℕ × ℕ) → Res Ptr
+find-static id [] = fault m-outside
+find-static id (x ∷ xs) =
+    elim (eqb x.0 id) [ true ↦ done (ptr x.1 none []) | false ↦ find-static id xs ]
+
+abbrev pub address-word : Option ℕ → List (ℕ × ℕ) → Res ℕ
+address-word index [] = done (index-or-zero index * 8)
+address-word index (q ∷ qs) = fault m-shape
+
+abbrev pub rebase : Bool → Heap → Ptr → ℕ → Res Ptr
+rebase true h p n = offset-in h p.cell none (n / 8) p.fields
+rebase false h p n = fault m-shape
+
+abbrev pub reference : Memory Ptr Heap
+reference = record {
+    load = λ h p t steps. bind (follow-steps h steps p) λ q. read-ptr h q;
+    address = λ h p t steps. follow-steps h steps p;
+    store = λ h p t steps v. bind (follow-steps h steps p) λ q. write-ptr h q v;
+    allocate = λ h t. done (ptr (length h.cells) none [], heap (h.cells ++ [ cell false none ]) h.statics);
+    static = λ h id. find-static id h.statics;
+    addr = λ h p. address-word p.index p.fields;
+    with-addr = λ h p n. rebase (eqb (n % 8) 0) h p n }
+
+-- Kind-erased values, in the shape the Python model holds them.
+mutual
+  pub data Shape : Type 0 where
+      word : ℕ → Shape
+      product : ℕ → Shapes → Shape
+      tuple : Shapes → Shape
+      pointer : ℕ → Option ℕ → List (ℕ × ℕ) → Shape
+
+  pub data Shapes : Type 0 where
+      snil : Shapes
+      scons : Shape → Shapes → Shapes
+
+abbrev mutual
+  pub erase : Value Ptr → Shape
+  erase v-unit = word 0
+  erase (v-bool true) = word 1
+  erase (v-bool false) = word 0
+  erase (v-int k n) = word n
+  erase (v-ptr p) = pointer p.cell p.index p.fields
+  erase (v-struct tag fields) = product tag (erase-all fields)
+  erase (v-array items) = tuple (erase-all items)
+
+  pub erase-all : Values Ptr → Shapes
+  erase-all vnil = snil
+  erase-all (vcons x xs) = scons (erase x) (erase-all xs)
+
+abbrev pub erase-slot : Option (Value Ptr) → Option Shape
+erase-slot none = none
+erase-slot (some v) = some (erase v)
+
+abbrev pub erase-cells : List Cell → List (Option Shape)
+erase-cells [] = []
+erase-cells (c ∷ cs) = erase-slot c.value ∷ erase-cells cs
+
+pub data Seen : Type 0 where
+    saw-return : Shape → List (Option Shape) → Seen
+    saw-trap : Trap → Seen
+    saw-refusal : Why → Seen
+    saw-exhaustion : Seen
+
+abbrev pub observe : Outcome Ptr Heap → Seen
+observe (returned v h) = saw-return (erase v) (erase-cells h.cells)
+observe (trapped t) = saw-trap t
+observe (unsupported w) = saw-refusal w
+observe exhausted = saw-exhaustion

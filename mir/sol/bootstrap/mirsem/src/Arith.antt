@@ -1,0 +1,119 @@
+-- Exact scalar operations, matching `Machine.evaluate` in
+-- ../lowering/machine.py, with its refusals split into traps and unsupported.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false, not, ◌&&◌
+from MirSem.Value use IntKind, k-i32, bound, is-unsigned, kind-code, Value, v-bool, v-int
+from MirSem.Fault use Res, done, bind, refused, trapped-with, guard, overflow, divide-by-zero, unknown-operation, ill-typed, signed-range, lossy-cast
+
+pub data Mode : Type 0 where
+    strict : Mode
+    wrapping : Mode
+
+pub data BinOp : Type 0 where
+    op-add : Mode → BinOp
+    op-sub : Mode → BinOp
+    op-mul : Mode → BinOp
+    op-div : Mode → BinOp
+    op-eq : BinOp
+    op-ne : BinOp
+    op-lt : BinOp
+    op-le : BinOp
+    op-gt : BinOp
+    op-ge : BinOp
+
+-- The types an operator may be applied at.
+pub data ScalarTy : Type 0 where
+    s-bool : ScalarTy
+    s-int : IntKind → ScalarTy
+
+mod _ {P : Type 0} where
+  -- A word of the stated kind, in range.
+  abbrev pub word-of : IntKind → Value P → Res ℕ
+  word-of k (v-int j n) =
+      guard (eqb (kind-code k) (kind-code j) && ltb n (bound k)) ill-typed n
+  word-of k _ = refused ill-typed
+
+  abbrev pub bool-of : Value P → Res Bool
+  bool-of (v-bool b) = done b
+  bool-of _ = refused ill-typed
+
+  -- `value` if it is below the bound, else an overflow trap.
+  abbrev pub checked : IntKind → ℕ → Res (Value P)
+  checked k value =
+      elim (ltb value (bound k)) [ true ↦ done (v-int k value) | false ↦ trapped-with overflow ]
+
+  abbrev pub reduced : IntKind → ℕ → Res (Value P)
+  reduced k value = done (v-int k (value % bound k))
+
+  abbrev pub unsigned-add : Mode → IntKind → ℕ → ℕ → Res (Value P)
+  unsigned-add strict k a b = checked k (a + b)
+  unsigned-add wrapping k a b = reduced k (a + b)
+
+  abbrev pub unsigned-sub : Mode → IntKind → ℕ → ℕ → Res (Value P)
+  unsigned-sub strict k a b =
+      elim (ltb a b) [ true ↦ trapped-with overflow | false ↦ done (v-int k (a - b)) ]
+  unsigned-sub wrapping k a b = reduced k (a + bound k - b)
+
+  abbrev pub unsigned-mul : Mode → IntKind → ℕ → ℕ → Res (Value P)
+  unsigned-mul strict k a b = checked k (a * b)
+  unsigned-mul wrapping k a b = reduced k (a * b)
+
+  abbrev pub unsigned-div : IntKind → ℕ → ℕ → Res (Value P)
+  unsigned-div k a b =
+      elim (eqb b 0) [ true ↦ trapped-with divide-by-zero | false ↦ done (v-int k (a / b)) ]
+
+  abbrev pub compared : Bool → Res (Value P)
+  compared b = done (v-bool b)
+
+  abbrev pub unsigned-op : BinOp → IntKind → ℕ → ℕ → Res (Value P)
+  unsigned-op (op-add m) k a b = unsigned-add m k a b
+  unsigned-op (op-sub m) k a b = unsigned-sub m k a b
+  unsigned-op (op-mul m) k a b = unsigned-mul m k a b
+  unsigned-op (op-div m) k a b = unsigned-div k a b
+  unsigned-op op-eq k a b = compared (eqb a b)
+  unsigned-op op-ne k a b = compared (not (eqb a b))
+  unsigned-op op-lt k a b = compared (ltb a b)
+  unsigned-op op-le k a b = compared (not (ltb b a))
+  unsigned-op op-gt k a b = compared (ltb b a)
+  unsigned-op op-ge k a b = compared (not (ltb a b))
+
+  -- The signed counter only counts: strict add and subtract, and (in)equality.
+  -- A negative result, signed ordering, multiplication, division and wrapping
+  -- are outside the fragment.
+  abbrev pub signed-op : BinOp → ℕ → ℕ → Res (Value P)
+  signed-op (op-add strict) a b = checked k-i32 (a + b)
+  signed-op (op-sub strict) a b =
+      elim (ltb a b) [ true ↦ refused signed-range | false ↦ done (v-int k-i32 (a - b)) ]
+  signed-op op-eq a b = compared (eqb a b)
+  signed-op op-ne a b = compared (not (eqb a b))
+  signed-op _ a b = refused unknown-operation
+
+  abbrev pub word-op : BinOp → IntKind → ℕ → ℕ → Res (Value P)
+  word-op op k a b =
+      elim (is-unsigned k) [ true ↦ unsigned-op op k a b | false ↦ signed-op op a b ]
+
+  abbrev pub bool-op : BinOp → Bool → Bool → Res (Value P)
+  bool-op op-eq x y = compared (std.Bool.beq x y)
+  bool-op op-ne x y = compared (not (std.Bool.beq x y))
+  bool-op _ x y = refused unknown-operation
+
+  abbrev pub binary : BinOp → ScalarTy → Value P → Value P → Res (Value P)
+  binary op s-bool x y = bind (bool-of x) λ a. bind (bool-of y) λ b. bool-op op a b
+  binary op (s-int k) x y = bind (word-of k x) λ a. bind (word-of k y) λ b. word-op op k a b
+
+  -- Bitwise complement. It is the only unary operator the producer uses.
+  abbrev pub complement : ScalarTy → Value P → Res (Value P)
+  complement s-bool x = bind (bool-of x) λ a. done (v-bool (not a))
+  complement (s-int k) x =
+      elim (is-unsigned k) [
+          true ↦ bind (word-of k x) λ a. done (v-int k (bound k - 1 - a))
+        | false ↦ refused unknown-operation ]
+
+  -- `Cast` preserves the value. A value that does not fit is not given one.
+  abbrev pub cast-word : IntKind → IntKind → Value P → Res (Value P)
+  cast-word from to x =
+      elim (is-unsigned from && is-unsigned to) [
+          true ↦ bind (word-of from x) λ a.
+              elim (ltb a (bound to)) [ true ↦ done (v-int to a) | false ↦ refused lossy-cast ]
+        | false ↦ refused unknown-operation ]

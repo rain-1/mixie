@@ -1,0 +1,276 @@
+-- The two ways `split_at` and `split_at_mut` fail. No result is written and no
+-- caller resumes. Past the backing array, `element` refuses the address. Past
+-- the slice length but inside the backing array, the strict subtraction of the
+-- tail length traps.
+from InstrTable.Table use producer-table
+from InstrTable.Fn.CoreSliceElement use fn-core-slice-element
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some
+from std.Path use ◌≡◌, refl
+from MirSem.Value use v-ptr, v-array, Values, count-values
+from MirSem.Fault use done, trap, overflow, refuse, memory-fault
+from MirSem.Syntax use copy
+from MirSem.Frame use Frame
+from MirSem.Step use config, running, faulted
+from Heap.Model use Ptr, Mem, Block, open-block, heap-memory, m-outside
+from CoreCalls.Exec use reaches, seq, call-returns, call-faults, call-alive, pending-after
+from CoreCalls.Prelude use u64, word, Go, alive-after, ptr, usize, origin, yes-lt
+from CoreCalls.Element use element-start, element-entered, element-run, element-outside-run, element-outside-pending
+from InstrTable.Fn.CoreSliceImplRefSliceATSplitAt use fn-core-slice-impl-RefSlice-a-T-split-at
+from CoreCalls.SplitAt use split-at-start, split-at-at-element
+from InstrTable.Fn.CoreSliceImplMutSliceATSplitAtMut use fn-core-slice-impl-MutSlice-a-T-split-at-mut
+from CoreCalls.SplitAtMut use split-at-mut-start, split-at-mut-at-element
+from CoreCalls.Prelude use put, no-lt
+
+-- split_at: the split point is past the backing array.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n k : ℕ) (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (beyond : count-values xs < origin idx + k)
+    (nbound : n < word) (kbound : k < word)
+    (addressable : (origin idx + k) * 8 < word) where
+  split-at-past-array : ltb (origin idx + k) (count-values xs + 1) ≡ false
+  split-at-past-array = no-lt (origin idx + k) (count-values xs + 1) omega
+
+  split-at-outside-call : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 7 (running (config m (split-at-at-element (ptr a idx w) n k dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  split-at-outside-call dst stack = reaches heap-memory producer-table 7 _ _
+      (call-faults heap-memory producer-table (config m (split-at-at-element (ptr a idx w) n k dst) stack)
+        5 15769334811843151473 [ 0 ] [ copy 3, copy 1 ] [ u64 ] [ v-ptr (ptr a idx w), usize k ]
+        fn-core-slice-element (element-start (ptr a idx w) k 5) 6 (refuse (memory-fault m-outside))
+        refl refl (refl) refl
+        (element-entered (ptr a idx w) k 5 (yes-lt k word kbound))
+        (λ s. (element-outside-run m a idx w k b xs opened content split-at-past-array addressable 5 s).eq))
+
+  pub split-at-outside-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 9 (running (config m (split-at-start (ptr a idx w) n k dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  split-at-outside-run dst stack =
+      seq heap-memory producer-table 2 7
+        (reaches heap-memory producer-table 2 (running (config m (split-at-start (ptr a idx w) n k dst) stack))
+          (running (config m (split-at-at-element (ptr a idx w) n k dst) stack)) (rw (nf) refl))
+        (split-at-outside-call dst stack)
+    where
+      nf : ltb n word ≡ true
+      nf = yes-lt n word nbound
+
+  pub split-at-outside-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 8 (running (config m (split-at-start (ptr a idx w) n k dst) stack)) ≡ true
+  split-at-outside-pending dst stack =
+      pending-after heap-memory producer-table 2 6
+        (reaches heap-memory producer-table 2 (running (config m (split-at-start (ptr a idx w) n k dst) stack))
+          (running (config m (split-at-at-element (ptr a idx w) n k dst) stack)) (rw (nf) refl))
+        (call-alive heap-memory producer-table (config m (split-at-at-element (ptr a idx w) n k dst) stack)
+          5 15769334811843151473 [ 0 ] [ copy 3, copy 1 ] [ u64 ] [ v-ptr (ptr a idx w), usize k ]
+          fn-core-slice-element (element-start (ptr a idx w) k 5) 5
+          refl refl (refl) refl
+          (element-entered (ptr a idx w) k 5 (yes-lt k word kbound))
+          (λ s. element-outside-pending m a idx w k b xs opened content split-at-past-array addressable 5 s))
+    where
+      nf : ltb n word ≡ true
+      nf = yes-lt n word nbound
+
+-- split_at: the split point is past the slice but inside the backing array.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n k : ℕ) (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (past : n < k) (backed : origin idx + k ≤ count-values xs)
+    (kbound : k < word)
+    (addressable : (origin idx + k) * 8 < word) where
+  split-at-tail-inside : ltb (origin idx + k) (count-values xs + 1) ≡ true
+  split-at-tail-inside = yes-lt (origin idx + k) (count-values xs + 1) omega
+
+  split-at-past-element : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 9 (running (config m (split-at-at-element (ptr a idx w) n k dst) stack))
+        (running (config m record { fn = fn-core-slice-impl-RefSlice-a-T-split-at; env = [ u64 ]; pc = 3;
+            slots = put 5 (v-ptr (ptr a (some (origin idx + k)) w)) (split-at-at-element (ptr a idx w) n k dst).slots;
+            dst = dst } stack))
+  split-at-past-element dst stack = reaches heap-memory producer-table 9 _ _
+      (call-returns heap-memory producer-table (config m (split-at-at-element (ptr a idx w) n k dst) stack)
+        5 15769334811843151473 [ 0 ] [ copy 3, copy 1 ] [ u64 ] [ v-ptr (ptr a idx w), usize k ]
+        fn-core-slice-element (element-start (ptr a idx w) k 5) 7 m (v-ptr (ptr a (some (origin idx + k)) w)) _
+        refl refl (refl) refl
+        (element-entered (ptr a idx w) k 5 (yes-lt k word kbound))
+        (λ s. (element-run m a idx w k b xs opened content split-at-tail-inside addressable 5 s).eq)
+        refl)
+
+  split-at-past-trap : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 6 (running (config m record { fn = fn-core-slice-impl-RefSlice-a-T-split-at; env = [ u64 ]; pc = 3;
+            slots = put 5 (v-ptr (ptr a (some (origin idx + k)) w)) (split-at-at-element (ptr a idx w) n k dst).slots;
+            dst = dst } stack))
+        (faulted (trap overflow))
+  split-at-past-trap dst stack = reaches heap-memory producer-table 6 _ _ (rw (kf, kf, kf, nf, kf, sub) refl)
+    where
+      nf : ltb n word ≡ true
+      nf = yes-lt n word omega
+
+      kf : ltb k word ≡ true
+      kf = yes-lt k word kbound
+
+      sub : ltb n k ≡ true
+      sub = yes-lt n k past
+
+  pub split-at-past-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 17 (running (config m (split-at-start (ptr a idx w) n k dst) stack))
+        (faulted (trap overflow))
+  split-at-past-run dst stack =
+      seq heap-memory producer-table 2 15
+        (reaches heap-memory producer-table 2 (running (config m (split-at-start (ptr a idx w) n k dst) stack))
+          (running (config m (split-at-at-element (ptr a idx w) n k dst) stack)) (rw (nf) refl))
+        (seq heap-memory producer-table 9 6 (split-at-past-element dst stack) (split-at-past-trap dst stack))
+    where
+      nf : ltb n word ≡ true
+      nf = yes-lt n word omega
+
+  split-at-past-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 5 (running (config m record { fn = fn-core-slice-impl-RefSlice-a-T-split-at; env = [ u64 ]; pc = 3;
+            slots = put 5 (v-ptr (ptr a (some (origin idx + k)) w)) (split-at-at-element (ptr a idx w) n k dst).slots;
+            dst = dst } stack)) ≡ true
+  split-at-past-short dst stack = rw (kf, kf, kf) refl
+    where
+      nf : ltb n word ≡ true
+      nf = yes-lt n word omega
+
+      kf : ltb k word ≡ true
+      kf = yes-lt k word kbound
+
+      sub : ltb n k ≡ true
+      sub = yes-lt n k past
+
+  pub split-at-past-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 16 (running (config m (split-at-start (ptr a idx w) n k dst) stack)) ≡ true
+  split-at-past-pending dst stack =
+      pending-after heap-memory producer-table 2 14
+        (reaches heap-memory producer-table 2 (running (config m (split-at-start (ptr a idx w) n k dst) stack))
+          (running (config m (split-at-at-element (ptr a idx w) n k dst) stack)) (rw (nf) refl))
+        (pending-after heap-memory producer-table 9 5 (split-at-past-element dst stack) (split-at-past-short dst stack))
+    where
+      nf : ltb n word ≡ true
+      nf = yes-lt n word omega
+
+-- split_at_mut: the split point is past the backing array.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n k : ℕ) (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (beyond : count-values xs < origin idx + k)
+    (nbound : n < word) (kbound : k < word)
+    (addressable : (origin idx + k) * 8 < word) where
+  split-at-mut-past-array : ltb (origin idx + k) (count-values xs + 1) ≡ false
+  split-at-mut-past-array = no-lt (origin idx + k) (count-values xs + 1) omega
+
+  split-at-mut-outside-call : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 7 (running (config m (split-at-mut-at-element (ptr a idx w) n k dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  split-at-mut-outside-call dst stack = reaches heap-memory producer-table 7 _ _
+      (call-faults heap-memory producer-table (config m (split-at-mut-at-element (ptr a idx w) n k dst) stack)
+        5 15769334811843151473 [ 0 ] [ copy 3, copy 1 ] [ u64 ] [ v-ptr (ptr a idx w), usize k ]
+        fn-core-slice-element (element-start (ptr a idx w) k 5) 6 (refuse (memory-fault m-outside))
+        refl refl (refl) refl
+        (element-entered (ptr a idx w) k 5 (yes-lt k word kbound))
+        (λ s. (element-outside-run m a idx w k b xs opened content split-at-mut-past-array addressable 5 s).eq))
+
+  pub split-at-mut-outside-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 9 (running (config m (split-at-mut-start (ptr a idx w) n k dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  split-at-mut-outside-run dst stack =
+      seq heap-memory producer-table 2 7
+        (reaches heap-memory producer-table 2 (running (config m (split-at-mut-start (ptr a idx w) n k dst) stack))
+          (running (config m (split-at-mut-at-element (ptr a idx w) n k dst) stack)) (rw (nf) refl))
+        (split-at-mut-outside-call dst stack)
+    where
+      nf : ltb n word ≡ true
+      nf = yes-lt n word nbound
+
+  pub split-at-mut-outside-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 8 (running (config m (split-at-mut-start (ptr a idx w) n k dst) stack)) ≡ true
+  split-at-mut-outside-pending dst stack =
+      pending-after heap-memory producer-table 2 6
+        (reaches heap-memory producer-table 2 (running (config m (split-at-mut-start (ptr a idx w) n k dst) stack))
+          (running (config m (split-at-mut-at-element (ptr a idx w) n k dst) stack)) (rw (nf) refl))
+        (call-alive heap-memory producer-table (config m (split-at-mut-at-element (ptr a idx w) n k dst) stack)
+          5 15769334811843151473 [ 0 ] [ copy 3, copy 1 ] [ u64 ] [ v-ptr (ptr a idx w), usize k ]
+          fn-core-slice-element (element-start (ptr a idx w) k 5) 5
+          refl refl (refl) refl
+          (element-entered (ptr a idx w) k 5 (yes-lt k word kbound))
+          (λ s. element-outside-pending m a idx w k b xs opened content split-at-mut-past-array addressable 5 s))
+    where
+      nf : ltb n word ≡ true
+      nf = yes-lt n word nbound
+
+-- split_at_mut: the split point is past the slice but inside the backing array.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n k : ℕ) (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (past : n < k) (backed : origin idx + k ≤ count-values xs)
+    (kbound : k < word)
+    (addressable : (origin idx + k) * 8 < word) where
+  split-at-mut-tail-inside : ltb (origin idx + k) (count-values xs + 1) ≡ true
+  split-at-mut-tail-inside = yes-lt (origin idx + k) (count-values xs + 1) omega
+
+  split-at-mut-past-element : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 9 (running (config m (split-at-mut-at-element (ptr a idx w) n k dst) stack))
+        (running (config m record { fn = fn-core-slice-impl-MutSlice-a-T-split-at-mut; env = [ u64 ]; pc = 3;
+            slots = put 5 (v-ptr (ptr a (some (origin idx + k)) w)) (split-at-mut-at-element (ptr a idx w) n k dst).slots;
+            dst = dst } stack))
+  split-at-mut-past-element dst stack = reaches heap-memory producer-table 9 _ _
+      (call-returns heap-memory producer-table (config m (split-at-mut-at-element (ptr a idx w) n k dst) stack)
+        5 15769334811843151473 [ 0 ] [ copy 3, copy 1 ] [ u64 ] [ v-ptr (ptr a idx w), usize k ]
+        fn-core-slice-element (element-start (ptr a idx w) k 5) 7 m (v-ptr (ptr a (some (origin idx + k)) w)) _
+        refl refl (refl) refl
+        (element-entered (ptr a idx w) k 5 (yes-lt k word kbound))
+        (λ s. (element-run m a idx w k b xs opened content split-at-mut-tail-inside addressable 5 s).eq)
+        refl)
+
+  split-at-mut-past-trap : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 6 (running (config m record { fn = fn-core-slice-impl-MutSlice-a-T-split-at-mut; env = [ u64 ]; pc = 3;
+            slots = put 5 (v-ptr (ptr a (some (origin idx + k)) w)) (split-at-mut-at-element (ptr a idx w) n k dst).slots;
+            dst = dst } stack))
+        (faulted (trap overflow))
+  split-at-mut-past-trap dst stack = reaches heap-memory producer-table 6 _ _ (rw (kf, kf, kf, nf, kf, sub) refl)
+    where
+      nf : ltb n word ≡ true
+      nf = yes-lt n word omega
+
+      kf : ltb k word ≡ true
+      kf = yes-lt k word kbound
+
+      sub : ltb n k ≡ true
+      sub = yes-lt n k past
+
+  pub split-at-mut-past-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 17 (running (config m (split-at-mut-start (ptr a idx w) n k dst) stack))
+        (faulted (trap overflow))
+  split-at-mut-past-run dst stack =
+      seq heap-memory producer-table 2 15
+        (reaches heap-memory producer-table 2 (running (config m (split-at-mut-start (ptr a idx w) n k dst) stack))
+          (running (config m (split-at-mut-at-element (ptr a idx w) n k dst) stack)) (rw (nf) refl))
+        (seq heap-memory producer-table 9 6 (split-at-mut-past-element dst stack) (split-at-mut-past-trap dst stack))
+    where
+      nf : ltb n word ≡ true
+      nf = yes-lt n word omega
+
+  split-at-mut-past-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 5 (running (config m record { fn = fn-core-slice-impl-MutSlice-a-T-split-at-mut; env = [ u64 ]; pc = 3;
+            slots = put 5 (v-ptr (ptr a (some (origin idx + k)) w)) (split-at-mut-at-element (ptr a idx w) n k dst).slots;
+            dst = dst } stack)) ≡ true
+  split-at-mut-past-short dst stack = rw (kf, kf, kf) refl
+    where
+      nf : ltb n word ≡ true
+      nf = yes-lt n word omega
+
+      kf : ltb k word ≡ true
+      kf = yes-lt k word kbound
+
+      sub : ltb n k ≡ true
+      sub = yes-lt n k past
+
+  pub split-at-mut-past-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 16 (running (config m (split-at-mut-start (ptr a idx w) n k dst) stack)) ≡ true
+  split-at-mut-past-pending dst stack =
+      pending-after heap-memory producer-table 2 14
+        (reaches heap-memory producer-table 2 (running (config m (split-at-mut-start (ptr a idx w) n k dst) stack))
+          (running (config m (split-at-mut-at-element (ptr a idx w) n k dst) stack)) (rw (nf) refl))
+        (pending-after heap-memory producer-table 9 5 (split-at-mut-past-element dst stack) (split-at-mut-past-short dst stack))
+    where
+      nf : ltb n word ≡ true
+      nf = yes-lt n word omega

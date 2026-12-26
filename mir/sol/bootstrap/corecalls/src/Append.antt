@@ -1,0 +1,132 @@
+-- A nested mutable call with stores, through the linked `emitter::append`: it
+-- measures both slices, calls `emitter::charge` to lower the budget through a
+-- `&mut`, then copies the words and moves the cursor. One word is appended to a
+-- one-word output; the counter and both words are arbitrary.
+--
+-- A faulted state carries no memory, so what was committed before a fault is
+-- stated of the last running state (`memory-at`).
+from InstrTable.Table use producer-table
+from InstrTable.Fn.EmitterAppend use fn-emitter-append
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl
+from MirSem.Value use Value, v-int, v-ptr, v-array, vcons, vnil, k-u64
+from MirSem.Fault use done, refuse, trap, overflow, memory-fault
+from MirSem.Frame use Frame, make-frame
+from MirSem.Step use Next, config, running, faulted, unwind
+from CoreCalls.Exec use reaches
+from Heap.Model use Ptr, Mem, Block, block, memory-of, heap-memory, m-read-only
+from CoreCalls.Prelude use word, Go, go, usize, slice, ptr, unset, yes-lt, no-lt
+
+abbrev pub memory-at : Next Ptr Mem → Option Mem
+memory-at (running c) = some c.mem
+memory-at _ = none
+
+abbrev pub word-block : ℕ → Block
+word-block n = block true false (some (v-int k-u64 n))
+
+abbrev pub usize-block : ℕ → Block
+usize-block n = block true false (some (usize n))
+
+abbrev pub array-block : Bool → ℕ → Block
+array-block ro x = block true ro (some (v-array (vcons (v-int k-u64 x) vnil)))
+
+-- budget, cursor, the word to append (read-only), the output
+abbrev pub append-memory : ℕ → ℕ → ℕ → Bool → ℕ → Mem
+append-memory budget cursor x ro y =
+    memory-of [ word-block budget, usize-block cursor, array-block true x, array-block ro y ] []
+
+abbrev pub append-out : Value Ptr
+append-out = slice (ptr 3 none true) 1
+
+abbrev pub append-words : Value Ptr
+append-words = slice (ptr 2 none false) 1
+
+abbrev pub append-start : ℕ → Frame Ptr
+append-start dst = record { fn = fn-emitter-append; env = []; pc = 0;
+    slots = some append-out ∷ some (v-ptr (ptr 1 none true)) ∷ some append-words
+      ∷ some (v-ptr (ptr 0 none true)) ∷ unset fn-emitter-append.locals; dst = dst }
+
+pub append-entered : (dst : ℕ) →
+    make-frame producer-table.declarations fn-emitter-append []
+        [ append-out, v-ptr (ptr 1 none true), append-words, v-ptr (ptr 0 none true) ] dst
+      ≡ done (append-start dst)
+append-entered dst = refl
+
+-- Success: the caller sees all three stores, two of its own and the callee's.
+mod _ (budget x y : ℕ) (bbound : budget < word) (some-left : 1 ≤ budget)
+    (xbound : x < word) (ybound : y < word) where
+  full-bf : ltb budget word ≡ true
+  full-bf = yes-lt budget word bbound
+
+  full-rf : ltb (budget - 1) word ≡ true
+  full-rf = yes-lt (budget - 1) word omega
+
+  full-less : ltb budget 1 ≡ false
+  full-less = no-lt budget 1 some-left
+
+  full-xf : ltb x word ≡ true
+  full-xf = yes-lt x word xbound
+
+  full-yf : ltb y word ≡ true
+  full-yf = yes-lt y word ybound
+
+  pub append-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 66 (running (config (append-memory budget 0 x false y) (append-start dst) stack))
+        (unwind producer-table (append-memory (budget - 1) 1 x false x) stack dst (v-int k-u64 0))
+  append-run dst stack = reaches heap-memory producer-table 66 _ _ (rw (full-bf, full-bf, full-less, full-bf, full-bf, full-less, full-rf, full-xf) refl)
+
+  -- The output refuses the copy after the callee has already charged the budget.
+  pub append-denied-before : (dst : ℕ) (stack : List (Frame Ptr)) →
+      memory-at (go 50 (running (config (append-memory budget 0 x true y) (append-start dst) stack)))
+        ≡ some (append-memory (budget - 1) 0 x true y)
+  append-denied-before dst stack = rw (full-bf, full-bf, full-less, full-bf, full-bf, full-less, full-rf, full-xf) refl
+
+  pub append-denied-fault : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 51 (running (config (append-memory budget 0 x true y) (append-start dst) stack))
+        (faulted (refuse (memory-fault m-read-only)))
+  append-denied-fault dst stack = reaches heap-memory producer-table 51 _ _ (rw (full-bf, full-bf, full-less, full-bf, full-bf, full-less, full-rf, full-xf) refl)
+
+-- The callee refuses: nothing is stored and the caller returns 6.
+mod _ (x y : ℕ) (xbound : x < word) (ybound : y < word) where
+  broke-xf : ltb x word ≡ true
+  broke-xf = yes-lt x word xbound
+
+  broke-yf : ltb y word ≡ true
+  broke-yf = yes-lt y word ybound
+
+  pub append-broke-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 26 (running (config (append-memory 0 0 x false y) (append-start dst) stack))
+        (unwind producer-table (append-memory 0 0 x false y) stack dst (v-int k-u64 6))
+  append-broke-run dst stack = reaches heap-memory producer-table 26 _ _ (refl)
+
+-- Failures before any store.
+mod _ (budget x y : ℕ) (bbound : budget < word) (xbound : x < word) (ybound : y < word) where
+  early-bf : ltb budget word ≡ true
+  early-bf = yes-lt budget word bbound
+
+  early-xf : ltb x word ≡ true
+  early-xf = yes-lt x word xbound
+
+  early-yf : ltb y word ≡ true
+  early-yf = yes-lt y word ybound
+
+  -- the output is full: returns 3
+  pub append-full-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 14 (running (config (append-memory budget 1 x false y) (append-start dst) stack))
+        (unwind producer-table (append-memory budget 1 x false y) stack dst (v-int k-u64 3))
+  append-full-run dst stack = reaches heap-memory producer-table 14 _ _ (refl)
+
+  -- the cursor is past the output: the strict subtraction traps
+  pub append-trap-before : (dst : ℕ) (stack : List (Frame Ptr)) →
+      memory-at (go 10 (running (config (append-memory budget 2 x false y) (append-start dst) stack)))
+        ≡ some (append-memory budget 2 x false y)
+  append-trap-before dst stack = refl
+
+  pub append-trap-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 11 (running (config (append-memory budget 2 x false y) (append-start dst) stack))
+        (faulted (trap overflow))
+  append-trap-run dst stack = reaches heap-memory producer-table 11 _ _ (refl)

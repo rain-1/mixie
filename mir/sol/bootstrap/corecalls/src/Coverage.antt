@@ -1,0 +1,103 @@
+-- Coverage: the linked routines this package summarizes are exactly the
+-- `core::` functions of the pinned table, and every call of one, from any
+-- function, instantiates it at the element type the summaries assume.
+from InstrTable.Table use producer-table
+from InstrTable.Types use Function, nodes-eq
+from InstrTable.Lower use Instr
+from InstrTable.Wire use Node, Nodes, nnil, ncons
+from Prim.Native.Nat use ℕ, ◌+◌
+from native.Bool use eqb
+from std.Bool use Bool, true, false, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some
+from std.Path use ◌≡◌, refl
+from MirSem.Fault use Res, done, fail
+from MirSem.Syntax use Inst, i-call, decode
+from MirSem.Step use generics
+from Heap.Model use memory-of, heap-memory
+from CoreCalls.Prelude use u64
+
+-- `core::`
+abbrev pub core-named : List ℕ → Bool
+core-named (c ∷ o ∷ r ∷ e ∷ s ∷ t ∷ rest) =
+    eqb c 99 && (eqb o 111 && (eqb r 114 && (eqb e 101 && (eqb s 58 && eqb t 58))))
+core-named _ = false
+
+abbrev pub size : {A : Type 0} → List A → ℕ
+size [] = 0
+size (x ∷ xs) = 1 + size xs
+
+abbrev pub linked : Bool → Function → List (ℕ × ℕ) → List (ℕ × ℕ)
+linked true f rest = (f.id, size f.code) ∷ rest
+linked false f rest = rest
+
+abbrev pub routines : List Function → List (ℕ × ℕ)
+routines [] = []
+routines (f ∷ rest) = linked (core-named f.name) f (routines rest)
+
+abbrev pub total : List (ℕ × ℕ) → ℕ
+total [] = 0
+total (x ∷ xs) = x.1 + total xs
+
+-- The routines, in table order, with their instruction counts.
+pub linked-routines : routines producer-table.functions ≡
+    [ (4235604310792349540, 2), (8574790685649568486, 13), (12707034111367852832, 12), (88727284822158001, 15), (15769334811843151473, 8), (1175208017961732718, 12), (13276666952321740914, 17), (3825550655791247185, 12), (16465545955329231037, 5), (17124412902102329316, 12), (6788270656305902766, 13), (1532128302821434415, 15), (1316418913437532609, 17), (7994261978105377402, 26), (4201894317486223408, 20), (16368469113107302151, 12), (18321477769462166685, 13), (12931992864155726703, 20) ]
+linked-routines = refl
+
+pub linked-routine-count : size (routines producer-table.functions) ≡ 18
+linked-routine-count = refl
+
+pub linked-instruction-count : total (routines producer-table.functions) ≡ 244
+linked-instruction-count = refl
+
+-- ------------------------------------------------------------------ call sites
+
+abbrev pub is-linked : ℕ → List (ℕ × ℕ) → Bool
+is-linked i [] = false
+is-linked i (x ∷ xs) = eqb i x.0 || is-linked i xs
+
+-- A caller's generic environment: the linked generic functions are entered at
+-- `u64`; every other function has no parameters.
+abbrev pub environment : Bool → List Node
+environment true = []
+environment false = [ u64 ]
+
+-- `overflowing_add` takes no type argument; all other routines take `u64`.
+abbrev pub expected : Bool → Nodes
+expected true = nnil
+expected false = ncons u64 nnil
+
+abbrev pub as-nodes : List Node → Nodes
+as-nodes [] = nnil
+as-nodes (x ∷ xs) = ncons x (as-nodes xs)
+
+abbrev pub agrees : Nodes → Res (List Node) → Bool
+agrees want (done got) = nodes-eq want (as-nodes got)
+agrees want (fail e) = false
+
+abbrev pub resolved-at : Function → List ℕ → Res (List Node)
+resolved-at f gs =
+    generics heap-memory producer-table (memory-of [] [])
+      (record { fn = f; env = environment (eqb f.params 0); pc = 0; slots = []; dst = 0 }) gs
+
+-- (all sites resolve as expected, number of sites)
+abbrev pub tally : Bool → Bool → (Bool × ℕ) → (Bool × ℕ)
+tally true ok seen = (ok && seen.0, 1 + seen.1)
+tally false ok seen = seen
+
+abbrev pub site : Function → Option Inst → (Bool × ℕ) → (Bool × ℕ)
+site f (some (i-call dst callee gs xs)) seen =
+    tally (is-linked callee (routines producer-table.functions))
+      (agrees (expected (eqb callee 16465545955329231037)) (resolved-at f gs)) seen
+site f _ seen = seen
+
+abbrev pub sites-in : Function → List Instr → (Bool × ℕ) → (Bool × ℕ)
+sites-in f [] seen = seen
+sites-in f (x ∷ xs) seen = site f (decode x.op) (sites-in f xs seen)
+
+abbrev pub sites : List Function → (Bool × ℕ)
+sites [] = (true, 0)
+sites (f ∷ rest) = sites-in f f.code (sites rest)
+
+pub linked-call-sites : sites producer-table.functions ≡ (true, 113)
+linked-call-sites = refl

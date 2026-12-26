@@ -1,0 +1,118 @@
+-- `emitter::charge`, the store behind a nested mutable call: it lowers a counter
+-- through a `&mut` pointer, or leaves memory alone. The memory is any memory in
+-- which the counter can be read; the write is the heap's own.
+from InstrTable.Table use producer-table
+from InstrTable.Fn.EmitterCharge use fn-emitter-charge
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌, refl
+from MirSem.Value use Value, v-bool, v-int, v-ptr, k-u64
+from MirSem.Fault use Fault, done, fail
+from MirSem.Frame use Frame, make-frame
+from MirSem.Step use config, running, faulted, unwind
+from Heap.Model use Ptr, Mem, heap-memory, read, write
+from Heap.Laws use read-after-write, write-frame
+from Heap.Separation use apart
+from CoreCalls.Exec use Summary, summary, reaches
+from CoreCalls.Prelude use word, Go, alive-after, usize, unset, yes-lt, no-lt
+
+abbrev pub u64-value : ℕ → Value Ptr
+u64-value n = v-int k-u64 n
+
+abbrev pub charge-start : Ptr → ℕ → ℕ → Frame Ptr
+charge-start p amount dst = record { fn = fn-emitter-charge; env = []; pc = 0;
+    slots = some (v-ptr p) ∷ some (usize amount) ∷ unset fn-emitter-charge.locals; dst = dst }
+
+pub charge-entered : (p : Ptr) (amount dst : ℕ) → ltb amount word ≡ true →
+    make-frame producer-table.declarations fn-emitter-charge [] [ v-ptr p, usize amount ] dst
+      ≡ done (charge-start p amount dst)
+charge-entered p amount dst fits = rw fits refl
+
+mod _ (m : Mem) (p : Ptr) (c amount : ℕ) (after' : Mem)
+    (loaded : read m p ≡ done (u64-value c)) (cbound : c < word) (enough : amount ≤ c)
+    (stored : write m p (u64-value (c - amount)) ≡ done after') where
+  cfits : ltb c word ≡ true
+  cfits = yes-lt c word cbound
+
+  afits : ltb amount word ≡ true
+  afits = yes-lt amount word omega
+
+  rfits : ltb (c - amount) word ≡ true
+  rfits = yes-lt (c - amount) word omega
+
+  less : ltb c amount ≡ false
+  less = no-lt c amount enough
+
+  pub charge-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 10 (running (config m (charge-start p amount dst) stack))
+        (unwind producer-table after' stack dst (v-bool true))
+  charge-run dst stack = reaches heap-memory producer-table 10 _ _ (rw (loaded, cfits, afits, afits, afits, cfits, afits, less, afits, afits, afits, loaded, cfits, afits, cfits, less, rfits, stored) refl)
+
+  pub charge-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 9 (running (config m (charge-start p amount dst) stack)) ≡ true
+  charge-pending dst stack = rw (loaded, cfits, afits, afits, afits, cfits, afits, less, afits, afits, afits, loaded, cfits, afits, cfits, less, rfits, stored) refl
+
+  pub charge-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (charge-start p amount dst) stack) 9
+        (unwind producer-table after' stack dst (v-bool true))
+  charge-summary dst stack =
+      summary heap-memory producer-table (config m (charge-start p amount dst) stack) 9 _
+        (charge-run dst stack).eq (charge-pending dst stack)
+
+  -- Post-call visibility: the caller reads the lowered counter.
+  pub charge-visible : read after' p ≡ done (u64-value (c - amount))
+  charge-visible = read-after-write m p (u64-value (c - amount)) after' stored
+
+  -- ... and nothing apart from the counter has changed.
+  pub charge-keeps : (q : Ptr) → apart p q ≡ true → read after' q ≡ read m q
+  charge-keeps q separate = write-frame m p q (u64-value (c - amount)) after' stored separate
+
+-- Not enough left: `false`, and there is no write.
+mod _ (m : Mem) (p : Ptr) (c amount : ℕ)
+    (loaded : read m p ≡ done (u64-value c)) (cbound : c < word) (abound : amount < word)
+    (short : c < amount) where
+  short-cfits : ltb c word ≡ true
+  short-cfits = yes-lt c word cbound
+
+  short-afits : ltb amount word ≡ true
+  short-afits = yes-lt amount word abound
+
+  short-less : ltb c amount ≡ true
+  short-less = yes-lt c amount short
+
+  pub charge-refused-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 5 (running (config m (charge-start p amount dst) stack))
+        (unwind producer-table m stack dst (v-bool false))
+  charge-refused-run dst stack = reaches heap-memory producer-table 5 _ _ (rw (loaded, short-cfits, short-afits, short-afits, short-afits, short-cfits, short-afits, short-less) refl)
+
+  pub charge-refused-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 4 (running (config m (charge-start p amount dst) stack)) ≡ true
+  charge-refused-pending dst stack = rw (loaded, short-cfits, short-afits, short-afits, short-afits, short-cfits, short-afits) refl
+
+-- The write is refused (a shared pointer, say): the routine faults at its store.
+-- A faulted state holds no memory, so nothing partial can be observed.
+mod _ (m : Mem) (p : Ptr) (c amount : ℕ) (e : Fault)
+    (loaded : read m p ≡ done (u64-value c)) (cbound : c < word) (enough : amount ≤ c)
+    (denied : write m p (u64-value (c - amount)) ≡ fail e) where
+  denied-cfits : ltb c word ≡ true
+  denied-cfits = yes-lt c word cbound
+
+  denied-afits : ltb amount word ≡ true
+  denied-afits = yes-lt amount word omega
+
+  denied-rfits : ltb (c - amount) word ≡ true
+  denied-rfits = yes-lt (c - amount) word omega
+
+  denied-less : ltb c amount ≡ false
+  denied-less = no-lt c amount enough
+
+  pub charge-denied-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 8 (running (config m (charge-start p amount dst) stack)) (faulted e)
+  charge-denied-run dst stack = reaches heap-memory producer-table 8 _ _ (rw (loaded, denied-cfits, denied-afits, denied-afits, denied-afits, denied-cfits, denied-afits, denied-less, denied-afits, denied-afits, denied-afits, loaded, denied-cfits, denied-afits, denied-cfits, denied-less, denied-rfits, denied) refl)
+
+  pub charge-denied-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 7 (running (config m (charge-start p amount dst) stack)) ≡ true
+  charge-denied-pending dst stack = rw (loaded, denied-cfits, denied-afits, denied-afits, denied-afits, denied-cfits, denied-afits, denied-less, denied-afits, denied-afits, denied-afits, loaded, denied-cfits, denied-afits, denied-cfits, denied-less, denied-rfits) refl

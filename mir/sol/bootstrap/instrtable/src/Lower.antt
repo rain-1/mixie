@@ -1,0 +1,148 @@
+-- Lower a structured body into instructions with absolute targets, as
+-- ../lowering/machine.py does. An exit deeper than the enclosing Block and
+-- Loop stack is refused.
+from InstrTable.Bytes use exit-out-of-scope, shape, Result, ok, error, bind
+from InstrTable.Schema use t-statement-assign, t-statement-store, t-statement-call, t-statement-with-storage, t-statement-cond, t-statement-block, t-statement-loop, t-statement-exit, t-statement-return
+from InstrTable.Wire use Node, num, con, seq, absent, present, at, Nodes, nnil, ncons
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌
+
+pub data Op : Type 0 where
+    -- destination local, right-hand side
+    assign : ℕ → Node → Op
+    -- place, operand
+    store : Node → Node → Op
+    -- local, element type
+    allocate : ℕ → Node → Op
+    -- destination local, callee id, generic arguments, operands
+    call : ℕ → ℕ → Nodes → Nodes → Op
+    -- test operand, target when true, target when false
+    branch : Node → ℕ → ℕ → Op
+    goto : ℕ → Op
+    return-op : Node → Op
+
+-- `offset` is the payload byte offset of the statement that produced `op`.
+pub record Instr : Type 0 where
+    pub offset : ℕ
+    pub op : Op
+
+abbrev pub instr : ℕ → Op → Instr
+instr o op = record { offset = o; op = op }
+
+abbrev mutual
+  pub size-node : Node → ℕ
+  size-node (num v) = 0
+  size-node (con tag fields) =
+      elim (eqb tag t-statement-cond) [
+          true ↦ 2 + bodies fields
+        | false ↦ elim (eqb tag t-statement-block) [
+              true ↦ bodies fields
+            | false ↦ elim (eqb tag t-statement-loop) [
+                  true ↦ 1 + bodies fields
+                | false ↦ elim (eqb tag t-statement-with-storage) [
+                      true ↦ 1 + bodies fields
+                    | false ↦ 1 ] ] ] ]
+  size-node (seq ns) = size-nodes ns
+  size-node absent = 0
+  size-node (present x) = 0
+  size-node (at offset s) = size-node s
+
+  pub size-nodes : Nodes → ℕ
+  size-nodes nnil = 0
+  size-nodes (ncons x xs) = size-node x + size-nodes xs
+
+  -- Total size of the statement lists among a statement's fields.
+  pub bodies : Nodes → ℕ
+  bodies nnil = 0
+  bodies (ncons (seq ns) rest) = size-nodes ns + bodies rest
+  bodies (ncons (num v) rest) = bodies rest
+  bodies (ncons (con t f) rest) = bodies rest
+  bodies (ncons absent rest) = bodies rest
+  bodies (ncons (present x) rest) = bodies rest
+  bodies (ncons (at o s) rest) = bodies rest
+
+abbrev pub code-out : Type 0
+code-out = Result (List Instr)
+
+abbrev pub then-code : code-out → code-out → code-out
+then-code a b = bind a λ x. bind b λ y. ok (x ++ y)
+
+abbrev pub one-instr : ℕ → Op → code-out
+one-instr o op = ok [ instr o op ]
+
+abbrev pub exit-target : ℕ → List ℕ → Result ℕ
+exit-target _ [] = error exit-out-of-scope
+exit-target zero (x ∷ xs) = ok x
+exit-target (suc n) (x ∷ xs) = exit-target n xs
+
+abbrev pub lower-unary : ℕ → ℕ → Node → ℕ → List ℕ → code-out
+lower-unary o tag (num depth) pc exits =
+    elim (eqb tag t-statement-exit) [
+        true ↦ bind (exit-target depth exits) λ target. one-instr o (goto target)
+      | false ↦ error shape ]
+lower-unary o tag operand pc exits =
+    elim (eqb tag t-statement-return) [
+        true ↦ one-instr o (return-op operand)
+      | false ↦ error shape ]
+
+abbrev pub lower-binary : ℕ → ℕ → Node → Node → code-out
+lower-binary o tag (num dst) value =
+    elim (eqb tag t-statement-assign) [
+        true ↦ one-instr o (assign dst value)
+      | false ↦ error shape ]
+lower-binary o tag place operand =
+    elim (eqb tag t-statement-store) [
+        true ↦ one-instr o (store place operand)
+      | false ↦ error shape ]
+
+abbrev pub lower-call : ℕ → ℕ → Node → Nodes → code-out
+lower-call o dst (con tag (ncons (num callee) (ncons (seq generics) nnil))) args =
+    one-instr o (call dst callee generics args)
+lower-call o dst _ args = error shape
+
+abbrev mutual
+  pub lower : Node → ℕ → List ℕ → code-out
+  -- Block and Loop: one statement list.
+  lower (at o (con tag (ncons (seq body) nnil))) pc exits =
+      elim (eqb tag t-statement-block) [
+          true ↦ lower-seq body pc ((pc + size-nodes body) ∷ exits)
+        | false ↦ elim (eqb tag t-statement-loop) [
+              true ↦ then-code (lower-seq body pc (pc ∷ exits)) (one-instr o (goto pc))
+            | false ↦ error shape ] ]
+  lower (at o (con tag (ncons a nnil))) pc exits = lower-unary o tag a pc exits
+  lower (at o (con tag (ncons a (ncons b nnil)))) pc exits = lower-binary o tag a b
+  -- Cond: test, then-list, else-list.
+  lower (at o (con tag (ncons test (ncons (seq then-body) (ncons (seq else-body) nnil))))) pc exits =
+      elim (eqb tag t-statement-cond) [
+          true ↦
+            let else-pc = pc + 2 + size-nodes then-body in
+            then-code (one-instr o (branch test (pc + 1) else-pc))
+              (then-code (lower-seq then-body (pc + 1) exits)
+                (then-code (one-instr o (goto (else-pc + size-nodes else-body)))
+                  (lower-seq else-body else-pc exits)))
+        | false ↦ error shape ]
+  -- Call and WithStorage: a destination, a callee or type, and a list.
+  lower (at o (con tag (ncons (num dst) (ncons b (ncons (seq rest) nnil))))) pc exits =
+      elim (eqb tag t-statement-with-storage) [
+          true ↦ then-code (one-instr o (allocate dst b)) (lower-seq rest (pc + 1) exits)
+        | false ↦ elim (eqb tag t-statement-call) [
+              true ↦ lower-call o dst b rest
+            | false ↦ error shape ] ]
+  lower _ pc exits = error shape
+
+  pub lower-seq : Nodes → ℕ → List ℕ → code-out
+  lower-seq nnil pc exits = ok []
+  lower-seq (ncons s ss) pc exits =
+      then-code (lower s pc exits) (lower-seq ss (pc + size-node s) exits)
+abbrev pub in-range : ℕ → ℕ → Op → Bool
+in-range n pc (branch test then-pc else-pc) = ltb then-pc n && ltb else-pc n
+in-range n pc (goto target) = ltb target n
+in-range n pc (return-op value) = true
+in-range n pc _ = ltb (pc + 1) n
+
+-- Every branch, goto and fallthrough successor lies inside the body.
+abbrev pub successors-ok : ℕ → ℕ → List Instr → Bool
+successors-ok n pc [] = true
+successors-ok n pc (x ∷ xs) = in-range n pc x.op && successors-ok n (pc + 1) xs

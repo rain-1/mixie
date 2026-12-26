@@ -1,0 +1,55 @@
+-- Fuel-indexed execution. One unit of fuel is one instruction, counted across
+-- all frames, which is `Machine.run`'s `limit`.
+from InstrTable.Image use Table
+from InstrTable.Types use find-function
+from InstrTable.Wire use Node
+from InstrTable.Bytes use ok, error
+from Prim.Native.Nat use ℕ, zero, suc
+from std.List use List, [], ◌∷◌
+from MirSem.Value use Value
+from MirSem.Fault use Fault, trap, refuse, Trap, Why, Res, done, fail, bind, refused, unknown-function
+from MirSem.Memory use Memory
+from MirSem.Frame use make-frame
+from MirSem.Step use Config, config, Next, running, finished, faulted, step
+
+pub data Outcome (P S : Type 0) : Type 0 where
+    returned : Value P → S → Outcome P S
+    trapped : Trap → Outcome P S
+    unsupported : Why → Outcome P S
+    exhausted : Outcome P S
+
+abbrev pub of-fault : {P S : Type 0} → Fault → Outcome P S
+of-fault (trap t) = trapped t
+of-fault (refuse w) = unsupported w
+
+-- What one transition contributes, given how to continue from a configuration.
+abbrev pub continue-with : {P S : Type 0} → (Config P S → Outcome P S) → Next P S → Outcome P S
+continue-with rest (running d) = rest d
+continue-with rest (finished v m) = returned v m
+continue-with rest (faulted e) = of-fault e
+
+mod _ {P S : Type 0} (memory : Memory P S) (table : Table) where
+  abbrev pub run : ℕ → Config P S → Outcome P S
+  run zero c = exhausted
+  run (suc n) c = continue-with (run n) (step table memory c)
+
+  -- (function id, pc) of every instruction executed.
+  abbrev pub trace : ℕ → Config P S → List (ℕ × ℕ)
+  trace zero c = []
+  trace (suc n) c =
+      (c.frame.fn.id, c.frame.pc) ∷
+      elim (step table memory c) [
+          running d ↦ trace n d
+        | finished v m ↦ []
+        | faulted e ↦ [] ]
+
+-- The entry configuration of one function of the table.
+abbrev pub start : {P S : Type 0} → Table → ℕ → List Node → List (Value P) → S → Res (Config P S)
+start table id env args m =
+    elim (find-function id table.functions) [
+        ok f ↦ bind (make-frame table.declarations f env args 0) λ fresh. done (config m fresh [])
+      | error e ↦ refused unknown-function ]
+
+abbrev pub execute : {P S : Type 0} → Memory P S → Table → ℕ → Res (Config P S) → Outcome P S
+execute memory table fuel (done c) = run memory table fuel c
+execute memory table fuel (fail e) = of-fault e

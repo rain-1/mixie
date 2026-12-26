@@ -1,0 +1,386 @@
+-- Terms over machine words, and checked linear arithmetic over them. A term is
+-- interpreted in ℕ. Anything that is not a sum or a multiple by a literal
+-- (a variable, a truncated difference, a product, an array element) is an
+-- atom. An inequality is accepted only from multipliers for known facts.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌≤◌, ◌<◌
+from native.Bool use eqb, leb, eqb-eq-true_iff, leb-eq-true_iff, leb-eq-false_iff
+from std.Bool use Bool, true, false, ◌&&◌, false≢true
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌
+from native.Nat use mul_comm
+
+mutual
+  pub data Term : Type 0 where
+      t-var : ℕ → Term
+      t-lit : ℕ → Term
+      t-add : Term → Term → Term
+      t-sub : Term → Term → Term
+      t-mul : Term → Term → Term
+      -- element of an array variable after some stores
+      t-sel : ℕ → Stores → Term → Term
+
+  -- newest store first
+  pub data Stores : Type 0 where
+      s-nil : Stores
+      s-cons : Term → Term → Stores → Stores
+
+-- ----------------------------------------------------------------- word lists
+
+abbrev pub nth-word : ℕ → List ℕ → ℕ
+nth-word i [] = 0
+nth-word zero (x ∷ xs) = x
+nth-word (suc i) (x ∷ xs) = nth-word i xs
+
+abbrev pub put-word : ℕ → ℕ → List ℕ → List ℕ
+put-word i v [] = []
+put-word zero v (x ∷ xs) = v ∷ xs
+put-word (suc i) v (x ∷ xs) = x ∷ put-word i v xs
+
+abbrev pub nth-words : ℕ → List (List ℕ) → List ℕ
+nth-words i [] = []
+nth-words zero (x ∷ xs) = x
+nth-words (suc i) (x ∷ xs) = nth-words i xs
+
+-- ----------------------------------------------------------------- meaning
+
+-- The values of the word variables and of the initial arrays.
+pub record Words : Type 0 where
+    pub vars : List ℕ
+    pub arrays : List (List ℕ)
+
+abbrev mutual
+  pub eval : Words → Term → ℕ
+  eval w (t-var i) = nth-word i w.vars
+  eval w (t-lit n) = n
+  eval w (t-add a b) = eval w a + eval w b
+  eval w (t-sub a b) = eval w a - eval w b
+  eval w (t-mul a b) = eval w a * eval w b
+  eval w (t-sel a s i) = nth-word (eval w i) (applied w s (nth-words a w.arrays))
+
+  -- The array after the stores, oldest first.
+  pub applied : Words → Stores → List ℕ → List ℕ
+  applied w s-nil xs = xs
+  applied w (s-cons i v rest) xs = put-word (eval w i) (eval w v) (applied w rest xs)
+
+-- ------------------------------------------------------------------- equality
+
+abbrev mutual
+  pub teq : Term → Term → Bool
+  teq (t-var i) (t-var j) = eqb i j
+  teq (t-lit i) (t-lit j) = eqb i j
+  teq (t-add a b) (t-add c d) = teq a c && teq b d
+  teq (t-sub a b) (t-sub c d) = teq a c && teq b d
+  teq (t-mul a b) (t-mul c d) = teq a c && teq b d
+  teq (t-sel a s i) (t-sel b r j) = eqb a b && (seq s r && teq i j)
+  teq _ _ = false
+
+  pub seq : Stores → Stores → Bool
+  seq s-nil s-nil = true
+  seq (s-cons i v r) (s-cons j u q) = teq i j && (teq v u && seq r q)
+  seq _ _ = false
+
+pub both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true b h = (refl, h)
+both false b h = elim (false≢true h) [ ]
+
+pub same-word : (a b : ℕ) → eqb a b ≡ true → a ≡ b
+same-word a b h = (eqb-eq-true_iff a b).0 h
+
+mutual
+  pub teq-sound : (a b : Term) → teq a b ≡ true → a ≡ b
+  teq-sound (t-var i) (t-var j) h = ap t-var (same-word i j h)
+  teq-sound (t-lit i) (t-lit j) h = ap t-lit (same-word i j h)
+  teq-sound (t-add a b) (t-add c d) h =
+      let p : (teq a c ≡ true) × (teq b d ≡ true) = both _ _ h in
+      ap (λ x. t-add x b) (teq-sound a c p.0) ∙ ap (t-add c) (teq-sound b d p.1)
+  teq-sound (t-sub a b) (t-sub c d) h =
+      let p : (teq a c ≡ true) × (teq b d ≡ true) = both _ _ h in
+      ap (λ x. t-sub x b) (teq-sound a c p.0) ∙ ap (t-sub c) (teq-sound b d p.1)
+  teq-sound (t-mul a b) (t-mul c d) h =
+      let p : (teq a c ≡ true) × (teq b d ≡ true) = both _ _ h in
+      ap (λ x. t-mul x b) (teq-sound a c p.0) ∙ ap (t-mul c) (teq-sound b d p.1)
+  teq-sound (t-sel a s i) (t-sel b r j) h =
+      let p : (eqb a b ≡ true) × ((seq s r && teq i j) ≡ true) = both _ _ h in
+      let q : (seq s r ≡ true) × (teq i j ≡ true) = both _ _ p.1 in
+      ap (λ x. t-sel x s i) (same-word a b p.0) ∙
+      ap (λ x. t-sel b x i) (seq-sound s r q.0) ∙
+      ap (t-sel b r) (teq-sound i j q.1)
+  teq-sound (t-var i) (t-lit j) h = elim (false≢true h) [ ]
+  teq-sound (t-var i) (t-add c d) h = elim (false≢true h) [ ]
+  teq-sound (t-var i) (t-sub c d) h = elim (false≢true h) [ ]
+  teq-sound (t-var i) (t-mul c d) h = elim (false≢true h) [ ]
+  teq-sound (t-var i) (t-sel e r j) h = elim (false≢true h) [ ]
+  teq-sound (t-lit i) (t-var j) h = elim (false≢true h) [ ]
+  teq-sound (t-lit i) (t-add c d) h = elim (false≢true h) [ ]
+  teq-sound (t-lit i) (t-sub c d) h = elim (false≢true h) [ ]
+  teq-sound (t-lit i) (t-mul c d) h = elim (false≢true h) [ ]
+  teq-sound (t-lit i) (t-sel e r j) h = elim (false≢true h) [ ]
+  teq-sound (t-add a b) (t-var j) h = elim (false≢true h) [ ]
+  teq-sound (t-add a b) (t-lit j) h = elim (false≢true h) [ ]
+  teq-sound (t-add a b) (t-sub c d) h = elim (false≢true h) [ ]
+  teq-sound (t-add a b) (t-mul c d) h = elim (false≢true h) [ ]
+  teq-sound (t-add a b) (t-sel e r j) h = elim (false≢true h) [ ]
+  teq-sound (t-sub a b) (t-var j) h = elim (false≢true h) [ ]
+  teq-sound (t-sub a b) (t-lit j) h = elim (false≢true h) [ ]
+  teq-sound (t-sub a b) (t-add c d) h = elim (false≢true h) [ ]
+  teq-sound (t-sub a b) (t-mul c d) h = elim (false≢true h) [ ]
+  teq-sound (t-sub a b) (t-sel e r j) h = elim (false≢true h) [ ]
+  teq-sound (t-mul a b) (t-var j) h = elim (false≢true h) [ ]
+  teq-sound (t-mul a b) (t-lit j) h = elim (false≢true h) [ ]
+  teq-sound (t-mul a b) (t-add c d) h = elim (false≢true h) [ ]
+  teq-sound (t-mul a b) (t-sub c d) h = elim (false≢true h) [ ]
+  teq-sound (t-mul a b) (t-sel e r j) h = elim (false≢true h) [ ]
+  teq-sound (t-sel a s i) (t-var j) h = elim (false≢true h) [ ]
+  teq-sound (t-sel a s i) (t-lit j) h = elim (false≢true h) [ ]
+  teq-sound (t-sel a s i) (t-add c d) h = elim (false≢true h) [ ]
+  teq-sound (t-sel a s i) (t-sub c d) h = elim (false≢true h) [ ]
+  teq-sound (t-sel a s i) (t-mul c d) h = elim (false≢true h) [ ]
+
+  pub seq-sound : (s r : Stores) → seq s r ≡ true → s ≡ r
+  seq-sound s-nil s-nil h = refl
+  seq-sound (s-cons i v s) (s-cons j u r) h =
+      let p : (teq i j ≡ true) × ((teq v u && seq s r) ≡ true) = both _ _ h in
+      let q : (teq v u ≡ true) × (seq s r ≡ true) = both _ _ p.1 in
+      ap (λ x. s-cons x v s) (teq-sound i j p.0) ∙
+      ap (λ x. s-cons j x s) (teq-sound v u q.0) ∙
+      ap (s-cons j u) (seq-sound s r q.1)
+  seq-sound s-nil (s-cons j u r) h = elim (false≢true h) [ ]
+  seq-sound (s-cons i v s) s-nil h = elim (false≢true h) [ ]
+
+-- --------------------------------------------------------------- linear forms
+
+pub record Lin : Type 0 where
+    pub k : ℕ
+    -- (coefficient, atom)
+    pub ms : List (ℕ × Term)
+
+abbrev pub lin-of : ℕ → List (ℕ × Term) → Lin
+lin-of k ms = record { k = k; ms = ms }
+
+abbrev pub sum : Words → List (ℕ × Term) → ℕ
+sum w [] = 0
+sum w (m ∷ ms) = m.0 * eval w m.1 + sum w ms
+
+abbrev pub value : Words → Lin → ℕ
+value w l = l.k + sum w l.ms
+
+abbrev pub plus : Lin → Lin → Lin
+plus a b = lin-of (a.k + b.k) (a.ms ++ b.ms)
+
+abbrev pub scaled : ℕ → List (ℕ × Term) → List (ℕ × Term)
+scaled c [] = []
+scaled c (m ∷ ms) = (c * m.0, m.1) ∷ scaled c ms
+
+abbrev pub scale : ℕ → Lin → Lin
+scale c l = lin-of (c * l.k) (scaled c l.ms)
+
+abbrev pub atom : Term → Lin
+atom t = lin-of 0 [ (1, t) ]
+
+abbrev pub as-lit : Term → Option ℕ
+as-lit (t-lit n) = some n
+as-lit _ = none
+
+abbrev pub product : Option ℕ → Option ℕ → Lin → Lin → Term → Lin
+product (some c) r la lb t = scale c lb
+product none (some c) la lb t = scale c la
+product none none la lb t = atom t
+
+abbrev pub lin : Term → Lin
+lin (t-var i) = atom (t-var i)
+lin (t-lit n) = lin-of n []
+lin (t-add a b) = plus (lin a) (lin b)
+lin (t-sub a b) = atom (t-sub a b)
+lin (t-mul a b) = product (as-lit a) (as-lit b) (lin a) (lin b) (t-mul a b)
+lin (t-sel a s i) = atom (t-sel a s i)
+
+pub sum-append : (w : Words) (a b : List (ℕ × Term)) → sum w (a ++ b) ≡ sum w a + sum w b
+sum-append w [] b = omega
+sum-append w (m ∷ ms) b = omega (sum-append w ms b)
+
+pub plus-value : (w : Words) (a b : Lin) → value w (plus a b) ≡ value w a + value w b
+plus-value w a b = omega (sum-append w a.ms b.ms)
+
+pub sum-scaled : (w : Words) (c : ℕ) (ms : List (ℕ × Term)) → sum w (scaled c ms) ≡ c * sum w ms
+sum-scaled w c [] = omega
+sum-scaled w c (m ∷ ms) = grind (sum-scaled w c ms)
+
+pub scale-value : (w : Words) (c : ℕ) (l : Lin) → value w (scale c l) ≡ c * value w l
+scale-value w c l = grind (sum-scaled w c l.ms)
+
+pub atom-value : (w : Words) (t : Term) → value w (atom t) ≡ eval w t
+atom-value w t = omega
+
+abbrev is-some : {A : Type 0} → Option A → Bool
+is-some (some a) = true
+is-some none = false
+
+pub none≢some : {A : Type 0} {a : A} {Z : Type 0} → none ≡ some a → Z
+none≢some h = elim (false≢true (ap is-some h)) [ ]
+
+pub some-injective : {A : Type 0} {a b : A} → some a ≡ some b → a ≡ b
+some-injective {a = a} h = ap (λ o. elim o [ some x ↦ x | none ↦ a ]) h
+
+pub as-lit-value : (w : Words) (t : Term) (c : ℕ) → as-lit t ≡ some c → eval w t ≡ c
+as-lit-value w (t-var i) c h = none≢some h
+as-lit-value w (t-lit n) c h = some-injective h
+as-lit-value w (t-add a b) c h = none≢some h
+as-lit-value w (t-sub a b) c h = none≢some h
+as-lit-value w (t-mul a b) c h = none≢some h
+as-lit-value w (t-sel a s i) c h = none≢some h
+
+pub product-value : (w : Words) (a b : Term) (x y : Option ℕ) (la lb : Lin) →
+    as-lit a ≡ x → as-lit b ≡ y → value w la ≡ eval w a → value w lb ≡ eval w b →
+    value w (product x y la lb (t-mul a b)) ≡ eval w a * eval w b
+product-value w a b (some c) r la lb ha hb va vb =
+    scale-value w c lb ∙ ap (λ v. c * v) vb ∙ ap (λ u. u * eval w b) (sym (as-lit-value w a c ha))
+product-value w a b none (some c) la lb ha hb va vb =
+    scale-value w c la ∙ ap (λ v. c * v) va ∙ mul_comm c (eval w a) ∙
+    ap (λ u. eval w a * u) (sym (as-lit-value w b c hb))
+product-value w a b none none la lb ha hb va vb = atom-value w (t-mul a b)
+
+pub lin-value : (w : Words) (t : Term) → value w (lin t) ≡ eval w t
+lin-value w (t-var i) = atom-value w (t-var i)
+lin-value w (t-lit n) = omega
+lin-value w (t-add a b) =
+    plus-value w (lin a) (lin b) ∙ ap (λ u. u + value w (lin b)) (lin-value w a) ∙
+    ap (λ u. eval w a + u) (lin-value w b)
+lin-value w (t-sub a b) = atom-value w (t-sub a b)
+lin-value w (t-mul a b) =
+    product-value w a b (as-lit a) (as-lit b) (lin a) (lin b) refl refl (lin-value w a) (lin-value w b)
+lin-value w (t-sel a s i) = atom-value w (t-sel a s i)
+
+-- ------------------------------------------------------------------ domination
+
+-- arithmetic used by `take`
+pub not-leb : (a b : ℕ) → leb a b ≡ false → b ≤ a
+not-leb a b h =
+    let strict : b < a = (leb-eq-false_iff a b).0 h in
+    omega
+
+pub distribute : (a b x s : ℕ) → (a + b) * x + s ≡ a * x + (b * x + s)
+distribute a b x s = omega
+
+pub split-coefficient : (c d x s : ℕ) → c ≤ d → d * x + s ≡ c * x + ((d - c) * x + s)
+split-coefficient c d x s h =
+    let whole : d ≡ c + (d - c) = omega in
+    ap (λ u. u * x + s) whole ∙ distribute c (d - c) x s
+
+pub join-coefficient : (c d x y s : ℕ) → d ≤ c → d * x + ((c - d) * x + s) ≡ c * x + (0 * y + s)
+join-coefficient c d x y s h =
+    let back : d * x + ((c - d) * x + s) ≡ c * x + s = sym (split-coefficient d c x s h) in
+    back ∙ omega
+
+pub swap-front : (a b s : ℕ) → a + (b + s) ≡ b + (a + s)
+swap-front a b s = omega
+
+-- Remove `c` copies of the atom `x`, or fail if there are not that many.
+abbrev pub take : ℕ → Term → List (ℕ × Term) → Option (List (ℕ × Term))
+take c x [] = elim (eqb c 0) [ true ↦ some [] | false ↦ none ]
+take c x (m ∷ ms) =
+    elim (teq x m.1) [
+        true ↦ elim (leb c m.0) [
+            true ↦ some ((m.0 - c, m.1) ∷ ms)
+          | false ↦ elim (take (c - m.0) x ms) [ some rest ↦ some ((0, m.1) ∷ rest) | none ↦ none ] ]
+      | false ↦ elim (take c x ms) [ some rest ↦ some (m ∷ rest) | none ↦ none ] ]
+
+-- What the recursion on the list supplies.
+abbrev Taken : Words → Term → List (ℕ × Term) → Type 0
+Taken w x ms = (c : ℕ) (rest : List (ℕ × Term)) → take c x ms ≡ some rest →
+    sum w ms ≡ c * eval w x + sum w rest
+
+take-empty : (w : Words) (c : ℕ) (x : Term) (rest : List (ℕ × Term)) (b : Bool) → eqb c 0 ≡ b →
+    elim b [ true ↦ some [] | false ↦ none ] ≡ some rest → 0 ≡ c * eval w x + sum w rest
+take-empty w c x rest true e h =
+    let zc : c ≡ 0 = same-word c 0 e in
+    let er : [] ≡ rest = some-injective h in
+    rw (zc, sym er) omega
+take-empty w c x rest false e h = none≢some h
+
+take-more : (w : Words) (c : ℕ) (x : Term) (m : ℕ × Term) (ms rest : List (ℕ × Term)) →
+    Taken w x ms → x ≡ m.1 → m.0 ≤ c → (o : Option (List (ℕ × Term))) → take (c - m.0) x ms ≡ o →
+    elim o [ some r ↦ some ((0, m.1) ∷ r) | none ↦ none ] ≡ some rest →
+    m.0 * eval w m.1 + sum w ms ≡ c * eval w x + sum w rest
+take-more w c x m ms rest ih atom-eq small (some r) e h =
+    let inner : sum w ms ≡ (c - m.0) * eval w x + sum w r = ih (c - m.0) r e in
+    let er : (0, m.1) ∷ r ≡ rest = some-injective h in
+    ap (λ u. m.0 * u + sum w ms) (ap (eval w) (sym atom-eq)) ∙
+    ap (λ v. m.0 * eval w x + v) inner ∙
+    join-coefficient c m.0 (eval w x) (eval w m.1) (sum w r) small ∙
+    ap (λ rs. c * eval w x + sum w rs) er
+take-more w c x m ms rest ih atom-eq small none e h = none≢some h
+
+take-same : (w : Words) (c : ℕ) (x : Term) (m : ℕ × Term) (ms rest : List (ℕ × Term)) →
+    Taken w x ms → x ≡ m.1 → (b : Bool) → leb c m.0 ≡ b → elim b [
+        true ↦ some ((m.0 - c, m.1) ∷ ms)
+      | false ↦ elim (take (c - m.0) x ms) [ some r ↦ some ((0, m.1) ∷ r) | none ↦ none ] ] ≡ some rest →
+    m.0 * eval w m.1 + sum w ms ≡ c * eval w x + sum w rest
+take-same w c x m ms rest ih atom-eq true e h =
+    let small : c ≤ m.0 = (leb-eq-true_iff c m.0).0 e in
+    let er : (m.0 - c, m.1) ∷ ms ≡ rest = some-injective h in
+    split-coefficient c m.0 (eval w m.1) (sum w ms) small ∙
+    ap (λ u. c * u + sum w ((m.0 - c, m.1) ∷ ms)) (ap (eval w) (sym atom-eq)) ∙
+    ap (λ r. c * eval w x + sum w r) er
+take-same w c x m ms rest ih atom-eq false e h =
+    take-more w c x m ms rest ih atom-eq (not-leb c m.0 e) (take (c - m.0) x ms) refl h
+
+take-other : (w : Words) (c : ℕ) (x : Term) (m : ℕ × Term) (ms rest : List (ℕ × Term)) →
+    Taken w x ms → (o : Option (List (ℕ × Term))) → take c x ms ≡ o →
+    elim o [ some r ↦ some (m ∷ r) | none ↦ none ] ≡ some rest →
+    m.0 * eval w m.1 + sum w ms ≡ c * eval w x + sum w rest
+take-other w c x m ms rest ih (some r) e h =
+    let inner : sum w ms ≡ c * eval w x + sum w r = ih c r e in
+    let er : m ∷ r ≡ rest = some-injective h in
+    ap (λ v. m.0 * eval w m.1 + v) inner ∙
+    swap-front (m.0 * eval w m.1) (c * eval w x) (sum w r) ∙
+    ap (λ rs. c * eval w x + sum w rs) er
+take-other w c x m ms rest ih none e h = none≢some h
+
+take-head : (w : Words) (c : ℕ) (x : Term) (m : ℕ × Term) (ms rest : List (ℕ × Term)) →
+    Taken w x ms → (b : Bool) → teq x m.1 ≡ b → elim b [
+        true ↦ elim (leb c m.0) [
+            true ↦ some ((m.0 - c, m.1) ∷ ms)
+          | false ↦ elim (take (c - m.0) x ms) [ some r ↦ some ((0, m.1) ∷ r) | none ↦ none ] ]
+      | false ↦ elim (take c x ms) [ some r ↦ some (m ∷ r) | none ↦ none ] ] ≡ some rest →
+    m.0 * eval w m.1 + sum w ms ≡ c * eval w x + sum w rest
+take-head w c x m ms rest ih true e h =
+    take-same w c x m ms rest ih (teq-sound x m.1 e) (leb c m.0) refl h
+take-head w c x m ms rest ih false e h = take-other w c x m ms rest ih (take c x ms) refl h
+
+take-sound : (w : Words) (x : Term) (ms : List (ℕ × Term)) → Taken w x ms
+take-sound w x [] c rest h = take-empty w c x rest (eqb c 0) refl h
+take-sound w x (m ∷ ms) c rest h =
+    take-head w c x m ms rest (take-sound w x ms) (teq x m.1) refl h
+
+abbrev pub covered : List (ℕ × Term) → List (ℕ × Term) → Bool
+covered [] have = true
+covered (m ∷ need) have =
+    elim (take m.0 m.1 have) [ some rest ↦ covered need rest | none ↦ false ]
+
+covered-step : (w : Words) (m : ℕ × Term) (need have : List (ℕ × Term)) →
+    ((r : List (ℕ × Term)) → covered need r ≡ true → sum w need ≤ sum w r) →
+    (o : Option (List (ℕ × Term))) → take m.0 m.1 have ≡ o →
+    elim o [ some rest ↦ covered need rest | none ↦ false ] ≡ true →
+    m.0 * eval w m.1 + sum w need ≤ sum w have
+covered-step w m need have ih (some rest) e h =
+    let removed : sum w have ≡ m.0 * eval w m.1 + sum w rest = take-sound w m.1 have m.0 rest e in
+    let smaller : sum w need ≤ sum w rest = ih rest h in
+    omega
+covered-step w m need have ih none e h = elim (false≢true h) [ ]
+
+pub covered-sound : (w : Words) (need have : List (ℕ × Term)) → covered need have ≡ true →
+    sum w need ≤ sum w have
+covered-sound w [] have h = omega
+covered-sound w (m ∷ need) have h =
+    covered-step w m need have (λ r g. covered-sound w need r g) (take m.0 m.1 have) refl h
+
+abbrev pub dominates : Lin → Lin → Bool
+dominates a b = leb a.k b.k && covered a.ms b.ms
+
+pub dominates-sound : (w : Words) (a b : Lin) → dominates a b ≡ true → value w a ≤ value w b
+dominates-sound w a b h =
+    let p : (leb a.k b.k ≡ true) × (covered a.ms b.ms ≡ true) = both _ _ h in
+    let constants : a.k ≤ b.k = (leb-eq-true_iff a.k b.k).0 p.0 in
+    let rest : sum w a.ms ≤ sum w b.ms = covered-sound w a.ms b.ms p.1 in
+    omega

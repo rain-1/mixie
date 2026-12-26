@@ -1,0 +1,551 @@
+-- The memory of record under the typed MIR transitions of `MirSem.Step`: how
+-- one instruction can change it, what every transition leaves as it was, and
+-- the invariant that statics stay live and read-only.
+from InstrTable.Image use Table
+from InstrTable.Wire use Node
+from InstrTable.Bytes use ok, error
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from native.Bool use eqb
+from std.Bool use Bool, true, false, not, ◌&&◌, false≢true, true≢false
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌, subst
+from MirSem.Value use Value, v-ptr
+from MirSem.Fault use Fault, Res, done, fail, bind
+from MirSem.Syntax use Operand, Place, Inst, i-assign, i-store, i-alloc, i-call, i-branch, i-goto, i-return
+from MirSem.Frame use Frame, frame-scope, variables, at-pc, write-slot, make-frame
+from MirSem.Typing use resolved
+from MirSem.Step use Config, config, Effect, e-write, e-memory, e-jump, e-call, e-return, Next, running, finished, faulted, read as read-operand, place, effect, fetch, settle, unwind, commit, dispatch, step
+from MirSem.Run use Outcome, returned, trapped, unsupported, exhausted, of-fault, continue-with, run
+from MirSem.Preservation use Bound, bind-done, done-injective, fail≢done, faulted≢running, running-injective, Reaches, here, next, pure-step-keeps-memory
+from Heap.Model use Ptr, Block, block, Mem, find-block, find-static, pointer-to, extended, read, write, follow-steps, length, heap-memory
+from Heap.Separation use eqb-true, eqb-false, eqb-refl, apart
+from Heap.Laws use read-after-write, write-frame, write-inv, Written, write-found-other, find-put-same, write-keeps-statics, allocate-frame, find-append, Frozen, write-keeps-frozen, allocate-keeps-frozen, Ended, write-keeps-ended, allocate-keeps-ended, readonly-never-written, open-inv
+
+-- ------------------------------------------------------- what a step can do
+
+-- The only three things one instruction does to memory.
+pub data Change (before after : Mem) : Type 0 where
+    unchanged : after ≡ before → Change before after
+    wrote : (q : Ptr) (v : Value Ptr) → write before q v ≡ done after → Change before after
+    grew : after ≡ extended before → Change before after
+
+-- A successful step through a `bind` had a successful first part.
+pub record Ran {A : Type 0} (table : Table) (c d : Config Ptr Mem) (r : Res A)
+    (f : A → Res (Effect Ptr Mem)) : Type 0 where
+    pub value : A
+    pub first : r ≡ done value
+    pub rest : dispatch table c (f value) ≡ running d
+
+is-finished : Next Ptr Mem → Bool
+is-finished (running c) = false
+is-finished (finished v m) = true
+is-finished (faulted e) = false
+
+memory-of-next : Mem → Next Ptr Mem → Mem
+memory-of-next fallback (running c) = fallback
+memory-of-next fallback (finished v m) = m
+memory-of-next fallback (faulted e) = fallback
+
+mod _ (table : Table) where
+  pub ran-bind : {A : Type 0} (c d : Config Ptr Mem) (r : Res A) (f : A → Res (Effect Ptr Mem)) →
+      dispatch table c (bind r f) ≡ running d → Ran table c d r f
+  ran-bind c d (done a) f h = record { value = a; first = refl; rest = h }
+  ran-bind c d (fail e) f h = faulted≢running h
+
+  -- The pointer a store instruction would write through.
+  abbrev pub target : Config Ptr Mem → Place → Res Ptr
+  target c p =
+      bind (place heap-memory table c.mem c.frame p) λ w. follow-steps c.mem w.2 w.0
+
+  pub record StoreStep (c d : Config Ptr Mem) (p : Place) (x : Operand) : Type 0 where
+      pub pointer : Ptr
+      pub value : Value Ptr
+      pub aimed : target c p ≡ done pointer
+      pub source : read-operand heap-memory table c.mem c.frame x ≡ done value
+      pub applied : write c.mem pointer value ≡ done d.mem
+
+  pub store-step : (c d : Config Ptr Mem) (p : Place) (x : Operand) →
+      dispatch table c (effect heap-memory table c.mem c.frame (i-store p x)) ≡ running d →
+      StoreStep c d p x
+  store-step c d p x h =
+      record {
+        pointer = three.value;
+        value = two.value;
+        aimed = ap (λ r. bind r (λ w. follow-steps c.mem w.2 w.0)) one.first ∙ three.first;
+        source = two.first;
+        applied = four.first ∙ ap done (ap (λ z. z.mem) (running-injective four.rest)) }
+    where
+      one : Ran table c d (place heap-memory table c.mem c.frame p)
+          (λ w. bind (read-operand heap-memory table c.mem c.frame x) λ v.
+                bind (bind (follow-steps c.mem w.2 w.0) λ q. write c.mem q v) λ after.
+                done (e-memory after))
+      one = ran-bind c d _ _ h
+
+      two : Ran table c d (read-operand heap-memory table c.mem c.frame x)
+          (λ v. bind (bind (follow-steps c.mem one.value.2 one.value.0) λ q. write c.mem q v)
+                λ after. done (e-memory after))
+      two = ran-bind c d _ _ one.rest
+
+      stored : Ran table c d
+          (bind (follow-steps c.mem one.value.2 one.value.0) λ q. write c.mem q two.value)
+          (λ after. done (e-memory after))
+      stored = ran-bind c d _ _ two.rest
+
+      three : Bound (follow-steps c.mem one.value.2 one.value.0)
+          (λ q. write c.mem q two.value) stored.value
+      three = bind-done _ _ stored.value stored.first
+
+      four : Ran table c d (write c.mem three.value two.value) (λ after. done (e-memory after))
+      four =
+          record {
+            value = stored.value;
+            first = three.second;
+            rest = stored.rest }
+
+  pub record AllocStep (c d : Config Ptr Mem) : Type 0 where
+      pub grown : d.mem ≡ extended c.mem
+
+  -- The memory left by a transition that writes a local, given the new memory.
+  settled : (k : List (Option (Value Ptr)) → Next Ptr Mem) (after : Mem) (d : Config Ptr Mem) →
+      ((s : List (Option (Value Ptr))) (e : Config Ptr Mem) → k s ≡ running e → e.mem ≡ after) →
+      (r : Res (List (Option (Value Ptr)))) → settle table k r ≡ running d → d.mem ≡ after
+  settled k after d keeps (done s) h = keeps s d h
+  settled k after d keeps (fail e) h = faulted≢running h
+
+  pub alloc-step : (c d : Config Ptr Mem) (dst : ℕ) (element : Node) →
+      dispatch table c (effect heap-memory table c.mem c.frame (i-alloc dst element)) ≡ running d →
+      AllocStep c d
+  alloc-step c d dst element h =
+      record {
+        grown =
+          settled _ two.value.1 d
+              (λ s e same. sym (ap (λ z. z.mem) (running-injective same)))
+              _ two.rest ∙
+          sym (ap (λ z. z.1) (done-injective two.first)) }
+    where
+      one : Ran table c d (resolved (frame-scope c.frame) element)
+          (λ ty. bind (heap-memory.allocate c.mem ty) λ fresh.
+                 done (e-write dst (v-ptr fresh.0) fresh.1))
+      one = ran-bind c d _ _ h
+
+      two : Ran table c d (heap-memory.allocate c.mem one.value)
+          (λ fresh. done (e-write dst (v-ptr fresh.0) fresh.1))
+      two = ran-bind c d _ _ one.rest
+
+  -- Every successful transition is one of the three changes.
+  pub record Fetched (c d : Config Ptr Mem) : Type 0 where
+      pub instr : Inst
+      pub fetched : fetch c.frame ≡ done instr
+      pub ran : dispatch table c (effect heap-memory table c.mem c.frame instr) ≡ running d
+
+  pub step-fetched : (c d : Config Ptr Mem) → step table heap-memory c ≡ running d → Fetched c d
+  step-fetched c d h =
+      record { instr = r.value; fetched = r.first; ran = r.rest }
+    where
+      r : Ran table c d (fetch c.frame) (λ i. effect heap-memory table c.mem c.frame i)
+      r = ran-bind c d _ _ h
+
+  change-of : (c d : Config Ptr Mem) (i : Inst) → fetch c.frame ≡ done i →
+      step table heap-memory c ≡ running d →
+      dispatch table c (effect heap-memory table c.mem c.frame i) ≡ running d → Change c.mem d.mem
+  change-of c d (i-store p x) f s h = wrote st.pointer st.value st.applied
+    where
+      st : StoreStep c d p x
+      st = store-step c d p x h
+  change-of c d (i-alloc dst element) f s h = grew (alloc-step c d dst element h).grown
+  change-of c d (i-assign dst value) f s h =
+      unchanged (pure-step-keeps-memory table heap-memory c d (i-assign dst value) f refl s)
+  change-of c d (i-call dst callee gs xs) f s h =
+      unchanged (pure-step-keeps-memory table heap-memory c d (i-call dst callee gs xs) f refl s)
+  change-of c d (i-branch test a b) f s h =
+      unchanged (pure-step-keeps-memory table heap-memory c d (i-branch test a b) f refl s)
+  change-of c d (i-goto t) f s h =
+      unchanged (pure-step-keeps-memory table heap-memory c d (i-goto t) f refl s)
+  change-of c d (i-return x) f s h =
+      unchanged (pure-step-keeps-memory table heap-memory c d (i-return x) f refl s)
+
+  pub step-change : (c d : Config Ptr Mem) → step table heap-memory c ≡ running d →
+      Change c.mem d.mem
+  step-change c d h = change-of c d f.instr f.fetched h f.ran
+    where
+      f : Fetched c d
+      f = step-fetched c d h
+
+  -- ------------------------------------------------------------ store and frame
+
+  -- After a store instruction the stored place holds the stored operand.
+  pub step-store-visible : (c d : Config Ptr Mem) (p : Place) (x : Operand) →
+      fetch c.frame ≡ done (i-store p x) → step table heap-memory c ≡ running d →
+      (st : StoreStep c d p x) × (read d.mem st.pointer ≡ done st.value)
+  step-store-visible c d p x f h =
+      (st, read-after-write c.mem st.pointer st.value d.mem st.applied)
+    where
+      fd : Fetched c d
+      fd = step-fetched c d h
+
+      same : fd.instr ≡ i-store p x
+      same = done-injective (sym fd.fetched ∙ f)
+
+      st : StoreStep c d p x
+      st = store-step c d p x
+          (ap (λ i. dispatch table c (effect heap-memory table c.mem c.frame i)) (sym same) ∙ fd.ran)
+
+  aimed-elsewhere : Res Ptr → Ptr → Bool
+  aimed-elsewhere (done q) r = apart q r
+  aimed-elsewhere (fail e) r = true
+
+  -- Whether `r` is outside what the instruction about to run may change.
+  pub untouched : Config Ptr Mem → Inst → Ptr → Bool
+  untouched c (i-store p x) r = aimed-elsewhere (target c p) r
+  untouched c (i-alloc dst element) r = not (eqb r.alloc (length c.mem.blocks))
+  untouched c (i-assign dst value) r = true
+  untouched c (i-call dst callee gs xs) r = true
+  untouched c (i-branch test a b) r = true
+  untouched c (i-goto t) r = true
+  untouched c (i-return x) r = true
+
+  framed : (c d : Config Ptr Mem) (i : Inst) (r : Ptr) → fetch c.frame ≡ done i →
+      step table heap-memory c ≡ running d →
+      dispatch table c (effect heap-memory table c.mem c.frame i) ≡ running d →
+      untouched c i r ≡ true → read d.mem r ≡ read c.mem r
+  unfolding aimed-elsewhere untouched
+  framed c d (i-store p x) r f s h u =
+      write-frame c.mem st.pointer r st.value d.mem st.applied
+        (sym (ap (λ z. aimed-elsewhere z r) st.aimed) ∙ u)
+    where
+      st : StoreStep c d p x
+      st = store-step c d p x h
+  framed c d (i-alloc dst element) r f s h u =
+      ap (λ m. read m r) (alloc-step c d dst element h).grown ∙
+      allocate-frame c.mem r (λ e. elim (true≢false (sym u ∙
+        ap not (ap (eqb r.alloc) (sym e) ∙ eqb-refl r.alloc))) [ ])
+  framed c d (i-assign dst value) r f s h u =
+      ap (λ m. read m r) (pure-step-keeps-memory table heap-memory c d (i-assign dst value) f refl s)
+  framed c d (i-call dst callee gs xs) r f s h u =
+      ap (λ m. read m r)
+        (pure-step-keeps-memory table heap-memory c d (i-call dst callee gs xs) f refl s)
+  framed c d (i-branch test a b) r f s h u =
+      ap (λ m. read m r)
+        (pure-step-keeps-memory table heap-memory c d (i-branch test a b) f refl s)
+  framed c d (i-goto t) r f s h u =
+      ap (λ m. read m r) (pure-step-keeps-memory table heap-memory c d (i-goto t) f refl s)
+  framed c d (i-return x) r f s h u =
+      ap (λ m. read m r) (pure-step-keeps-memory table heap-memory c d (i-return x) f refl s)
+
+  -- The step-level frame rule: a place the instruction does not touch reads the
+  -- same after it, value or refusal.
+  pub step-frame : (c d : Config Ptr Mem) (i : Inst) (r : Ptr) → fetch c.frame ≡ done i →
+      step table heap-memory c ≡ running d → untouched c i r ≡ true → read d.mem r ≡ read c.mem r
+  step-frame c d i r f h u =
+      framed c d i r f h
+        (ap (λ j. dispatch table c (effect heap-memory table c.mem c.frame j))
+            (done-injective (sym f ∙ fd.fetched)) ∙ fd.ran) u
+    where
+      fd : Fetched c d
+      fd = step-fetched c d h
+
+  -- ------------------------------------------------------------------ finishing
+
+  never : {Z : Type 0} (n : Next Ptr Mem) (v : Value Ptr) (m : Mem) → is-finished n ≡ false →
+      n ≡ finished v m → Z
+  unfolding is-finished
+  never n v m quiet same = elim (false≢true (sym quiet ∙ ap is-finished same)) [ ]
+
+  settle-unfinished : (k : List (Option (Value Ptr)) → Next Ptr Mem) →
+      ((s : List (Option (Value Ptr))) → is-finished (k s) ≡ false) →
+      (r : Res (List (Option (Value Ptr)))) → is-finished (settle table k r) ≡ false
+  unfolding is-finished
+  settle-unfinished k only (done s) = only s
+  settle-unfinished k only (fail e) = refl
+
+  call-unfinished : (c : Config Ptr Mem) (dst callee : ℕ) (env : List Node)
+      (args : List (Value Ptr)) → is-finished (commit table c (e-call dst callee env args)) ≡ false
+  unfolding is-finished
+  call-unfinished c dst callee env args =
+      go (InstrTable.Types.find-function callee table.functions)
+    where
+      entered : (made : Res (Frame Ptr)) →
+          is-finished (elim made [
+              done fresh ↦ running (config c.mem fresh (at-pc c.frame (c.frame.pc + 1) ∷ c.stack))
+            | fail e ↦ faulted e ]) ≡ false
+      entered (done fresh) = refl
+      entered (fail e) = refl
+
+      go : (found : InstrTable.Bytes.Result InstrTable.Types.Function) →
+          is-finished (elim found [
+              ok g ↦ elim (make-frame table.declarations g env args dst) [
+                  done fresh ↦ running (config c.mem fresh (at-pc c.frame (c.frame.pc + 1) ∷ c.stack))
+                | fail e ↦ faulted e ]
+            | error e ↦ faulted (MirSem.Fault.refuse MirSem.Fault.unknown-function) ]) ≡ false
+      go (ok g) = entered (make-frame table.declarations g env args dst)
+      go (error e) = refl
+
+  commit-finished : (c : Config Ptr Mem) (e : Effect Ptr Mem) (v : Value Ptr) (m : Mem) →
+      commit table c e ≡ finished v m → m ≡ c.mem
+  unfolding is-finished memory-of-next
+  commit-finished c (e-write dst w after) v m h =
+      never _ v m (settle-unfinished _ (λ s. refl)
+        (write-slot table.declarations (frame-scope c.frame) (variables c.frame.fn) dst w c.frame.slots))
+        h
+  commit-finished c (e-memory after) v m h = never _ v m refl h
+  commit-finished c (e-jump t) v m h = never _ v m refl h
+  commit-finished c (e-call dst callee env args) v m h =
+      never _ v m (call-unfinished c dst callee env args) h
+  commit-finished c (e-return w) v m h = go c.stack h
+    where
+      go : (stack : List (Frame Ptr)) → unwind table c.mem stack c.frame.dst w ≡ finished v m →
+          m ≡ c.mem
+      go [] same = sym (ap (memory-of-next c.mem) same)
+      go (caller ∷ rest) same =
+          never _ v m (settle-unfinished _ (λ s. refl)
+            (write-slot table.declarations (frame-scope caller) (variables caller.fn) c.frame.dst w
+              caller.slots)) same
+
+  dispatch-finished : (c : Config Ptr Mem) (r : Res (Effect Ptr Mem)) (v : Value Ptr) (m : Mem) →
+      dispatch table c r ≡ finished v m → m ≡ c.mem
+  unfolding is-finished
+  dispatch-finished c (done e) v m h = commit-finished c e v m h
+  dispatch-finished c (fail e) v m h = never _ v m refl h
+
+  -- The final return changes no memory.
+  pub step-finished-memory : (c : Config Ptr Mem) (v : Value Ptr) (m : Mem) →
+      step table heap-memory c ≡ finished v m → m ≡ c.mem
+  step-finished-memory c v m h = dispatch-finished c _ v m h
+
+-- ------------------------------------------------------------- what survives
+
+-- A block keeps its lifetime bit and its read-only bit.
+pub record Kept (after : Mem) (a : ℕ) (before : Block) : Type 0 where
+    pub now : Block
+    pub found : find-block a after.blocks ≡ done now
+    pub same-life : now.live ≡ before.live
+    pub same-mode : now.readonly ≡ before.readonly
+
+write-keeps-flags : (h : Mem) (p : Ptr) (new : Value Ptr) (after : Mem) (a : ℕ) (b : Block) →
+    write h p new ≡ done after → find-block a h.blocks ≡ done b → Kept after a b
+write-keeps-flags h p new after a b wr f = by (eqb p.alloc a) refl
+  where
+    w : Written h p new after
+    w = write-inv h p new after wr
+
+    by : (c : Bool) → eqb p.alloc a ≡ c → Kept after a b
+    by false ne =
+        record {
+          now = b;
+          found = write-found-other h p new after w a (eqb-false p.alloc a ne) ∙ f;
+          same-life = refl;
+          same-mode = refl }
+    by true e =
+        record {
+          now = block w.old.live w.old.readonly (some w.result);
+          found =
+            ap (λ z. find-block z after.blocks) (sym same) ∙
+            ap (λ m. find-block p.alloc m.blocks) w.shape ∙
+            find-put-same p.alloc _ w.old h.blocks was;
+          same-life = ap (λ x. x.live) equal;
+          same-mode = ap (λ x. x.readonly) equal }
+      where
+        same : p.alloc ≡ a
+        same = eqb-true p.alloc a e
+
+        was : find-block p.alloc h.blocks ≡ done w.old
+        was = (open-inv h p.alloc w.old w.opened).found
+
+        value-or : Block → Res Block → Block
+        value-or d (done z) = z
+        value-or d (fail z) = d
+
+        equal : w.old ≡ b
+        equal = ap (value-or b) (sym was ∙ ap (λ z. find-block z h.blocks) same ∙ f)
+
+pub change-keeps-flags : (h k : Mem) (a : ℕ) (b : Block) → Change h k →
+    find-block a h.blocks ≡ done b → Kept k a b
+change-keeps-flags h k a b (unchanged same) f =
+    record {
+      now = b;
+      found = ap (λ m. find-block a m.blocks) same ∙ f;
+      same-life = refl;
+      same-mode = refl }
+change-keeps-flags h k a b (wrote q v w) f = write-keeps-flags h q v k a b w f
+change-keeps-flags h k a b (grew same) f =
+    record {
+      now = b;
+      found = ap (λ m. find-block a m.blocks) same ∙ find-append a h.blocks _ b f;
+      same-life = refl;
+      same-mode = refl }
+
+pub change-keeps-frozen : (h k : Mem) (a : ℕ) (b : Block) → Change h k → Frozen h a b →
+    Frozen k a b
+change-keeps-frozen h k a b (unchanged same) f =
+    record { found = ap (λ m. find-block a m.blocks) same ∙ f.found; readonly = f.readonly }
+change-keeps-frozen h k a b (wrote q v w) f = write-keeps-frozen h q v k a b w f
+change-keeps-frozen h k a b (grew same) f =
+    subst (λ m. Frozen m a b) (sym same) (allocate-keeps-frozen h a b f)
+
+pub change-keeps-statics : (h k : Mem) → Change h k → k.statics ≡ h.statics
+change-keeps-statics h k (unchanged same) = ap (λ m. m.statics) same
+change-keeps-statics h k (wrote q v w) = write-keeps-statics h q v k w
+change-keeps-statics h k (grew same) = ap (λ m. m.statics) same
+
+pub change-keeps-ended : (h k : Mem) (a : ℕ) → Change h k → Ended h a → Ended k a
+change-keeps-ended h k a (unchanged same) e = subst (λ m. Ended m a) (sym same) e
+change-keeps-ended h k a (wrote q v w) e = write-keeps-ended h q v k a w e
+change-keeps-ended h k a (grew same) e =
+    subst (λ m. Ended m a) (sym same) (allocate-keeps-ended h a e)
+
+-- ------------------------------------------------------------ the invariant
+
+-- A live read-only allocation.
+pub record Static (h : Mem) (a : ℕ) : Type 0 where
+    pub slot : Block
+    pub frozen : Frozen h a slot
+    pub live : slot.live ≡ true
+
+-- Every static id resolves to a live read-only allocation.
+abbrev pub Sound : Mem → Type 0
+Sound h = (id : ℕ) (p : Ptr) → find-static id h.statics ≡ done p → Static h p.alloc
+
+pub change-keeps-sound : (h k : Mem) → Change h k → Sound h → Sound k
+change-keeps-sound h k ch sound id p found =
+    record {
+      slot = was.slot;
+      frozen = change-keeps-frozen h k p.alloc was.slot ch was.frozen;
+      live = was.live }
+  where
+    was : Static h p.alloc
+    was = sound id p (ap (find-static id) (sym (change-keeps-statics h k ch)) ∙ found)
+
+abbrev pub static-block : Res Block → Bool
+static-block (done b) = b.live && b.readonly
+static-block (fail e) = false
+
+-- A decision for the invariant on a concrete memory.
+abbrev pub sound-entries : List Block → List (ℕ × ℕ) → Bool
+sound-entries blocks [] = true
+sound-entries blocks (x ∷ xs) = static-block (find-block x.1 blocks) && sound-entries blocks xs
+
+abbrev pub sound-check : Mem → Bool
+sound-check h = sound-entries h.blocks h.statics
+
+both-true : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both-true true b q = (refl, q)
+both-true false b q = elim (false≢true q) [ ]
+
+static-of : (h : Mem) (a : ℕ) (r : Res Block) → find-block a h.blocks ≡ r → static-block r ≡ true →
+    Static h a
+static-of h a (done b) f good =
+    record {
+      slot = b;
+      frozen = record { found = f; readonly = (both-true b.live b.readonly good).1 };
+      live = (both-true b.live b.readonly good).0 }
+static-of h a (fail e) f good = elim (false≢true good) [ ]
+
+entries-sound : (h : Mem) (entries : List (ℕ × ℕ)) → sound-entries h.blocks entries ≡ true →
+    (id : ℕ) (p : Ptr) → find-static id entries ≡ done p → Static h p.alloc
+entries-sound h [] good id p found = fail≢done found
+entries-sound h (x ∷ xs) good id p found =
+    by (entries-sound h xs (both-true _ _ good).1 id p) (eqb x.0 id) refl
+  where
+    parts : (static-block (find-block x.1 h.blocks) ≡ true) × (sound-entries h.blocks xs ≡ true)
+    parts = both-true _ _ good
+
+    by : (find-static id xs ≡ done p → Static h p.alloc) → (c : Bool) → eqb x.0 id ≡ c → Static h p.alloc
+    by later true e =
+        subst (λ a. Static h a)
+          (ap (λ z. z.alloc) (done-injective
+            (sym (ap (λ c. elim c [ true ↦ done (pointer-to x.1 none [] false)
+                                  | false ↦ find-static id xs ]) e) ∙ found)))
+          (static-of h x.1 (find-block x.1 h.blocks) refl parts.0)
+    by later false e =
+        later (sym (ap (λ c. elim c [ true ↦ done (pointer-to x.1 none [] false)
+                                    | false ↦ find-static id xs ]) e) ∙ found)
+
+pub sound-checked : (h : Mem) → sound-check h ≡ true → Sound h
+sound-checked h good = entries-sound h h.statics good
+
+mod _ (table : Table) where
+  pub step-keeps-frozen : (c d : Config Ptr Mem) (a : ℕ) (b : Block) →
+      step table heap-memory c ≡ running d → Frozen c.mem a b → Frozen d.mem a b
+  step-keeps-frozen c d a b h = change-keeps-frozen c.mem d.mem a b (step-change table c d h)
+
+  -- No transition ends a lifetime or changes what is read-only.
+  pub step-keeps-flags : (c d : Config Ptr Mem) (a : ℕ) (b : Block) →
+      step table heap-memory c ≡ running d → find-block a c.mem.blocks ≡ done b → Kept d.mem a b
+  step-keeps-flags c d a b h = change-keeps-flags c.mem d.mem a b (step-change table c d h)
+
+  pub step-keeps-ended : (c d : Config Ptr Mem) (a : ℕ) →
+      step table heap-memory c ≡ running d → Ended c.mem a → Ended d.mem a
+  step-keeps-ended c d a h = change-keeps-ended c.mem d.mem a (step-change table c d h)
+
+  pub step-keeps-sound : (c d : Config Ptr Mem) → step table heap-memory c ≡ running d →
+      Sound c.mem → Sound d.mem
+  step-keeps-sound c d h = change-keeps-sound c.mem d.mem (step-change table c d h)
+
+  pub reachable-keeps-frozen : (c d : Config Ptr Mem) (a : ℕ) (b : Block) →
+      Reaches table heap-memory c d → Frozen c.mem a b → Frozen d.mem a b
+  reachable-keeps-frozen c _ a b here f = f
+  reachable-keeps-frozen c d a b (next {d = middle} path last) f =
+      step-keeps-frozen middle d a b last (reachable-keeps-frozen c middle a b path f)
+
+  pub reachable-keeps-sound : (c d : Config Ptr Mem) → Reaches table heap-memory c d →
+      Sound c.mem → Sound d.mem
+  reachable-keeps-sound c _ here s = s
+  reachable-keeps-sound c d (next {d = middle} path last) s =
+      step-keeps-sound middle d last (reachable-keeps-sound c middle path s)
+
+  -- A run that returns leaves every read-only block as it found it.
+  returns-frozen : (rest : Config Ptr Mem → Outcome Ptr Mem) (c : Config Ptr Mem) (a : ℕ)
+      (b : Block) (v : Value Ptr) (m : Mem) (n : Next Ptr Mem) → step table heap-memory c ≡ n →
+      ((d : Config Ptr Mem) → Frozen d.mem a b → rest d ≡ returned v m → Frozen m a b) →
+      Frozen c.mem a b → continue-with rest n ≡ returned v m → Frozen m a b
+  returns-frozen rest c a b v m (running d) s later f h =
+      later d (step-keeps-frozen c d a b s f) h
+  returns-frozen rest c a b v m (finished w k) s later f h =
+      subst (λ z. Frozen z a b) (ap (memory-in c.mem) h)
+        (subst (λ z. Frozen z a b) (sym (step-finished-memory table c w k s)) f)
+    where
+      memory-in : Mem → Outcome Ptr Mem → Mem
+      memory-in fallback (returned x y) = y
+      memory-in fallback (trapped t) = fallback
+      memory-in fallback (unsupported t) = fallback
+      memory-in fallback exhausted = fallback
+  returns-frozen rest c a b v m (faulted e) s later f h = elim (no-fault e h) [ ]
+    where
+      is-returned : Outcome Ptr Mem → Bool
+      is-returned (returned x y) = true
+      is-returned (trapped t) = false
+      is-returned (unsupported t) = false
+      is-returned exhausted = false
+
+      faults-never-return : (x : Fault) → is-returned (of-fault x) ≡ false
+      faults-never-return (MirSem.Fault.trap t) = refl
+      faults-never-return (MirSem.Fault.refuse w) = refl
+
+      no-fault : (x : Fault) → of-fault x ≡ returned v m → ⊥
+      no-fault x same = false≢true (sym (faults-never-return x) ∙ ap is-returned same)
+
+  pub run-keeps-frozen : (n : ℕ) (c : Config Ptr Mem) (a : ℕ) (b : Block) (v : Value Ptr)
+      (m : Mem) → Frozen c.mem a b → run heap-memory table n c ≡ returned v m → Frozen m a b
+  run-keeps-frozen zero c a b v m f h = elim (false≢true (ap is-done h)) [ ]
+    where
+      is-done : Outcome Ptr Mem → Bool
+      is-done (returned x y) = true
+      is-done (trapped t) = false
+      is-done (unsupported t) = false
+      is-done exhausted = false
+  run-keeps-frozen (suc n) c a b v m f h =
+      returns-frozen (run heap-memory table n) c a b v m (step table heap-memory c) refl
+        (λ d fd hd. run-keeps-frozen n d a b v m fd hd) f h
+
+-- ----------------------------------------------------------------- statics
+
+pub static-is-read-only : (h : Mem) (id : ℕ) (p : Ptr) → find-static id h.statics ≡ done p →
+    Sound h → (q : Ptr) → q.alloc ≡ p.alloc → (new : Value Ptr) (after : Mem) →
+    write h q new ≡ done after → ⊥
+static-is-read-only h id p found sound q same new after wr =
+    readonly-never-written h q new after was.slot
+      (subst (λ a. Frozen h a was.slot) (sym same) was.frozen) wr
+  where
+    was : Static h p.alloc
+    was = sound id p found

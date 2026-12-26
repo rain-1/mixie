@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "hardware": {
+    "platform": "bare-metal Linux x86_64",
+    "jobs": 1,
+    "cpu_policy": "same isolated physical core, SMT sibling idle, fixed governor/frequency, unchanged turbo policy",
+    "storage_policy": "same local filesystem, private cache per trial arm, stock and candidate on same hardware",
+    "required_record": ["cpu model and microcode", "physical CPU and affinity", "governor and frequency", "turbo and SMT", "kernel", "RAM", "filesystem", "toolchain and binary hashes", "thermal/load interruptions"]
+  },
+  "sampling": {
+    "warmup_pairs_per_cell": 2,
+    "measured_pairs_per_cell": 24,
+    "order": "AA first using labeled stock copies; then AB. Odd-numbered pairs A then B; even-numbered pairs B then A. Run splits in manifest order, cases in sorted order, and cache states in cold,warm,disabled,edit,restored order.",
+    "confidence": "95% t interval on paired log ratios, t critical 2.06866 (23 df), exponentiate endpoints. Report every cell and its fixed weighted workload aggregate.",
+    "aa_noise": "Every cell's time interval must lie within [0.97,1.03] and RSS interval within [0.95,1.05]; otherwise invalidate the entire round.",
+    "exclusions": "None. A timeout, mismatch, interruption, or incomplete sample invalidates the entire round. Never replace a pair or pool distinct rounds."
+  },
+  "gates": {
+    "correctness": "Every stock judgment on every reserved case",
+    "time_upper_ratio": 1.05,
+    "peak_rss_upper_ratio": 1.10,
+    "time_win_upper_ratio": 0.95,
+    "amortization_horizon_replays": 20,
+    "amortization": "For each paired workload compute (candidate setup + sum of 20 candidate replays) / (stock setup + sum of 20 stock replays); apply the same paired interval and time gate.",
+    "aggregation": "Equal weights across proof families and equal weights among the predeclared cells within each family, geometric mean of paired ratios. Calculate aggregate intervals on the resulting 24 paired log ratios."
+  }
+}

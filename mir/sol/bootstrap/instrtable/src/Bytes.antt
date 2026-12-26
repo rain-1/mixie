@@ -1,0 +1,132 @@
+-- Total byte readers and writers. A parser takes the absolute position of the
+-- next byte and the remaining bytes. Every failure carries a reason.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌/◌, ◌%◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false, ◌&&◌
+from std.List use List, [], ◌∷◌
+
+pub data Err : Type 0 where
+    truncated : Err
+    trailing : Err
+    framing : Err
+    padding : Err
+    version : Err
+    bound : Err
+    header : Err
+    checksum : Err
+    noncanonical : Err
+    unsupported : Err
+    bad-flag : Err
+    byte-range : Err
+    bad-name : Err
+    fuel : Err
+    shape : Err
+    entry : Err
+    duplicate-id : Err
+    duplicate-name : Err
+    symbol-id : Err
+    missing-item : Err
+    item-kind : Err
+    arity : Err
+    unreachable-item : Err
+    exit-out-of-scope : Err
+    bad-target : Err
+    local-index : Err
+    local-type : Err
+    field-index : Err
+    immutable-argument : Err
+    record-mismatch : Err
+    image-mismatch : Err
+
+pub data Result (A : Type 0) : Type 0 where
+    ok : A → Result A
+    error : Err → Result A
+
+abbrev pub bind : {A B : Type 0} → Result A → (A → Result B) → Result B
+bind (error e) f = error e
+bind (ok a) f = f a
+
+abbrev pub guard : {A : Type 0} → Bool → Err → Result A → Result A
+guard true e k = k
+guard false e k = error e
+
+abbrev pub ensure : Bool → Err → Result ℕ
+ensure true e = ok 0
+ensure false e = error e
+
+pub record Parsed (A : Type 0) : Type 0 where
+    pub value : A
+    pub pos : ℕ
+    pub rest : List ℕ
+
+abbrev pub Parser : Type 0 → Type 0
+Parser A = ℕ → List ℕ → Result (Parsed A)
+
+abbrev pub yield : {A : Type 0} → A → Parser A
+yield a p xs = ok (record { value = a; pos = p; rest = xs })
+
+abbrev pub fail : {A : Type 0} → Err → Parser A
+fail e p xs = error e
+
+abbrev pub andthen : {A B : Type 0} → Parser A → (A → Parser B) → Parser B
+andthen m f p xs = bind (m p xs) λ r. f r.value r.pos r.rest
+
+abbrev pub length : List ℕ → ℕ
+length [] = 0
+length (x ∷ xs) = suc (length xs)
+
+abbrev pub take : ℕ → Parser (List ℕ)
+take zero p xs = ok (record { value = []; pos = p; rest = xs })
+take (suc n) p [] = error truncated
+take (suc n) p (x ∷ xs) = bind (take n (p + 1) xs) λ r.
+    ok (record { value = x ∷ r.value; pos = r.pos; rest = r.rest })
+
+-- Little-endian natural held by a list of bytes.
+abbrev pub value-le : List ℕ → ℕ
+value-le [] = 0
+value-le (b ∷ bs) = b + 256 * value-le bs
+
+abbrev pub le : ℕ → Parser ℕ
+le width = andthen (take width) λ bs. yield (value-le bs)
+
+abbrev pub byte : Parser ℕ
+byte = le 1
+
+-- One byte, or 0xff followed by a u32 that is at least 255.
+abbrev pub compact : Parser ℕ
+compact = andthen byte λ short.
+    elim (eqb short 255) [
+        false ↦ yield short
+      | true ↦ andthen (le 4) λ v. elim (ltb v 255) [ true ↦ fail noncanonical | false ↦ yield v ] ]
+
+abbrev pub flag : Parser ℕ
+flag = andthen byte λ v. elim (ltb v 2) [ true ↦ yield v | false ↦ fail bad-flag ]
+
+-- Run a parser over exactly the next `n` bytes, keeping absolute positions.
+abbrev pub region : {A : Type 0} → ℕ → Parser A → Parser A
+region n m p xs = bind (take n p xs) λ part.
+    bind (m p part.value) λ r.
+        elim r.rest [
+            [] ↦ ok (record { value = r.value; pos = part.pos; rest = part.rest })
+          | _ ∷ _ ↦ error trailing ]
+
+abbrev pub to-le : ℕ → ℕ → List ℕ
+to-le zero v = []
+to-le (suc width) v = (v % 256) ∷ to-le width (v / 256)
+
+abbrev pub to-compact : ℕ → List ℕ
+to-compact v = elim (ltb v 255) [ true ↦ v ∷ [] | false ↦ 255 ∷ to-le 4 v ]
+
+abbrev pub bytes-eq : List ℕ → List ℕ → Bool
+bytes-eq [] [] = true
+bytes-eq [] (y ∷ ys) = false
+bytes-eq (x ∷ xs) [] = false
+bytes-eq (x ∷ xs) (y ∷ ys) = eqb x y && bytes-eq xs ys
+
+abbrev pub all-bytes : List ℕ → Bool
+all-bytes [] = true
+all-bytes (x ∷ xs) = ltb x 256 && all-bytes xs
+
+abbrev pub all-zero : List ℕ → Bool
+all-zero [] = true
+all-zero (x ∷ xs) = eqb x 0 && all-zero xs

@@ -1,0 +1,33 @@
+{
+  "profile": "synthetic-add-v1",
+  "environments": [
+    {
+      "name": "amber",
+      "verifier": "f209c8a160c130e005996323ad00a25192ef510b33e16d023541e65d1a535605",
+      "inputs": [
+        -5,
+        0,
+        9
+      ],
+      "expected": [
+        -1,
+        4,
+        13
+      ]
+    },
+    {
+      "name": "lilac",
+      "verifier": "ae2f4653bcd0ca0538d254573f1d300a48830fda0558ae893d730ea049009bc9",
+      "inputs": [
+        -5,
+        0,
+        9
+      ],
+      "expected": [
+        -1,
+        4,
+        13
+      ]
+    }
+  ]
+}

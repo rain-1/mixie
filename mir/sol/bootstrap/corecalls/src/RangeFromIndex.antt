@@ -1,0 +1,105 @@
+-- `core::slice::index::impl-SliceIndex-a-T-for-RangeFrom-usize::index`: `&s[x..]`.
+from InstrTable.Table use producer-table
+from InstrTable.Fn.CoreSliceIndexImplSliceIndexATForRangeFromUsizeIndex use fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-index
+from InstrTable.Fn.CoreSliceImplRefSliceATSplitAt use fn-core-slice-impl-RefSlice-a-T-split-at
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl
+from MirSem.Value use v-ptr, v-array, Values, count-values
+from MirSem.Fault use done
+from MirSem.Syntax use copy
+from MirSem.Frame use Frame, make-frame
+from MirSem.Step use config, running, unwind
+from Heap.Model use Ptr, Mem, Block, block, open-block, find-block, put-block, heap-memory, length, extended
+from Heap.Laws use find-append-new
+from CoreCalls.Exec use Summary, summary, reaches, seq, call-returns, pending-after
+from CoreCalls.Prelude use u64, word, Go, alive-after, ptr, usize, slice, pair, bound-at, origin, put, unset, holding, put-append-new, extended-open, yes-lt
+from CoreCalls.SplitAt use split-at-start, split-at-entered, split-at-run
+
+abbrev pub from-index-start : Ptr → ℕ → ℕ → ℕ → Frame Ptr
+from-index-start q x n dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-index; env = [ u64 ]; pc = 0;
+    slots = some (bound-at x) ∷ some (slice q n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-index.locals; dst = dst }
+
+pub from-index-entered : (q : Ptr) (x n : ℕ) (dst : ℕ) → ltb (x) word ≡ true → ltb (n) word ≡ true →
+    make-frame producer-table.declarations fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-index [ u64 ] [ bound-at x, slice q n ] dst
+      ≡ done (from-index-start q x n dst)
+from-index-entered q x n dst xfits nfits = rw (xfits, nfits) refl
+
+-- `core::slice::index::impl-SliceIndex-a-T-for-RangeFrom-usize::index`: `&s[x..]`.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n : ℕ) (x : ℕ) (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (backed : origin idx + n ≤ count-values xs)
+    (addressable : (origin idx + n) * 8 < word)
+    (within : x ≤ n) where
+  nfits : ltb (n) word ≡ true
+  nfits = yes-lt (n) word omega
+
+  xfits : ltb (x) word ≡ true
+  xfits = yes-lt (x) word omega
+
+  rfits : ltb (n - x) word ≡ true
+  rfits = yes-lt (n - x) word omega
+
+  found-empty : find-block (length m.blocks) (m.blocks ++ [ block true false none ]) ≡ done (block true false none)
+  found-empty = find-append-new m.blocks (block true false none)
+
+  stored : put-block (length m.blocks) (block true false (some (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x))))) (m.blocks ++ [ block true false none ])
+      ≡ m.blocks ++ [ block true false (some (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x)))) ]
+  stored = put-append-new m.blocks (block true false none) (block true false (some (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x)))))
+
+  found-full : find-block (length m.blocks) (m.blocks ++ [ block true false (some (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x)))) ])
+      ≡ done (block true false (some (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x)))))
+  found-full = find-append-new m.blocks (block true false (some (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x)))))
+
+  abbrev pub from-index-at0 : ℕ → Frame Ptr
+  from-index-at0 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-index; env = [ u64 ]; pc = 3;
+      slots = put 6 (usize x) (put 5 (slice (ptr a idx w) n) (put 4 (v-ptr (ptr (length m.blocks) none true)) (some (bound-at x) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-index.locals))); dst = dst }
+
+  abbrev pub from-index-at1 : ℕ → Frame Ptr
+  from-index-at1 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-index; env = [ u64 ]; pc = 4;
+      slots = put 7 (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x))) (put 6 (usize x) (put 5 (slice (ptr a idx w) n) (put 4 (v-ptr (ptr (length m.blocks) none true)) (some (bound-at x) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-index.locals)))); dst = dst }
+
+  from-index-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 3 (running (config m (from-index-start (ptr a idx w) x n dst) stack))
+        (running (config (extended m) (from-index-at0 dst) stack))
+  from-index-step0 dst stack = reaches heap-memory producer-table 3 _ _ (rw (nfits, xfits) refl)
+
+  from-index-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 24 (running (config (extended m) (from-index-at0 dst) stack))
+        (running (config (extended m) (from-index-at1 dst) stack))
+  from-index-step1 dst stack = reaches heap-memory producer-table 24 _ _
+      (call-returns heap-memory producer-table (config (extended m) (from-index-at0 dst) stack)
+        7 88727284822158001 [ 0 ] [ copy 5, copy 6 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) n x 7) 22 (extended m) (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x))) _
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) n x 7 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. (split-at-run (extended m) a idx w n x b xs (extended-open m a b opened) content backed addressable within 7 s).eq)
+        (rw (xfits, rfits) refl))
+
+  from-index-step2 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 8 (running (config (extended m) (from-index-at1 dst) stack))
+        (unwind producer-table (holding m (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x)))) stack dst (slice (ptr a (some (origin idx + x)) w) (n - x)))
+  from-index-step2 dst stack = reaches heap-memory producer-table 8 _ _ (rw (found-empty, stored, found-full, rfits, found-full, rfits, rfits, rfits, rfits) refl)
+
+  pub from-index-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 35 (running (config m (from-index-start (ptr a idx w) x n dst) stack))
+        (unwind producer-table (holding m (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x)))) stack dst (slice (ptr a (some (origin idx + x)) w) (n - x)))
+  from-index-run dst stack = (seq heap-memory producer-table 3 32 (from-index-step0 dst stack) (seq heap-memory producer-table 24 8 (from-index-step1 dst stack) (from-index-step2 dst stack)))
+
+  from-index-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 7 (running (config (extended m) (from-index-at1 dst) stack)) ≡ true
+  from-index-short dst stack = rw (found-empty, stored, found-full, rfits, found-full, rfits, rfits, rfits) refl
+
+  pub from-index-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 34 (running (config m (from-index-start (ptr a idx w) x n dst) stack)) ≡ true
+  from-index-pending dst stack = (pending-after heap-memory producer-table 3 31 (from-index-step0 dst stack) (pending-after heap-memory producer-table 24 7 (from-index-step1 dst stack) (from-index-short dst stack)))
+
+  pub from-index-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (from-index-start (ptr a idx w) x n dst) stack) 34
+        (unwind producer-table (holding m (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x)))) stack dst (slice (ptr a (some (origin idx + x)) w) (n - x)))
+  from-index-summary dst stack =
+      summary heap-memory producer-table (config m (from-index-start (ptr a idx w) x n dst) stack) 34 _
+        (from-index-run dst stack).eq (from-index-pending dst stack)

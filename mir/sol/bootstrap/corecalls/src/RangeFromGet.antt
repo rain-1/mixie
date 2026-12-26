@@ -1,0 +1,191 @@
+-- `core::slice::index::impl-SliceIndex-a-T-for-RangeFrom-usize::get`.
+from InstrTable.Table use producer-table
+from InstrTable.Fn.CoreSliceIndexImplSliceIndexATForRangeFromUsizeGet use fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-get
+from InstrTable.Fn.CoreSliceImplRefSliceAT3Len use fn-core-slice-impl-RefSlice-a-T-3-len
+from InstrTable.Fn.CoreSliceImplRefSliceATSplitAt use fn-core-slice-impl-RefSlice-a-T-split-at
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl
+from MirSem.Value use v-bool, v-ptr, v-array, Values, count-values
+from MirSem.Fault use done
+from MirSem.Syntax use copy
+from MirSem.Frame use Frame, make-frame
+from MirSem.Step use config, running, unwind
+from Heap.Model use Ptr, Mem, Block, block, open-block, find-block, put-block, heap-memory, length, extended
+from Heap.Laws use find-append-new
+from CoreCalls.Exec use Summary, summary, reaches, seq, call-returns, pending-after
+from CoreCalls.Prelude use u64, word, Go, alive-after, ptr, usize, slice, pair, bound-at, nothing, just, origin, put, unset, holding, put-append-new, extended-open, yes-lt, no-lt
+from CoreCalls.Len use len-start, len-entered, len-run
+from CoreCalls.SplitAt use split-at-start, split-at-entered, split-at-run
+
+abbrev pub from-get-start : Ptr → ℕ → ℕ → ℕ → Frame Ptr
+from-get-start q x n dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-get; env = [ u64 ]; pc = 0;
+    slots = some (bound-at x) ∷ some (slice q n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-get.locals; dst = dst }
+
+pub from-get-entered : (q : Ptr) (x n : ℕ) (dst : ℕ) → ltb (x) word ≡ true → ltb (n) word ≡ true →
+    make-frame producer-table.declarations fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-get [ u64 ] [ bound-at x, slice q n ] dst
+      ≡ done (from-get-start q x n dst)
+from-get-entered q x n dst xfits nfits = rw (xfits, nfits) refl
+
+-- Out of range: `None`, and memory is not touched.
+mod _ (m : Mem) (q : Ptr) (x n : ℕ) (xfits : ltb x word ≡ true) (nfits : ltb n word ≡ true)
+    (past : n < x) where
+  from-get-none-gt : ltb (n) (x) ≡ true
+  from-get-none-gt = yes-lt (n) (x) omega
+
+  abbrev pub from-get-none-at0 : ℕ → Frame Ptr
+  from-get-none-at0 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-get; env = [ u64 ]; pc = 1;
+      slots = put 4 (usize x) (some (bound-at x) ∷ some (slice q n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-get.locals); dst = dst }
+
+  abbrev pub from-get-none-at1 : ℕ → Frame Ptr
+  from-get-none-at1 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-get; env = [ u64 ]; pc = 2;
+      slots = put 5 (usize n) (put 4 (usize x) (some (bound-at x) ∷ some (slice q n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-get.locals)); dst = dst }
+
+  from-get-none-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 1 (running (config m (from-get-start q x n dst) stack))
+        (running (config m (from-get-none-at0 dst) stack))
+  from-get-none-step0 dst stack = reaches heap-memory producer-table 1 _ _ (rw (xfits) refl)
+
+  from-get-none-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 3 (running (config m (from-get-none-at0 dst) stack))
+        (running (config m (from-get-none-at1 dst) stack))
+  from-get-none-step1 dst stack = reaches heap-memory producer-table 3 _ _
+      (call-returns heap-memory producer-table (config m (from-get-none-at0 dst) stack)
+        5 4235604310792349540 [ 0 ] [ copy 1 ] [ u64 ] [ slice q n ]
+        fn-core-slice-impl-RefSlice-a-T-3-len (len-start (q) n 5) 1 m (usize n) _
+        refl refl (refl) refl
+        (len-entered (q) n 5 nfits)
+        (λ s. (len-run m (q) n nfits 5 s).eq)
+        (rw (nfits) refl))
+
+  from-get-none-step2 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 4 (running (config m (from-get-none-at1 dst) stack))
+        (unwind producer-table m stack dst nothing)
+  from-get-none-step2 dst stack = reaches heap-memory producer-table 4 _ _ (rw (xfits, nfits, from-get-none-gt) refl)
+
+  pub from-get-none-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 8 (running (config m (from-get-start q x n dst) stack))
+        (unwind producer-table m stack dst nothing)
+  from-get-none-run dst stack = (seq heap-memory producer-table 1 7 (from-get-none-step0 dst stack) (seq heap-memory producer-table 3 4 (from-get-none-step1 dst stack) (from-get-none-step2 dst stack)))
+
+  from-get-none-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 3 (running (config m (from-get-none-at1 dst) stack)) ≡ true
+  from-get-none-short dst stack = rw (xfits, nfits, from-get-none-gt) refl
+
+  pub from-get-none-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 7 (running (config m (from-get-start q x n dst) stack)) ≡ true
+  from-get-none-pending dst stack = (pending-after heap-memory producer-table 1 6 (from-get-none-step0 dst stack) (pending-after heap-memory producer-table 3 3 (from-get-none-step1 dst stack) (from-get-none-short dst stack)))
+
+  pub from-get-none-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (from-get-start q x n dst) stack) 7
+        (unwind producer-table m stack dst nothing)
+  from-get-none-summary dst stack =
+      summary heap-memory producer-table (config m (from-get-start q x n dst) stack) 7 _
+        (from-get-none-run dst stack).eq (from-get-none-pending dst stack)
+
+-- In range: `Some` of the view; one temporary cell.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n : ℕ) (x : ℕ) (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (backed : origin idx + n ≤ count-values xs)
+    (addressable : (origin idx + n) * 8 < word)
+    (within : x ≤ n) where
+  from-get-some-nfits : ltb (n) word ≡ true
+  from-get-some-nfits = yes-lt (n) word omega
+
+  from-get-some-xfits : ltb (x) word ≡ true
+  from-get-some-xfits = yes-lt (x) word omega
+
+  from-get-some-rfits : ltb (n - x) word ≡ true
+  from-get-some-rfits = yes-lt (n - x) word omega
+
+  from-get-some-gt : ltb (n) (x) ≡ false
+  from-get-some-gt = no-lt (n) (x) omega
+
+  from-get-some-found-empty : find-block (length m.blocks) (m.blocks ++ [ block true false none ]) ≡ done (block true false none)
+  from-get-some-found-empty = find-append-new m.blocks (block true false none)
+
+  from-get-some-stored : put-block (length m.blocks) (block true false (some (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x))))) (m.blocks ++ [ block true false none ])
+      ≡ m.blocks ++ [ block true false (some (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x)))) ]
+  from-get-some-stored = put-append-new m.blocks (block true false none) (block true false (some (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x)))))
+
+  from-get-some-found-full : find-block (length m.blocks) (m.blocks ++ [ block true false (some (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x)))) ])
+      ≡ done (block true false (some (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x)))))
+  from-get-some-found-full = find-append-new m.blocks (block true false (some (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x)))))
+
+  abbrev pub from-get-some-at0 : ℕ → Frame Ptr
+  from-get-some-at0 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-get; env = [ u64 ]; pc = 1;
+      slots = put 4 (usize x) (some (bound-at x) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-get.locals); dst = dst }
+
+  abbrev pub from-get-some-at1 : ℕ → Frame Ptr
+  from-get-some-at1 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-get; env = [ u64 ]; pc = 2;
+      slots = put 5 (usize n) (put 4 (usize x) (some (bound-at x) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-get.locals)); dst = dst }
+
+  abbrev pub from-get-some-at2 : ℕ → Frame Ptr
+  from-get-some-at2 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-get; env = [ u64 ]; pc = 10;
+      slots = put 10 (usize x) (put 9 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr (length m.blocks) none true)) (put 3 (v-bool false) (put 5 (usize n) (put 4 (usize x) (some (bound-at x) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-get.locals)))))); dst = dst }
+
+  abbrev pub from-get-some-at3 : ℕ → Frame Ptr
+  from-get-some-at3 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-get; env = [ u64 ]; pc = 11;
+      slots = put 11 (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x))) (put 10 (usize x) (put 9 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr (length m.blocks) none true)) (put 3 (v-bool false) (put 5 (usize n) (put 4 (usize x) (some (bound-at x) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-get.locals))))))); dst = dst }
+
+  from-get-some-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 1 (running (config m (from-get-start (ptr a idx w) x n dst) stack))
+        (running (config m (from-get-some-at0 dst) stack))
+  from-get-some-step0 dst stack = reaches heap-memory producer-table 1 _ _ (rw (from-get-some-xfits) refl)
+
+  from-get-some-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 3 (running (config m (from-get-some-at0 dst) stack))
+        (running (config m (from-get-some-at1 dst) stack))
+  from-get-some-step1 dst stack = reaches heap-memory producer-table 3 _ _
+      (call-returns heap-memory producer-table (config m (from-get-some-at0 dst) stack)
+        5 4235604310792349540 [ 0 ] [ copy 1 ] [ u64 ] [ slice (ptr a idx w) n ]
+        fn-core-slice-impl-RefSlice-a-T-3-len (len-start (ptr a idx w) n 5) 1 m (usize n) _
+        refl refl (refl) refl
+        (len-entered (ptr a idx w) n 5 from-get-some-nfits)
+        (λ s. (len-run m (ptr a idx w) n from-get-some-nfits 5 s).eq)
+        (rw (from-get-some-nfits) refl))
+
+  from-get-some-step2 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 5 (running (config m (from-get-some-at1 dst) stack))
+        (running (config (extended m) (from-get-some-at2 dst) stack))
+  from-get-some-step2 dst stack = reaches heap-memory producer-table 5 _ _ (rw (from-get-some-nfits, from-get-some-xfits, from-get-some-gt, from-get-some-nfits, from-get-some-xfits) refl)
+
+  from-get-some-step3 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 24 (running (config (extended m) (from-get-some-at2 dst) stack))
+        (running (config (extended m) (from-get-some-at3 dst) stack))
+  from-get-some-step3 dst stack = reaches heap-memory producer-table 24 _ _
+      (call-returns heap-memory producer-table (config (extended m) (from-get-some-at2 dst) stack)
+        11 88727284822158001 [ 0 ] [ copy 9, copy 10 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) n x 11) 22 (extended m) (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x))) _
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) n x 11 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. (split-at-run (extended m) a idx w n x b xs (extended-open m a b opened) content backed addressable within 11 s).eq)
+        (rw (from-get-some-xfits, from-get-some-rfits) refl))
+
+  from-get-some-step4 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 6 (running (config (extended m) (from-get-some-at3 dst) stack))
+        (unwind producer-table (holding m (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x)))) stack dst (just (slice (ptr a (some (origin idx + x)) w) (n - x))))
+  from-get-some-step4 dst stack = reaches heap-memory producer-table 6 _ _ (rw (from-get-some-found-empty, from-get-some-stored, from-get-some-found-full, from-get-some-rfits, from-get-some-found-full, from-get-some-rfits, from-get-some-rfits, from-get-some-rfits) refl)
+
+  pub from-get-some-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 39 (running (config m (from-get-start (ptr a idx w) x n dst) stack))
+        (unwind producer-table (holding m (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x)))) stack dst (just (slice (ptr a (some (origin idx + x)) w) (n - x))))
+  from-get-some-run dst stack = (seq heap-memory producer-table 1 38 (from-get-some-step0 dst stack) (seq heap-memory producer-table 3 35 (from-get-some-step1 dst stack) (seq heap-memory producer-table 5 30 (from-get-some-step2 dst stack) (seq heap-memory producer-table 24 6 (from-get-some-step3 dst stack) (from-get-some-step4 dst stack)))))
+
+  from-get-some-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 5 (running (config (extended m) (from-get-some-at3 dst) stack)) ≡ true
+  from-get-some-short dst stack = rw (from-get-some-found-empty, from-get-some-stored, from-get-some-found-full, from-get-some-rfits, from-get-some-found-full, from-get-some-rfits, from-get-some-rfits) refl
+
+  pub from-get-some-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 38 (running (config m (from-get-start (ptr a idx w) x n dst) stack)) ≡ true
+  from-get-some-pending dst stack = (pending-after heap-memory producer-table 1 37 (from-get-some-step0 dst stack) (pending-after heap-memory producer-table 3 34 (from-get-some-step1 dst stack) (pending-after heap-memory producer-table 5 29 (from-get-some-step2 dst stack) (pending-after heap-memory producer-table 24 5 (from-get-some-step3 dst stack) (from-get-some-short dst stack)))))
+
+  pub from-get-some-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (from-get-start (ptr a idx w) x n dst) stack) 38
+        (unwind producer-table (holding m (pair (slice (ptr a idx w) x) (slice (ptr a (some (origin idx + x)) w) (n - x)))) stack dst (just (slice (ptr a (some (origin idx + x)) w) (n - x))))
+  from-get-some-summary dst stack =
+      summary heap-memory producer-table (config m (from-get-start (ptr a idx w) x n dst) stack) 38 _
+        (from-get-some-run dst stack).eq (from-get-some-pending dst stack)

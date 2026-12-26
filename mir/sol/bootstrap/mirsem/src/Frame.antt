@@ -1,0 +1,100 @@
+-- Activation frames with typed locals. Every write to a local is guarded by the
+-- local's declared type, resolved under the frame's generic arguments.
+from InstrTable.Wire use Node, Nodes, nnil, ncons
+from InstrTable.Unit use Item
+from InstrTable.Types use Scope, scope, ty-in, Function, append-nodes
+from InstrTable.Bytes use ok, error
+from Prim.Native.Nat use ℕ, zero, suc
+from native.Bool use eqb
+from std.Bool use Bool, true, false, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from MirSem.Value use Value
+from MirSem.Fault use Res, done, bind, refused, bad-local, uninitialized-local, arity-mismatch, ill-typed
+from MirSem.Typing use conforms
+
+abbrev pub count-list : {A : Type 0} → List A → ℕ
+count-list [] = 0
+count-list (x ∷ xs) = suc (count-list xs)
+
+mod _ {P : Type 0} where
+  abbrev pub Slots : Type 0
+  Slots = List (Option (Value P))
+
+pub record Frame (P : Type 0) : Type 0 where
+    pub fn : Function
+    -- resolved generic arguments
+    pub env : List Node
+    pub pc : ℕ
+    -- inputs, then declared locals
+    pub slots : List (Option (Value P))
+    -- the caller's local that receives the result
+    pub dst : ℕ
+
+abbrev pub frame-scope : {P : Type 0} → Frame P → Scope
+frame-scope f = scope f.fn.params f.fn.terms f.env
+
+abbrev pub variables : Function → Nodes
+variables f = append-nodes f.inputs f.locals
+
+abbrev pub at-pc : {P : Type 0} → Frame P → ℕ → Frame P
+at-pc f target = record { fn = f.fn; env = f.env; pc = target; slots = f.slots; dst = f.dst }
+
+abbrev pub with-slots : {P : Type 0} → Frame P → List (Option (Value P)) → Frame P
+with-slots f s = record { fn = f.fn; env = f.env; pc = f.pc; slots = s; dst = f.dst }
+
+mod _ {P : Type 0} (declarations : List Item) (sc : Scope) where
+  -- `v` may be held by a variable declared with type `t`.
+  abbrev pub holds : Node → Value P → Bool
+  holds t v = elim (ty-in sc t) [ ok ty ↦ conforms declarations v ty | error e ↦ false ]
+
+  abbrev pub slot-ok : Node → Option (Value P) → Bool
+  slot-ok t none = true
+  slot-ok t (some v) = holds t v
+
+  abbrev pub slots-ok : Nodes → List (Option (Value P)) → Bool
+  slots-ok nnil [] = true
+  slots-ok (ncons t ts) (x ∷ xs) = slot-ok t x && slots-ok ts xs
+  slots-ok _ _ = false
+
+  abbrev pub typed-write : Bool → Value P → List (Option (Value P)) → Res (List (Option (Value P)))
+  typed-write true v xs = done (some v ∷ xs)
+  typed-write false v xs = refused ill-typed
+
+  abbrev pub keep : Option (Value P) → Res (List (Option (Value P))) → Res (List (Option (Value P)))
+  keep x r = bind r λ xs. done (x ∷ xs)
+
+  abbrev pub write-slot : Nodes → ℕ → Value P → List (Option (Value P)) → Res (List (Option (Value P)))
+  write-slot (ncons t ts) zero v (x ∷ xs) = typed-write (holds t v) v xs
+  write-slot (ncons t ts) (suc i) v (x ∷ xs) = keep x (write-slot ts i v xs)
+  write-slot _ _ v _ = refused bad-local
+
+  abbrev pub read-slot : ℕ → List (Option (Value P)) → Res (Value P)
+  read-slot _ [] = refused bad-local
+  read-slot zero (some v ∷ xs) = done v
+  read-slot zero (none ∷ xs) = refused uninitialized-local
+  read-slot (suc i) (x ∷ xs) = read-slot i xs
+
+  abbrev pub blanks : Nodes → List (Option (Value P))
+  blanks nnil = []
+  blanks (ncons t ts) = none ∷ blanks ts
+
+  abbrev pub pass : Bool → Value P → Res (List (Option (Value P))) → Res (List (Option (Value P)))
+  pass true v r = keep (some v) r
+  pass false v r = refused ill-typed
+
+  abbrev pub fill : Nodes → List (Value P) → Nodes → Res (List (Option (Value P)))
+  fill (ncons t ts) (a ∷ args) rest = pass (holds t a) a (fill ts args rest)
+  fill nnil [] rest = done (blanks rest)
+  fill _ _ _ = refused arity-mismatch
+
+mod _ {P : Type 0} (declarations : List Item) where
+  abbrev pub enter : Bool → Function → List Node → List (Value P) → ℕ → Res (Frame P)
+  enter false f env args dst = refused arity-mismatch
+  enter true f env args dst =
+      bind (fill declarations (scope f.params f.terms env) f.inputs args f.locals) λ s.
+      done (record { fn = f; env = env; pc = 0; slots = s; dst = dst })
+
+  -- A fresh activation of `f`: arity and argument types are checked.
+  abbrev pub make-frame : Function → List Node → List (Value P) → ℕ → Res (Frame P)
+  make-frame f env args dst = enter (eqb (count-list env) f.params) f env args dst

@@ -1,0 +1,290 @@
+-- The memory of record behind `MirSem.Memory`: numbered allocations that are
+-- never reused, a lifetime bit and a read-only bit on each, and pointers that
+-- carry an element offset, a field path and a write permission. Every failure
+-- is an explicit refusal with a reason code.
+from InstrTable.Wire use Node
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌/◌, ◌%◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from MirSem.Value use Value, v-struct, v-array, Values, vnil, vcons, count-values
+from MirSem.Fault use Res, done, bind, refused, memory-fault
+from MirSem.Memory use Memory, PathStep, step-field, step-offset
+
+-- ------------------------------------------------------------- reason codes
+-- Codes 1 to 6 name the same situations as `MirSem.Reference`.
+abbrev pub m-uninitialized : ℕ
+m-uninitialized = 1
+abbrev pub m-one-past : ℕ
+m-one-past = 2
+abbrev pub m-read-only : ℕ
+m-read-only = 3
+abbrev pub m-outside : ℕ
+m-outside = 4
+abbrev pub m-inactive : ℕ
+m-inactive = 5
+abbrev pub m-shape : ℕ
+m-shape = 6
+abbrev pub m-shared : ℕ
+m-shared = 7
+abbrev pub m-dead : ℕ
+m-dead = 8
+abbrev pub m-bounds : ℕ
+m-bounds = 9
+abbrev pub m-split : ℕ
+m-split = 10
+abbrev pub m-overlap : ℕ
+m-overlap = 11
+
+abbrev pub fault : {A : Type 0} → ℕ → Res A
+fault code = refused (memory-fault code)
+
+-- ----------------------------------------------------------------- pointers
+
+pub record Ptr : Type 0 where
+    -- allocation identity
+    pub alloc : ℕ
+    -- element offset; `none` designates the whole object
+    pub index : Option ℕ
+    -- (variant, field), outermost first
+    pub fields : List (ℕ × ℕ)
+    -- false for a shared view and for statics
+    pub writable : Bool
+
+abbrev pub pointer-to : ℕ → Option ℕ → List (ℕ × ℕ) → Bool → Ptr
+pointer-to a i f w = record { alloc = a; index = i; fields = f; writable = w }
+
+-- The same place, seen through a shared reference.
+abbrev pub freeze : Ptr → Ptr
+freeze p = pointer-to p.alloc p.index p.fields false
+
+pub record Block : Type 0 where
+    pub live : Bool
+    pub readonly : Bool
+    pub value : Option (Value Ptr)
+
+abbrev pub block : Bool → Bool → Option (Value Ptr) → Block
+block l r v = record { live = l; readonly = r; value = v }
+
+pub record Mem : Type 0 where
+    -- the position of a block is its identity
+    pub blocks : List Block
+    -- static id to allocation
+    pub statics : List (ℕ × ℕ)
+
+abbrev pub memory-of : List Block → List (ℕ × ℕ) → Mem
+memory-of b s = record { blocks = b; statics = s }
+
+-- ------------------------------------------------------------------- blocks
+
+abbrev pub length : {A : Type 0} → List A → ℕ
+length [] = 0
+length (x ∷ xs) = suc (length xs)
+
+abbrev pub find-block : ℕ → List Block → Res Block
+find-block _ [] = fault m-outside
+find-block zero (x ∷ xs) = done x
+find-block (suc n) (x ∷ xs) = find-block n xs
+
+abbrev pub put-block : ℕ → Block → List Block → List Block
+put-block _ b [] = []
+put-block zero b (x ∷ xs) = b ∷ xs
+put-block (suc n) b (x ∷ xs) = x ∷ put-block n b xs
+
+abbrev pub require : Bool → ℕ → Bool → Res Bool
+require true code ok = done ok
+require false code ok = fault code
+
+abbrev pub alive : Bool → Block → Res Block
+alive true b = done b
+alive false b = fault m-dead
+
+-- The block of a live allocation.
+abbrev pub open-block : Mem → ℕ → Res Block
+open-block h a = bind (find-block a h.blocks) λ b. alive b.live b
+
+abbrev pub with-block : Mem → ℕ → Block → Mem
+with-block h a b = memory-of (put-block a b h.blocks) h.statics
+
+-- ------------------------------------------------------------------- values
+
+abbrev pub item : ℕ → Values Ptr → Res (Value Ptr)
+item _ vnil = fault m-one-past
+item zero (vcons x xs) = done x
+item (suc n) (vcons x xs) = item n xs
+
+abbrev pub set-item : ℕ → Value Ptr → Values Ptr → Values Ptr
+set-item _ v vnil = vnil
+set-item zero v (vcons x xs) = vcons v xs
+set-item (suc n) v (vcons x xs) = vcons x (set-item n v xs)
+
+abbrev pub present : Option (Value Ptr) → Res (Value Ptr)
+present none = fault m-uninitialized
+present (some v) = done v
+
+abbrev pub items-of : Value Ptr → Res (Values Ptr)
+items-of (v-array xs) = done xs
+items-of _ = fault m-shape
+
+-- The value an element offset designates inside a block's value.
+abbrev pub base-value : Value Ptr → Option ℕ → Res (Value Ptr)
+base-value v none = done v
+base-value v (some i) = bind (items-of v) λ xs. item i xs
+
+abbrev pub member-of : Bool → ℕ → Values Ptr → Res (Value Ptr)
+member-of true i fields = item i fields
+member-of false i fields = fault m-inactive
+
+abbrev pub member : ℕ → ℕ → Value Ptr → Res (Value Ptr)
+member tag i (v-struct actual fields) = member-of (eqb actual tag) i fields
+member tag i _ = fault m-shape
+
+abbrev pub follow : List (ℕ × ℕ) → Value Ptr → Res (Value Ptr)
+follow [] v = done v
+follow (p ∷ rest) v = bind (member p.0 p.1 v) λ inner. follow rest inner
+
+abbrev pub replace-of : Bool → ℕ → ℕ → Value Ptr → Values Ptr → Res (Value Ptr)
+replace-of true actual i new fields = done (v-struct actual (set-item i new fields))
+replace-of false actual i new fields = fault m-inactive
+
+abbrev pub replace-member : ℕ → ℕ → Value Ptr → Value Ptr → Res (Value Ptr)
+replace-member tag i new (v-struct actual fields) = replace-of (eqb actual tag) actual i new fields
+replace-member tag i new _ = fault m-shape
+
+abbrev pub rewrite-path : List (ℕ × ℕ) → Value Ptr → Value Ptr → Res (Value Ptr)
+rewrite-path [] new old = done new
+rewrite-path (p ∷ rest) new old =
+    bind (member p.0 p.1 old) λ inner.
+    bind (rewrite-path rest new inner) λ updated. replace-member p.0 p.1 updated old
+
+-- ----------------------------------------------------------- read and write
+
+-- What the place (offset, path) holds in a block whose content is `content`.
+abbrev pub select : Option (Value Ptr) → Option ℕ → List (ℕ × ℕ) → Res (Value Ptr)
+select content index fields =
+    bind (present content) λ v. bind (base-value v index) λ base. follow fields base
+
+abbrev pub read : Mem → Ptr → Res (Value Ptr)
+read h p = bind (open-block h p.alloc) λ b. select b.value p.index p.fields
+
+-- The element or whole value after replacing the field at `path` in it.
+abbrev pub updated-value : List (ℕ × ℕ) → Value Ptr → Option ℕ → Option (Value Ptr) → Res (Value Ptr)
+updated-value [] new index old = done new
+updated-value (q ∷ qs) new index old =
+    bind (present old) λ v. bind (base-value v index) λ base. rewrite-path (q ∷ qs) new base
+
+abbrev pub replace-item : Value Ptr → ℕ → Value Ptr → Values Ptr → Res (Value Ptr)
+replace-item found i new xs = done (v-array (set-item i new xs))
+
+abbrev pub replace-at : Option ℕ → Value Ptr → Option (Value Ptr) → Res (Value Ptr)
+replace-at none new old = done new
+replace-at (some i) new old =
+    bind (present old) λ v. bind (items-of v) λ xs.
+    bind (item i xs) λ found. replace-item found i new xs
+
+abbrev pub not-readonly : Bool → Res Bool
+not-readonly true = fault m-read-only
+not-readonly false = done true
+
+abbrev pub may-write : Bool → Res Bool
+may-write true = done true
+may-write false = fault m-shared
+
+abbrev pub install : Mem → ℕ → Block → Value Ptr → Res Mem
+install h a b v = done (with-block h a (block b.live b.readonly (some v)))
+
+abbrev pub write : Mem → Ptr → Value Ptr → Res Mem
+write h p new =
+    bind (open-block h p.alloc) λ b.
+    bind (updated-value p.fields new p.index b.value) λ updated.
+    bind (not-readonly b.readonly) λ r.
+    bind (may-write p.writable) λ w.
+    bind (replace-at p.index updated b.value) λ v.
+    install h p.alloc b v
+
+-- -------------------------------------------------------------- lifetimes
+
+abbrev pub fresh-pointer : Mem → Ptr
+fresh-pointer h = pointer-to (length h.blocks) none [] true
+
+abbrev pub extended : Mem → Mem
+extended h = memory-of (h.blocks ++ [ block true false none ]) h.statics
+
+abbrev pub allocate : Mem → Res (Ptr × Mem)
+allocate h = done (fresh-pointer h, extended h)
+
+abbrev pub retire : Mem → ℕ → Block → Bool → Res Mem
+retire h a b ok = done (with-block h a (block false b.readonly none))
+
+-- End the lifetime of one allocation. Statics cannot be released.
+abbrev pub release : Mem → ℕ → Res Mem
+release h a =
+    bind (open-block h a) λ b. bind (not-readonly b.readonly) λ r. retire h a b r
+
+-- ---------------------------------------------------------------- pointers
+
+abbrev pub within : Bool → Ptr → ℕ → Res Ptr
+within true p i = done (pointer-to p.alloc (some i) [] p.writable)
+within false p i = fault m-outside
+
+abbrev pub index-or-zero : Option ℕ → ℕ
+index-or-zero none = 0
+index-or-zero (some i) = i
+
+-- The array an address computation moves inside. As `Machine`, anything else,
+-- uninitialized storage included, has no element to point to.
+abbrev pub elements-of : Value Ptr → Res (Values Ptr)
+elements-of (v-array xs) = done xs
+elements-of _ = fault m-outside
+
+abbrev pub elements : Option (Value Ptr) → Res (Values Ptr)
+elements none = fault m-outside
+elements (some v) = elements-of v
+
+-- One past the last element is an address, never a place to read or write.
+abbrev pub offset-in : Mem → Ptr → Option ℕ → ℕ → List (ℕ × ℕ) → Res Ptr
+offset-in h p index amount [] =
+    bind (open-block h p.alloc) λ entry.
+    bind (elements entry.value) λ xs.
+    let target = index-or-zero index + amount in
+    within (ltb target (count-values xs + 1)) p target
+offset-in h p index amount (q ∷ qs) = fault m-shape
+
+abbrev pub extend-field : Ptr → ℕ → ℕ → Ptr
+extend-field p v i = pointer-to p.alloc p.index (p.fields ++ [ (v, i) ]) p.writable
+
+abbrev pub follow-steps : Mem → List PathStep → Ptr → Res Ptr
+follow-steps h [] p = done p
+follow-steps h (step-field v i ∷ rest) p = follow-steps h rest (extend-field p v i)
+follow-steps h (step-offset n ∷ rest) p =
+    bind (offset-in h p p.index n p.fields) λ q. follow-steps h rest q
+
+abbrev pub find-static : ℕ → List (ℕ × ℕ) → Res Ptr
+find-static id [] = fault m-outside
+find-static id (x ∷ xs) =
+    elim (eqb x.0 id) [ true ↦ done (pointer-to x.1 none [] false) | false ↦ find-static id xs ]
+
+abbrev pub address-word : Option ℕ → List (ℕ × ℕ) → Res ℕ
+address-word index [] = done (index-or-zero index * 8)
+address-word index (q ∷ qs) = fault m-shape
+
+abbrev pub rebase : Bool → Mem → Ptr → ℕ → Res Ptr
+rebase true h p n = offset-in h p none (n / 8) p.fields
+rebase false h p n = fault m-shape
+
+abbrev pub load : Mem → Ptr → Node → List PathStep → Res (Value Ptr)
+load h p t steps = bind (follow-steps h steps p) λ q. read h q
+
+abbrev pub store : Mem → Ptr → Node → List PathStep → Value Ptr → Res Mem
+store h p t steps v = bind (follow-steps h steps p) λ q. write h q v
+
+abbrev pub heap-memory : Memory Ptr Mem
+heap-memory = record {
+    load = load;
+    address = λ h p t steps. follow-steps h steps p;
+    store = store;
+    allocate = λ h t. allocate h;
+    static = λ h id. find-static id h.statics;
+    addr = λ h p. address-word p.index p.fields;
+    with-addr = λ h p n. rebase (eqb (n % 8) 0) h p n }

@@ -1,0 +1,160 @@
+-- Concrete witnesses on one small memory. They show that the premises of the
+-- laws are inhabited and pin the exact refusal of each forbidden access.
+from Prim.Native.Nat use ℕ
+from std.Bool use true, false
+from std.List use [], ◌∷◌
+from std.Option use none, some
+from std.Path use ◌≡◌, refl
+from MirSem.Value use Value, v-int, v-array, v-struct, vnil, vcons, k-u64
+from MirSem.Fault use Res, done, bind
+from MirSem.Memory use step-offset
+from Heap.Model use Ptr, pointer-to, freeze, block, Mem, memory-of, read, write, release, extended, fresh-pointer, follow-steps, fault, m-uninitialized, m-one-past, m-read-only, m-outside, m-inactive, m-shared, m-dead, m-bounds, m-split, m-overlap
+from Heap.Views use Span, span, shared, get, set, take, drop, split-at, disjoint-spans, both-mutable
+from Heap.Copy use copy
+from Heap.Steps use Sound, sound-check, sound-checked
+
+abbrev pub word : ℕ → Value Ptr
+word n = v-int k-u64 n
+
+abbrev pub words4 : ℕ → ℕ → ℕ → ℕ → Value Ptr
+words4 a b c d = v-array (vcons (word a) (vcons (word b) (vcons (word c) (vcons (word d) vnil))))
+
+-- 0: a static, 1: a work array, 2: uninitialized storage, 3: a variant.
+abbrev pub sample : Mem
+sample =
+    memory-of
+      [ block true true (some (words4 10 11 12 13)),
+        block true false (some (words4 1 2 3 4)),
+        block true false none,
+        block true false (some (v-struct 1 (vcons (word 5) vnil))) ]
+      [ (7, 0) ]
+
+abbrev pub work : Span
+work = span 1 0 4 true
+
+abbrev pub element : ℕ → ℕ → Ptr
+element a i = pointer-to a (some i) [] true
+
+-- The write that must succeed for the theorems about writes to say anything.
+abbrev pub after-write : Res Mem
+after-write = set sample (take work 2) 1 (word 99)
+
+abbrev pub after-release : Res Mem
+after-release = release sample 1
+
+pub split-succeeds : split-at work 2 ≡ done (span 1 0 2 true, span 1 2 2 true)
+split-succeeds = refl
+
+pub left-write-seen-by-whole : bind after-write (λ h. get h work 1) ≡ done (word 99)
+left-write-seen-by-whole = refl
+
+pub left-write-unseen-by-right :
+    bind after-write (λ h. get h (drop work 2) 0) ≡ done (word 3)
+left-write-unseen-by-right = refl
+
+pub overlapping-views-alias :
+    bind (set sample (span 1 0 3 true) 2 (word 77)) (λ h. get h (span 1 2 2 true) 0) ≡
+      done (word 77)
+overlapping-views-alias = refl
+
+pub self-alias :
+    bind (set sample work 0 (word 8)) (λ h. get h work 0) ≡ done (word 8)
+self-alias = refl
+
+pub adjacent-views-are-disjoint : disjoint-spans (span 1 0 2 true) (span 1 2 2 true) ≡ true
+adjacent-views-are-disjoint = refl
+
+pub empty-view-is-disjoint : disjoint-spans (span 1 2 0 true) work ≡ true
+empty-view-is-disjoint = refl
+
+pub overlapping-views-are-rejected :
+    disjoint-spans (span 1 0 3 true) (span 1 2 2 true) ≡ false
+overlapping-views-are-rejected = refl
+
+pub a-view-overlaps-itself : disjoint-spans work work ≡ false
+a-view-overlaps-itself = refl
+
+pub overlapping-mutable-views-refused :
+    both-mutable (span 1 0 3 true) (span 1 2 2 true) ≡ fault m-overlap
+overlapping-mutable-views-refused = refl
+
+pub same-view-twice-mutably-refused : both-mutable work work ≡ fault m-overlap
+same-view-twice-mutably-refused = refl
+
+pub adjacent-mutable-views-granted :
+    both-mutable (span 1 0 2 true) (span 1 2 2 true) ≡ done (span 1 0 2 true, span 1 2 2 true)
+adjacent-mutable-views-granted = refl
+
+pub shared-view-not-granted-mutably : both-mutable (shared work) (span 1 4 0 true) ≡ fault m-shared
+shared-view-not-granted-mutably = refl
+
+pub split-past-end-refused : split-at work 5 ≡ fault m-split
+split-past-end-refused = refl
+
+pub view-one-past-refused : get sample work 4 ≡ fault m-bounds
+view-one-past-refused = refl
+
+pub view-of-half-is-bounded : get sample (take work 2) 2 ≡ fault m-bounds
+view-of-half-is-bounded = refl
+
+pub one-past-address-allowed :
+    follow-steps sample [ step-offset 4 ] (pointer-to 1 none [] true) ≡ done (element 1 4)
+one-past-address-allowed = refl
+
+pub one-past-load-refused : read sample (element 1 4) ≡ fault m-one-past
+one-past-load-refused = refl
+
+pub one-past-store-refused : write sample (element 1 4) (word 0) ≡ fault m-one-past
+one-past-store-refused = refl
+
+pub further-out-refused :
+    follow-steps sample [ step-offset 5 ] (pointer-to 1 none [] true) ≡ fault m-outside
+further-out-refused = refl
+
+pub static-store-refused : write sample (element 0 0) (word 0) ≡ fault m-read-only
+static-store-refused = refl
+
+pub static-release-refused : release sample 0 ≡ fault m-read-only
+static-release-refused = refl
+
+pub shared-view-store-refused : set sample (shared work) 0 (word 0) ≡ fault m-shared
+shared-view-store-refused = refl
+
+pub shared-pointer-store-refused : write sample (freeze (element 1 0)) (word 0) ≡ fault m-shared
+shared-pointer-store-refused = refl
+
+pub uninitialized-load-refused : read sample (pointer-to 2 none [] true) ≡ fault m-uninitialized
+uninitialized-load-refused = refl
+
+pub inactive-variant-refused : read sample (pointer-to 3 none [ (0, 0) ] true) ≡ fault m-inactive
+inactive-variant-refused = refl
+
+pub stale-load-refused : bind after-release (λ h. read h (element 1 0)) ≡ fault m-dead
+stale-load-refused = refl
+
+pub stale-store-refused :
+    bind after-release (λ h. write h (element 1 0) (word 0)) ≡ fault m-dead
+stale-store-refused = refl
+
+pub double-release-refused : bind after-release (λ h. release h 1) ≡ fault m-dead
+double-release-refused = refl
+
+-- Identities are not reused: after a release the next allocation is number 4,
+-- and the old pointer stays stale.
+pub release-then-allocate-stays-stale :
+    bind after-release (λ h. read (extended h) (element 1 0)) ≡ fault m-dead
+release-then-allocate-stays-stale = refl
+
+pub allocation-is-new : fresh-pointer sample ≡ pointer-to 4 none [] true
+allocation-is-new = refl
+
+pub copy-succeeds :
+    bind (copy sample (span 0 0 4 false) work 3) (λ h. read h (pointer-to 1 none [] true)) ≡
+      done (words4 10 11 12 4)
+copy-succeeds = refl
+
+pub sample-statics-check : sound-check sample ≡ true
+sample-statics-check = refl
+
+pub sample-is-sound : Sound sample
+sample-is-sound = sound-checked sample sample-statics-check

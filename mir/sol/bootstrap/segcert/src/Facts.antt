@@ -1,0 +1,154 @@
+-- Known facts about the word variables, and the two kinds of checked evidence:
+-- an inequality from multipliers of known inequalities, and a refutation of
+-- the facts themselves. Nothing here searches. An index that names no usable
+-- fact, or multipliers that do not add up, is a rejection.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌≤◌
+from std.Bool use Bool, true, false, ◌&&◌, false≢true
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌
+from std.Logic use ◌≢◌
+from SegCert.Linear use Term, t-lit, Words, eval, Lin, lin, plus, scale, value, lin-value, plus-value, scale-value, dominates, dominates-sound, both, none≢some, some-injective
+
+pub data Fact : Type 0 where
+    fle : Term → Term → Fact
+    fne : Term → Term → Fact
+
+abbrev pub Holds : Words → Fact → Type 0
+Holds w (fle a b) = eval w a ≤ eval w b
+Holds w (fne a b) = eval w a ≢ eval w b
+
+abbrev pub All : Words → List Fact → Type 0
+All w [] = Unit {0}
+All w (f ∷ fs) = Holds w f × All w fs
+
+pub all-append : (w : Words) (a b : List Fact) → All w a → All w b → All w (a ++ b)
+all-append w [] b ha hb = hb
+all-append w (f ∷ fs) b ha hb = (ha.0, all-append w fs b ha.1 hb)
+
+abbrev pub nth-fact : ℕ → List Fact → Option Fact
+nth-fact i [] = none
+nth-fact zero (f ∷ fs) = some f
+nth-fact (suc i) (f ∷ fs) = nth-fact i fs
+
+pub nth-holds : (w : Words) (i : ℕ) (fs : List Fact) (f : Fact) → nth-fact i fs ≡ some f →
+    All w fs → Holds w f
+nth-holds w i [] f h a = none≢some h
+nth-holds w zero (g ∷ fs) f h a = rw (sym (some-injective h)) a.0
+nth-holds w (suc i) (g ∷ fs) f h a = nth-holds w i fs f h a.1
+
+-- (index of a fact, multiplier)
+abbrev pub Ev : Type 0
+Ev = List (ℕ × ℕ)
+
+abbrev pub Sides : Type 0
+Sides = Lin × Lin
+
+abbrev pub add-fact : ℕ → Option Fact → Sides → Option Sides
+add-fact c (some (fle l r)) s = some (plus s.0 (scale c (lin r)), plus s.1 (scale c (lin l)))
+add-fact c (some (fne l r)) s = none
+add-fact c none s = none
+
+abbrev pub combine : List Fact → Ev → Sides → Option Sides
+combine fs [] s = some s
+combine fs (e ∷ ev) s =
+    elim (add-fact e.1 (nth-fact e.0 fs) s) [ some t ↦ combine fs ev t | none ↦ none ]
+
+abbrev pub dominated : Option Sides → Bool
+dominated (some s) = dominates s.0 s.1
+dominated none = false
+
+-- `a ≤ b`, from the facts.
+abbrev pub check-le : List Fact → Term → Term → Ev → Bool
+check-le fs a b ev = dominated (combine fs ev (lin a, lin b))
+
+-- What combining preserves: the right side grows no faster than the left.
+abbrev Gap : Words → Sides → Sides → Type 0
+Gap w s t = value w t.1 + value w s.0 ≤ value w t.0 + value w s.1
+
+multiplied : (a b c : ℕ) → a ≤ b → c * a ≤ c * b
+multiplied a b c h = grind
+
+one-fact : (w : Words) (fs : List Fact) (c : ℕ) (o : Option Fact) (s t : Sides) →
+    ((l r : Term) → o ≡ some (fle l r) → eval w l ≤ eval w r) → add-fact c o s ≡ some t → Gap w s t
+one-fact w fs c (some (fle l r)) s t known h =
+    let et : (plus s.0 (scale c (lin r)), plus s.1 (scale c (lin l))) ≡ t = some-injective h in
+    let left : value w (plus s.0 (scale c (lin r))) ≡ value w s.0 + c * eval w r =
+        plus-value w s.0 (scale c (lin r)) ∙ ap (λ u. value w s.0 + u) (scale-value w c (lin r)) ∙
+        ap (λ u. value w s.0 + c * u) (lin-value w r) in
+    let right : value w (plus s.1 (scale c (lin l))) ≡ value w s.1 + c * eval w l =
+        plus-value w s.1 (scale c (lin l)) ∙ ap (λ u. value w s.1 + u) (scale-value w c (lin l)) ∙
+        ap (λ u. value w s.1 + c * u) (lin-value w l) in
+    let le : c * eval w l ≤ c * eval w r = multiplied (eval w l) (eval w r) c (known l r refl) in
+    let goal : Gap w s (plus s.0 (scale c (lin r)), plus s.1 (scale c (lin l))) =
+        rw (left, right) (omega le) in
+    rw (sym et) goal
+one-fact w fs c (some (fne l r)) s t known h = none≢some h
+one-fact w fs c none s t known h = none≢some h
+
+combined-next : (w : Words) (s u t : Sides) → Gap w s u → Gap w u t → Gap w s t
+combined-next w s u t a b = omega
+
+combined : (w : Words) (fs : List Fact) → All w fs → (ev : Ev) (s t : Sides) →
+    combine fs ev s ≡ some t → Gap w s t
+combined w fs a [] s t h =
+    let same : s ≡ t = some-injective h in
+    rw (sym same) omega
+combined w fs a (e ∷ ev) s t h =
+    step (add-fact e.1 (nth-fact e.0 fs) s) refl (λ u g. combined w fs a ev u t g) h
+  where
+    step : (o : Option Sides) → add-fact e.1 (nth-fact e.0 fs) s ≡ o →
+        ((u : Sides) → combine fs ev u ≡ some t → Gap w u t) →
+        elim o [ some u ↦ combine fs ev u | none ↦ none ] ≡ some t → Gap w s t
+    step (some u) eq ih g =
+        combined-next w s u t
+          (one-fact w fs e.1 (nth-fact e.0 fs) s u
+            (λ l r found. nth-holds w e.0 fs (fle l r) found a) eq)
+          (ih u g)
+    step none eq ih g = none≢some g
+
+pub check-le-sound : (w : Words) (fs : List Fact) → All w fs → (a b : Term) (ev : Ev) →
+    check-le fs a b ev ≡ true → eval w a ≤ eval w b
+check-le-sound w fs all a b ev h = go (combine fs ev (lin a, lin b)) refl h
+  where
+    go : (o : Option Sides) → combine fs ev (lin a, lin b) ≡ o → dominated o ≡ true →
+        eval w a ≤ eval w b
+    go (some s) eq g =
+        let gap : Gap w (lin a, lin b) s = combined w fs all ev (lin a, lin b) s eq in
+        let top : value w s.0 ≤ value w s.1 = dominates-sound w s.0 s.1 g in
+        let small : value w (lin a) ≤ value w (lin b) = omega in
+        omega (small, lin-value w a, lin-value w b)
+    go none eq g = elim (false≢true g) [ ]
+
+-- ---------------------------------------------------------------- refutation
+
+pub data Refute : Type 0 where
+    -- the inequalities alone give 1 ≤ 0
+    r-false : Ev → Refute
+    -- fact `i` says two terms differ, and both inequalities between them follow
+    r-ne : ℕ → Ev → Ev → Refute
+
+abbrev pub refutes-ne : List Fact → Option Fact → Ev → Ev → Bool
+refutes-ne fs (some (fne a b)) x y = check-le fs a b x && check-le fs b a y
+refutes-ne fs (some (fle a b)) x y = false
+refutes-ne fs none x y = false
+
+abbrev pub refutes : List Fact → Refute → Bool
+refutes fs (r-false ev) = check-le fs (t-lit 1) (t-lit 0) ev
+refutes fs (r-ne i x y) = refutes-ne fs (nth-fact i fs) x y
+
+pub refutes-sound : (w : Words) (fs : List Fact) → All w fs → (r : Refute) → refutes fs r ≡ true → ⊥
+refutes-sound w fs all (r-false ev) h =
+    let absurd-le : 1 ≤ 0 = check-le-sound w fs all (t-lit 1) (t-lit 0) ev h in
+    absurd omega
+refutes-sound w fs all (r-ne i x y) h = go (nth-fact i fs) refl h
+  where
+    go : (o : Option Fact) → nth-fact i fs ≡ o → refutes-ne fs o x y ≡ true → ⊥
+    go (some (fne a b)) eq g =
+        let p : (check-le fs a b x ≡ true) × (check-le fs b a y ≡ true) = both _ _ g in
+        let one : eval w a ≤ eval w b = check-le-sound w fs all a b x p.0 in
+        let two : eval w b ≤ eval w a = check-le-sound w fs all b a y p.1 in
+        let differ : eval w a ≢ eval w b = nth-holds w i fs (fne a b) eq all in
+        differ omega
+    go (some (fle a b)) eq g = elim (false≢true g) [ ]
+    go none eq g = elim (false≢true g) [ ]

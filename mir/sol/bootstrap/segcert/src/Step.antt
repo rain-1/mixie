@@ -1,0 +1,269 @@
+-- The symbolic transition of one non-branching instruction. It follows
+-- `MirSem.Step` on the fragment the certificates need and refuses everything
+-- else: an operation that could trap, or an access that could be refused, is
+-- taken only with checked evidence that it cannot.
+from InstrTable.Wire use Node, Nodes, ncons
+from InstrTable.Types use Function, Scope, scope, ty-in
+from InstrTable.Bytes use ok, error
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌
+from native.Bool use eqb, ltb, leb
+from std.Bool use Bool, true, false, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from MirSem.Value use IntKind, k-u64, k-usize, bound, is-unsigned, kind-code
+from MirSem.Fault use Res, done, fail
+from MirSem.Arith use ScalarTy, s-int, strict, BinOp, op-add, op-sub, op-mul, op-eq, op-ne, op-lt
+from MirSem.Syntax use Operand, copy, constant, sel-index, Place, mk-place, Rvalue, r-use, r-binary, r-cast, r-extract, r-load, r-address-of, Inst, i-assign, i-store, i-goto, bind-option, only, decode
+from MirSem.Typing use int-kind, is-unit-ty, is-bool-ty, is-pointer-ty, scalar-of, resolved
+from MirSem.Frame use variables
+from MirSem.Step use nth-instr, decoded
+from SegCert.Linear use Term, t-lit, t-add, t-sub, t-mul, t-sel, s-cons
+from SegCert.Facts use Fact, fle, Ev, check-le
+from SegCert.State use f-lit, f-lt, f-eq, f-ne, SVal, v-flag, v-word, v-ref, v-slice, SSlot, sl-none, sl-val, sl-any, SBlock, b-cell, b-array, SState, state
+
+abbrev pub res-opt : {A : Type 0} → Res A → Option A
+res-opt (done a) = some a
+res-opt (fail e) = none
+
+-- The largest word of a kind.
+abbrev pub top : IntKind → Term
+top k = t-lit (bound k - 1)
+
+-- Take the next evidence and check `a ≤ b` with it.
+abbrev pub proven : List Fact → Term → Term → List Ev → Option (List Ev)
+proven fs a b [] = none
+proven fs a b (ev ∷ rest) = only (check-le fs a b ev) rest
+
+abbrev pub as-word : IntKind → SVal → Option Term
+as-word k (v-word j t) = only (eqb (kind-code k) (kind-code j)) t
+as-word k _ = none
+
+abbrev pub as-ref : SVal → Option (ℕ × Option Term × Bool)
+as-ref (v-ref i at w) = some (i, at, w)
+as-ref _ = none
+
+abbrev pub read-sym : ℕ → List SSlot → Option SVal
+read-sym i [] = none
+read-sym zero (sl-val v ∷ xs) = some v
+read-sym zero (sl-none ∷ xs) = none
+read-sym zero (sl-any j ∷ xs) = none
+read-sym (suc i) (x ∷ xs) = read-sym i xs
+
+-- ------------------------------------------------------------------- operands
+
+abbrev pub literal-int : Option IntKind → ℕ → Option SVal
+literal-int (some k) n = only (ltb n (bound k)) (v-word k (t-lit n))
+literal-int none n = none
+
+abbrev pub literal-bool : Bool → Node → ℕ → Option SVal
+literal-bool true t n = only (ltb n 2) (v-flag (f-lit (eqb n 1)))
+literal-bool false t n = literal-int (int-kind t) n
+
+abbrev pub literal-sym : Bool → Node → ℕ → Option SVal
+literal-sym true t n = none
+literal-sym false t n = literal-bool (is-bool-ty t) t n
+
+abbrev pub operand-sym : Scope → List SSlot → Operand → Option SVal
+operand-sym sc slots (copy i) = read-sym i slots
+operand-sym sc slots (constant t n) =
+    bind-option (res-opt (resolved sc t)) λ ty. literal-sym (is-unit-ty ty) ty n
+
+-- -------------------------------------------------------------------- values
+
+-- result, facts it brings, evidence left
+abbrev pub Value3 : Type 0
+Value3 = SVal × List Fact × List Ev
+
+abbrev pub plain : SVal → List Ev → Value3
+plain v evs = (v, [], evs)
+
+abbrev pub bounded : IntKind → Term → List Fact → List Ev → Option Value3
+bounded k t fs evs =
+    bind-option (proven fs t (top k) evs) λ rest. some (plain (v-word k t) rest)
+
+abbrev pub subtracted : IntKind → Term → Term → List Fact → List Ev → Option Value3
+subtracted k a b fs evs =
+    bind-option (proven fs b a evs) λ rest.
+    some (v-word k (t-sub a b),
+      [ fle (t-add (t-sub a b) b) a, fle a (t-add (t-sub a b) b) ], rest)
+
+abbrev pub word-sym : BinOp → IntKind → Term → Term → List Fact → List Ev → Option Value3
+word-sym (op-add strict) k a b fs evs = bounded k (t-add a b) fs evs
+word-sym (op-sub strict) k a b fs evs = subtracted k a b fs evs
+word-sym (op-mul strict) k a b fs evs = bounded k (t-mul a b) fs evs
+word-sym op-eq k a b fs evs = some (plain (v-flag (f-eq a b)) evs)
+word-sym op-ne k a b fs evs = some (plain (v-flag (f-ne a b)) evs)
+word-sym op-lt k a b fs evs = some (plain (v-flag (f-lt a b)) evs)
+word-sym _ k a b fs evs = none
+
+abbrev pub unsigned-sym : Bool → BinOp → IntKind → SVal → SVal → List Fact → List Ev → Option Value3
+unsigned-sym true op k x y fs evs =
+    bind-option (as-word k x) λ a. bind-option (as-word k y) λ b. word-sym op k a b fs evs
+unsigned-sym false op k x y fs evs = none
+
+abbrev pub binary-sym : BinOp → ScalarTy → SVal → SVal → List Fact → List Ev → Option Value3
+binary-sym op (s-int k) x y fs evs = unsigned-sym (is-unsigned k) op k x y fs evs
+binary-sym op _ x y fs evs = none
+
+-- A cast into a kind at least as wide needs no evidence.
+abbrev pub widened : Bool → IntKind → Term → List Fact → List Ev → Option Value3
+widened true j a fs evs = some (plain (v-word j a) evs)
+widened false j a fs evs = bounded j a fs evs
+
+abbrev pub cast-sym : ScalarTy → ScalarTy → SVal → List Fact → List Ev → Option Value3
+cast-sym (s-int i) (s-int j) x fs evs =
+    bind-option (only (is-unsigned i && is-unsigned j) zero) λ _.
+    bind-option (as-word i x) λ a. widened (leb (bound i) (bound j)) j a fs evs
+cast-sym _ _ x fs evs = none
+
+abbrev pub extract-sym : ℕ → ℕ → SVal → Option SVal
+extract-sym zero zero (v-slice i o n w) = some (v-ref i (some o) w)
+extract-sym zero (suc zero) (v-slice i o n w) = some (v-word k-usize n)
+extract-sym _ _ _ = none
+
+-- -------------------------------------------------------------------- memory
+
+abbrev pub nth-block : ℕ → List SBlock → Option SBlock
+nth-block _ [] = none
+nth-block zero (b ∷ bs) = some b
+nth-block (suc i) (b ∷ bs) = nth-block i bs
+
+abbrev pub set-block : ℕ → SBlock → List SBlock → List SBlock
+set-block _ c [] = []
+set-block zero c (b ∷ bs) = c ∷ bs
+set-block (suc i) c (b ∷ bs) = b ∷ set-block i c bs
+
+abbrev pub loaded : SBlock → Option Term → List Fact → List Ev → Option Value3
+loaded (b-cell k t) none fs evs = some (plain (v-word k t) evs)
+loaded (b-array a n s) (some j) fs evs =
+    bind-option (proven fs (t-add j (t-lit 1)) n evs) λ rest.
+    some (v-word k-u64 (t-sel a s j), [ fle (t-sel a s j) (top k-u64) ], rest)
+loaded _ _ fs evs = none
+
+abbrev pub base-offset : Option Term → Term
+base-offset none = t-lit 0
+base-offset (some t) = t
+
+abbrev pub addressed : SBlock → ℕ → Option Term → Bool → Term → List Fact → List Ev → Option Value3
+addressed (b-array a n s) i at w m fs evs =
+    bind-option (proven fs (t-add (base-offset at) m) n evs) λ rest.
+    some (plain (v-ref i (some (t-add (base-offset at) m)) w) rest)
+addressed (b-cell k t) i at w m fs evs = none
+
+abbrev pub stored : SBlock → Option Term → SVal → List Fact → List Ev → Option (SBlock × List Ev)
+stored (b-cell k t) none v fs evs =
+    bind-option (as-word k v) λ u. some (b-cell k u, evs)
+stored (b-array a n s) (some j) v fs evs =
+    bind-option (as-word k-u64 v) λ u.
+    bind-option (proven fs (t-add j (t-lit 1)) n evs) λ rest. some (b-array a n (s-cons j u s), rest)
+stored _ _ v fs evs = none
+
+-- The base reference of a place, once its pointee type resolves.
+abbrev pub base-ref : Scope → List SSlot → Operand → Node → Option (ℕ × Option Term × Bool)
+base-ref sc slots x t =
+    bind-option (operand-sym sc slots x) λ v.
+    bind-option (as-ref v) λ r.
+    bind-option (res-opt (resolved sc t)) λ _. some r
+
+abbrev pub load-sym : Scope → SState → Place → List Ev → Option Value3
+load-sym sc s (mk-place x t []) evs =
+    bind-option (base-ref sc s.slots x t) λ r.
+    bind-option (nth-block r.0 s.blocks) λ b. loaded b r.1 s.facts evs
+load-sym sc s _ evs = none
+
+abbrev pub address-sym : Scope → SState → Place → List Ev → Option Value3
+address-sym sc s (mk-place x t (sel-index y ∷ [])) evs =
+    bind-option (base-ref sc s.slots x t) λ r.
+    bind-option (operand-sym sc s.slots y) λ v.
+    bind-option (as-word k-usize v) λ m.
+    bind-option (nth-block r.0 s.blocks) λ b. addressed b r.0 r.1 r.2 m s.facts evs
+address-sym sc s _ evs = none
+
+abbrev pub store-block : ℕ → Option (SBlock × List Ev) → List SBlock → Option (List SBlock × List Ev)
+store-block i r bs = bind-option r λ p. some (set-block i p.0 bs, p.1)
+
+abbrev pub store-to : ℕ → Option Term → Bool → SVal → SState → List Ev →
+    Option (List SBlock × List Ev)
+store-to i at true v s evs =
+    bind-option (nth-block i s.blocks) λ b. store-block i (stored b at v s.facts evs) s.blocks
+store-to i at false v s evs = none
+
+abbrev pub store-sym : Scope → SState → Place → Operand → List Ev → Option (List SBlock × List Ev)
+store-sym sc s (mk-place x t []) y evs =
+    bind-option (base-ref sc s.slots x t) λ r.
+    bind-option (operand-sym sc s.slots y) λ v. store-to r.0 r.1 r.2 v s evs
+store-sym sc s _ y evs = none
+
+-- ------------------------------------------------------------- right-hand sides
+
+abbrev pub used : Option SVal → List Ev → Option Value3
+used v evs = bind-option v λ x. some (plain x evs)
+
+abbrev pub eval-sym : Scope → SState → Rvalue → List Ev → Option Value3
+eval-sym sc s (r-use x) evs = used (operand-sym sc s.slots x) evs
+eval-sym sc s (r-binary op t x y) evs =
+    bind-option (res-opt (resolved sc t)) λ ty. bind-option (res-opt (scalar-of ty)) λ k.
+    bind-option (operand-sym sc s.slots x) λ a. bind-option (operand-sym sc s.slots y) λ b.
+    binary-sym op k a b s.facts evs
+eval-sym sc s (r-cast from to x) evs =
+    bind-option (res-opt (resolved sc from)) λ source. bind-option (res-opt (resolved sc to)) λ target.
+    bind-option (res-opt (scalar-of source)) λ i. bind-option (res-opt (scalar-of target)) λ j.
+    bind-option (operand-sym sc s.slots x) λ a. cast-sym i j a s.facts evs
+eval-sym sc s (r-extract x variant index) evs =
+    bind-option (operand-sym sc s.slots x) λ a. used (extract-sym variant index a) evs
+eval-sym sc s (r-load p) evs = load-sym sc s p evs
+eval-sym sc s (r-address-of p) evs = address-sym sc s p evs
+eval-sym sc s _ evs = none
+
+-- ----------------------------------------------------------------- local slots
+
+-- The type check of a write. Ranges are not rechecked here: every value the
+-- executor produces is already known to be in range.
+abbrev pub int-shape : Option IntKind → IntKind → Bool
+int-shape (some j) k = eqb (kind-code j) (kind-code k)
+int-shape none k = false
+
+abbrev pub shape : Node → SVal → Bool
+shape t (v-flag f) = is-bool-ty t
+shape t (v-word k u) = int-shape (int-kind t) k
+shape t (v-ref i at w) = is-pointer-ty t
+shape t (v-slice i o n w) = false
+
+abbrev pub holds-sym : Scope → Node → SVal → Bool
+holds-sym sc t v = elim (ty-in sc t) [ ok ty ↦ shape ty v | error e ↦ false ]
+
+abbrev pub write-sym : Scope → Nodes → ℕ → SVal → List SSlot → Option (List SSlot)
+write-sym sc (ncons t ts) zero v (x ∷ xs) = only (holds-sym sc t v) (sl-val v ∷ xs)
+write-sym sc (ncons t ts) (suc i) v (x ∷ xs) =
+    bind-option (write-sym sc ts i v xs) λ rest. some (x ∷ rest)
+write-sym sc _ _ v _ = none
+
+-- --------------------------------------------------------------- instructions
+
+abbrev pub scope-of : Function → Scope
+scope-of f = scope f.params f.terms []
+
+abbrev pub code-at : Function → ℕ → Res Inst
+code-at f pc = MirSem.Fault.bind (nth-instr pc f.code) λ x. decoded (decode x.op)
+
+abbrev pub Stepped : Type 0
+Stepped = SState × List Ev
+
+abbrev pub effect-sym : Function → SState → Inst → List Ev → Option Stepped
+effect-sym f s (i-assign dst rv) evs =
+    bind-option (eval-sym (scope-of f) s rv evs) λ r.
+    bind-option (write-sym (scope-of f) (variables f) dst r.0 s.slots) λ slots.
+    some (state (s.pc + 1) slots s.blocks (s.facts ++ r.1), r.2)
+effect-sym f s (i-store p x) evs =
+    bind-option (store-sym (scope-of f) s p x evs) λ r.
+    some (state (s.pc + 1) s.slots r.0 s.facts, r.1)
+effect-sym f s (i-goto target) evs = some (state target s.slots s.blocks s.facts, evs)
+effect-sym f s _ evs = none
+
+abbrev pub step-sym : Function → SState → List Ev → Option Stepped
+step-sym f s evs =
+    bind-option (res-opt (code-at f s.pc)) λ i. effect-sym f s i evs
+
+abbrev pub run-sym : Function → ℕ → SState → List Ev → Option Stepped
+run-sym f zero s evs = some (s, evs)
+run-sym f (suc n) s evs = bind-option (step-sym f s evs) λ r. run-sym f n r.0 r.1

@@ -1,0 +1,88 @@
+-- `core::num::unsigned::arithmetic::impl-u64::overflowing_add`: the wrapped sum
+-- and the carry. Memory is not touched.
+from InstrTable.Table use producer-table
+from InstrTable.Fn.CoreNumUnsignedArithmeticImplU64OverflowingAdd use fn-core-num-unsigned-arithmetic-impl-u64-overflowing-add
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌%◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌, refl, ap, ◌∙◌
+from MirSem.Value use Value, v-bool, v-int, v-struct, vcons, vnil, k-u64
+from MirSem.Fault use done
+from MirSem.Frame use Frame, make-frame
+from MirSem.Step use config, running, unwind
+from Heap.Model use Ptr, Mem, heap-memory
+from CoreCalls.Exec use Summary, summary, reaches
+from CoreCalls.Prelude use word, Go, alive-after, unset, yes-lt, no-lt
+
+abbrev pub overflowing-add-start : ℕ → ℕ → ℕ → Frame Ptr
+overflowing-add-start x y dst = record { fn = fn-core-num-unsigned-arithmetic-impl-u64-overflowing-add; env = []; pc = 0;
+    slots = some (v-int k-u64 x) ∷ some (v-int k-u64 y) ∷ unset fn-core-num-unsigned-arithmetic-impl-u64-overflowing-add.locals; dst = dst }
+
+pub overflowing-add-entered : (x y dst : ℕ) → ltb x word ≡ true → ltb y word ≡ true →
+    make-frame producer-table.declarations fn-core-num-unsigned-arithmetic-impl-u64-overflowing-add [] [ v-int k-u64 x, v-int k-u64 y ] dst
+      ≡ done (overflowing-add-start x y dst)
+overflowing-add-entered x y dst xfits yfits = rw (xfits, yfits) refl
+
+abbrev pub carried : ℕ → Bool → Value Ptr
+carried s c = v-struct 0 (vcons (v-int k-u64 s) (vcons (v-bool c) vnil))
+
+mod _ (m : Mem) (x y : ℕ) (xbound : x < word) (ybound : y < word) where
+  xfits : ltb x word ≡ true
+  xfits = yes-lt x word xbound
+
+  yfits : ltb y word ≡ true
+  yfits = yes-lt y word ybound
+
+  wrapped : ltb ((x + y) % word) word ≡ true
+  wrapped = yes-lt ((x + y) % word) word omega
+
+  inverted : ltb (word - 1 - x) word ≡ true
+  inverted = yes-lt (word - 1 - x) word omega
+
+  pub overflowing-add-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 5 (running (config m (overflowing-add-start x y dst) stack))
+        (unwind producer-table m stack dst (carried ((x + y) % word) (ltb (word - 1 - x) y)))
+  overflowing-add-run dst stack = reaches heap-memory producer-table 5 _ _ (rw (xfits, yfits, wrapped, xfits, inverted, yfits, inverted, wrapped, wrapped) refl)
+
+  pub overflowing-add-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 4 (running (config m (overflowing-add-start x y dst) stack)) ≡ true
+  overflowing-add-pending dst stack = rw (xfits, yfits, wrapped, xfits, inverted, yfits, inverted, wrapped) refl
+
+  pub overflowing-add-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (overflowing-add-start x y dst) stack) 4
+        (unwind producer-table m stack dst (carried ((x + y) % word) (ltb (word - 1 - x) y)))
+  overflowing-add-summary dst stack =
+      summary heap-memory producer-table (config m (overflowing-add-start x y dst) stack) 4 _
+        (overflowing-add-run dst stack).eq (overflowing-add-pending dst stack)
+
+  -- The sum fits: it is returned exactly, with no carry.
+  pub overflowing-add-no-carry : x + y < word → (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 5 (running (config m (overflowing-add-start x y dst) stack))
+        (unwind producer-table m stack dst (carried (x + y) false))
+  overflowing-add-no-carry small dst stack = reaches heap-memory producer-table 5 _ _
+      ((overflowing-add-run dst stack).eq ∙
+        ap (λ s. unwind producer-table m stack dst (carried s (ltb (word - 1 - x) y))) sum ∙
+        ap (λ c. unwind producer-table m stack dst (carried (x + y) c)) flag)
+    where
+      sum : (x + y) % word ≡ x + y
+      sum = omega
+
+      flag : ltb (word - 1 - x) y ≡ false
+      flag = no-lt (word - 1 - x) y omega
+
+  -- The sum does not fit: one `word` is dropped and the carry is set.
+  pub overflowing-add-carry : word ≤ x + y → (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 5 (running (config m (overflowing-add-start x y dst) stack))
+        (unwind producer-table m stack dst (carried (x + y - word) true))
+  overflowing-add-carry large dst stack = reaches heap-memory producer-table 5 _ _
+      ((overflowing-add-run dst stack).eq ∙
+        ap (λ s. unwind producer-table m stack dst (carried s (ltb (word - 1 - x) y))) sum ∙
+        ap (λ c. unwind producer-table m stack dst (carried (x + y - word) c)) flag)
+    where
+      sum : (x + y) % word ≡ x + y - word
+      sum = omega
+
+      flag : ltb (word - 1 - x) y ≡ true
+      flag = yes-lt (word - 1 - x) y omega

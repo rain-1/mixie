@@ -1,0 +1,217 @@
+-- The linked producer image: little-endian u64 header and control records,
+-- then the MIR payload. `decode-image` is total and returns a table only when
+-- every check passes and re-encoding reproduces its input.
+from InstrTable.Bytes use framing, padding, version, bound, byte-range, noncanonical, entry, shape, bad-target, record-mismatch, immutable-argument, Result, ok, error, bind, guard, ensure, length, value-le, to-le, bytes-eq, all-bytes, all-zero
+from InstrTable.Checksum use take-front, drop-front
+from InstrTable.Schema use w-struct, w-enum, k-function, k-declaration, t-ty-int, t-int-ty-u64, t-operand-copy, t-operand-constant, t-rvalue-binary, t-binary-op-eq, t-binary-op-ne, t-declaration-type, t-declaration-impl, t-declaration-static
+from InstrTable.Wire use Node, num, con, seq, Nodes, nnil, ncons, count-nodes, bytes-out
+from InstrTable.Unit use Item, Unit, decode-unit, encode-unit, nesting
+from InstrTable.Lower use Op, assign, store, allocate, call, branch, goto, return-op, Instr, lower-seq, successors-ok
+from InstrTable.Link use Symbol, Sort, is-function, is-type, is-impl, is-static, walk, check-link
+from InstrTable.Types use Function, node-eq, check-types
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌
+
+-- `records` holds four words for each entry instruction. `functions` and
+-- `declarations` keep payload order; the entry is the first function.
+pub record Table : Type 0 where
+    pub records : List ℕ
+    pub depth : ℕ
+    pub functions : List Function
+    pub declarations : List Item
+
+abbrev pub function-value : Function → Node
+function-value f =
+    con 0 (ncons (con 0 (ncons (num f.params) (ncons (seq f.terms) nnil)))
+        (ncons (seq f.inputs) (ncons f.ret (ncons (seq f.locals)
+            (ncons (con 0 nnil) (ncons (seq f.body) nnil))))))
+
+abbrev pub function-item : Function → Item
+function-item f = record { id = f.id; name = f.name; value = function-value f }
+
+abbrev pub function-items : List Function → List Item
+function-items [] = []
+function-items (f ∷ fs) = function-item f ∷ function-items fs
+
+abbrev pub lower-function : ℕ → List ℕ → ℕ → Nodes → Nodes → Node → Nodes → Nodes → Result Function
+lower-function id name params terms inputs ret locals body =
+    bind (lower-seq body 0 []) λ code.
+    ok (record {
+        id = id; name = name; params = params; terms = terms; inputs = inputs;
+        ret = ret; locals = locals; body = body; code = code })
+
+abbrev pub read-function : Item → Result Function
+read-function x = elim x.value [
+    con z (ncons (con g (ncons (num params) (ncons (seq terms) nnil)))
+        (ncons (seq inputs) (ncons ret (ncons (seq locals) (ncons start (ncons (seq body) nnil)))))) ↦
+            lower-function x.id x.name params terms inputs ret locals body
+  | _ ↦ error shape ]
+
+abbrev pub read-functions : List Item → Result (List Function)
+read-functions [] = ok []
+read-functions (x ∷ xs) =
+    bind (read-function x) λ f. bind (read-functions xs) λ fs. ok (f ∷ fs)
+
+-- A body is nonempty and no successor leaves it.
+abbrev pub check-bodies : List Function → Result ℕ
+check-bodies [] = ok 0
+check-bodies (f ∷ fs) =
+    let n = count-instr f.code in
+    bind (ensure (ltb 0 n && successors-ok n 0 f.code) bad-target) λ _.
+    check-bodies fs
+  where
+    count-instr : List Instr → ℕ
+    count-instr [] = 0
+    count-instr (x ∷ xs) = suc (count-instr xs)
+
+abbrev pub function-symbol : Function → Result Symbol
+function-symbol f =
+    bind (walk nesting (w-struct k-function) (function-value f)) λ refs.
+    ok (record {
+        id = f.id; name = f.name; sort = is-function; generics = f.params;
+        inputs = count-nodes f.inputs; refs = refs })
+
+abbrev pub declaration-sort : Node → Result Sort
+declaration-sort (con tag fields) =
+    elim (eqb tag t-declaration-type) [
+        true ↦ ok is-type
+      | false ↦ elim (eqb tag t-declaration-impl) [
+            true ↦ ok is-impl
+          | false ↦ elim (eqb tag t-declaration-static) [ true ↦ ok is-static | false ↦ error shape ] ] ]
+declaration-sort _ = error shape
+
+abbrev pub declaration-symbol : Item → Result Symbol
+declaration-symbol x =
+    bind (declaration-sort x.value) λ sort.
+    bind (walk nesting (w-enum k-declaration) x.value) λ refs.
+    ok (record { id = x.id; name = x.name; sort = sort; generics = 0; inputs = 0; refs = refs })
+
+abbrev pub function-symbols : List Function → Result (List Symbol)
+function-symbols [] = ok []
+function-symbols (f ∷ fs) =
+    bind (function-symbol f) λ s. bind (function-symbols fs) λ ss. ok (s ∷ ss)
+
+abbrev pub declaration-symbols : List Item → Result (List Symbol)
+declaration-symbols [] = ok []
+declaration-symbols (x ∷ xs) =
+    bind (declaration-symbol x) λ s. bind (declaration-symbols xs) λ ss. ok (s ∷ ss)
+
+abbrev pub u64-ty : Node
+u64-ty = con t-ty-int (ncons (con t-int-ty-u64 nnil) nnil)
+
+abbrev pub first-input-u64 : Nodes → Bool
+first-input-u64 nnil = false
+first-input-u64 (ncons x xs) = node-eq x u64-ty
+
+abbrev pub zeros : List ℕ
+zeros = [ 0, 0, 0, 0 ]
+
+-- The record `[1 or 2, dst, local, value]` marks an entry comparison of a u64
+-- local with a constant.
+abbrev pub describe-compare : ℕ → Node → List ℕ
+describe-compare dst (con tag (ncons (con op mode) (ncons t
+    (ncons (con lt (ncons (num local) nnil)) (ncons (con rt (ncons ty (ncons (num value) nnil))) nnil))))) =
+    elim (eqb tag t-rvalue-binary && node-eq t u64-ty && eqb lt t-operand-copy && eqb rt t-operand-constant) [
+        false ↦ zeros
+      | true ↦ elim (eqb op t-binary-op-eq) [
+            true ↦ [ 1, dst, local, value ]
+          | false ↦ elim (eqb op t-binary-op-ne) [ true ↦ [ 2, dst, local, value ] | false ↦ zeros ] ] ]
+describe-compare dst _ = zeros
+
+abbrev pub mutable : ℕ → List ℕ → Result (List ℕ)
+mutable dst record-words = guard (ltb 0 dst) immutable-argument (ok record-words)
+
+abbrev pub describe : Op → Result (List ℕ)
+describe (assign dst value) = mutable dst (describe-compare dst value)
+describe (store target value) = ok zeros
+describe (allocate local element) = mutable local zeros
+describe (call dst callee generics args) = mutable dst zeros
+describe (branch test then-pc else-pc) = elim test [
+    con tag (ncons (num local) nnil) ↦ guard (eqb tag t-operand-copy) shape (ok [ 3, local, then-pc, else-pc ])
+  | _ ↦ error shape ]
+describe (goto target) = ok [ 4, 0, target, 0 ]
+describe (return-op value) = ok [ 6, 0, 0, 0 ]
+
+abbrev pub describe-all : List Instr → Result (List ℕ)
+describe-all [] = ok []
+describe-all (x ∷ xs) =
+    bind (describe x.op) λ a. bind (describe-all xs) λ b. ok (a ++ b)
+
+abbrev pub head-is-entry : ℕ → List Function → Bool
+head-is-entry ident [] = false
+head-is-entry ident (f ∷ fs) = eqb f.id ident && first-input-u64 f.inputs
+
+abbrev pub check-records : ℕ → List ℕ → List Function → Result ℕ
+check-records count records [] = error entry
+check-records count records (f ∷ fs) =
+    bind (describe-all f.code) λ expected.
+    ensure (bytes-eq records expected && eqb (length expected) (4 * count)) record-mismatch
+
+-- Every check on a decoded unit, in the order that names the first fault.
+abbrev pub build : ℕ → ℕ → List ℕ → Unit → Result Table
+build ident count records u =
+    bind (read-functions u.functions) λ functions.
+    bind (ensure (head-is-entry ident functions) entry) λ _.
+    bind (function-symbols functions) λ fs.
+    bind (declaration-symbols u.declarations) λ ds.
+    bind (check-link ident (fs ++ ds)) λ _.
+    bind (check-bodies functions) λ _.
+    bind (check-types functions u.declarations functions) λ _.
+    bind (check-records count records functions) λ _.
+    ok (record {
+        records = records; depth = u.depth; functions = functions;
+        declarations = u.declarations })
+
+abbrev pub word : ℕ → List ℕ → ℕ
+word i bytes = value-le (take-front 8 (drop-front (8 * i) bytes))
+
+abbrev pub words : ℕ → List ℕ → List ℕ
+words zero bytes = []
+words (suc n) bytes = value-le (take-front 8 bytes) ∷ words n (drop-front 8 bytes)
+
+abbrev pub parse-image : List ℕ → Result Table
+parse-image image =
+    bind (ensure (all-bytes image) byte-range) λ _.
+    let n = length image in
+    bind (ensure (ltb 47 n) framing) λ _.
+    bind (ensure (eqb (word 0 image) 4) version) λ _.
+    let count = word 1 image in
+    bind (ensure (eqb (word 2 image) 0 && eqb (word 3 image) 0) bound) λ _.
+    let ident = word 4 image in
+    let size = word 5 image in
+    let start = 48 + 32 * count in
+    bind (ensure (eqb (start + 8 * ((size + 7) / 8)) n) framing) λ _.
+    let tail = drop-front start image in
+    bind (ensure (all-zero (drop-front size tail)) padding) λ _.
+    bind (decode-unit (take-front size tail)) λ u.
+    build ident count (words (4 * count) (drop-front 48 image)) u
+
+abbrev pub words-bytes : List ℕ → List ℕ
+words-bytes [] = []
+words-bytes (w ∷ ws) = to-le 8 w ++ words-bytes ws
+
+abbrev pub zero-bytes : ℕ → List ℕ
+zero-bytes zero = []
+zero-bytes (suc n) = 0 ∷ zero-bytes n
+
+abbrev pub entry-id : List Function → ℕ
+entry-id [] = 0
+entry-id (f ∷ fs) = f.id
+
+abbrev pub encode-image : Table → bytes-out
+encode-image t =
+    bind (encode-unit (record {
+        depth = t.depth; functions = function-items t.functions;
+        declarations = t.declarations })) λ payload.
+    let size = length payload in
+    ok (words-bytes [ 4, length t.records / 4, 0, 0, entry-id t.functions, size ]
+        ++ words-bytes t.records ++ payload ++ zero-bytes ((8 - size % 8) % 8))
+
+abbrev pub canonical : List ℕ → Table → bytes-out → Result Table
+canonical image t (error e) = error e
+canonical image t (ok again) = guard (bytes-eq again image) noncanonical (ok t)
+
+abbrev pub decode-image : List ℕ → Result Table
+decode-image image = bind (parse-image image) λ t. canonical image t (encode-image t)

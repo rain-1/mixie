@@ -1,0 +1,13 @@
+{
+  "name": "CoreCalls",
+  "mounts": {
+    "Heap": "../heap",
+    "InstrTable": "../instrtable",
+    "MirSem": "../mirsem",
+    "native": "../../../../../rattle/rattle/antt/lib/native",
+    "std": "../../../../../rattle/rattle/antt/lib"
+  },
+  "native-extensions": [
+    "nat"
+  ]
+}

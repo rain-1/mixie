@@ -1,0 +1,116 @@
+-- Shared vocabulary of the summaries: the values the linked routines take and
+-- return, and the machine they run on.
+from InstrTable.Wire use Node, Nodes, con, ncons, nnil
+from InstrTable.Table use producer-table
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, ltb, ltb-eq-true_iff, ltb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl, ap
+from MirSem.Value use Value, v-int, v-ptr, v-struct, vcons, vnil, k-usize
+from MirSem.Step use Next
+from Heap.Model use Ptr, pointer-to, Mem, Block, block, memory-of, index-or-zero, heap-memory, open-block, extended, length, put-block
+from Heap.Laws use open-inv, open-intro, find-append
+from MirSem.Fault use done
+from Heap.Views use Span, span
+from CoreCalls.Exec use after, live, Reaches
+
+-- The element type every linked instantiation uses, as a resolved node.
+abbrev pub u64 : Node
+u64 = con 6 (ncons (con 3 nnil) nnil)
+
+-- Exclusive bound of `usize` and `u64`.
+abbrev pub word : ℕ
+word = 18446744073709551616
+
+abbrev pub go : ℕ → Next Ptr Mem → Next Ptr Mem
+go n x = after heap-memory producer-table n x
+
+abbrev pub Go : ℕ → Next Ptr Mem → Next Ptr Mem → Type 0
+Go n x y = Reaches heap-memory producer-table n x y
+
+abbrev pub alive-after : ℕ → Next Ptr Mem → Bool
+alive-after n x = live heap-memory producer-table (go n x)
+
+-- The declared locals of a fresh frame.
+abbrev pub unset : Nodes → List (Option (Value Ptr))
+unset nnil = []
+unset (ncons t ts) = none ∷ unset ts
+
+-- Give local `i` a value.
+abbrev pub put : ℕ → Value Ptr → List (Option (Value Ptr)) → List (Option (Value Ptr))
+put i v [] = []
+put zero v (x ∷ xs) = some v ∷ xs
+put (suc i) v (x ∷ xs) = x ∷ put i v xs
+
+-- A pointer to element storage. The linked slices carry no field path.
+abbrev pub ptr : ℕ → Option ℕ → Bool → Ptr
+ptr a i w = pointer-to a i [] w
+
+abbrev pub usize : ℕ → Value Ptr
+usize n = v-int k-usize n
+
+-- `RefSlice` and `MutSlice`: a pointer and a length.
+abbrev pub slice : Ptr → ℕ → Value Ptr
+slice p n = v-struct 0 (vcons (v-ptr p) (vcons (usize n) vnil))
+
+abbrev pub pair : Value Ptr → Value Ptr → Value Ptr
+pair x y = v-struct 0 (vcons x (vcons y vnil))
+
+-- `Range` and the one-field ranges.
+abbrev pub range : ℕ → ℕ → Value Ptr
+range lo hi = v-struct 0 (vcons (usize lo) (vcons (usize hi) vnil))
+
+abbrev pub bound-at : ℕ → Value Ptr
+bound-at n = v-struct 0 (vcons (usize n) vnil)
+
+abbrev pub nothing : Value Ptr
+nothing = v-struct 0 vnil
+
+abbrev pub just : Value Ptr → Value Ptr
+just x = v-struct 1 (vcons x vnil)
+
+-- The element offset a slice pointer starts at.
+abbrev pub origin : Option ℕ → ℕ
+origin i = index-or-zero i
+
+-- The `Heap.Views` view a slice value denotes.
+abbrev pub viewed : ℕ → Option ℕ → Bool → ℕ → Span
+viewed a i w n = span a (origin i) n w
+
+-- ------------------------------------------------------------------ booleans
+
+pub yes-lt : (a b : ℕ) → a < b → ltb a b ≡ true
+yes-lt a b h = (ltb-eq-true_iff a b).1 h
+
+pub no-lt : (a b : ℕ) → b ≤ a → ltb a b ≡ false
+no-lt a b h = (ltb-eq-false_iff a b).1 h
+
+pub yes-eq : (a b : ℕ) → a ≡ b → eqb a b ≡ true
+yes-eq a b h = (eqb-eq-true_iff a b).1 h
+
+-- ---------------------------------------------------------- the temporary cell
+
+-- `WithStorage` in a linked routine appends one block that is never released.
+abbrev pub holding : Mem → Value Ptr → Mem
+holding m v = memory-of (m.blocks ++ [ block true false (some v) ]) m.statics
+
+pub put-append-new : (bs : List Block) (x y : Block) → put-block (length bs) y (bs ++ [ x ]) ≡ bs ++ [ y ]
+put-append-new [] x y = refl
+put-append-new (z ∷ zs) x y = ap (λ r. z ∷ r) (put-append-new zs x y)
+
+-- Allocating changes no block that was already open.
+pub extended-open : (m : Mem) (a : ℕ) (b : Block) → open-block m a ≡ done b →
+    open-block (extended m) a ≡ done b
+extended-open m a b opened =
+    open-intro (extended m) a b
+      (find-append a m.blocks _ b (open-inv m a b opened).found) (open-inv m a b opened).live
+
+-- A prefix of a backed view is backed.
+pub span-fits : (idx : Option ℕ) (k n count : ℕ) → k ≤ n → origin idx + n ≤ count → origin idx + k ≤ count
+span-fits idx k n count within backed = omega
+
+pub span-addressable : (idx : Option ℕ) (k n : ℕ) → k ≤ n → (origin idx + n) * 8 < word →
+    (origin idx + k) * 8 < word
+span-addressable idx k n within addressable = omega

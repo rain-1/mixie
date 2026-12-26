@@ -1,0 +1,492 @@
+-- Where mutable ranged indexing fails. Every fault is raised inside
+-- `split_at_mut` and propagates through `to_mut`/`from_mut` to the caller.
+from InstrTable.Table use producer-table
+from InstrTable.Fn.CoreSliceImplMutSliceATSplitAtMut use fn-core-slice-impl-MutSlice-a-T-split-at-mut
+from InstrTable.Fn.CoreSliceIndexToMut use fn-core-slice-index-to-mut
+from InstrTable.Fn.CoreSliceIndexFromMut use fn-core-slice-index-from-mut
+from InstrTable.Fn.CoreSliceIndexImplSliceIndexAMutTForRangeToUsizeIndex use fn-core-slice-index-impl-SliceIndex-a-mut-T-for-RangeTo-usize-index
+from InstrTable.Fn.CoreSliceIndexImplSliceIndexAMutTForRangeFromUsizeIndex use fn-core-slice-index-impl-SliceIndex-a-mut-T-for-RangeFrom-usize-index
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some
+from std.Path use ◌≡◌, refl
+from MirSem.Value use v-ptr, v-array, Values, count-values
+from MirSem.Fault use done, trap, overflow, refuse, memory-fault
+from MirSem.Syntax use copy
+from MirSem.Frame use Frame
+from MirSem.Step use config, running, faulted
+from Heap.Model use Ptr, Mem, Block, open-block, heap-memory, m-outside
+from CoreCalls.Exec use Summary, summary, reaches, seq, call-faults, call-alive, pending-after
+from CoreCalls.Prelude use u64, word, Go, alive-after, ptr, usize, slice, bound-at, origin, put, unset, yes-lt
+from CoreCalls.SplitAtMut use split-at-mut-start, split-at-mut-entered
+from CoreCalls.SplitFaults use split-at-mut-past-run, split-at-mut-past-pending, split-at-mut-outside-run, split-at-mut-outside-pending
+from CoreCalls.ToMut use to-mut-start, to-mut-entered
+from CoreCalls.FromMut use from-mut-start, from-mut-entered
+from CoreCalls.MutRangeToIndex use mut-to-index-start
+from CoreCalls.MutRangeFromIndex use mut-from-index-start
+
+-- `to_mut`: the bound is past the slice and inside the backing array: a trap.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n x : ℕ)
+    (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (past : n < x) (backed : origin idx + x ≤ count-values xs)
+    (small : x < word) (addressable : (origin idx + x) * 8 < word) where
+  to-mut-past-nf : ltb n word ≡ true
+  to-mut-past-nf = yes-lt n word omega
+
+  to-mut-past-xf : ltb x word ≡ true
+  to-mut-past-xf = yes-lt x word omega
+
+  abbrev pub to-mut-past-at0 : ℕ → Frame Ptr
+  to-mut-past-at0 dst = record { fn = fn-core-slice-index-to-mut; env = [ u64 ]; pc = 3;
+      slots = put 7 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr a idx w)) (put 10 (usize n) (some (slice (ptr a idx w) n) ∷ some (usize x) ∷ unset fn-core-slice-index-to-mut.locals))); dst = dst }
+
+  to-mut-past-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 3 (running (config m (to-mut-start (ptr a idx w) n x dst) stack))
+        (running (config m (to-mut-past-at0 dst) stack))
+  to-mut-past-step0 dst stack = reaches heap-memory producer-table 3 _ _ (rw (to-mut-past-nf, to-mut-past-nf) refl)
+
+  to-mut-past-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 18 (running (config m (to-mut-past-at0 dst) stack))
+        (faulted (trap overflow))
+  to-mut-past-step1 dst stack = reaches heap-memory producer-table 18 _ _
+      (call-faults heap-memory producer-table (config m (to-mut-past-at0 dst) stack)
+        6 1532128302821434415 [ 0 ] [ copy 7, copy 1 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-impl-MutSlice-a-T-split-at-mut (split-at-mut-start (ptr a idx w) n x 6) 17 (trap overflow)
+        refl refl (refl) refl
+        (split-at-mut-entered (ptr a idx w) n x 6 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. (split-at-mut-past-run m a idx w n x b xs opened content past backed small addressable 6 s).eq))
+
+  pub to-mut-past-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 21 (running (config m (to-mut-start (ptr a idx w) n x dst) stack))
+        (faulted (trap overflow))
+  to-mut-past-run dst stack = (seq heap-memory producer-table 3 18 (to-mut-past-step0 dst stack) (to-mut-past-step1 dst stack))
+
+  to-mut-past-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 17 (running (config m (to-mut-past-at0 dst) stack)) ≡ true
+  to-mut-past-short dst stack =
+      call-alive heap-memory producer-table (config m (to-mut-past-at0 dst) stack)
+        6 1532128302821434415 [ 0 ] [ copy 7, copy 1 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-impl-MutSlice-a-T-split-at-mut (split-at-mut-start (ptr a idx w) n x 6) 16
+        refl refl (refl) refl
+        (split-at-mut-entered (ptr a idx w) n x 6 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. split-at-mut-past-pending m a idx w n x b xs opened content past backed small addressable 6 s)
+
+  pub to-mut-past-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 20 (running (config m (to-mut-start (ptr a idx w) n x dst) stack)) ≡ true
+  to-mut-past-pending dst stack = (pending-after heap-memory producer-table 3 17 (to-mut-past-step0 dst stack) (to-mut-past-short dst stack))
+
+  pub to-mut-past-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (to-mut-start (ptr a idx w) n x dst) stack) 20
+        (faulted (trap overflow))
+  to-mut-past-summary dst stack =
+      summary heap-memory producer-table (config m (to-mut-start (ptr a idx w) n x dst) stack) 20 _
+        (to-mut-past-run dst stack).eq (to-mut-past-pending dst stack)
+
+-- `to_mut`: the bound is past the backing array: a refused address.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n x : ℕ)
+    (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (beyond : count-values xs < origin idx + x) (nsmall : n < word)
+    (small : x < word) (addressable : (origin idx + x) * 8 < word) where
+  to-mut-outside-nf : ltb n word ≡ true
+  to-mut-outside-nf = yes-lt n word omega
+
+  to-mut-outside-xf : ltb x word ≡ true
+  to-mut-outside-xf = yes-lt x word omega
+
+  abbrev pub to-mut-outside-at0 : ℕ → Frame Ptr
+  to-mut-outside-at0 dst = record { fn = fn-core-slice-index-to-mut; env = [ u64 ]; pc = 3;
+      slots = put 7 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr a idx w)) (put 10 (usize n) (some (slice (ptr a idx w) n) ∷ some (usize x) ∷ unset fn-core-slice-index-to-mut.locals))); dst = dst }
+
+  to-mut-outside-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 3 (running (config m (to-mut-start (ptr a idx w) n x dst) stack))
+        (running (config m (to-mut-outside-at0 dst) stack))
+  to-mut-outside-step0 dst stack = reaches heap-memory producer-table 3 _ _ (rw (to-mut-outside-nf, to-mut-outside-nf) refl)
+
+  to-mut-outside-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 10 (running (config m (to-mut-outside-at0 dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  to-mut-outside-step1 dst stack = reaches heap-memory producer-table 10 _ _
+      (call-faults heap-memory producer-table (config m (to-mut-outside-at0 dst) stack)
+        6 1532128302821434415 [ 0 ] [ copy 7, copy 1 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-impl-MutSlice-a-T-split-at-mut (split-at-mut-start (ptr a idx w) n x 6) 9 (refuse (memory-fault m-outside))
+        refl refl (refl) refl
+        (split-at-mut-entered (ptr a idx w) n x 6 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. (split-at-mut-outside-run m a idx w n x b xs opened content beyond nsmall small addressable 6 s).eq))
+
+  pub to-mut-outside-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 13 (running (config m (to-mut-start (ptr a idx w) n x dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  to-mut-outside-run dst stack = (seq heap-memory producer-table 3 10 (to-mut-outside-step0 dst stack) (to-mut-outside-step1 dst stack))
+
+  to-mut-outside-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 9 (running (config m (to-mut-outside-at0 dst) stack)) ≡ true
+  to-mut-outside-short dst stack =
+      call-alive heap-memory producer-table (config m (to-mut-outside-at0 dst) stack)
+        6 1532128302821434415 [ 0 ] [ copy 7, copy 1 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-impl-MutSlice-a-T-split-at-mut (split-at-mut-start (ptr a idx w) n x 6) 8
+        refl refl (refl) refl
+        (split-at-mut-entered (ptr a idx w) n x 6 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. split-at-mut-outside-pending m a idx w n x b xs opened content beyond nsmall small addressable 6 s)
+
+  pub to-mut-outside-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 12 (running (config m (to-mut-start (ptr a idx w) n x dst) stack)) ≡ true
+  to-mut-outside-pending dst stack = (pending-after heap-memory producer-table 3 9 (to-mut-outside-step0 dst stack) (to-mut-outside-short dst stack))
+
+  pub to-mut-outside-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (to-mut-start (ptr a idx w) n x dst) stack) 12
+        (faulted (refuse (memory-fault m-outside)))
+  to-mut-outside-summary dst stack =
+      summary heap-memory producer-table (config m (to-mut-start (ptr a idx w) n x dst) stack) 12 _
+        (to-mut-outside-run dst stack).eq (to-mut-outside-pending dst stack)
+
+-- `from_mut`: the bound is past the slice and inside the backing array: a trap.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n x : ℕ)
+    (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (past : n < x) (backed : origin idx + x ≤ count-values xs)
+    (small : x < word) (addressable : (origin idx + x) * 8 < word) where
+  from-mut-past-nf : ltb n word ≡ true
+  from-mut-past-nf = yes-lt n word omega
+
+  from-mut-past-xf : ltb x word ≡ true
+  from-mut-past-xf = yes-lt x word omega
+
+  abbrev pub from-mut-past-at0 : ℕ → Frame Ptr
+  from-mut-past-at0 dst = record { fn = fn-core-slice-index-from-mut; env = [ u64 ]; pc = 3;
+      slots = put 7 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr a idx w)) (put 10 (usize n) (some (slice (ptr a idx w) n) ∷ some (usize x) ∷ unset fn-core-slice-index-from-mut.locals))); dst = dst }
+
+  from-mut-past-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 3 (running (config m (from-mut-start (ptr a idx w) n x dst) stack))
+        (running (config m (from-mut-past-at0 dst) stack))
+  from-mut-past-step0 dst stack = reaches heap-memory producer-table 3 _ _ (rw (from-mut-past-nf, from-mut-past-nf) refl)
+
+  from-mut-past-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 18 (running (config m (from-mut-past-at0 dst) stack))
+        (faulted (trap overflow))
+  from-mut-past-step1 dst stack = reaches heap-memory producer-table 18 _ _
+      (call-faults heap-memory producer-table (config m (from-mut-past-at0 dst) stack)
+        6 1532128302821434415 [ 0 ] [ copy 7, copy 1 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-impl-MutSlice-a-T-split-at-mut (split-at-mut-start (ptr a idx w) n x 6) 17 (trap overflow)
+        refl refl (refl) refl
+        (split-at-mut-entered (ptr a idx w) n x 6 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. (split-at-mut-past-run m a idx w n x b xs opened content past backed small addressable 6 s).eq))
+
+  pub from-mut-past-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 21 (running (config m (from-mut-start (ptr a idx w) n x dst) stack))
+        (faulted (trap overflow))
+  from-mut-past-run dst stack = (seq heap-memory producer-table 3 18 (from-mut-past-step0 dst stack) (from-mut-past-step1 dst stack))
+
+  from-mut-past-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 17 (running (config m (from-mut-past-at0 dst) stack)) ≡ true
+  from-mut-past-short dst stack =
+      call-alive heap-memory producer-table (config m (from-mut-past-at0 dst) stack)
+        6 1532128302821434415 [ 0 ] [ copy 7, copy 1 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-impl-MutSlice-a-T-split-at-mut (split-at-mut-start (ptr a idx w) n x 6) 16
+        refl refl (refl) refl
+        (split-at-mut-entered (ptr a idx w) n x 6 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. split-at-mut-past-pending m a idx w n x b xs opened content past backed small addressable 6 s)
+
+  pub from-mut-past-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 20 (running (config m (from-mut-start (ptr a idx w) n x dst) stack)) ≡ true
+  from-mut-past-pending dst stack = (pending-after heap-memory producer-table 3 17 (from-mut-past-step0 dst stack) (from-mut-past-short dst stack))
+
+  pub from-mut-past-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (from-mut-start (ptr a idx w) n x dst) stack) 20
+        (faulted (trap overflow))
+  from-mut-past-summary dst stack =
+      summary heap-memory producer-table (config m (from-mut-start (ptr a idx w) n x dst) stack) 20 _
+        (from-mut-past-run dst stack).eq (from-mut-past-pending dst stack)
+
+-- `from_mut`: the bound is past the backing array: a refused address.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n x : ℕ)
+    (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (beyond : count-values xs < origin idx + x) (nsmall : n < word)
+    (small : x < word) (addressable : (origin idx + x) * 8 < word) where
+  from-mut-outside-nf : ltb n word ≡ true
+  from-mut-outside-nf = yes-lt n word omega
+
+  from-mut-outside-xf : ltb x word ≡ true
+  from-mut-outside-xf = yes-lt x word omega
+
+  abbrev pub from-mut-outside-at0 : ℕ → Frame Ptr
+  from-mut-outside-at0 dst = record { fn = fn-core-slice-index-from-mut; env = [ u64 ]; pc = 3;
+      slots = put 7 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr a idx w)) (put 10 (usize n) (some (slice (ptr a idx w) n) ∷ some (usize x) ∷ unset fn-core-slice-index-from-mut.locals))); dst = dst }
+
+  from-mut-outside-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 3 (running (config m (from-mut-start (ptr a idx w) n x dst) stack))
+        (running (config m (from-mut-outside-at0 dst) stack))
+  from-mut-outside-step0 dst stack = reaches heap-memory producer-table 3 _ _ (rw (from-mut-outside-nf, from-mut-outside-nf) refl)
+
+  from-mut-outside-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 10 (running (config m (from-mut-outside-at0 dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  from-mut-outside-step1 dst stack = reaches heap-memory producer-table 10 _ _
+      (call-faults heap-memory producer-table (config m (from-mut-outside-at0 dst) stack)
+        6 1532128302821434415 [ 0 ] [ copy 7, copy 1 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-impl-MutSlice-a-T-split-at-mut (split-at-mut-start (ptr a idx w) n x 6) 9 (refuse (memory-fault m-outside))
+        refl refl (refl) refl
+        (split-at-mut-entered (ptr a idx w) n x 6 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. (split-at-mut-outside-run m a idx w n x b xs opened content beyond nsmall small addressable 6 s).eq))
+
+  pub from-mut-outside-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 13 (running (config m (from-mut-start (ptr a idx w) n x dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  from-mut-outside-run dst stack = (seq heap-memory producer-table 3 10 (from-mut-outside-step0 dst stack) (from-mut-outside-step1 dst stack))
+
+  from-mut-outside-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 9 (running (config m (from-mut-outside-at0 dst) stack)) ≡ true
+  from-mut-outside-short dst stack =
+      call-alive heap-memory producer-table (config m (from-mut-outside-at0 dst) stack)
+        6 1532128302821434415 [ 0 ] [ copy 7, copy 1 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-impl-MutSlice-a-T-split-at-mut (split-at-mut-start (ptr a idx w) n x 6) 8
+        refl refl (refl) refl
+        (split-at-mut-entered (ptr a idx w) n x 6 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. split-at-mut-outside-pending m a idx w n x b xs opened content beyond nsmall small addressable 6 s)
+
+  pub from-mut-outside-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 12 (running (config m (from-mut-start (ptr a idx w) n x dst) stack)) ≡ true
+  from-mut-outside-pending dst stack = (pending-after heap-memory producer-table 3 9 (from-mut-outside-step0 dst stack) (from-mut-outside-short dst stack))
+
+  pub from-mut-outside-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (from-mut-start (ptr a idx w) n x dst) stack) 12
+        (faulted (refuse (memory-fault m-outside)))
+  from-mut-outside-summary dst stack =
+      summary heap-memory producer-table (config m (from-mut-start (ptr a idx w) n x dst) stack) 12 _
+        (from-mut-outside-run dst stack).eq (from-mut-outside-pending dst stack)
+
+-- `mutable RangeTo::index`: the bound is past the slice and inside the backing array: a trap.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n x : ℕ)
+    (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (past : n < x) (backed : origin idx + x ≤ count-values xs)
+    (small : x < word) (addressable : (origin idx + x) * 8 < word) where
+  mut-to-index-past-nf : ltb n word ≡ true
+  mut-to-index-past-nf = yes-lt n word omega
+
+  mut-to-index-past-xf : ltb x word ≡ true
+  mut-to-index-past-xf = yes-lt x word omega
+
+  abbrev pub mut-to-index-past-at0 : ℕ → Frame Ptr
+  mut-to-index-past-at0 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-mut-T-for-RangeTo-usize-index; env = [ u64 ]; pc = 4;
+      slots = put 6 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr a idx w)) (put 10 (usize n) (put 7 (usize x) (some (bound-at x) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-mut-T-for-RangeTo-usize-index.locals)))); dst = dst }
+
+  mut-to-index-past-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 4 (running (config m (mut-to-index-start (ptr a idx w) x n dst) stack))
+        (running (config m (mut-to-index-past-at0 dst) stack))
+  mut-to-index-past-step0 dst stack = reaches heap-memory producer-table 4 _ _ (rw (mut-to-index-past-xf, mut-to-index-past-nf, mut-to-index-past-nf) refl)
+
+  mut-to-index-past-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 22 (running (config m (mut-to-index-past-at0 dst) stack))
+        (faulted (trap overflow))
+  mut-to-index-past-step1 dst stack = reaches heap-memory producer-table 22 _ _
+      (call-faults heap-memory producer-table (config m (mut-to-index-past-at0 dst) stack)
+        4 6788270656305902766 [ 0 ] [ copy 6, copy 7 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-index-to-mut (to-mut-start (ptr a idx w) n x 4) 21 (trap overflow)
+        refl refl (refl) refl
+        (to-mut-entered (ptr a idx w) n x 4 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. (to-mut-past-run m a idx w n x b xs opened content past backed small addressable 4 s).eq))
+
+  pub mut-to-index-past-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 26 (running (config m (mut-to-index-start (ptr a idx w) x n dst) stack))
+        (faulted (trap overflow))
+  mut-to-index-past-run dst stack = (seq heap-memory producer-table 4 22 (mut-to-index-past-step0 dst stack) (mut-to-index-past-step1 dst stack))
+
+  mut-to-index-past-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 21 (running (config m (mut-to-index-past-at0 dst) stack)) ≡ true
+  mut-to-index-past-short dst stack =
+      call-alive heap-memory producer-table (config m (mut-to-index-past-at0 dst) stack)
+        4 6788270656305902766 [ 0 ] [ copy 6, copy 7 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-index-to-mut (to-mut-start (ptr a idx w) n x 4) 20
+        refl refl (refl) refl
+        (to-mut-entered (ptr a idx w) n x 4 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. to-mut-past-pending m a idx w n x b xs opened content past backed small addressable 4 s)
+
+  pub mut-to-index-past-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 25 (running (config m (mut-to-index-start (ptr a idx w) x n dst) stack)) ≡ true
+  mut-to-index-past-pending dst stack = (pending-after heap-memory producer-table 4 21 (mut-to-index-past-step0 dst stack) (mut-to-index-past-short dst stack))
+
+  pub mut-to-index-past-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (mut-to-index-start (ptr a idx w) x n dst) stack) 25
+        (faulted (trap overflow))
+  mut-to-index-past-summary dst stack =
+      summary heap-memory producer-table (config m (mut-to-index-start (ptr a idx w) x n dst) stack) 25 _
+        (mut-to-index-past-run dst stack).eq (mut-to-index-past-pending dst stack)
+
+-- `mutable RangeTo::index`: the bound is past the backing array: a refused address.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n x : ℕ)
+    (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (beyond : count-values xs < origin idx + x) (nsmall : n < word)
+    (small : x < word) (addressable : (origin idx + x) * 8 < word) where
+  mut-to-index-outside-nf : ltb n word ≡ true
+  mut-to-index-outside-nf = yes-lt n word omega
+
+  mut-to-index-outside-xf : ltb x word ≡ true
+  mut-to-index-outside-xf = yes-lt x word omega
+
+  abbrev pub mut-to-index-outside-at0 : ℕ → Frame Ptr
+  mut-to-index-outside-at0 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-mut-T-for-RangeTo-usize-index; env = [ u64 ]; pc = 4;
+      slots = put 6 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr a idx w)) (put 10 (usize n) (put 7 (usize x) (some (bound-at x) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-mut-T-for-RangeTo-usize-index.locals)))); dst = dst }
+
+  mut-to-index-outside-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 4 (running (config m (mut-to-index-start (ptr a idx w) x n dst) stack))
+        (running (config m (mut-to-index-outside-at0 dst) stack))
+  mut-to-index-outside-step0 dst stack = reaches heap-memory producer-table 4 _ _ (rw (mut-to-index-outside-xf, mut-to-index-outside-nf, mut-to-index-outside-nf) refl)
+
+  mut-to-index-outside-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 14 (running (config m (mut-to-index-outside-at0 dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  mut-to-index-outside-step1 dst stack = reaches heap-memory producer-table 14 _ _
+      (call-faults heap-memory producer-table (config m (mut-to-index-outside-at0 dst) stack)
+        4 6788270656305902766 [ 0 ] [ copy 6, copy 7 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-index-to-mut (to-mut-start (ptr a idx w) n x 4) 13 (refuse (memory-fault m-outside))
+        refl refl (refl) refl
+        (to-mut-entered (ptr a idx w) n x 4 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. (to-mut-outside-run m a idx w n x b xs opened content beyond nsmall small addressable 4 s).eq))
+
+  pub mut-to-index-outside-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 18 (running (config m (mut-to-index-start (ptr a idx w) x n dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  mut-to-index-outside-run dst stack = (seq heap-memory producer-table 4 14 (mut-to-index-outside-step0 dst stack) (mut-to-index-outside-step1 dst stack))
+
+  mut-to-index-outside-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 13 (running (config m (mut-to-index-outside-at0 dst) stack)) ≡ true
+  mut-to-index-outside-short dst stack =
+      call-alive heap-memory producer-table (config m (mut-to-index-outside-at0 dst) stack)
+        4 6788270656305902766 [ 0 ] [ copy 6, copy 7 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-index-to-mut (to-mut-start (ptr a idx w) n x 4) 12
+        refl refl (refl) refl
+        (to-mut-entered (ptr a idx w) n x 4 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. to-mut-outside-pending m a idx w n x b xs opened content beyond nsmall small addressable 4 s)
+
+  pub mut-to-index-outside-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 17 (running (config m (mut-to-index-start (ptr a idx w) x n dst) stack)) ≡ true
+  mut-to-index-outside-pending dst stack = (pending-after heap-memory producer-table 4 13 (mut-to-index-outside-step0 dst stack) (mut-to-index-outside-short dst stack))
+
+  pub mut-to-index-outside-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (mut-to-index-start (ptr a idx w) x n dst) stack) 17
+        (faulted (refuse (memory-fault m-outside)))
+  mut-to-index-outside-summary dst stack =
+      summary heap-memory producer-table (config m (mut-to-index-start (ptr a idx w) x n dst) stack) 17 _
+        (mut-to-index-outside-run dst stack).eq (mut-to-index-outside-pending dst stack)
+
+-- `mutable RangeFrom::index`: the bound is past the slice and inside the backing array: a trap.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n x : ℕ)
+    (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (past : n < x) (backed : origin idx + x ≤ count-values xs)
+    (small : x < word) (addressable : (origin idx + x) * 8 < word) where
+  mut-from-index-past-nf : ltb n word ≡ true
+  mut-from-index-past-nf = yes-lt n word omega
+
+  mut-from-index-past-xf : ltb x word ≡ true
+  mut-from-index-past-xf = yes-lt x word omega
+
+  abbrev pub mut-from-index-past-at0 : ℕ → Frame Ptr
+  mut-from-index-past-at0 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-mut-T-for-RangeFrom-usize-index; env = [ u64 ]; pc = 4;
+      slots = put 6 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr a idx w)) (put 10 (usize n) (put 7 (usize x) (some (bound-at x) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-mut-T-for-RangeFrom-usize-index.locals)))); dst = dst }
+
+  mut-from-index-past-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 4 (running (config m (mut-from-index-start (ptr a idx w) x n dst) stack))
+        (running (config m (mut-from-index-past-at0 dst) stack))
+  mut-from-index-past-step0 dst stack = reaches heap-memory producer-table 4 _ _ (rw (mut-from-index-past-xf, mut-from-index-past-nf, mut-from-index-past-nf) refl)
+
+  mut-from-index-past-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 22 (running (config m (mut-from-index-past-at0 dst) stack))
+        (faulted (trap overflow))
+  mut-from-index-past-step1 dst stack = reaches heap-memory producer-table 22 _ _
+      (call-faults heap-memory producer-table (config m (mut-from-index-past-at0 dst) stack)
+        4 18321477769462166685 [ 0 ] [ copy 6, copy 7 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-index-from-mut (from-mut-start (ptr a idx w) n x 4) 21 (trap overflow)
+        refl refl (refl) refl
+        (from-mut-entered (ptr a idx w) n x 4 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. (from-mut-past-run m a idx w n x b xs opened content past backed small addressable 4 s).eq))
+
+  pub mut-from-index-past-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 26 (running (config m (mut-from-index-start (ptr a idx w) x n dst) stack))
+        (faulted (trap overflow))
+  mut-from-index-past-run dst stack = (seq heap-memory producer-table 4 22 (mut-from-index-past-step0 dst stack) (mut-from-index-past-step1 dst stack))
+
+  mut-from-index-past-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 21 (running (config m (mut-from-index-past-at0 dst) stack)) ≡ true
+  mut-from-index-past-short dst stack =
+      call-alive heap-memory producer-table (config m (mut-from-index-past-at0 dst) stack)
+        4 18321477769462166685 [ 0 ] [ copy 6, copy 7 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-index-from-mut (from-mut-start (ptr a idx w) n x 4) 20
+        refl refl (refl) refl
+        (from-mut-entered (ptr a idx w) n x 4 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. from-mut-past-pending m a idx w n x b xs opened content past backed small addressable 4 s)
+
+  pub mut-from-index-past-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 25 (running (config m (mut-from-index-start (ptr a idx w) x n dst) stack)) ≡ true
+  mut-from-index-past-pending dst stack = (pending-after heap-memory producer-table 4 21 (mut-from-index-past-step0 dst stack) (mut-from-index-past-short dst stack))
+
+  pub mut-from-index-past-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (mut-from-index-start (ptr a idx w) x n dst) stack) 25
+        (faulted (trap overflow))
+  mut-from-index-past-summary dst stack =
+      summary heap-memory producer-table (config m (mut-from-index-start (ptr a idx w) x n dst) stack) 25 _
+        (mut-from-index-past-run dst stack).eq (mut-from-index-past-pending dst stack)
+
+-- `mutable RangeFrom::index`: the bound is past the backing array: a refused address.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n x : ℕ)
+    (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (beyond : count-values xs < origin idx + x) (nsmall : n < word)
+    (small : x < word) (addressable : (origin idx + x) * 8 < word) where
+  mut-from-index-outside-nf : ltb n word ≡ true
+  mut-from-index-outside-nf = yes-lt n word omega
+
+  mut-from-index-outside-xf : ltb x word ≡ true
+  mut-from-index-outside-xf = yes-lt x word omega
+
+  abbrev pub mut-from-index-outside-at0 : ℕ → Frame Ptr
+  mut-from-index-outside-at0 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-mut-T-for-RangeFrom-usize-index; env = [ u64 ]; pc = 4;
+      slots = put 6 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr a idx w)) (put 10 (usize n) (put 7 (usize x) (some (bound-at x) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-mut-T-for-RangeFrom-usize-index.locals)))); dst = dst }
+
+  mut-from-index-outside-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 4 (running (config m (mut-from-index-start (ptr a idx w) x n dst) stack))
+        (running (config m (mut-from-index-outside-at0 dst) stack))
+  mut-from-index-outside-step0 dst stack = reaches heap-memory producer-table 4 _ _ (rw (mut-from-index-outside-xf, mut-from-index-outside-nf, mut-from-index-outside-nf) refl)
+
+  mut-from-index-outside-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 14 (running (config m (mut-from-index-outside-at0 dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  mut-from-index-outside-step1 dst stack = reaches heap-memory producer-table 14 _ _
+      (call-faults heap-memory producer-table (config m (mut-from-index-outside-at0 dst) stack)
+        4 18321477769462166685 [ 0 ] [ copy 6, copy 7 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-index-from-mut (from-mut-start (ptr a idx w) n x 4) 13 (refuse (memory-fault m-outside))
+        refl refl (refl) refl
+        (from-mut-entered (ptr a idx w) n x 4 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. (from-mut-outside-run m a idx w n x b xs opened content beyond nsmall small addressable 4 s).eq))
+
+  pub mut-from-index-outside-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 18 (running (config m (mut-from-index-start (ptr a idx w) x n dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  mut-from-index-outside-run dst stack = (seq heap-memory producer-table 4 14 (mut-from-index-outside-step0 dst stack) (mut-from-index-outside-step1 dst stack))
+
+  mut-from-index-outside-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 13 (running (config m (mut-from-index-outside-at0 dst) stack)) ≡ true
+  mut-from-index-outside-short dst stack =
+      call-alive heap-memory producer-table (config m (mut-from-index-outside-at0 dst) stack)
+        4 18321477769462166685 [ 0 ] [ copy 6, copy 7 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-index-from-mut (from-mut-start (ptr a idx w) n x 4) 12
+        refl refl (refl) refl
+        (from-mut-entered (ptr a idx w) n x 4 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. from-mut-outside-pending m a idx w n x b xs opened content beyond nsmall small addressable 4 s)
+
+  pub mut-from-index-outside-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 17 (running (config m (mut-from-index-start (ptr a idx w) x n dst) stack)) ≡ true
+  mut-from-index-outside-pending dst stack = (pending-after heap-memory producer-table 4 13 (mut-from-index-outside-step0 dst stack) (mut-from-index-outside-short dst stack))
+
+  pub mut-from-index-outside-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (mut-from-index-start (ptr a idx w) x n dst) stack) 17
+        (faulted (refuse (memory-fault m-outside)))
+  mut-from-index-outside-summary dst stack =
+      summary heap-memory producer-table (config m (mut-from-index-start (ptr a idx w) x n dst) stack) 17 _
+        (mut-from-index-outside-run dst stack).eq (mut-from-index-outside-pending dst stack)

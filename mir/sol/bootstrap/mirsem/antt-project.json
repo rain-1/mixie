@@ -1,0 +1,11 @@
+{
+  "name": "MirSem",
+  "mounts": {
+    "InstrTable": "../instrtable",
+    "native": "../../../../../rattle/rattle/antt/lib/native",
+    "std": "../../../../../rattle/rattle/antt/lib"
+  },
+  "native-extensions": [
+    "nat"
+  ]
+}

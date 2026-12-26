@@ -1,0 +1,155 @@
+-- Static facts about every instruction of the pinned producer table, decided by
+-- computation with the functions the transition itself uses: every instruction
+-- decodes into the fragment, every constant is a literal of its declared type,
+-- every operator is defined at its operand type, every local exists, every
+-- branch target and every fall-through is an instruction of the function, and
+-- every call passes the callee's number of arguments and type arguments.
+from InstrTable.Types use Function, find-function
+from InstrTable.Table use producer-table
+from InstrTable.Lower use Instr
+from InstrTable.Wire use Node, num, con, Nodes, nnil, ncons
+from InstrTable.Bytes use ok, error
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl
+from MirSem.Value use Value, v-int, v-bool
+from MirSem.Fault use Res, done, fail
+from MirSem.Arith use BinOp, ScalarTy, s-bool, s-int, binary, complement
+from MirSem.Syntax use Operand, copy, constant, Selector, sel-field, sel-index, Place, mk-place, Rvalue, r-use, r-not, r-binary, r-cast, r-construct, r-extract, r-load, r-address-of, r-size-of, r-const-value, r-static, r-addr, r-with-addr, Inst, i-assign, i-store, i-alloc, i-call, i-branch, i-goto, i-return, decode
+from MirSem.Typing use resolved, scalar-of
+from MirSem.Frame use count-list, variables
+from MirSem.Step use literal, cast-between
+
+-- ------------------------------------------------------------------- counting
+
+abbrev pub count-nodes : Nodes → ℕ
+count-nodes nnil = 0
+count-nodes (ncons x xs) = suc (count-nodes xs)
+
+abbrev pub count-code : List Instr → ℕ
+count-code [] = 0
+count-code (x ∷ xs) = suc (count-code xs)
+
+abbrev pub is-done : {A : Type 0} → Res A → Bool
+is-done (done a) = true
+is-done (fail e) = false
+
+abbrev pub opaque-args : ℕ → ℕ → List Node
+opaque-args zero i = []
+opaque-args (suc n) i = con 200 (ncons (num i) nnil) ∷ opaque-args n (suc i)
+
+abbrev pub sample : ScalarTy → Value ℕ
+sample s-bool = v-bool true
+sample (s-int k) = v-int k 1
+
+-- ------------------------------------------------------------------ one check
+
+mod _ (f : Function) (vars length : ℕ) where
+  abbrev pub local-ok : ℕ → Bool
+  local-ok i = ltb i vars
+
+  abbrev pub target-ok : ℕ → Bool
+  target-ok t = ltb t length
+
+  abbrev pub type-of : Node → Res Node
+  type-of t = resolved (InstrTable.Types.scope f.params f.terms (opaque-args f.params 0)) t
+
+  abbrev pub literal-ok : Node → ℕ → Bool
+  literal-ok t n = elim (type-of t) [ done ty ↦ is-done (literal {P = ℕ} ty n) | fail e ↦ false ]
+
+  abbrev pub operand-ok : Operand → Bool
+  operand-ok (copy i) = local-ok i
+  operand-ok (constant t n) = literal-ok t n
+
+  abbrev pub operands-ok : List Operand → Bool
+  operands-ok [] = true
+  operands-ok (x ∷ xs) = operand-ok x && operands-ok xs
+
+  abbrev pub selectors-ok : List Selector → Bool
+  selectors-ok [] = true
+  selectors-ok (sel-field v i ∷ rest) = selectors-ok rest
+  selectors-ok (sel-index x ∷ rest) = operand-ok x && selectors-ok rest
+
+  abbrev pub place-ok : Place → Bool
+  place-ok (mk-place base t path) = operand-ok base && selectors-ok path
+
+  abbrev pub scalar : Node → Res ScalarTy
+  scalar t = elim (type-of t) [ done ty ↦ scalar-of ty | fail e ↦ fail e ]
+
+  abbrev pub binary-ok : BinOp → Node → Bool
+  binary-ok op t =
+      elim (scalar t) [
+          done s ↦ is-done (binary {P = ℕ} op s (sample s) (sample s))
+        | fail e ↦ false ]
+
+  abbrev pub not-ok : Node → Bool
+  not-ok t =
+      elim (scalar t) [ done s ↦ is-done (complement {P = ℕ} s (sample s)) | fail e ↦ false ]
+
+  abbrev pub cast-ok : Node → Node → Bool
+  cast-ok from to =
+      elim (scalar from) [
+          done s ↦ elim (scalar to) [
+              done d ↦ is-done (cast-between {P = ℕ} s d (sample s))
+            | fail e ↦ false ]
+        | fail e ↦ false ]
+
+  abbrev pub rvalue-ok : Rvalue → Bool
+  rvalue-ok (r-use x) = operand-ok x
+  rvalue-ok (r-not t x) = not-ok t && operand-ok x
+  rvalue-ok (r-binary op t x y) = binary-ok op t && operand-ok x && operand-ok y
+  rvalue-ok (r-cast from to x) = cast-ok from to && operand-ok x
+  rvalue-ok (r-construct t variant xs) = operands-ok xs
+  rvalue-ok (r-extract x variant index) = operand-ok x
+  rvalue-ok (r-load p) = place-ok p
+  rvalue-ok (r-address-of p) = place-ok p
+  rvalue-ok (r-size-of t) = true
+  rvalue-ok (r-const-value i) = true
+  rvalue-ok (r-static id) = true
+  rvalue-ok (r-addr x) = operand-ok x
+  rvalue-ok (r-with-addr x y) = operand-ok x && operand-ok y
+
+  abbrev pub call-ok : ℕ → ℕ → ℕ → Bool
+  call-ok callee generics args =
+      elim (find-function callee producer-table.functions) [
+          ok g ↦ eqb generics g.params && eqb args (count-nodes g.inputs)
+        | error e ↦ false ]
+
+  -- `next` is the index that follows this instruction.
+  abbrev pub inst-ok : ℕ → Inst → Bool
+  inst-ok next (i-assign dst value) = local-ok dst && rvalue-ok value && target-ok next
+  inst-ok next (i-store p x) = place-ok p && operand-ok x && target-ok next
+  inst-ok next (i-alloc dst element) = local-ok dst && target-ok next
+  inst-ok next (i-call dst callee gs xs) =
+      local-ok dst && operands-ok xs && call-ok callee (count-list gs) (count-list xs) && target-ok next
+  inst-ok next (i-branch test a b) = operand-ok test && target-ok a && target-ok b
+  inst-ok next (i-goto t) = target-ok t
+  inst-ok next (i-return x) = operand-ok x
+
+  abbrev pub decoded-ok : ℕ → Option Inst → Bool
+  decoded-ok next none = false
+  decoded-ok next (some i) = inst-ok next i
+
+  abbrev pub code-ok : ℕ → List Instr → Bool
+  code-ok next [] = true
+  code-ok next (x ∷ xs) = decoded-ok next (decode x.op) && code-ok (suc next) xs
+
+abbrev pub function-ok : Function → Bool
+function-ok f = code-ok f (count-nodes (variables f)) (count-code f.code) 1 f.code
+
+abbrev pub functions-ok : List Function → Bool
+functions-ok [] = true
+functions-ok (f ∷ rest) = function-ok f && functions-ok rest
+
+abbrev pub instructions : List Function → ℕ
+instructions [] = 0
+instructions (f ∷ rest) = count-code f.code + instructions rest
+
+pub producer-instruction-count : instructions producer-table.functions ≡ 3701
+producer-instruction-count = refl
+
+pub producer-well-formed : functions-ok producer-table.functions ≡ true
+producer-well-formed = refl

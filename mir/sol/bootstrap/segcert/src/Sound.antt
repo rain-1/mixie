@@ -1,0 +1,301 @@
+-- Every symbolic transition is a transition of `MirSem`. For all values of the
+-- variables that make a state valid, the concrete machine takes the same step,
+-- to the meaning of the next state, which is valid again.
+from InstrTable.Wire use Node, Nodes, nnil, ncons
+from InstrTable.Types use Scope, ty-in
+from InstrTable.Image use Table
+from InstrTable.Bytes use ok, error
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from native.Nat use zero-add, suc-add
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false, ◌&&◌, false≢true
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌, subst
+from MirSem.Value use IntKind, k-u32, k-u64, k-usize, k-i32, bound, kind-code, Value, v-bool, v-int, vcons, count-values
+from MirSem.Fault use Res, done, fail
+from MirSem.Arith use word-of
+from MirSem.Syntax use bind-option, only
+from MirSem.Typing use int-kind, is-unit-ty, is-bool-ty, int-conforms, conforms
+from MirSem.Frame use holds, typed-write, write-slot, read-slot
+from MirSem.Step use literal
+from Heap.Model use Ptr, Block, length, find-block, put-block, item, set-item
+from SegCert.Linear use Term, Words, t-lit, eval, nth-word, put-word, none≢some, some-injective, same-word
+from SegCert.Facts use Fact, Ev, All, check-le-sound
+from SegCert.State use f-lit, SVal, v-flag, v-word, v-ref, v-slice, SSlot, sl-none, sl-val, sl-any, SBlock, Env, word, words-of, count, conc, conc-slot, conc-slots, conc-block, conc-blocks, limit, Below, InRange, Ranges, BlockOk, BlocksOk
+from SegCert.Step use res-opt, proven, as-word, read-sym, literal-int, literal-bool, literal-sym, nth-block, set-block, int-shape, shape, holds-sym, write-sym
+
+-- ------------------------------------------------------- taking results apart
+
+pub bind-some : {A B : Type 0} (o : Option A) (f : A → Option B) (b : B) → bind-option o f ≡ some b →
+    (a : A) × (o ≡ some a) × (f a ≡ some b)
+bind-some none f b h = none≢some h
+bind-some (some a) f b h = (a, refl, h)
+
+pub only-some : {A : Type 0} (t : Bool) (a c : A) → only t a ≡ some c → (t ≡ true) × (a ≡ c)
+only-some true a c h = (refl, some-injective h)
+only-some false a c h = none≢some h
+
+pub res-some : {A : Type 0} (r : Res A) (a : A) → res-opt r ≡ some a → r ≡ done a
+res-some (done x) a h = ap done (some-injective h)
+res-some (fail e) a h = none≢some h
+
+pub proven-sound : (w : Words) (fs : List Fact) → All w fs → (a b : Term) (evs rest : List Ev) →
+    proven fs a b evs ≡ some rest → eval w a ≤ eval w b
+proven-sound w fs all a b [] rest h = none≢some h
+proven-sound w fs all a b (ev ∷ evs) rest h =
+    check-le-sound w fs all a b ev (only-some _ _ _ h).0
+
+-- ------------------------------------------------------------------ the kinds
+
+abbrev of-code : ℕ → IntKind
+of-code zero = k-u32
+of-code (suc zero) = k-u64
+of-code (suc (suc zero)) = k-usize
+of-code (suc (suc (suc n))) = k-i32
+
+of-code-code : (k : IntKind) → of-code (kind-code k) ≡ k
+of-code-code k-u32 = refl
+of-code-code k-u64 = refl
+of-code-code k-usize = refl
+of-code-code k-i32 = refl
+
+pub same-kind : (k j : IntKind) → eqb (kind-code k) (kind-code j) ≡ true → k ≡ j
+same-kind k j h =
+    sym (of-code-code k) ∙ ap of-code (same-word (kind-code k) (kind-code j) h) ∙ of-code-code j
+
+kind-refl : (k : IntKind) → eqb (kind-code k) (kind-code k) ≡ true
+kind-refl k-u32 = refl
+kind-refl k-u64 = refl
+kind-refl k-usize = refl
+kind-refl k-i32 = refl
+
+pub below-top : (k : IntKind) (x : ℕ) → x ≤ bound k - 1 → x < bound k
+below-top k-u32 x h = omega
+below-top k-u64 x h = omega
+below-top k-usize x h = omega
+below-top k-i32 x h = omega
+
+pub less-true : (a b : ℕ) → a < b → ltb a b ≡ true
+less-true a b h = (native.Bool.ltb-eq-true_iff a b).1 h
+
+pub less-false : (a b : ℕ) → b ≤ a → ltb a b ≡ false
+less-false a b h = (native.Bool.ltb-eq-false_iff a b).1 h
+
+-- --------------------------------------------------------------------- arrays
+
+pub count-words : (xs : List ℕ) → count-values (words-of xs) ≡ count xs
+count-words [] = refl
+count-words (x ∷ xs) = ap suc (count-words xs)
+
+pub item-words : (i : ℕ) (xs : List ℕ) → i < count xs →
+    item i (words-of xs) ≡ done (v-int k-u64 (nth-word i xs))
+item-words i [] h = absurd omega
+item-words zero (x ∷ xs) h = refl
+item-words (suc i) (x ∷ xs) h = item-words i xs omega
+
+pub set-words : (i v : ℕ) (xs : List ℕ) →
+    set-item i (v-int k-u64 v) (words-of xs) ≡ words-of (put-word i v xs)
+set-words i v [] = refl
+set-words zero v (x ∷ xs) = refl
+set-words (suc i) v (x ∷ xs) = ap (λ r. vcons (v-int k-u64 x) r) (set-words i v xs)
+
+pub count-put : (i v : ℕ) (xs : List ℕ) → count (put-word i v xs) ≡ count xs
+count-put i v [] = refl
+count-put zero v (x ∷ xs) = refl
+count-put (suc i) v (x ∷ xs) = ap suc (count-put i v xs)
+
+pub below-nth : (i : ℕ) (xs : List ℕ) → Below xs → nth-word i xs < limit
+below-nth i [] b = omega
+below-nth zero (x ∷ xs) b = b.0
+below-nth (suc i) (x ∷ xs) b = below-nth i xs b.1
+
+pub below-put : (i v : ℕ) (xs : List ℕ) → v < limit → Below xs → Below (put-word i v xs)
+below-put i v [] h b = b
+below-put zero v (x ∷ xs) h b = (h, b.1)
+below-put (suc i) v (x ∷ xs) h b = (b.0, below-put i v xs h b.1)
+
+-- --------------------------------------------------------------------- blocks
+
+pub block-ok : (e : Env) (i : ℕ) (bs : List SBlock) (b : SBlock) → nth-block i bs ≡ some b →
+    BlocksOk e bs → BlockOk e b
+block-ok e i [] b h okb = none≢some h
+block-ok e zero (x ∷ bs) b h okb = rw (sym (some-injective h)) okb.0
+block-ok e (suc i) (x ∷ bs) b h okb = block-ok e i bs b h okb.1
+
+pub blocks-ok-set : (e : Env) (i : ℕ) (c : SBlock) (bs : List SBlock) → BlockOk e c →
+    BlocksOk e bs → BlocksOk e (set-block i c bs)
+blocks-ok-set e i c [] new okb = okb
+blocks-ok-set e zero c (x ∷ bs) new okb = (new, okb.1)
+blocks-ok-set e (suc i) c (x ∷ bs) new okb = (okb.0, blocks-ok-set e i c bs new okb.1)
+
+mod _ (e : Env) (post : List Block) where
+  find-here : (i : ℕ) (bs : List SBlock) (b : SBlock) → nth-block i bs ≡ some b →
+      find-block i (conc-blocks e bs ++ post) ≡ done (conc-block e b)
+  find-here i [] b h = none≢some h
+  find-here zero (x ∷ bs) b h = ap (λ c. done (conc-block e c)) (some-injective h)
+  find-here (suc i) (x ∷ bs) b h = find-here i bs b h
+
+  put-here : (i : ℕ) (c : SBlock) (bs : List SBlock) (b : SBlock) → nth-block i bs ≡ some b →
+      put-block i (conc-block e c) (conc-blocks e bs ++ post)
+        ≡ conc-blocks e (set-block i c bs) ++ post
+  put-here i c [] b h = none≢some h
+  put-here zero c (x ∷ bs) b h = refl
+  put-here (suc i) c (x ∷ bs) b h = ap (λ r. conc-block e x ∷ r) (put-here i c bs b h)
+
+  pub find-shifted : (pre : List Block) (i : ℕ) (bs : List SBlock) (b : SBlock) →
+      nth-block i bs ≡ some b →
+      find-block (length pre + i) (pre ++ (conc-blocks e bs ++ post)) ≡ done (conc-block e b)
+  find-shifted [] i bs b h =
+      ap (λ n. find-block n (conc-blocks e bs ++ post)) (zero-add i) ∙ find-here i bs b h
+  find-shifted (x ∷ pre) i bs b h =
+      ap (λ n. find-block n (x ∷ (pre ++ (conc-blocks e bs ++ post)))) (suc-add (length pre) i) ∙
+      find-shifted pre i bs b h
+
+  pub put-shifted : (pre : List Block) (i : ℕ) (c : SBlock) (bs : List SBlock) (b : SBlock) →
+      nth-block i bs ≡ some b →
+      put-block (length pre + i) (conc-block e c) (pre ++ (conc-blocks e bs ++ post))
+        ≡ pre ++ (conc-blocks e (set-block i c bs) ++ post)
+  put-shifted [] i c bs b h =
+      ap (λ n. put-block n (conc-block e c) (conc-blocks e bs ++ post)) (zero-add i) ∙
+      put-here i c bs b h
+  put-shifted (x ∷ pre) i c bs b h =
+      ap (λ n. put-block n (conc-block e c) (x ∷ (pre ++ (conc-blocks e bs ++ post))))
+        (suc-add (length pre) i) ∙
+      ap (λ r. x ∷ r) (put-shifted pre i c bs b h)
+
+-- ---------------------------------------------------------------------- slots
+
+pub read-sound : (table : Table) (sc : Scope) (base : ℕ) (e : Env) (i : ℕ) (slots : List SSlot)
+    (v : SVal) → read-sym i slots ≡ some v → Ranges e slots →
+    (read-slot table.declarations sc i (conc-slots base e slots) ≡ done (conc base e v)) × InRange e v
+read-sound table sc base e i [] v h r = none≢some h
+read-sound table sc base e zero (sl-val u ∷ xs) v h r =
+    let same : u ≡ v = some-injective h in
+    (ap (λ x. done (conc base e x)) same, rw (sym same) r.0)
+read-sound table sc base e zero (sl-none ∷ xs) v h r = none≢some h
+read-sound table sc base e zero (sl-any j ∷ xs) v h r = none≢some h
+read-sound table sc base e (suc i) (x ∷ xs) v h r = read-sound table sc base e i xs v h r.1
+
+holds-int : (e : Env) (k : IntKind) (u : Term) (ty : Node) (o : Option IntKind) → int-kind ty ≡ o →
+    int-shape o k ≡ true → word e u < bound k → int-conforms k (word e u) ty ≡ true
+holds-int e k u ty (some j) eq h r =
+    ap (λ o. elim o [ some j' ↦ eqb (kind-code j') (kind-code k) && ltb (word e u) (bound k) | none ↦ false ]) eq ∙
+    ap (λ c. c && ltb (word e u) (bound k)) h ∙ less-true (word e u) (bound k) r
+holds-int e k u ty none eq h r = elim (false≢true h) [ ]
+
+holds-shape : (table : Table) (base : ℕ) (e : Env) (ty : Node) (v : SVal) → shape ty v ≡ true →
+    InRange e v → conforms table.declarations (conc base e v) ty ≡ true
+holds-shape table base e ty (v-flag f) h r = h
+holds-shape table base e ty (v-word k u) h r = holds-int e k u ty (int-kind ty) refl h r
+holds-shape table base e ty (v-ref i at w) h r = h
+holds-shape table base e ty (v-slice i o n w) h r = elim (false≢true h) [ ]
+
+pub holds-sound : (table : Table) (sc : Scope) (base : ℕ) (e : Env) (t : Node) (v : SVal) →
+    holds-sym sc t v ≡ true → InRange e v → holds table.declarations sc t (conc base e v) ≡ true
+holds-sound table sc base e t v h r = go (ty-in sc t) refl h
+  where
+    go : (o : InstrTable.Bytes.Result Node) → ty-in sc t ≡ o →
+        elim o [ ok ty ↦ shape ty v | error x ↦ false ] ≡ true →
+        holds table.declarations sc t (conc base e v) ≡ true
+    go (ok ty) eq g =
+        ap (λ o'. elim o' [ ok ty' ↦ conforms table.declarations (conc base e v) ty' | error x ↦ false ]) eq ∙
+        holds-shape table base e ty v g r
+    go (error x) eq g = elim (false≢true g) [ ]
+
+abbrev pub Wrote : (table : Table) (sc : Scope) (base : ℕ) (e : Env) (ts : Nodes) (i : ℕ) (v : SVal)
+    (slots after' : List SSlot) → Type 0
+Wrote table sc base e ts i v slots after' =
+    (write-slot table.declarations sc ts i (conc base e v) (conc-slots base e slots)
+      ≡ done (conc-slots base e after')) × Ranges e after'
+
+pub write-sound : (table : Table) (sc : Scope) (base : ℕ) (e : Env) (ts : Nodes) (i : ℕ) (v : SVal)
+    (slots after' : List SSlot) → write-sym sc ts i v slots ≡ some after' → InRange e v →
+    Ranges e slots → Wrote table sc base e ts i v slots after'
+write-sound table sc base e nnil i v slots after' h range r = none≢some h
+write-sound table sc base e (ncons t ts) zero v [] after' h range r = none≢some h
+write-sound table sc base e (ncons t ts) (suc i) v [] after' h range r = none≢some h
+write-sound table sc base e (ncons t ts) zero v (x ∷ xs) after' h range r =
+    let p : (holds-sym sc t v ≡ true) × (sl-val v ∷ xs ≡ after') = only-some _ _ _ h in
+    let fits : holds table.declarations sc t (conc base e v) ≡ true =
+        holds-sound table sc base e t v p.0 range in
+    (ap (λ b. typed-write table.declarations sc b (conc base e v) (conc-slots base e xs)) fits ∙
+       ap (λ s. done (conc-slots base e s)) p.1,
+     subst (λ s. Ranges e s) p.1 (range, r.1))
+write-sound table sc base e (ncons t ts) (suc i) v (x ∷ xs) after' h range r =
+    let p : (rest : List SSlot) × (write-sym sc ts i v xs ≡ some rest) × (some (x ∷ rest) ≡ some after') =
+        bind-some _ _ _ h in
+    let ih : Wrote table sc base e ts i v xs p.0 =
+        write-sound table sc base e ts i v xs p.0 p.1 range r.1 in
+    let same : x ∷ p.0 ≡ after' = some-injective p.2 in
+    (ap (λ q. MirSem.Fault.bind q (λ ys. done (conc-slot base e x ∷ ys))) ih.0 ∙
+       ap (λ s. done (conc-slots base e s)) same,
+     subst (λ s. Ranges e s) same (r.0, ih.1))
+
+-- ------------------------------------------------- operands and operations
+
+abbrev pub Result : (base : ℕ) (e : Env) (got : Res (Value Ptr)) (v : SVal) → Type 0
+Result base e got v = (got ≡ done (conc base e v)) × InRange e v
+
+literal-int-sound : (base : ℕ) (e : Env) (o : Option IntKind) (n : ℕ) (v : SVal) →
+    literal-int o n ≡ some v →
+    Result base e (elim o [ some k ↦ MirSem.Step.word-literal k n | none ↦ MirSem.Fault.refused MirSem.Fault.unknown-operation ]) v
+literal-int-sound base e (some k) n v h =
+    let p : (ltb n (bound k) ≡ true) × (v-word k (t-lit n) ≡ v) = only-some _ _ _ h in
+    let small : n < bound k = (native.Bool.ltb-eq-true_iff n (bound k)).0 p.0 in
+    (ap (λ b. MirSem.Fault.guard b MirSem.Fault.bad-constant (v-int k n)) p.0 ∙
+       ap (λ x. done (conc base e x)) p.1,
+     rw (sym p.1) small)
+literal-int-sound base e none n v h = none≢some h
+
+literal-bool-sound : (base : ℕ) (e : Env) (b : Bool) (t : Node) (n : ℕ) (v : SVal) →
+    literal-bool b t n ≡ some v →
+    Result base e (elim b [
+        true ↦ MirSem.Fault.guard (ltb n 2) MirSem.Fault.bad-constant (v-bool (eqb n 1))
+      | false ↦ elim (int-kind t) [ some k ↦ MirSem.Step.word-literal k n | none ↦ MirSem.Fault.refused MirSem.Fault.unknown-operation ] ]) v
+literal-bool-sound base e true t n v h =
+    let p : (ltb n 2 ≡ true) × (v-flag (f-lit (eqb n 1)) ≡ v) = only-some _ _ _ h in
+    (ap (λ b. MirSem.Fault.guard b MirSem.Fault.bad-constant (v-bool (eqb n 1))) p.0 ∙
+       ap (λ x. done (conc base e x)) p.1,
+     rw (sym p.1) tt)
+literal-bool-sound base e false t n v h = literal-int-sound base e (int-kind t) n v h
+
+pub literal-sound : (base : ℕ) (e : Env) (u : Bool) (t : Node) (n : ℕ) (v : SVal) → is-unit-ty t ≡ u →
+    literal-sym u t n ≡ some v → Result base e (literal t n) v
+literal-sound base e true t n v eq h = none≢some h
+literal-sound base e false t n v eq h =
+    let q : Result base e (elim (is-bool-ty t) [
+          true ↦ MirSem.Fault.guard (ltb n 2) MirSem.Fault.bad-constant (v-bool (eqb n 1))
+        | false ↦ elim (int-kind t) [ some k ↦ MirSem.Step.word-literal k n | none ↦ MirSem.Fault.refused MirSem.Fault.unknown-operation ] ]) v =
+        literal-bool-sound base e (is-bool-ty t) t n v h in
+    (ap (λ b. elim b [
+        true ↦ MirSem.Fault.guard (eqb n 0) MirSem.Fault.bad-constant MirSem.Value.v-unit
+      | false ↦ elim (is-bool-ty t) [
+            true ↦ MirSem.Fault.guard (ltb n 2) MirSem.Fault.bad-constant (v-bool (eqb n 1))
+          | false ↦ elim (int-kind t) [ some k ↦ MirSem.Step.word-literal k n | none ↦ MirSem.Fault.refused MirSem.Fault.unknown-operation ] ] ]) eq ∙ q.0,
+     q.1)
+
+pub word-shape : (base : ℕ) (e : Env) (k : IntKind) (v : SVal) (t : Term) → as-word k v ≡ some t →
+    conc base e v ≡ v-int k (word e t)
+word-shape base e k (v-word j u) t h =
+    let p : (eqb (kind-code k) (kind-code j) ≡ true) × (u ≡ t) = only-some _ _ _ h in
+    ap (λ i. v-int i (word e u)) (sym (same-kind k j p.0)) ∙ ap (λ x. v-int k (word e x)) p.1
+word-shape base e k (v-flag f) t h = none≢some h
+word-shape base e k (v-ref i at w) t h = none≢some h
+word-shape base e k (v-slice i o n w) t h = none≢some h
+
+pub word-sound : (base : ℕ) (e : Env) (k : IntKind) (v : SVal) (t : Term) → as-word k v ≡ some t →
+    InRange e v → (word-of k (conc base e v) ≡ done (word e t)) × (word e t < bound k)
+word-sound base e k (v-word j u) t h r =
+    let p : (eqb (kind-code k) (kind-code j) ≡ true) × (u ≡ t) = only-some _ _ _ h in
+    let kinds : j ≡ k = sym (same-kind k j p.0) in
+    let small : word e t < bound k =
+        rw (ap (λ x. word e x < bound k) (sym p.1) ∙ ap (λ i. word e u < bound i) (sym kinds)) r in
+    (ap (λ i. MirSem.Fault.guard (eqb (kind-code k) (kind-code i) && ltb (word e u) (bound k)) MirSem.Fault.ill-typed (word e u)) kinds ∙
+       ap (λ c. MirSem.Fault.guard (c && ltb (word e u) (bound k)) MirSem.Fault.ill-typed (word e u)) (kind-refl k) ∙
+       ap (λ c. MirSem.Fault.guard c MirSem.Fault.ill-typed (word e u)) (less-true (word e u) (bound k) (rw (ap (λ i. word e u < bound i) (sym kinds)) r)) ∙
+       ap (λ x. done (word e x)) p.1,
+     small)
+word-sound base e k (v-flag f) t h r = none≢some h
+word-sound base e k (v-ref i at w) t h r = none≢some h
+word-sound base e k (v-slice i o n w) t h r = none≢some h

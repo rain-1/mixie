@@ -1,0 +1,76 @@
+-- What the bound table contains: every lowered instruction, by function, by
+-- kind and by call edge, and a total lookup for every referenced item.
+from InstrTable.Table use producer-table
+from InstrTable.Coverage use coverage
+from InstrTable.Lookup use referenced-ids
+from InstrTable.Query use lookup, lookup-in, positions, tally-all, edges, count-list, member, found, all-found
+from InstrTable.Types use Function
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, true, false, ◌&&◌, ◌||◌, false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌, sym, subst
+
+pub coverage-complete : positions producer-table.functions ≡ coverage
+coverage-complete = refl
+
+pub instruction-count : count-list coverage ≡ 3701
+instruction-count = refl
+
+pub function-count : count-list producer-table.functions ≡ 36
+function-count = refl
+
+pub declaration-count : count-list producer-table.declarations ≡ 14
+declaration-count = refl
+
+pub call-edge-count : count-list (edges producer-table.functions) ≡ 156
+call-edge-count = refl
+
+pub assign-count : tally-all 0 producer-table.functions ≡ 2702
+assign-count = refl
+pub goto-count : tally-all 1 producer-table.functions ≡ 409
+goto-count = refl
+pub branch-count : tally-all 2 producer-table.functions ≡ 216
+branch-count = refl
+pub call-count : tally-all 3 producer-table.functions ≡ 156
+call-count = refl
+pub return-count : tally-all 4 producer-table.functions ≡ 118
+return-count = refl
+pub store-count : tally-all 5 producer-table.functions ≡ 86
+store-count = refl
+pub allocate-count : tally-all 6 producer-table.functions ≡ 14
+allocate-count = refl
+
+abbrev or-false : (a b : Bool) → a || b ≡ true → a ≡ false → b ≡ true
+or-false true b h p = absurd (false≢true (sym p))
+or-false false b h p = h
+
+abbrev and-both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+and-both true b h = (refl, h)
+and-both false b h = absurd (false≢true h)
+
+abbrev decide : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+decide true = inl refl
+decide false = inr refl
+
+pub found-member : (fs : List Function) (wanted : List ℕ) (id : ℕ) →
+    all-found fs wanted ≡ true → member id wanted ≡ true → found (lookup-in fs id) ≡ true
+found-member fs [] id all here = absurd (false≢true here)
+found-member fs (x ∷ xs) id all here =
+    let split = and-both (found (lookup-in fs x)) (all-found fs xs) all in
+    elim (decide (eqb id x)) [
+        inl same ↦
+            let equal : id ≡ x = (eqb-eq-true_iff id x).0 same in
+            subst (λ y. found (lookup-in fs y) ≡ true) (sym equal) split.0
+      | inr other ↦
+            found-member fs xs id split.1 (or-false (eqb id x) (member id xs) here other) ]
+
+pub all-referenced-found : all-found producer-table.functions referenced-ids ≡ true
+all-referenced-found = refl
+
+-- Lookup succeeds for every referenced function id.
+pub lookup-total : (id : ℕ) → member id referenced-ids ≡ true →
+    found (lookup producer-table id) ≡ true
+lookup-total id here =
+    found-member producer-table.functions referenced-ids id all-referenced-found here

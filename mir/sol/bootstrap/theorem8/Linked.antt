@@ -1,0 +1,17 @@
+from InstrTable.Bytes use to-le, ok
+from InstrTable.Pinned use pinned-image
+from InstrTable.Table use producer-table
+from InstrTable.Bind use bind-image, bind-pinned
+
+abbrev little-endian-words : List ℕ → List ℕ
+little-endian-words [] = []
+little-endian-words (x ∷ xs) = to-le 8 x ++ little-endian-words xs
+
+pub linked-words-fit : words linked-S ≡ true
+linked-words-fit = refl
+
+pub linked-image : little-endian-words linked-S ≡ pinned-image
+linked-image = refl
+
+pub linked-table : bind-image (little-endian-words linked-S) ≡ ok producer-table
+linked-table = ap bind-image linked-image ∙ bind-pinned

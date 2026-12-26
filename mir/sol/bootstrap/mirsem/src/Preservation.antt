@@ -1,0 +1,582 @@
+-- Every configuration reachable from a well-typed one is well typed: each local
+-- of each frame is unset or holds a value of its declared type. A returned value
+-- has the function's declared return type. Only stores and allocations change
+-- memory.
+from InstrTable.Wire use Node, Nodes, nnil, ncons
+from InstrTable.Unit use Item
+from InstrTable.Types use Function, Scope, scope, append-nodes, find-function
+from InstrTable.Image use Table
+from InstrTable.Bytes use ok, error
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from native.Bool use eqb
+from std.Bool use Bool, true, false, ◌&&◌, false≢true, true≢false
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some
+from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌
+from MirSem.Value use Value
+from MirSem.Fault use Fault, Res, done, fail, bind, unknown-function, refuse
+from MirSem.Syntax use Operand, Inst, i-assign, i-store, i-alloc, i-call, i-branch, i-goto, i-return
+from MirSem.Memory use Memory
+from MirSem.Arith use bool-of
+from MirSem.Typing use resolved
+from MirSem.Frame use Frame, frame-scope, variables, at-pc, with-slots, holds, slot-ok, slots-ok, typed-write, write-slot, blanks, pass, fill, enter, make-frame, count-list
+from MirSem.Step use Config, config, Effect, e-write, e-memory, e-jump, e-call, e-return, Next, running, finished, faulted, returned-value, read, eval, place, generics, read-all, effect, fetch, settle, unwind, commit, dispatch, step
+from MirSem.Run use start
+
+-- ------------------------------------------------------------ discrimination
+
+abbrev succeeded : {A : Type 0} → Res A → Bool
+succeeded (done a) = true
+succeeded (fail e) = false
+
+pub fail≢done : {A : Type 0} {e : Fault} {a : A} {Z : Type 0} → fail e ≡ done a → Z
+fail≢done {e = e} impossible = elim (false≢true (ap succeeded impossible)) [ ]
+
+abbrev unwrap : {A : Type 0} → A → Res A → A
+unwrap fallback (done a) = a
+unwrap fallback (fail e) = fallback
+
+pub done-injective : {A : Type 0} {a b : A} → done a ≡ done b → a ≡ b
+done-injective {a = a} same = ap (unwrap a) same
+
+-- A successful `bind` has a successful first step.
+pub record Bound {A B : Type 0} (r : Res A) (f : A → Res B) (b : B) : Type 0 where
+    pub value : A
+    pub first : r ≡ done value
+    pub second : f value ≡ done b
+
+pub bind-done : {A B : Type 0} (r : Res A) (f : A → Res B) (b : B) → bind r f ≡ done b → Bound r f b
+bind-done (done a) f b h = record { value = a; first = refl; second = h }
+bind-done (fail e) f b h = fail≢done h
+
+pub and-left : (a b : Bool) → (a && b) ≡ true → a ≡ true
+and-left true b h = refl
+and-left false b h = elim (false≢true h) [ ]
+
+pub and-right : (a b : Bool) → (a && b) ≡ true → b ≡ true
+and-right true b h = h
+and-right false b h = elim (false≢true h) [ ]
+
+pub and-both : (a b : Bool) → a ≡ true → b ≡ true → (a && b) ≡ true
+and-both true b ha hb = hb
+and-both false b ha hb = elim (false≢true ha) [ ]
+
+-- ----------------------------------------------------------------- the slots
+
+mod _ {P : Type 0} (declarations : List Item) (sc : Scope) where
+  typed-write-preserves : (b : Bool) (t : Node) (v : Value P) (xs ys : List (Option (Value P))) →
+      holds declarations sc t v ≡ b → typed-write declarations sc b v xs ≡ done ys →
+      (ts : Nodes) → slots-ok declarations sc ts xs ≡ true →
+      slots-ok declarations sc (ncons t ts) ys ≡ true
+  typed-write-preserves true t v xs ys fits written ts rest =
+      ap (slots-ok declarations sc (ncons t ts)) (sym (done-injective written)) ∙
+      and-both (holds declarations sc t v) (slots-ok declarations sc ts xs) fits rest
+  typed-write-preserves false t v xs ys fits written ts rest = fail≢done written
+
+  pub write-preserves : (ts : Nodes) (i : ℕ) (v : Value P) (xs ys : List (Option (Value P))) →
+      write-slot declarations sc ts i v xs ≡ done ys →
+      slots-ok declarations sc ts xs ≡ true → slots-ok declarations sc ts ys ≡ true
+  write-preserves nnil i v xs ys written typed = fail≢done written
+  write-preserves (ncons t ts) zero v [] ys written typed = fail≢done written
+  write-preserves (ncons t ts) zero v (x ∷ xs) ys written typed =
+      typed-write-preserves (holds declarations sc t v) t v xs ys refl written ts
+        (and-right (slot-ok declarations sc t x) (slots-ok declarations sc ts xs) typed)
+  write-preserves (ncons t ts) (suc i) v [] ys written typed = fail≢done written
+  write-preserves (ncons t ts) (suc i) v (x ∷ xs) ys written typed =
+      ap (slots-ok declarations sc (ncons t ts)) (sym (done-injective inner.second)) ∙
+      and-both (slot-ok declarations sc t x) (slots-ok declarations sc ts inner.value)
+        (and-left (slot-ok declarations sc t x) (slots-ok declarations sc ts xs) typed)
+        (write-preserves ts i v xs inner.value inner.first
+          (and-right (slot-ok declarations sc t x) (slots-ok declarations sc ts xs) typed))
+    where
+      inner : Bound (write-slot declarations sc ts i v xs) (λ r. done (x ∷ r)) ys
+      inner = bind-done _ _ ys written
+
+  blanks-typed : (ts : Nodes) → slots-ok declarations sc ts (blanks {P = P} declarations sc ts) ≡ true
+  blanks-typed nnil = refl
+  blanks-typed (ncons t ts) = blanks-typed ts
+
+  mod _ (rest : Nodes) where
+    pass-typed : (b : Bool) (t : Node) (a : Value P) (r : Res (List (Option (Value P))))
+        (ys : List (Option (Value P))) (ts : Nodes) →
+        holds declarations sc t a ≡ b → pass declarations sc b a r ≡ done ys →
+        ((s : List (Option (Value P))) → r ≡ done s → slots-ok declarations sc ts s ≡ true) →
+        slots-ok declarations sc (ncons t ts) ys ≡ true
+    pass-typed false t a r ys ts fits passed tail = fail≢done passed
+    pass-typed true t a r ys ts fits passed tail =
+        ap (slots-ok declarations sc (ncons t ts)) (sym (done-injective inner.second)) ∙
+        and-both (holds declarations sc t a) (slots-ok declarations sc ts inner.value) fits
+          (tail inner.value inner.first)
+      where
+        inner : Bound r (λ xs. done (some a ∷ xs)) ys
+        inner = bind-done _ _ ys passed
+
+    pub fill-typed : (ts : Nodes) (args : List (Value P)) (ys : List (Option (Value P))) →
+        fill declarations sc ts args rest ≡ done ys →
+        slots-ok declarations sc (append-nodes ts rest) ys ≡ true
+    fill-typed nnil [] ys filled =
+        ap (slots-ok declarations sc rest) (sym (done-injective filled)) ∙ blanks-typed rest
+    fill-typed nnil (a ∷ args) ys filled = fail≢done filled
+    fill-typed (ncons t ts) [] ys filled = fail≢done filled
+    fill-typed (ncons t ts) (a ∷ args) ys filled =
+        pass-typed (holds declarations sc t a) t a (fill declarations sc ts args rest) ys
+          (append-nodes ts rest) refl filled (λ s h. fill-typed ts args s h)
+
+-- ---------------------------------------------------------------- the frames
+
+mod _ {P : Type 0} (declarations : List Item) where
+  abbrev pub frame-typed : Frame P → Bool
+  frame-typed f = slots-ok declarations (frame-scope f) (variables f.fn) f.slots
+
+  abbrev pub frames-typed : List (Frame P) → Bool
+  frames-typed [] = true
+  frames-typed (f ∷ fs) = frame-typed f && frames-typed fs
+
+  enter-typed : (b : Bool) (f : Function) (env : List Node) (args : List (Value P)) (dst : ℕ)
+      (fresh : Frame P) → enter declarations b f env args dst ≡ done fresh → frame-typed fresh ≡ true
+  enter-typed false f env args dst fresh entered = fail≢done entered
+  enter-typed true f env args dst fresh entered =
+      ap frame-typed (sym (done-injective inner.second)) ∙
+      fill-typed declarations (scope f.params f.terms env) f.locals f.inputs args inner.value inner.first
+    where
+      inner : Bound (fill declarations (scope f.params f.terms env) f.inputs args f.locals)
+          (λ s. done (record { fn = f; env = env; pc = 0; slots = s; dst = dst })) fresh
+      inner = bind-done _ _ fresh entered
+
+  pub make-frame-typed : (f : Function) (env : List Node) (args : List (Value P)) (dst : ℕ)
+      (fresh : Frame P) → make-frame declarations f env args dst ≡ done fresh → frame-typed fresh ≡ true
+  make-frame-typed f env args dst fresh made =
+      enter-typed (eqb (count-list env) f.params) f env args dst fresh made
+
+-- ------------------------------------------------------------ configurations
+
+abbrev is-running : {P S : Type 0} → Next P S → Bool
+is-running (running c) = true
+is-running (finished v m) = false
+is-running (faulted e) = false
+
+pub faulted≢running : {P S Z : Type 0} {e : Fault} {c : Config P S} → faulted e ≡ running c → Z
+faulted≢running {e = e} impossible = elim (false≢true (ap is-running impossible)) [ ]
+
+pub finished≢running : {P S Z : Type 0} {v : Value P} {m : S} {c : Config P S} →
+    finished v m ≡ running c → Z
+finished≢running impossible = elim (false≢true (ap is-running impossible)) [ ]
+
+abbrev resumed : {P S : Type 0} → Config P S → Next P S → Config P S
+resumed fallback (running c) = c
+resumed fallback (finished v m) = fallback
+resumed fallback (faulted e) = fallback
+
+pub running-injective : {P S : Type 0} {a b : Config P S} → running a ≡ running b → a ≡ b
+running-injective {a = a} same = ap (resumed a) same
+
+mod _ {P S : Type 0} (table : Table) where
+  abbrev pub config-typed : Config P S → Bool
+  config-typed c =
+      frame-typed table.declarations c.frame && frames-typed table.declarations c.stack
+
+  pub record Settled (k : List (Option (Value P)) → Next P S) (r : Res (List (Option (Value P))))
+      (d : Config P S) : Type 0 where
+      pub slots : List (Option (Value P))
+      pub wrote : r ≡ done slots
+      pub ran : k slots ≡ running d
+
+  settle-running : (k : List (Option (Value P)) → Next P S) (r : Res (List (Option (Value P))))
+      (d : Config P S) → settle table k r ≡ running d → Settled k r d
+  settle-running k (done s) d h = record { slots = s; wrote = refl; ran = h }
+  settle-running k (fail e) d h = faulted≢running h
+
+  mod _ (c : Config P S) (typed : config-typed c ≡ true) where
+    current : frame-typed table.declarations c.frame ≡ true
+    current =
+        and-left (frame-typed table.declarations c.frame) (frames-typed table.declarations c.stack) typed
+
+    below : frames-typed table.declarations c.stack ≡ true
+    below =
+        and-right (frame-typed table.declarations c.frame) (frames-typed table.declarations c.stack) typed
+
+    keeps : (m : S) (f : Frame P) (rest : List (Frame P)) (d : Config P S) →
+        running (config m f rest) ≡ running d →
+        frame-typed table.declarations f ≡ true → frames-typed table.declarations rest ≡ true →
+        config-typed d ≡ true
+    keeps m f rest d same top others =
+        ap config-typed (sym (running-injective same)) ∙
+        and-both (frame-typed table.declarations f) (frames-typed table.declarations rest) top others
+
+    write-typed : (dst : ℕ) (v : Value P) (after : S) (d : Config P S) →
+        commit table c (e-write dst v after) ≡ running d → config-typed d ≡ true
+    write-typed dst v after d h =
+        keeps after (with-slots (at-pc c.frame (c.frame.pc + 1)) done-write.slots) c.stack d done-write.ran
+          (write-preserves table.declarations (frame-scope c.frame) (variables c.frame.fn) dst v
+            c.frame.slots done-write.slots done-write.wrote current)
+          below
+      where
+        done-write : Settled (λ s. running (config after (with-slots (at-pc c.frame (c.frame.pc + 1)) s) c.stack))
+            (write-slot table.declarations (frame-scope c.frame) (variables c.frame.fn) dst v c.frame.slots) d
+        done-write = settle-running _ _ d h
+
+    enter-callee : (g : Function) (env : List Node) (args : List (Value P)) (dst : ℕ)
+        (made : Res (Frame P)) (d : Config P S) →
+        make-frame table.declarations g env args dst ≡ made →
+        elim made [
+            done fresh ↦ running (config c.mem fresh (at-pc c.frame (c.frame.pc + 1) ∷ c.stack))
+          | fail e ↦ faulted e ] ≡ running d →
+        config-typed d ≡ true
+    enter-callee g env args dst (done fresh) d origin h =
+        keeps c.mem fresh (at-pc c.frame (c.frame.pc + 1) ∷ c.stack) d h
+          (make-frame-typed table.declarations g env args dst fresh origin)
+          (and-both (frame-typed table.declarations c.frame) (frames-typed table.declarations c.stack)
+            current below)
+    enter-callee g env args dst (fail e) d origin h = faulted≢running h
+
+    call-typed : (dst callee : ℕ) (env : List Node) (args : List (Value P)) (d : Config P S) →
+        commit table c (e-call dst callee env args) ≡ running d → config-typed d ≡ true
+    call-typed dst callee env args d h = go (find-function callee table.functions) h
+      where
+        go : (found : InstrTable.Bytes.Result Function) →
+            elim found [
+                ok g ↦ elim (make-frame table.declarations g env args dst) [
+                    done fresh ↦ running (config c.mem fresh (at-pc c.frame (c.frame.pc + 1) ∷ c.stack))
+                  | fail e ↦ faulted e ]
+              | error e ↦ faulted (refuse unknown-function) ] ≡ running d →
+            config-typed d ≡ true
+        go (ok g) h = enter-callee g env args dst (make-frame table.declarations g env args dst) d refl h
+        go (error e) h = faulted≢running h
+
+    unwind-typed : (stack : List (Frame P)) (dst : ℕ) (v : Value P) (d : Config P S) →
+        frames-typed table.declarations stack ≡ true →
+        unwind table c.mem stack dst v ≡ running d → config-typed d ≡ true
+    unwind-typed [] dst v d others h = finished≢running h
+    unwind-typed (caller ∷ rest) dst v d others h =
+        keeps c.mem (with-slots caller done-write.slots) rest d done-write.ran
+          (write-preserves table.declarations (frame-scope caller) (variables caller.fn) dst v
+            caller.slots done-write.slots done-write.wrote
+            (and-left (frame-typed table.declarations caller) (frames-typed table.declarations rest) others))
+          (and-right (frame-typed table.declarations caller) (frames-typed table.declarations rest) others)
+      where
+        done-write : Settled (λ s. running (config c.mem (with-slots caller s) rest))
+            (write-slot table.declarations (frame-scope caller) (variables caller.fn) dst v caller.slots) d
+        done-write = settle-running _ _ d h
+
+    commit-typed : (e : Effect P S) (d : Config P S) →
+        commit table c e ≡ running d → config-typed d ≡ true
+    commit-typed (e-write dst v after) d h = write-typed dst v after d h
+    commit-typed (e-memory after) d h =
+        keeps after (at-pc c.frame (c.frame.pc + 1)) c.stack d h current below
+    commit-typed (e-jump target) d h = keeps c.mem (at-pc c.frame target) c.stack d h current below
+    commit-typed (e-call dst callee env args) d h = call-typed dst callee env args d h
+    commit-typed (e-return v) d h = unwind-typed c.stack c.frame.dst v d below h
+
+    dispatch-typed : (r : Res (Effect P S)) (d : Config P S) →
+        dispatch table c r ≡ running d → config-typed d ≡ true
+    dispatch-typed (done e) d h = commit-typed e d h
+    dispatch-typed (fail e) d h = faulted≢running h
+
+  -- One transition preserves typing.
+  pub step-preserves : (memory : Memory P S) (c d : Config P S) →
+      config-typed c ≡ true → step table memory c ≡ running d → config-typed d ≡ true
+  step-preserves memory c d typed h = dispatch-typed c typed _ d h
+
+  pub data Reaches (memory : Memory P S) (c : Config P S) : Config P S → Type 0 where
+      here : Reaches memory c c
+      next : {d e : Config P S} → Reaches memory c d → step table memory d ≡ running e →
+          Reaches memory c e
+
+  pub reachable-typed : (memory : Memory P S) (c d : Config P S) →
+      config-typed c ≡ true → Reaches memory c d → config-typed d ≡ true
+  reachable-typed memory c _ typed here = typed
+  reachable-typed memory c d typed (next {d = middle} path last) =
+      step-preserves memory middle d (reachable-typed memory c middle typed path) last
+
+-- The entry configuration is well typed.
+pub start-typed : {P S : Type 0} (table : Table) (id : ℕ) (env : List Node) (args : List (Value P))
+    (m : S) (c : Config P S) → start table id env args m ≡ done c → config-typed table c ≡ true
+start-typed {P} {S} table id env args m c started = go (find-function id table.functions) started
+  where
+    go : (found : InstrTable.Bytes.Result Function) →
+        elim found [
+            ok f ↦ bind (make-frame table.declarations f env args 0) (λ fresh. done (config m fresh []))
+          | error e ↦ fail (refuse unknown-function) ] ≡ done c →
+        config-typed table c ≡ true
+    go (ok f) h =
+        ap (config-typed table) (sym (done-injective inner.second)) ∙
+        and-both (frame-typed table.declarations inner.value) true
+          (make-frame-typed table.declarations f env args 0 inner.value inner.first) refl
+      where
+        inner : Bound (make-frame table.declarations f env args 0) (λ fresh. done (config m fresh [])) c
+        inner = bind-done _ _ c h
+    go (error e) h = fail≢done h
+
+-- ------------------------------------------------------------ returned values
+
+abbrev is-finished : {P S : Type 0} → Next P S → Bool
+is-finished (finished v m) = true
+is-finished (running c) = false
+is-finished (faulted e) = false
+
+abbrev result-or : {P S : Type 0} → Value P → Next P S → Value P
+result-or fallback (finished v m) = v
+result-or fallback (running c) = fallback
+result-or fallback (faulted e) = fallback
+
+never-finished : {P S Z : Type 0} {n : Next P S} {v : Value P} {m : S} →
+    is-finished n ≡ false → n ≡ finished v m → Z
+never-finished untrue same = elim (false≢true (sym untrue ∙ ap is-finished same)) [ ]
+
+abbrev returning : {P S : Type 0} → Value P → Effect P S
+returning v = e-return v
+
+abbrev is-quiet : {P S : Type 0} → Res (Effect P S) → Bool
+is-quiet (done (e-return v)) = false
+is-quiet (done _) = true
+is-quiet (fail e) = true
+
+abbrev returns : Inst → Bool
+returns (i-return x) = true
+returns _ = false
+
+abbrev pub mutates : Inst → Bool
+mutates (i-store p x) = true
+mutates (i-alloc d t) = true
+mutates _ = false
+
+-- The memory a transition leaves behind.
+abbrev pub memory-after : {P S : Type 0} → S → Effect P S → S
+memory-after m (e-write d v after) = after
+memory-after m (e-memory after) = after
+memory-after m (e-jump t) = m
+memory-after m (e-call d f env args) = m
+memory-after m (e-return v) = m
+
+abbrev returned-of : {P S : Type 0} → Value P → Effect P S → Value P
+returned-of fallback (e-return v) = v
+returned-of fallback (e-write d v m) = fallback
+returned-of fallback (e-memory m) = fallback
+returned-of fallback (e-jump t) = fallback
+returned-of fallback (e-call d f env args) = fallback
+
+mod _ {P S : Type 0} (table : Table) where
+  settle-unfinished : (k : List (Option (Value P)) → Next P S)
+      (running-only : (s : List (Option (Value P))) → is-finished (k s) ≡ false)
+      (r : Res (List (Option (Value P)))) → is-finished (settle table k r) ≡ false
+  settle-unfinished k running-only (done s) = running-only s
+  settle-unfinished k running-only (fail e) = refl
+
+  invoke-unfinished : (c : Config P S) (dst callee : ℕ) (env : List Node) (args : List (Value P)) →
+      is-finished (commit table c (e-call dst callee env args)) ≡ false
+  invoke-unfinished c dst callee env args = go (find-function callee table.functions)
+    where
+      entered : (made : Res (Frame P)) →
+          is-finished (elim made [
+              done fresh ↦ running (config c.mem fresh (at-pc c.frame (c.frame.pc + 1) ∷ c.stack))
+            | fail e ↦ faulted e ]) ≡ false
+      entered (done fresh) = refl
+      entered (fail e) = refl
+
+      go : (found : InstrTable.Bytes.Result Function) →
+          is-finished (elim found [
+              ok g ↦ elim (make-frame table.declarations g env args dst) [
+                  done fresh ↦ running (config c.mem fresh (at-pc c.frame (c.frame.pc + 1) ∷ c.stack))
+                | fail e ↦ faulted e ]
+            | error e ↦ faulted (refuse unknown-function) ]) ≡ false
+      go (ok g) = entered (make-frame table.declarations g env args dst)
+      go (error e) = refl
+
+  commit-finished : (c : Config P S) (e : Effect P S) (v : Value P) (m : S) →
+      commit table c e ≡ finished v m → done e ≡ done (returning {S = S} v)
+  commit-finished c (e-write dst w after) v m h =
+      never-finished
+        (settle-unfinished _ (λ s. refl)
+          (write-slot table.declarations (frame-scope c.frame) (variables c.frame.fn) dst w c.frame.slots))
+        h
+  commit-finished c (e-memory after) v m h = never-finished refl h
+  commit-finished c (e-jump target) v m h = never-finished refl h
+  commit-finished c (e-call dst callee env args) v m h =
+      never-finished (invoke-unfinished c dst callee env args) h
+  commit-finished c (e-return w) v m h = ap (λ x. done (e-return x)) (go c.stack h)
+    where
+      go : (stack : List (Frame P)) → unwind table c.mem stack c.frame.dst w ≡ finished v m → w ≡ v
+      go [] same = ap (result-or w) same
+      go (caller ∷ rest) same =
+          never-finished
+            (settle-unfinished _ (λ s. refl)
+              (write-slot table.declarations (frame-scope caller) (variables caller.fn) c.frame.dst w
+                caller.slots))
+            same
+
+  dispatch-finished : (c : Config P S) (r : Res (Effect P S)) (v : Value P) (m : S) →
+      dispatch table c r ≡ finished v m → r ≡ done (returning {S = S} v)
+  dispatch-finished c (done e) v m h = commit-finished c e v m h
+  dispatch-finished c (fail e) v m h = never-finished refl h
+
+  -- Only a return instruction produces a result, and only of the declared type.
+  quiet-bind : {A : Type 0} (r : Res A) (f : A → Res (Effect P S)) →
+      ((a : A) → is-quiet (f a) ≡ true) → is-quiet (bind r f) ≡ true
+  quiet-bind (done a) f quiet = quiet a
+  quiet-bind (fail e) f quiet = refl
+
+  quiet-never-returns : (r : Res (Effect P S)) (v : Value P) → is-quiet r ≡ true →
+      r ≡ done (returning v) →
+      (Z : Type 0) → Z
+  quiet-never-returns r v quiet same Z = elim (false≢true (sym (ap is-quiet same) ∙ quiet)) [ ]
+
+  return-only : (memory : Memory P S) (m : S) (f : Frame P) (i : Inst) → returns i ≡ false →
+      is-quiet (effect memory table m f i) ≡ true
+  return-only memory m f (i-assign dst value) h =
+      quiet-bind (eval memory table m f value) _ (λ v. refl)
+  return-only memory m f (i-store p x) h =
+      quiet-bind (place memory table m f p) _ (λ where-to.
+        quiet-bind (read memory table m f x) _ (λ v.
+          quiet-bind (memory.store m where-to.0 where-to.1 where-to.2 v) _ (λ after. refl)))
+  return-only memory m f (i-alloc dst element) h =
+      quiet-bind (resolved (frame-scope f) element) _ (λ ty.
+        quiet-bind (memory.allocate m ty) _ (λ fresh. refl))
+  return-only memory m f (i-call dst callee gs xs) h =
+      quiet-bind (generics memory table m f gs) _ (λ env.
+        quiet-bind (read-all memory table m f xs) _ (λ args. refl))
+  return-only memory m f (i-branch test a b) h =
+      quiet-bind (read memory table m f test) _ (λ a'. quiet-bind (bool-of a') _ (λ b'. refl))
+  return-only memory m f (i-goto target) h = refl
+  return-only memory m f (i-return x) h = elim (true≢false h) [ ]
+
+  return-operand : (memory : Memory P S) (m : S) (f : Frame P) (x : Operand) (v : Value P) →
+      effect memory table m f (i-return x) ≡ done (returning v) →
+      holds table.declarations (frame-scope f) f.fn.ret v ≡ true
+  return-operand memory m f x v h =
+      checked (holds table.declarations (frame-scope f) f.fn.ret whole.value) refl whole.second
+    where
+      whole : Bound (read memory table m f x)
+          (λ w. returned-value memory table m f
+            (holds table.declarations (frame-scope f) f.fn.ret w) w) (returning v)
+      whole = bind-done _ _ (returning v) h
+
+      checked : (b : Bool) → holds table.declarations (frame-scope f) f.fn.ret whole.value ≡ b →
+          returned-value memory table m f b whole.value ≡ done (returning v) →
+          holds table.declarations (frame-scope f) f.fn.ret v ≡ true
+      checked true fits same =
+          ap (holds table.declarations (frame-scope f) f.fn.ret)
+            (sym (ap (returned-of v) (done-injective same))) ∙ fits
+      checked false fits same = fail≢done same
+
+  return-effect : (memory : Memory P S) (m : S) (f : Frame P) (i : Inst) (v : Value P) →
+      effect memory table m f i ≡ done (returning v) →
+      holds table.declarations (frame-scope f) f.fn.ret v ≡ true
+  return-effect memory m f (i-return x) v h = return-operand memory m f x v h
+  return-effect memory m f (i-assign dst value) v h =
+      quiet-never-returns _ v (return-only memory m f (i-assign dst value) refl) h _
+  return-effect memory m f (i-store p x) v h =
+      quiet-never-returns _ v (return-only memory m f (i-store p x) refl) h _
+  return-effect memory m f (i-alloc dst element) v h =
+      quiet-never-returns _ v (return-only memory m f (i-alloc dst element) refl) h _
+  return-effect memory m f (i-call dst callee gs xs) v h =
+      quiet-never-returns _ v (return-only memory m f (i-call dst callee gs xs) refl) h _
+  return-effect memory m f (i-branch test a b) v h =
+      quiet-never-returns _ v (return-only memory m f (i-branch test a b) refl) h _
+  return-effect memory m f (i-goto target) v h =
+      quiet-never-returns _ v (return-only memory m f (i-goto target) refl) h _
+
+  -- A value returned by a transition has the declared result type of the
+  -- function that returned it.
+  pub returned-typed : (memory : Memory P S) (c : Config P S) (v : Value P) (m : S) →
+      step table memory c ≡ finished v m →
+      holds table.declarations (frame-scope c.frame) c.frame.fn.ret v ≡ true
+  returned-typed memory c v m h =
+      return-effect memory c.mem c.frame whole.value v whole.second
+    where
+      whole : Bound (fetch c.frame) (λ i. effect memory table c.mem c.frame i) (returning v)
+      whole = bind-done _ _ (returning v) (dispatch-finished c _ v m h)
+
+  -- ------------------------------------------------------------- the frame rule
+
+  memory-settled : (k : List (Option (Value P)) → Config P S) (m : S)
+      (stays : (s : List (Option (Value P))) → (k s).mem ≡ m)
+      (r : Res (List (Option (Value P)))) (d : Config P S) →
+      settle table (λ s. running (k s)) r ≡ running d → d.mem ≡ m
+  memory-settled k m stays (done s) d h = sym (ap (λ x. x.mem) (running-injective h)) ∙ stays s
+  memory-settled k m stays (fail e) d h = faulted≢running h
+
+  memory-commit : (c : Config P S) (e : Effect P S) (d : Config P S) →
+      commit table c e ≡ running d → d.mem ≡ memory-after c.mem e
+  memory-commit c (e-write dst v after) d h =
+      memory-settled (λ s. config after (with-slots (at-pc c.frame (c.frame.pc + 1)) s) c.stack)
+        after (λ s. refl)
+        (write-slot table.declarations (frame-scope c.frame) (variables c.frame.fn) dst v c.frame.slots) d h
+  memory-commit c (e-memory after) d h = sym (ap (λ x. x.mem) (running-injective h))
+  memory-commit c (e-jump target) d h = sym (ap (λ x. x.mem) (running-injective h))
+  memory-commit c (e-call dst callee env args) d h = go (find-function callee table.functions) h
+    where
+      entered : (made : Res (Frame P)) →
+          elim made [
+              done fresh ↦ running (config c.mem fresh (at-pc c.frame (c.frame.pc + 1) ∷ c.stack))
+            | fail e ↦ faulted e ] ≡ running d →
+          d.mem ≡ c.mem
+      entered (done fresh) same = sym (ap (λ x. x.mem) (running-injective same))
+      entered (fail e) same = faulted≢running same
+
+      go : (found : InstrTable.Bytes.Result Function) →
+          elim found [
+              ok g ↦ elim (make-frame table.declarations g env args dst) [
+                  done fresh ↦ running (config c.mem fresh (at-pc c.frame (c.frame.pc + 1) ∷ c.stack))
+                | fail e ↦ faulted e ]
+            | error e ↦ faulted (refuse unknown-function) ] ≡ running d →
+          d.mem ≡ c.mem
+      go (ok g) same = entered (make-frame table.declarations g env args dst) same
+      go (error e) same = faulted≢running same
+  memory-commit c (e-return v) d h = go c.stack h
+    where
+      go : (stack : List (Frame P)) → unwind table c.mem stack c.frame.dst v ≡ running d → d.mem ≡ c.mem
+      go [] same = finished≢running same
+      go (caller ∷ rest) same =
+          memory-settled (λ s. config c.mem (with-slots caller s) rest) c.mem (λ s. refl)
+            (write-slot table.declarations (frame-scope caller) (variables caller.fn) c.frame.dst v
+              caller.slots) d same
+
+
+  -- Every instruction other than a store or an allocation leaves memory alone.
+  abbrev Keeps : S → Res (Effect P S) → Type 0
+  Keeps m r = (e : Effect P S) → r ≡ done e → memory-after m e ≡ m
+
+  keeps-done : (m : S) (e : Effect P S) → memory-after m e ≡ m → Keeps m (done e)
+  keeps-done m e stays e' same = ap (memory-after m) (sym (done-injective same)) ∙ stays
+
+  keeps-fail : (m : S) (x : Fault) → Keeps m (fail x)
+  keeps-fail m x e same = fail≢done same
+
+  keeps-bind : {A : Type 0} (m : S) (r : Res A) (f : A → Res (Effect P S)) →
+      ((a : A) → Keeps m (f a)) → Keeps m (bind r f)
+  keeps-bind m (done a) f kept = kept a
+  keeps-bind m (fail x) f kept = keeps-fail m x
+
+  keeps-returned : (memory : Memory P S) (m : S) (f : Frame P) (b : Bool) (v : Value P) →
+      Keeps m (returned-value memory table m f b v)
+  keeps-returned memory m f true v = keeps-done m (returning v) refl
+  keeps-returned memory m f false v = keeps-fail m _
+
+  pure-effect : (memory : Memory P S) (m : S) (f : Frame P) (i : Inst) → mutates i ≡ false →
+      Keeps m (effect memory table m f i)
+  pure-effect memory m f (i-assign dst value) h =
+      keeps-bind m (eval memory table m f value) _ (λ v. keeps-done m (e-write dst v m) refl)
+  pure-effect memory m f (i-store p x) h = elim (true≢false h) [ ]
+  pure-effect memory m f (i-alloc dst element) h = elim (true≢false h) [ ]
+  pure-effect memory m f (i-call dst callee gs xs) h =
+      keeps-bind m (generics memory table m f gs) _ (λ env.
+        keeps-bind m (read-all memory table m f xs) _ (λ args.
+          keeps-done m (e-call dst callee env args) refl))
+  pure-effect memory m f (i-branch test a b) h =
+      keeps-bind m (read memory table m f test) _ (λ a'. keeps-bind m (bool-of a') _ (λ b'.
+        keeps-done m (e-jump (elim b' [ true ↦ a | false ↦ b ])) refl))
+  pure-effect memory m f (i-goto target) h = keeps-done m (e-jump target) refl
+  pure-effect memory m f (i-return x) h =
+      keeps-bind m (read memory table m f x) _ (λ v.
+        keeps-returned memory m f (holds table.declarations (frame-scope f) f.fn.ret v) v)
+
+  pure-dispatch : (c d : Config P S) (r : Res (Effect P S)) → Keeps c.mem r →
+      dispatch table c r ≡ running d → d.mem ≡ c.mem
+  pure-dispatch c d (done e) kept h = memory-commit c e d h ∙ kept e refl
+  pure-dispatch c d (fail x) kept h = faulted≢running h
+
+  pub pure-step-keeps-memory : (memory : Memory P S) (c d : Config P S) (i : Inst) →
+      fetch c.frame ≡ done i → mutates i ≡ false → step table memory c ≡ running d → d.mem ≡ c.mem
+  pure-step-keeps-memory memory c d i fetched pure h =
+      pure-dispatch c d (effect memory table c.mem c.frame i) (pure-effect memory c.mem c.frame i pure)
+        (ap (λ x. dispatch table c (bind x (λ j. effect memory table c.mem c.frame j))) (sym fetched) ∙ h)

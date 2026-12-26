@@ -1,0 +1,103 @@
+-- emitter::charge, from its certificate. For any counter value and amount, any
+-- memory around the counter and any call stack: five or ten machine steps
+-- return to the caller with the answer and, when the amount is covered, the
+-- reduced counter.
+from InstrTable.Table use producer-table
+from InstrTable.Fn.EmitterCharge use fn-emitter-charge
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use Bool, true, false
+from MirSem.Syntax use bind-option
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, some, none
+from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌, subst
+from MirSem.Value use v-bool, v-int, k-u64
+from MirSem.Frame use Frame
+from MirSem.Step use config, Next, running
+from Heap.Model use Ptr, Block, block, pointer-to, memory-of, heap-memory, length
+from CoreCalls.Exec use after
+from CoreCalls.Charge use charge-start
+from SegCert.Linear use t-var, t-sub, some-injective
+from SegCert.State use Env, SBlock, b-cell, v-flag, f-lit, Valid, valid, conc
+from SegCert.Sim use conf, mem-of
+from SegCert.Cert use certified-accepted
+from SegCert.Replay use Leaf, follow, Reached, replay-sound, Arrives, Exit, x-ret
+from SegCert.Pilot.ChargeCert use program, cut-0, tree-0, code, replayed
+
+abbrev pub values : ℕ → ℕ → Env
+values c amount = record {
+    words = record { vars = [ c, amount ]; arrays = [] }; bools = []; anys = [] }
+
+abbrev pub counter : ℕ → Block
+counter c = block true false (some (v-int k-u64 c))
+
+abbrev pub limit-u64 : ℕ
+limit-u64 = 18446744073709551616
+
+mod _ (pre post : List Block) (statics : List (ℕ × ℕ)) (stack : List (Frame Ptr)) (dst c amount : ℕ)
+    (cbound : c < limit-u64) (abound : amount < limit-u64) where
+  abbrev start : Next Ptr Heap.Model.Mem
+  start = running (config (memory-of (pre ++ (counter c ∷ post)) statics)
+      (charge-start (pointer-to (length pre) none [] true) amount dst) stack)
+
+  -- The certificate numbers its block from the end of `pre`.
+  start-is : start ≡ running (conf pre post statics stack fn-emitter-charge (values c amount) dst cut-0)
+  start-is =
+      let here : length pre ≡ length pre + 0 = omega in
+      ap (λ n. running (config (memory-of (pre ++ (counter c ∷ post)) statics)
+            (charge-start (pointer-to n none [] true) amount dst) stack)) here
+
+  abbrev returned : ℕ → Bool → Next Ptr Heap.Model.Mem
+  returned left answer =
+      MirSem.Step.unwind producer-table (memory-of (pre ++ (counter left ∷ post)) statics) stack dst
+        (v-bool answer)
+
+  entry : Valid (values c amount) cut-0
+  entry = valid (values c amount) cut-0 tt (tt, (abound, (tt, (tt, (tt, (tt, (tt, (tt, (tt, (tt, (tt,
+      (tt, (tt, (tt, (tt, (tt, (tt, tt))))))))))))))))) (cbound, tt)
+
+  abbrev walked : Type 0
+  walked = Reached producer-table fn-emitter-charge program pre post statics stack dst (values c amount)
+      cut-0 (follow fn-emitter-charge (values c amount) cut-0 tree-0)
+
+  replayed-from-entry : walked
+  replayed-from-entry =
+      replay-sound producer-table fn-emitter-charge program pre post statics stack dst
+        (certified-accepted code fn-emitter-charge program replayed) 0 (record { cut = cut-0; tree = tree-0 }) refl
+        (values c amount) entry
+
+  -- What `follow` predicts: how many steps, and what is returned.
+  abbrev outline : Option Leaf → Option (ℕ × Exit)
+  outline o = bind-option o (λ l. some (l.steps, l.exit))
+
+  conclude : (k : ℕ) (answer : Bool) (cell : SBlock) → walked →
+      outline (follow fn-emitter-charge (values c amount) cut-0 tree-0)
+        ≡ some (k, x-ret (v-flag (f-lit answer)) [ cell ]) →
+      after heap-memory producer-table (suc k)
+          (running (conf pre post statics stack fn-emitter-charge (values c amount) dst cut-0))
+        ≡ MirSem.Step.unwind producer-table (mem-of pre post statics (values c amount) [ cell ]) stack dst
+            (conc (length pre) (values c amount) (v-flag (f-lit answer)))
+  conclude k answer cell (l, found, arrives) says =
+      let same : (l.steps, l.exit) ≡ (k, x-ret (v-flag (f-lit answer)) [ cell ]) =
+          some-injective (sym (ap outline found) ∙ says) in
+      let there : Arrives producer-table fn-emitter-charge program pre post statics stack dst
+            (values c amount) cut-0 k l.now (x-ret (v-flag (f-lit answer)) [ cell ]) =
+          subst (λ q. Arrives producer-table fn-emitter-charge program pre post statics stack dst
+              (values c amount) cut-0 q.0 l.now q.1) same arrives in
+      there.0
+
+  -- The amount is covered: ten steps return `true` and the counter is debited.
+  pub charge-paid : amount ≤ c →
+      after heap-memory producer-table 10 start ≡ returned (c - amount) true
+  charge-paid enough =
+      let less : ltb c amount ≡ false = (native.Bool.ltb-eq-false_iff c amount).1 enough in
+      ap (after heap-memory producer-table 10) start-is ∙
+      conclude 9 true (b-cell k-u64 (t-sub (t-var 0) (t-var 1))) replayed-from-entry (rw less refl)
+
+  -- It is not: five steps return `false` and the counter is untouched.
+  pub charge-refused : c < amount →
+      after heap-memory producer-table 5 start ≡ returned c false
+  charge-refused short =
+      let less : ltb c amount ≡ true = (native.Bool.ltb-eq-true_iff c amount).1 short in
+      ap (after heap-memory producer-table 5) start-is ∙
+      conclude 4 false (b-cell k-u64 (t-var 0)) replayed-from-entry (rw less refl)

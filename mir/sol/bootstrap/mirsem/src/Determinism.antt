@@ -1,0 +1,70 @@
+-- Execution is deterministic across budgets, and the four outcomes differ.
+from MirSem.Memory use Memory
+from MirSem.Step use Config, Next, running, finished, faulted, step
+from MirSem.Run use Outcome, returned, trapped, unsupported, exhausted, continue-with, run
+from InstrTable.Image use Table
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from native.Nat use suc-add, add_comm
+from std.Bool use Bool, true, false, false≢true
+from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌
+from std.Logic use ◌≢◌
+
+-- `false` only for budget exhaustion.
+abbrev pub is-final : {P S : Type 0} → Outcome P S → Bool
+is-final exhausted = false
+is-final (returned v m) = true
+is-final (trapped t) = true
+is-final (unsupported w) = true
+
+abbrev pub class-of : {P S : Type 0} → Outcome P S → ℕ
+class-of (returned v m) = 0
+class-of (trapped t) = 1
+class-of (unsupported w) = 2
+class-of exhausted = 3
+
+pub no-fuel-exhausts : {P S : Type 0} (memory : Memory P S) (table : Table) (c : Config P S) →
+    run memory table zero c ≡ exhausted
+no-fuel-exhausts memory table c = refl
+
+-- Return, trap, unsupported operation and exhaustion are never confused.
+pub classes-differ : {P S : Type 0} (a b : Outcome P S) → class-of a ≢ class-of b → a ≢ b
+classes-differ a b different same = different (ap class-of same)
+
+-- A continuation that agrees wherever `f` is final agrees after any transition
+-- from which `f` reaches a final outcome.
+pub continue-agrees : {P S : Type 0} (f g : Config P S → Outcome P S) →
+    ((d : Config P S) → is-final (f d) ≡ true → g d ≡ f d) →
+    (r : Next P S) → is-final (continue-with f r) ≡ true → continue-with g r ≡ continue-with f r
+continue-agrees f g agrees (running d) h = agrees d h
+continue-agrees f g agrees (finished v m) h = refl
+continue-agrees f g agrees (faulted e) h = refl
+
+mod _ {P S : Type 0} (memory : Memory P S) (table : Table) where
+  -- More budget never changes a final outcome.
+  pub run-more : (n k : ℕ) (c : Config P S) → is-final (run memory table n c) ≡ true →
+      run memory table (n + k) c ≡ run memory table n c
+  run-more zero k c h = elim (false≢true h) [ ]
+  run-more (suc n) k c h =
+      ap (λ total. run memory table total c) (suc-add n k) ∙
+      continue-agrees (run memory table n) (run memory table (n + k))
+        (λ d hd. run-more n k d hd) (step table memory c) h
+
+  -- Any two budgets that both suffice give the same outcome.
+  pub run-deterministic : (m n : ℕ) (c : Config P S) →
+      is-final (run memory table m c) ≡ true → is-final (run memory table n c) ≡ true →
+      run memory table m c ≡ run memory table n c
+  run-deterministic m n c hm hn =
+      sym (run-more m n c hm) ∙ ap (λ total. run memory table total c) (add_comm m n) ∙
+      run-more n m c hn
+
+  -- The one-step relation.
+  abbrev pub Steps : Config P S → Config P S → Type 0
+  Steps c d = step table memory c ≡ running d
+
+  pub steps-deterministic : (c d e : Config P S) → Steps c d → Steps c e → d ≡ e
+  steps-deterministic c d e first second = ap (target d) (sym first ∙ second)
+    where
+      target : Config P S → Next P S → Config P S
+      target fallback (running x) = x
+      target fallback (finished v m) = fallback
+      target fallback (faulted f) = fallback

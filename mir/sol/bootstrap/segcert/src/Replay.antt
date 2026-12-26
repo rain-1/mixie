@@ -1,0 +1,857 @@
+-- Replaying an accepted certificate is sound. For every program, function,
+-- instruction table, surrounding memory, call stack and every value of the
+-- variables that makes a segment's cutpoint valid, the concrete machine takes
+-- exactly the number of steps `follow` computes, to the return or the cutpoint
+-- the certificate names. No solver takes part.
+from InstrTable.Types use Function
+from InstrTable.Image use Table
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌≤◌, ◌<◌
+from native.Bool use eqb, ltb
+from native.Nat use suc-add, zero-add
+from std.Bool use Bool, true, false, ◌&&◌, false≢true
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Logic use ◌≢◌, ◌⊎◌, inl, inr
+from MirSem.Arith use bool-of
+from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌, subst
+from MirSem.Value use IntKind, bound, Value
+from MirSem.Fault use done
+from MirSem.Frame use Frame, holds
+from MirSem.Syntax use Operand, Inst, i-assign, i-store, i-alloc, i-call, i-branch, i-goto, i-return, bind-option
+from MirSem.Step use config, Next, running, finished, faulted, step, effect, unwind
+from Heap.Model use Ptr, Mem, Block, heap-memory, length, memory-of
+from CoreCalls.Exec use after, after-add, stays-faulted
+from SegCert.Linear use Term, t-var, t-lit, t-add, t-sub, t-mul, t-sel, teq, teq-sound, seq, seq-sound, both, same-word, none≢some, some-injective, s-nil, s-cons, nth-word, nth-words
+from SegCert.Facts use Fact, fle, fne, All, all-append, Ev, check-le, check-le-sound, refutes-sound
+from SegCert.State use Formula, f-lit, f-var, f-lt, f-eq, f-ne, SVal, v-flag, v-word, v-ref, v-slice, SSlot, sl-none, sl-val, sl-any, SBlock, b-cell, b-array, SState, Env, word, contents, truth, nth-bool, nth-any, conc, conc-slot, conc-slots, conc-block, conc-blocks, InRange, SlotRange, Ranges, BlockOk, BlocksOk, Valid, valid, count, Below, limit, words-of
+from SegCert.Step use operand-sym, holds-sym, scope-of, code-at, res-opt, Stepped, run-sym
+from SegCert.Sound use res-some, same-kind, holds-sound, Result
+from SegCert.Sim use conf, mem-of, frame-of, operand-sound, run-sound, Runs, stepped
+from SegCert.Cert use Subst, nth-term, nth-formula, self-free, sub-term, formula-free, sub-formula, val-free, sub-val, bool-eq, kind-eq, formula-eq, offset-eq, val-eq, block-eq, blocks-eq, match-slot, match-slots, match-block, match-blocks, match-facts, Tree, t-ret, t-cut, t-split, Arm, a-live, a-dead, a-missing, Segment, nth-segment, taken-facts, branched, after-run, check-value, check-return, check-cut, Test, flag-of, branch-of, test-at, check-split, check, check-arm, check-segments, accepted
+
+-- ----------------------------------------------- syntactic equality is equality
+
+pub bool-same : (a b : Bool) → bool-eq a b ≡ true → a ≡ b
+bool-same true true h = refl
+bool-same false false h = refl
+bool-same true false h = elim (false≢true h) [ ]
+bool-same false true h = elim (false≢true h) [ ]
+
+pub formula-same : (f g : Formula) → formula-eq f g ≡ true → f ≡ g
+formula-same (f-lit a) (f-lit b) h = ap f-lit (bool-same a b h)
+formula-same (f-var i) (f-var j) h = ap f-var (same-word i j h)
+formula-same (f-lt a b) (f-lt c d) h =
+    let p : (teq a c ≡ true) × (teq b d ≡ true) = both _ _ h in
+    ap (λ x. f-lt x b) (teq-sound a c p.0) ∙ ap (f-lt c) (teq-sound b d p.1)
+formula-same (f-eq a b) (f-eq c d) h =
+    let p : (teq a c ≡ true) × (teq b d ≡ true) = both _ _ h in
+    ap (λ x. f-eq x b) (teq-sound a c p.0) ∙ ap (f-eq c) (teq-sound b d p.1)
+formula-same (f-ne a b) (f-ne c d) h =
+    let p : (teq a c ≡ true) × (teq b d ≡ true) = both _ _ h in
+    ap (λ x. f-ne x b) (teq-sound a c p.0) ∙ ap (f-ne c) (teq-sound b d p.1)
+formula-same (f-lit a) (f-var j) h = elim (false≢true h) [ ]
+formula-same (f-lit a) (f-lt c d) h = elim (false≢true h) [ ]
+formula-same (f-lit a) (f-eq c d) h = elim (false≢true h) [ ]
+formula-same (f-lit a) (f-ne c d) h = elim (false≢true h) [ ]
+formula-same (f-var i) (f-lit c) h = elim (false≢true h) [ ]
+formula-same (f-var i) (f-lt c d) h = elim (false≢true h) [ ]
+formula-same (f-var i) (f-eq c d) h = elim (false≢true h) [ ]
+formula-same (f-var i) (f-ne c d) h = elim (false≢true h) [ ]
+formula-same (f-lt a b) (f-lit c) h = elim (false≢true h) [ ]
+formula-same (f-lt a b) (f-var j) h = elim (false≢true h) [ ]
+formula-same (f-lt a b) (f-eq c d) h = elim (false≢true h) [ ]
+formula-same (f-lt a b) (f-ne c d) h = elim (false≢true h) [ ]
+formula-same (f-eq a b) (f-lit c) h = elim (false≢true h) [ ]
+formula-same (f-eq a b) (f-var j) h = elim (false≢true h) [ ]
+formula-same (f-eq a b) (f-lt c d) h = elim (false≢true h) [ ]
+formula-same (f-eq a b) (f-ne c d) h = elim (false≢true h) [ ]
+formula-same (f-ne a b) (f-lit c) h = elim (false≢true h) [ ]
+formula-same (f-ne a b) (f-var j) h = elim (false≢true h) [ ]
+formula-same (f-ne a b) (f-lt c d) h = elim (false≢true h) [ ]
+formula-same (f-ne a b) (f-eq c d) h = elim (false≢true h) [ ]
+
+pub kinds-same : (k j : IntKind) → kind-eq k j ≡ true → k ≡ j
+kinds-same k j h = same-kind k j h
+
+pub offset-same : (a b : Option Term) → offset-eq a b ≡ true → a ≡ b
+offset-same none none h = refl
+offset-same (some a) (some b) h = ap some (teq-sound a b h)
+offset-same none (some b) h = elim (false≢true h) [ ]
+offset-same (some a) none h = elim (false≢true h) [ ]
+
+pub val-same : (u v : SVal) → val-eq u v ≡ true → u ≡ v
+val-same (v-flag f) (v-flag g) h = ap v-flag (formula-same f g h)
+val-same (v-word k a) (v-word j b) h =
+    let p : (kind-eq k j ≡ true) × (teq a b ≡ true) = both _ _ h in
+    ap (λ x. v-word x a) (kinds-same k j p.0) ∙ ap (v-word j) (teq-sound a b p.1)
+val-same (v-ref i a w) (v-ref j b x) h =
+    let p : (eqb i j ≡ true) × ((offset-eq a b && bool-eq w x) ≡ true) = both _ _ h in
+    let q : (offset-eq a b ≡ true) × (bool-eq w x ≡ true) = both _ _ p.1 in
+    ap (λ z. v-ref z a w) (same-word i j p.0) ∙ ap (λ z. v-ref j z w) (offset-same a b q.0) ∙
+    ap (v-ref j b) (bool-same w x q.1)
+val-same (v-slice i o n w) (v-slice j p' m x) h =
+    let p : (eqb i j ≡ true) × ((teq o p' && (teq n m && bool-eq w x)) ≡ true) = both _ _ h in
+    let q : (teq o p' ≡ true) × ((teq n m && bool-eq w x) ≡ true) = both _ _ p.1 in
+    let r : (teq n m ≡ true) × (bool-eq w x ≡ true) = both _ _ q.1 in
+    ap (λ z. v-slice z o n w) (same-word i j p.0) ∙ ap (λ z. v-slice j z n w) (teq-sound o p' q.0) ∙
+    ap (λ z. v-slice j p' z w) (teq-sound n m r.0) ∙ ap (v-slice j p' m) (bool-same w x r.1)
+val-same (v-flag f) (v-word j b) h = elim (false≢true h) [ ]
+val-same (v-flag f) (v-ref j b x) h = elim (false≢true h) [ ]
+val-same (v-flag f) (v-slice j p m x) h = elim (false≢true h) [ ]
+val-same (v-word k a) (v-flag g) h = elim (false≢true h) [ ]
+val-same (v-word k a) (v-ref j b x) h = elim (false≢true h) [ ]
+val-same (v-word k a) (v-slice j p m x) h = elim (false≢true h) [ ]
+val-same (v-ref i a w) (v-flag g) h = elim (false≢true h) [ ]
+val-same (v-ref i a w) (v-word j b) h = elim (false≢true h) [ ]
+val-same (v-ref i a w) (v-slice j p m x) h = elim (false≢true h) [ ]
+val-same (v-slice i o n w) (v-flag g) h = elim (false≢true h) [ ]
+val-same (v-slice i o n w) (v-word j b) h = elim (false≢true h) [ ]
+val-same (v-slice i o n w) (v-ref j b x) h = elim (false≢true h) [ ]
+
+pub block-same : (a b : SBlock) → block-eq a b ≡ true → a ≡ b
+block-same (b-cell k a) (b-cell j b) h =
+    let p : (kind-eq k j ≡ true) × (teq a b ≡ true) = both _ _ h in
+    ap (λ x. b-cell x a) (kinds-same k j p.0) ∙ ap (b-cell j) (teq-sound a b p.1)
+block-same (b-array i n s) (b-array j m r) h =
+    let p : (eqb i j ≡ true) × ((teq n m && seq s r) ≡ true) = both _ _ h in
+    let q : (teq n m ≡ true) × (seq s r ≡ true) = both _ _ p.1 in
+    ap (λ x. b-array x n s) (same-word i j p.0) ∙ ap (λ x. b-array j x s) (teq-sound n m q.0) ∙
+    ap (b-array j m) (seq-sound s r q.1)
+block-same (b-cell k a) (b-array j m r) h = elim (false≢true h) [ ]
+block-same (b-array i n s) (b-cell j b) h = elim (false≢true h) [ ]
+
+pub blocks-same : (a b : List SBlock) → blocks-eq a b ≡ true → a ≡ b
+blocks-same [] [] h = refl
+blocks-same (x ∷ xs) (y ∷ ys) h =
+    let p : (block-eq x y ≡ true) × (blocks-eq xs ys ≡ true) = both _ _ h in
+    ap (λ z. z ∷ xs) (block-same x y p.0) ∙ ap (λ z. y ∷ z) (blocks-same xs ys p.1)
+blocks-same [] (y ∷ ys) h = elim (false≢true h) [ ]
+blocks-same (x ∷ xs) [] h = elim (false≢true h) [ ]
+
+-- --------------------------------------------------------------- the variables
+
+-- The words an array block holds.
+abbrev pub block-words : Env → SBlock → List ℕ
+block-words e (b-cell k t) = []
+block-words e (b-array a n s) = contents e a s
+
+abbrev pub arrays-of : Env → List SBlock → List (List ℕ)
+arrays-of e [] = []
+arrays-of e (b ∷ bs) = block-words e b ∷ arrays-of e bs
+
+abbrev pub words-at : Env → List Term → List ℕ
+words-at e [] = []
+words-at e (t ∷ ts) = word e t ∷ words-at e ts
+
+abbrev pub bools-at : Env → List Formula → List Bool
+bools-at e [] = []
+bools-at e (f ∷ fs) = truth e f ∷ bools-at e fs
+
+-- The variables of the target cutpoint, as the current values give them.
+abbrev pub instance-of : ℕ → Env → Subst → SState → Env
+instance-of base e s now = record {
+    words = record { vars = words-at e s.vars; arrays = arrays-of e now.blocks };
+    bools = bools-at e s.bools;
+    anys = conc-slots base e now.slots }
+
+pub nth-words-at : (e : Env) (i : ℕ) (ts : List Term) → nth-word i (words-at e ts) ≡ word e (nth-term i ts)
+nth-words-at e i [] = refl
+nth-words-at e zero (t ∷ ts) = refl
+nth-words-at e (suc i) (t ∷ ts) = nth-words-at e i ts
+
+pub nth-bools-at : (e : Env) (i : ℕ) (fs : List Formula) →
+    nth-bool i (bools-at e fs) ≡ truth e (nth-formula i fs)
+nth-bools-at e i [] = refl
+nth-bools-at e zero (f ∷ fs) = refl
+nth-bools-at e (suc i) (f ∷ fs) = nth-bools-at e i fs
+
+mod _ (base : ℕ) (e : Env) (s : Subst) (now : SState) where
+  abbrev next-env : Env
+  next-env = instance-of base e s now
+
+  pub sub-word : (t : Term) → self-free t ≡ true → word next-env t ≡ word e (sub-term s t)
+  sub-word (t-var i) h = nth-words-at e i s.vars
+  sub-word (t-lit n) h = refl
+  sub-word (t-add a b) h =
+      let p : (self-free a ≡ true) × (self-free b ≡ true) = both _ _ h in
+      ap (λ x. x + word next-env b) (sub-word a p.0) ∙ ap (λ x. word e (sub-term s a) + x) (sub-word b p.1)
+  sub-word (t-sub a b) h =
+      let p : (self-free a ≡ true) × (self-free b ≡ true) = both _ _ h in
+      ap (λ x. x - word next-env b) (sub-word a p.0) ∙ ap (λ x. word e (sub-term s a) - x) (sub-word b p.1)
+  sub-word (t-mul a b) h =
+      let p : (self-free a ≡ true) × (self-free b ≡ true) = both _ _ h in
+      ap (λ x. x * word next-env b) (sub-word a p.0) ∙ ap (λ x. word e (sub-term s a) * x) (sub-word b p.1)
+  sub-word (t-sel a st i) h = elim (false≢true h) [ ]
+
+  pub sub-truth : (f : Formula) → formula-free f ≡ true → truth next-env f ≡ truth e (sub-formula s f)
+  sub-truth (f-lit b) h = refl
+  sub-truth (f-var i) h = nth-bools-at e i s.bools
+  sub-truth (f-lt a b) h =
+      let p : (self-free a ≡ true) × (self-free b ≡ true) = both _ _ h in
+      ap (λ x. ltb x (word next-env b)) (sub-word a p.0) ∙ ap (λ x. ltb (word e (sub-term s a)) x) (sub-word b p.1)
+  sub-truth (f-eq a b) h =
+      let p : (self-free a ≡ true) × (self-free b ≡ true) = both _ _ h in
+      ap (λ x. eqb x (word next-env b)) (sub-word a p.0) ∙ ap (λ x. eqb (word e (sub-term s a)) x) (sub-word b p.1)
+  sub-truth (f-ne a b) h =
+      let p : (self-free a ≡ true) × (self-free b ≡ true) = both _ _ h in
+      ap (λ x. std.Bool.not (eqb x (word next-env b))) (sub-word a p.0) ∙
+      ap (λ x. std.Bool.not (eqb (word e (sub-term s a)) x)) (sub-word b p.1)
+
+  pub sub-conc : (v : SVal) → val-free v ≡ true → conc base next-env v ≡ conc base e (sub-val s v)
+  sub-conc (v-flag f) h = ap MirSem.Value.v-bool (sub-truth f h)
+  sub-conc (v-word k t) h = ap (MirSem.Value.v-int k) (sub-word t h)
+  sub-conc (v-ref i none w) h = refl
+  sub-conc (v-ref i (some t) w) h =
+      ap (λ x. MirSem.Value.v-ptr (Heap.Model.pointer-to (base + i) (some x) [] w)) (sub-word t h)
+  sub-conc (v-slice i o n w) h =
+      let p : (self-free o ≡ true) × (self-free n ≡ true) = both _ _ h in
+      ap (λ x. MirSem.Value.v-struct 0 (MirSem.Value.vcons (MirSem.Value.v-ptr (Heap.Model.pointer-to (base + i) (some x) [] w))
+            (MirSem.Value.vcons (MirSem.Value.v-int MirSem.Value.k-usize (word next-env n)) MirSem.Value.vnil))) (sub-word o p.0) ∙
+      ap (λ x. MirSem.Value.v-struct 0 (MirSem.Value.vcons (MirSem.Value.v-ptr (Heap.Model.pointer-to (base + i) (some (word e (sub-term s o))) [] w))
+            (MirSem.Value.vcons (MirSem.Value.v-int MirSem.Value.k-usize x) MirSem.Value.vnil))) (sub-word n p.1)
+
+  pub sub-range : (v : SVal) → val-free v ≡ true → InRange e (sub-val s v) → InRange next-env v
+  sub-range (v-flag f) h r = tt
+  sub-range (v-word k t) h r = subst (λ x. x < bound k) (sym (sub-word t h)) r
+  sub-range (v-ref i none w) h r = tt
+  sub-range (v-ref i (some t) w) h r = tt
+  sub-range (v-slice i o n w) h r =
+      let p : (self-free o ≡ true) × (self-free n ≡ true) = both _ _ h in
+      subst (λ x. x < limit) (sym (sub-word n p.1)) r
+
+  -- `nth-any` of the current slots, from position `pos` on.
+  abbrev Suffix : ℕ → List SSlot → Type 0
+  Suffix pos ds = (k : ℕ) → nth-any (pos + k) (conc-slots base e now.slots) ≡ nth-any k (conc-slots base e ds)
+
+  pub suffix-next : (pos : ℕ) (d : SSlot) (ds : List SSlot) → Suffix pos (d ∷ ds) → Suffix (suc pos) ds
+  suffix-next pos d ds h k =
+      ap (λ i. nth-any i (conc-slots base e now.slots)) (suc-add pos k ∙ sym (plus-suc pos k)) ∙ h (suc k)
+    where
+      plus-suc : (a b : ℕ) → a + suc b ≡ suc (a + b)
+      plus-suc a b = omega
+
+  abbrev Slot-moves : SSlot → SSlot → Type 0
+  Slot-moves c d = (conc-slot base next-env c ≡ conc-slot base e d) × (SlotRange e d → SlotRange next-env c)
+
+  pub slot-moves : (pos : ℕ) (c d : SSlot) (ds : List SSlot) → Suffix pos (d ∷ ds) →
+      match-slot s pos c d ≡ true → Slot-moves c d
+  slot-moves pos (sl-any j) d ds suffix h =
+      let at : j ≡ pos = same-word j pos h in
+      let zero-right : pos + 0 ≡ pos = omega in
+      (ap (λ i. nth-any i (conc-slots base e now.slots)) (at ∙ sym zero-right) ∙ suffix 0, λ r. tt)
+  slot-moves pos sl-none sl-none ds suffix h = (refl, λ r. tt)
+  slot-moves pos (sl-val c) (sl-val d) ds suffix h =
+      let p : (val-free c ≡ true) × (val-eq (sub-val s c) d ≡ true) = both _ _ h in
+      let same : sub-val s c ≡ d = val-same (sub-val s c) d p.1 in
+      (ap some (sub-conc c p.0 ∙ ap (λ v. conc base e v) same),
+       λ r. sub-range c p.0 (subst (λ v. InRange e v) (sym same) r))
+  slot-moves pos sl-none (sl-val d) ds suffix h = elim (false≢true h) [ ]
+  slot-moves pos sl-none (sl-any j) ds suffix h = elim (false≢true h) [ ]
+  slot-moves pos (sl-val c) sl-none ds suffix h = elim (false≢true h) [ ]
+  slot-moves pos (sl-val c) (sl-any j) ds suffix h = elim (false≢true h) [ ]
+
+  pub slots-move : (pos : ℕ) (cs ds : List SSlot) → Suffix pos ds → match-slots s pos cs ds ≡ true →
+      Ranges e ds → (conc-slots base next-env cs ≡ conc-slots base e ds) × Ranges next-env cs
+  slots-move pos [] [] suffix h r = (refl, tt)
+  slots-move pos (c ∷ cs) (d ∷ ds) suffix h r =
+      let p : (match-slot s pos c d ≡ true) × (match-slots s (suc pos) cs ds ≡ true) = both _ _ h in
+      let one : Slot-moves c d = slot-moves pos c d ds suffix p.0 in
+      let rest : (conc-slots base next-env cs ≡ conc-slots base e ds) × Ranges next-env cs =
+          slots-move (suc pos) cs ds (suffix-next pos d ds suffix) p.1 r.1 in
+      (ap (λ x. x ∷ conc-slots base next-env cs) one.0 ∙ ap (λ x. conc-slot base e d ∷ x) rest.0,
+       (one.1 r.0, rest.1))
+  slots-move pos [] (d ∷ ds) suffix h r = elim (false≢true h) [ ]
+  slots-move pos (c ∷ cs) [] suffix h r = elim (false≢true h) [ ]
+
+  abbrev Arrays : ℕ → List SBlock → Type 0
+  Arrays pos ds = (k : ℕ) → nth-words (pos + k) (arrays-of e now.blocks) ≡ nth-words k (arrays-of e ds)
+
+  pub arrays-next : (pos : ℕ) (d : SBlock) (ds : List SBlock) → Arrays pos (d ∷ ds) → Arrays (suc pos) ds
+  arrays-next pos d ds h k =
+      ap (λ i. nth-words i (arrays-of e now.blocks)) (suc-add pos k ∙ sym (plus-suc pos k)) ∙ h (suc k)
+    where
+      plus-suc : (a b : ℕ) → a + suc b ≡ suc (a + b)
+      plus-suc a b = omega
+
+  abbrev Block-moves : SBlock → SBlock → Type 0
+  Block-moves c d = (conc-block next-env c ≡ conc-block e d) × (BlockOk e d → BlockOk next-env c)
+
+  pub block-moves : (pos : ℕ) (c d : SBlock) (ds : List SBlock) → Arrays pos (d ∷ ds) →
+      match-block s pos c d ≡ true → Block-moves c d
+  block-moves pos (b-cell k c) (b-cell j d) ds arrays h =
+      let p : (kind-eq k j ≡ true) × ((self-free c && teq (sub-term s c) d) ≡ true) = both _ _ h in
+      let q : (self-free c ≡ true) × (teq (sub-term s c) d ≡ true) = both _ _ p.1 in
+      let kinds : k ≡ j = kinds-same k j p.0 in
+      let value : word next-env c ≡ word e d =
+          sub-word c q.0 ∙ ap (λ x. word e x) (teq-sound (sub-term s c) d q.1) in
+      (ap (λ i. Heap.Model.block true false (some (MirSem.Value.v-int i (word next-env c)))) kinds ∙
+         ap (λ x. Heap.Model.block true false (some (MirSem.Value.v-int j x))) value,
+       λ ok. subst (λ x. x < bound k) (sym value) (subst (λ i. word e d < bound i) (sym kinds) ok))
+  block-moves pos (b-array a n s-nil) (b-array b m r) ds arrays h =
+      let p : (eqb a pos ≡ true) × ((self-free n && teq (sub-term s n) m) ≡ true) = both _ _ h in
+      let q : (self-free n ≡ true) × (teq (sub-term s n) m ≡ true) = both _ _ p.1 in
+      let at : a ≡ pos = same-word a pos p.0 in
+      let zero-right : pos + 0 ≡ pos = omega in
+      let held : nth-words a (arrays-of e now.blocks) ≡ contents e b r =
+          ap (λ i. nth-words i (arrays-of e now.blocks)) (at ∙ sym zero-right) ∙ arrays 0 in
+      let size : word next-env n ≡ word e m =
+          sub-word n q.0 ∙ ap (λ x. word e x) (teq-sound (sub-term s n) m q.1) in
+      (ap (λ xs. Heap.Model.block true false (some (MirSem.Value.v-array (words-of xs)))) held,
+       λ ok. (ap count held ∙ ok.0 ∙ sym size, subst (λ xs. Below xs) (sym held) ok.1))
+  block-moves pos (b-cell k c) (b-array b m r) ds arrays h = elim (false≢true h) [ ]
+  block-moves pos (b-array a n s-nil) (b-cell j d) ds arrays h = elim (false≢true h) [ ]
+  block-moves pos (b-array a n (s-cons i v st)) d ds arrays h = elim (false≢true h) [ ]
+
+  pub blocks-move : (pos : ℕ) (cs ds : List SBlock) → Arrays pos ds → match-blocks s pos cs ds ≡ true →
+      BlocksOk e ds → (conc-blocks next-env cs ≡ conc-blocks e ds) × BlocksOk next-env cs
+  blocks-move pos [] [] arrays h r = (refl, tt)
+  blocks-move pos (c ∷ cs) (d ∷ ds) arrays h r =
+      let p : (match-block s pos c d ≡ true) × (match-blocks s (suc pos) cs ds ≡ true) = both _ _ h in
+      let one : Block-moves c d = block-moves pos c d ds arrays p.0 in
+      let rest : (conc-blocks next-env cs ≡ conc-blocks e ds) × BlocksOk next-env cs =
+          blocks-move (suc pos) cs ds (arrays-next pos d ds arrays) p.1 r.1 in
+      (ap (λ x. x ∷ conc-blocks next-env cs) one.0 ∙ ap (λ x. conc-block e d ∷ x) rest.0,
+       (one.1 r.0, rest.1))
+  blocks-move pos [] (d ∷ ds) arrays h r = elim (false≢true h) [ ]
+  blocks-move pos (c ∷ cs) [] arrays h r = elim (false≢true h) [ ]
+
+  pub facts-move : (have : List Fact) → All e.words have → (want : List Fact) (evs : List Ev) →
+      match-facts s have want evs ≡ true → All next-env.words want
+  facts-move have all [] [] h = tt
+  facts-move have all (fle a b ∷ want) (ev ∷ evs) h =
+      let p : (self-free a ≡ true) × ((self-free b &&
+                (check-le have (sub-term s a) (sub-term s b) ev && match-facts s have want evs)) ≡ true) =
+          both _ _ h in
+      let q : (self-free b ≡ true) ×
+              ((check-le have (sub-term s a) (sub-term s b) ev && match-facts s have want evs) ≡ true) =
+          both _ _ p.1 in
+      let r : (check-le have (sub-term s a) (sub-term s b) ev ≡ true) ×
+              (match-facts s have want evs ≡ true) = both _ _ q.1 in
+      let le : word e (sub-term s a) ≤ word e (sub-term s b) =
+          check-le-sound e.words have all (sub-term s a) (sub-term s b) ev r.0 in
+      let here : word next-env a ≤ word next-env b =
+          omega (le, sub-word a p.0, sub-word b q.0) in
+      (here, facts-move have all want evs r.1)
+  facts-move have all [] (ev ∷ evs) h = elim (false≢true h) [ ]
+  facts-move have all (fle a b ∷ want) [] h = elim (false≢true h) [ ]
+  facts-move have all (fne a b ∷ want) [] h = elim (false≢true h) [ ]
+  facts-move have all (fne a b ∷ want) (ev ∷ evs) h = elim (false≢true h) [ ]
+
+-- ------------------------------------------------------ what a tree predicts
+
+pub data Exit : Type 0 where
+    x-ret : SVal → List SBlock → Exit
+    x-cut : ℕ → Subst → Exit
+
+pub record Leaf : Type 0 where
+    pub steps : ℕ
+    pub now : SState
+    pub exit : Exit
+
+abbrev pub leaf : ℕ → SState → Exit → Leaf
+leaf n s x = record { steps = n; now = s; exit = x }
+
+abbrev pub later : ℕ → Leaf → Option Leaf
+later n l = some (leaf (n + suc l.steps) l.now l.exit)
+
+-- The path the machine takes: the run is repeated and every branch is decided
+-- by the value of its condition.
+mod _ (fn : Function) (e : Env) where
+  abbrev mutual
+    pub follow : SState → Tree → Option Leaf
+    follow s (t-ret n evs claim blocks) =
+        bind-option (run-sym fn n s evs) (λ r. some (leaf n r.0 (x-ret claim blocks)))
+    follow s (t-cut n evs j sb fevs) =
+        bind-option (run-sym fn n s evs) (λ r. some (leaf n r.0 (x-cut j sb)))
+    follow s (t-split n evs a b) =
+        bind-option (run-sym fn n s evs) (λ r.
+        bind-option (test-at fn r.0) (λ t.
+        bind-option
+          (elim (truth e t.0)
+            [ true ↦ follow-arm (branched r.0 t.1 t.0 true) a
+            | false ↦ follow-arm (branched r.0 t.2 t.0 false) b ])
+          (later n)))
+
+    pub follow-arm : SState → Arm → Option Leaf
+    follow-arm s (a-live t) = follow s t
+    follow-arm s (a-dead r) = none
+    follow-arm s a-missing = none
+
+-- ------------------------------------------------------------- inversions
+
+pub after-run-inv : (o : Option Stepped) (k : SState → Bool) → after-run o k ≡ true →
+    (r : Stepped) × (o ≡ some r) × (k r.0 ≡ true)
+after-run-inv none k h = elim (false≢true h) [ ]
+after-run-inv (some r) k h = (r, refl, inner r.1 h)
+  where
+    inner : (left : List Ev) → elim left [ [] ↦ k r.0 | x ∷ xs ↦ false ] ≡ true → k r.0 ≡ true
+    inner [] g = g
+    inner (x ∷ xs) g = elim (false≢true g) [ ]
+
+pub flag-inv : (t f : ℕ) (o : Option SVal) (q : Test) → flag-of t f o ≡ some q →
+    (o ≡ some (v-flag q.0)) × (t ≡ q.1) × (f ≡ q.2)
+flag-inv t f (some (v-flag g)) q h =
+    let same : (g, t, f) ≡ q = some-injective h in
+    (ap (λ z. some (v-flag z.0)) same, ap (λ z. z.1) same, ap (λ z. z.2) same)
+flag-inv t f none q h = none≢some h
+flag-inv t f (some (v-word k a)) q h = none≢some h
+flag-inv t f (some (v-ref i a w)) q h = none≢some h
+flag-inv t f (some (v-slice i a b w)) q h = none≢some h
+
+abbrev Tested : Function → SState → Option Inst → Test → Type 0
+Tested fn s o q = (x : Operand) × (o ≡ some (i-branch x q.1 q.2)) ×
+    (operand-sym (scope-of fn) s.slots x ≡ some (v-flag q.0))
+
+pub test-inv : (fn : Function) (s : SState) (o : Option Inst) (q : Test) → branch-of fn s o ≡ some q →
+    Tested fn s o q
+test-inv fn s (some (i-branch x t f)) q h =
+    let p : (operand-sym (scope-of fn) s.slots x ≡ some (v-flag q.0)) × (t ≡ q.1) × (f ≡ q.2) =
+        flag-inv t f _ q h in
+    (x, ap (λ z. some (i-branch x z f)) p.1 ∙ ap (λ z. some (i-branch x q.1 z)) p.2, p.0)
+test-inv fn s none q h = none≢some h
+test-inv fn s (some (i-assign a b)) q h = none≢some h
+test-inv fn s (some (i-store a b)) q h = none≢some h
+test-inv fn s (some (i-alloc a b)) q h = none≢some h
+test-inv fn s (some (i-call a b c d)) q h = none≢some h
+test-inv fn s (some (i-goto a)) q h = none≢some h
+test-inv fn s (some (i-return a)) q h = none≢some h
+
+abbrev Returns : Function → SState → SVal → List SBlock → Option Inst → Type 0
+Returns fn s claim blocks o = (x : Operand) × (o ≡ some (i-return x)) ×
+    (operand-sym (scope-of fn) s.slots x ≡ some claim) × (holds-sym (scope-of fn) fn.ret claim ≡ true) ×
+    (s.blocks ≡ blocks)
+
+pub value-inv : (fn : Function) (claim : SVal) (o : Option SVal) → check-value fn claim o ≡ true →
+    (o ≡ some claim) × (holds-sym (scope-of fn) fn.ret claim ≡ true)
+value-inv fn claim (some v) h =
+    let p : (val-eq v claim ≡ true) × (holds-sym (scope-of fn) fn.ret v ≡ true) = both _ _ h in
+    let same : v ≡ claim = val-same v claim p.0 in
+    (ap some same, subst (λ z. holds-sym (scope-of fn) fn.ret z ≡ true) same p.1)
+value-inv fn claim none h = elim (false≢true h) [ ]
+
+pub return-inv : (fn : Function) (s : SState) (claim : SVal) (blocks : List SBlock) (o : Option Inst) →
+    check-return fn s claim blocks o ≡ true → Returns fn s claim blocks o
+return-inv fn s claim blocks (some (i-return x)) h =
+    let p : (check-value fn claim (operand-sym (scope-of fn) s.slots x) ≡ true) ×
+            (blocks-eq s.blocks blocks ≡ true) = both _ _ h in
+    let q : (operand-sym (scope-of fn) s.slots x ≡ some claim) × (holds-sym (scope-of fn) fn.ret claim ≡ true) =
+        value-inv fn claim _ p.0 in
+    (x, refl, q.0, q.1, blocks-same s.blocks blocks p.1)
+return-inv fn s claim blocks none h = elim (false≢true h) [ ]
+return-inv fn s claim blocks (some (i-assign a b)) h = elim (false≢true h) [ ]
+return-inv fn s claim blocks (some (i-store a b)) h = elim (false≢true h) [ ]
+return-inv fn s claim blocks (some (i-alloc a b)) h = elim (false≢true h) [ ]
+return-inv fn s claim blocks (some (i-call a b c d)) h = elim (false≢true h) [ ]
+return-inv fn s claim blocks (some (i-branch a b c)) h = elim (false≢true h) [ ]
+return-inv fn s claim blocks (some (i-goto a)) h = elim (false≢true h) [ ]
+
+abbrev Arrival : SState → Subst → List Ev → Segment → Type 0
+Arrival s sb evs seg = (s.pc ≡ seg.cut.pc) × (match-slots sb 0 seg.cut.slots s.slots ≡ true) ×
+    (match-blocks sb 0 seg.cut.blocks s.blocks ≡ true) × (match-facts sb s.facts seg.cut.facts evs ≡ true)
+
+pub cut-inv : (s : SState) (sb : Subst) (evs : List Ev) (o : Option Segment) → check-cut s sb evs o ≡ true →
+    (seg : Segment) × (o ≡ some seg) × Arrival s sb evs seg
+cut-inv s sb evs none h = elim (false≢true h) [ ]
+cut-inv s sb evs (some seg) h =
+    let p : (eqb s.pc seg.cut.pc ≡ true) × ((match-slots sb 0 seg.cut.slots s.slots &&
+              (match-blocks sb 0 seg.cut.blocks s.blocks && match-facts sb s.facts seg.cut.facts evs)) ≡ true) =
+        both _ _ h in
+    let q : (match-slots sb 0 seg.cut.slots s.slots ≡ true) ×
+            ((match-blocks sb 0 seg.cut.blocks s.blocks && match-facts sb s.facts seg.cut.facts evs) ≡ true) =
+        both _ _ p.1 in
+    let r : (match-blocks sb 0 seg.cut.blocks s.blocks ≡ true) ×
+            (match-facts sb s.facts seg.cut.facts evs ≡ true) = both _ _ q.1 in
+    (seg, refl, (same-word s.pc seg.cut.pc p.0, q.0, r.0, r.1))
+
+pub segment-checked : (fn : Function) (program all : List Segment) (j : ℕ) (seg : Segment) →
+    check-segments fn program all ≡ true → nth-segment j all ≡ some seg →
+    check fn program seg.cut seg.tree ≡ true
+segment-checked fn program [] j seg h n = none≢some n
+segment-checked fn program (x ∷ xs) zero seg h n =
+    let p : (check fn program x.cut x.tree ≡ true) × (check-segments fn program xs ≡ true) = both _ _ h in
+    subst (λ z. check fn program z.cut z.tree ≡ true) (some-injective n) p.0
+segment-checked fn program (x ∷ xs) (suc j) seg h n =
+    let p : (check fn program x.cut x.tree ≡ true) × (check-segments fn program xs ≡ true) = both _ _ h in
+    segment-checked fn program xs j seg p.1 n
+
+-- What taking a branch adds is true of the values that take it.
+pub differ : (a b : ℕ) → eqb a b ≡ false → a ≢ b
+differ a b h same = false≢true (sym h ∙ ap (λ z. eqb a z) (sym same) ∙ (native.Bool.eqb-eq-true_iff a a).1 refl)
+
+pub taken-holds : (e : Env) (f : Formula) (t : Bool) → truth e f ≡ t → All e.words (taken-facts f t)
+taken-holds e (f-lit true) true h = tt
+taken-holds e (f-lit false) false h = tt
+taken-holds e (f-lit true) false h = elim (false≢true (sym h)) [ ]
+taken-holds e (f-lit false) true h = elim (false≢true h) [ ]
+taken-holds e (f-var i) t h = tt
+taken-holds e (f-lt a b) true h =
+    let lt : word e a < word e b = (native.Bool.ltb-eq-true_iff (word e a) (word e b)).0 h in
+    (omega, tt)
+taken-holds e (f-lt a b) false h =
+    let ge : word e b ≤ word e a = (native.Bool.ltb-eq-false_iff (word e a) (word e b)).0 h in
+    (ge, tt)
+taken-holds e (f-eq a b) true h =
+    let same : word e a ≡ word e b = same-word (word e a) (word e b) h in
+    (omega, (omega, tt))
+taken-holds e (f-eq a b) false h = (differ (word e a) (word e b) h, tt)
+taken-holds e (f-ne a b) true h = (differ (word e a) (word e b) (unnot _ h), tt)
+  where
+    unnot : (c : Bool) → std.Bool.not c ≡ true → c ≡ false
+    unnot false g = refl
+    unnot true g = elim (false≢true g) [ ]
+taken-holds e (f-ne a b) false h =
+    let same : word e a ≡ word e b = same-word (word e a) (word e b) (unnot _ h) in
+    (omega, (omega, tt))
+  where
+    unnot : (c : Bool) → std.Bool.not c ≡ false → c ≡ true
+    unnot true g = refl
+    unnot false g = elim (false≢true (sym g)) [ ]
+
+-- ------------------------------------------------------------- the theorem
+
+abbrev pub faulted-next : Next Ptr Mem → Bool
+faulted-next (running c) = false
+faulted-next (finished v m) = false
+faulted-next (faulted f) = true
+
+mod _ (table : Table) (fn : Function) (program : List Segment) (pre post : List Block)
+    (statics : List (ℕ × ℕ)) (stack : List (Frame Ptr)) (dst : ℕ) where
+  abbrev pub at-state : Env → SState → Next Ptr Mem
+  at-state e s = running (conf pre post statics stack fn e dst s)
+
+  abbrev pub steps-on : ℕ → Next Ptr Mem → Next Ptr Mem
+  steps-on n x = after heap-memory table n x
+
+  abbrev pub returned : Env → SVal → List SBlock → Next Ptr Mem
+  returned e claim blocks =
+      MirSem.Step.unwind table (mem-of pre post statics e blocks) stack dst (conc (length pre) e claim)
+
+  abbrev pub arrived-env : Env → Subst → SState → Env
+  arrived-env e sb now = instance-of (length pre) e sb now
+
+  -- What it means for the machine, started at `s`, to reach the leaf.
+  abbrev pub Arrives : Env → SState → ℕ → SState → Exit → Type 0
+  Arrives e s k now (x-ret claim blocks) =
+      (steps-on (suc k) (at-state e s) ≡ returned e claim blocks) × InRange e claim × BlocksOk e blocks
+  Arrives e s k now (x-cut j sb) =
+      (seg : Segment) × (nth-segment j program ≡ some seg) ×
+      (steps-on k (at-state e s) ≡ at-state (arrived-env e sb now) seg.cut) ×
+      Valid (arrived-env e sb now) seg.cut × (0 < k)
+
+  -- Running `n` steps first moves the leaf `n` further away.
+  pub after-then : (e : Env) (s s' : SState) (n k : ℕ) (now : SState) (x : Exit) →
+      steps-on n (at-state e s) ≡ at-state e s' → Arrives e s' k now x → Arrives e s (n + k) now x
+  after-then e s s' n k now (x-ret claim blocks) moved a =
+      let split : suc (n + k) ≡ n + suc k = omega in
+      (ap (λ m. steps-on m (at-state e s)) split ∙ after-add heap-memory table n (suc k) (at-state e s) ∙
+         ap (λ z. steps-on (suc k) z) moved ∙ a.0,
+       a.1, a.2)
+  after-then e s s' n k now (x-cut j sb) moved (seg, found, run, valid-there, some-steps) =
+      let more : 0 < n + k = omega in
+      (seg, found,
+       after-add heap-memory table n k (at-state e s) ∙ ap (λ z. steps-on k z) moved ∙ run,
+       valid-there, more)
+
+  abbrev pub Reached : Env → SState → Option Leaf → Type 0
+  Reached e s found = (l : Leaf) × (found ≡ some l) × Arrives e s l.steps l.now l.exit
+
+  -- A branch of the real machine is the branch of the symbolic one.
+  pub branch-step : (e : Env) (s : SState) → Valid e s → (x : Operand) (f : Formula) (then-pc else-pc : ℕ) →
+      code-at fn s.pc ≡ done (i-branch x then-pc else-pc) →
+      operand-sym (scope-of fn) s.slots x ≡ some (v-flag f) →
+      (t : Bool) → truth e f ≡ t → (target : ℕ) → elim t [ true ↦ then-pc | false ↦ else-pc ] ≡ target →
+      (steps-on 1 (at-state e s) ≡ at-state e (branched s target f t)) × Valid e (branched s target f t)
+  branch-step e s valid-s x f then-pc else-pc fetched tested t decided target chosen =
+      let got : Result (length pre) e
+            (MirSem.Step.read {P = Ptr} {S = Mem} heap-memory table (mem-of pre post statics e s.blocks)
+              (frame-of fn (length pre) e dst s.pc s.slots) x) (v-flag f) =
+          operand-sound table fn pre post statics e dst s.pc s.slots valid-s.ranges s.blocks x (v-flag f) tested in
+      let value : truth e f ≡ t = decided in
+      let did : effect {P = Ptr} {S = Mem} heap-memory table (mem-of pre post statics e s.blocks)
+              (frame-of fn (length pre) e dst s.pc s.slots) (i-branch x then-pc else-pc)
+            ≡ done (MirSem.Step.e-jump target) =
+          ap (λ z. MirSem.Fault.bind z (λ a. MirSem.Fault.bind (bool-of a) (λ b.
+                done (MirSem.Step.e-jump (elim b [ true ↦ then-pc | false ↦ else-pc ])))))
+             got.0 ∙
+          ap (λ b. done (MirSem.Step.e-jump (elim b [ true ↦ then-pc | false ↦ else-pc ]))) decided ∙
+          ap (λ q. done (MirSem.Step.e-jump q)) chosen in
+      let moved : step table heap-memory (conf pre post statics stack fn e dst s)
+            ≡ running (conf pre post statics stack fn e dst (branched s target f t)) =
+          stepped table fn pre post statics stack e dst s (i-branch x then-pc else-pc) _ fetched did in
+      let still : Valid e (branched s target f t) =
+          valid e (branched s target f t)
+            (all-append e.words s.facts (taken-facts f t) valid-s.facts (taken-holds e f t decided))
+            valid-s.ranges valid-s.blocks in
+      (moved, still)
+
+  -- The return instruction leaves the function with the claimed value.
+  pub return-step : (e : Env) (s : SState) → Valid e s → (claim : SVal) (blocks : List SBlock) (x : Operand) →
+      code-at fn s.pc ≡ done (i-return x) → operand-sym (scope-of fn) s.slots x ≡ some claim →
+      holds-sym (scope-of fn) fn.ret claim ≡ true → s.blocks ≡ blocks →
+      (steps-on 1 (at-state e s) ≡ returned e claim blocks) × InRange e claim × BlocksOk e blocks
+  return-step e s valid-s claim blocks x fetched read-it typed same =
+      let got : Result (length pre) e
+            (MirSem.Step.read {P = Ptr} {S = Mem} heap-memory table (mem-of pre post statics e s.blocks)
+              (frame-of fn (length pre) e dst s.pc s.slots) x) claim =
+          operand-sound table fn pre post statics e dst s.pc s.slots valid-s.ranges s.blocks x claim read-it in
+      let held : holds table.declarations (scope-of fn) fn.ret (conc (length pre) e claim) ≡ true =
+          holds-sound table (scope-of fn) (length pre) e fn.ret claim typed got.1 in
+      let did : effect {P = Ptr} {S = Mem} heap-memory table (mem-of pre post statics e s.blocks)
+              (frame-of fn (length pre) e dst s.pc s.slots) (i-return x)
+            ≡ done (MirSem.Step.e-return (conc (length pre) e claim)) =
+          ap (λ z. MirSem.Fault.bind z (λ v. MirSem.Step.returned-value {P = Ptr} {S = Mem} heap-memory table
+                (mem-of pre post statics e s.blocks) (frame-of fn (length pre) e dst s.pc s.slots)
+                (holds table.declarations (scope-of fn) fn.ret v) v)) got.0 ∙
+          ap (λ b. MirSem.Step.returned-value {P = Ptr} {S = Mem} heap-memory table (mem-of pre post statics e s.blocks)
+                (frame-of fn (length pre) e dst s.pc s.slots) b (conc (length pre) e claim)) held in
+      let moved : step table heap-memory (conf pre post statics stack fn e dst s)
+            ≡ returned e claim s.blocks =
+          stepped table fn pre post statics stack e dst s (i-return x) _ fetched did in
+      (moved ∙ ap (λ bs. returned e claim bs) same, got.1, subst (λ bs. BlocksOk e bs) same valid-s.blocks)
+
+  -- Arriving at a cutpoint as an instance of it.
+  pub arrive : (e : Env) (now : SState) → Valid e now → (sb : Subst) (evs : List Ev) (seg : Segment) →
+      Arrival now sb evs seg →
+      (at-state e now ≡ at-state (arrived-env e sb now) seg.cut) × Valid (arrived-env e sb now) seg.cut
+  arrive e now valid-now sb evs seg (at-pc, slots-ok, blocks-ok, facts-ok) =
+      let slots : (conc-slots (length pre) (arrived-env e sb now) seg.cut.slots
+                     ≡ conc-slots (length pre) e now.slots) × Ranges (arrived-env e sb now) seg.cut.slots =
+          slots-move (length pre) e sb now 0 seg.cut.slots now.slots
+            (λ k. ap (λ i. nth-any i (conc-slots (length pre) e now.slots)) (zero-add k)) slots-ok
+            valid-now.ranges in
+      let blocks : (conc-blocks (arrived-env e sb now) seg.cut.blocks ≡ conc-blocks e now.blocks) ×
+            BlocksOk (arrived-env e sb now) seg.cut.blocks =
+          blocks-move (length pre) e sb now 0 seg.cut.blocks now.blocks
+            (λ k. ap (λ i. nth-words i (arrays-of e now.blocks)) (zero-add k)) blocks-ok valid-now.blocks in
+      let facts : All (arrived-env e sb now).words seg.cut.facts =
+          facts-move (length pre) e sb now now.facts valid-now.facts seg.cut.facts evs facts-ok in
+      let same : at-state e now ≡ at-state (arrived-env e sb now) seg.cut =
+          ap (λ q. running (config (mem-of pre post statics e now.blocks)
+                (record { fn = fn; env = []; pc = q; slots = conc-slots (length pre) e now.slots; dst = dst })
+                stack)) at-pc ∙
+          ap (λ xs. running (config (mem-of pre post statics e now.blocks)
+                (record { fn = fn; env = []; pc = seg.cut.pc; slots = xs; dst = dst }) stack)) (sym slots.0) ∙
+          ap (λ bs. running (config (memory-of (pre ++ (bs ++ post)) statics)
+                (record { fn = fn; env = []; pc = seg.cut.pc;
+                          slots = conc-slots (length pre) (arrived-env e sb now) seg.cut.slots; dst = dst })
+                stack)) (sym blocks.0) in
+      (same, valid (arrived-env e sb now) seg.cut facts slots.1 blocks.1)
+
+  pub split-inv : (o : Option Test) (k : Formula → ℕ → ℕ → Bool) → check-split o k ≡ true →
+      (q : Test) × (o ≡ some q) × (k q.0 q.1 q.2 ≡ true)
+  split-inv none k g = elim (false≢true g) [ ]
+  split-inv (some q) k g = (q, refl, g)
+
+  pub below : (e : Env) (s s1 s2 : SState) (n : ℕ) → steps-on n (at-state e s) ≡ at-state e s1 →
+      steps-on 1 (at-state e s1) ≡ at-state e s2 → (found : Option Leaf) → Reached e s2 found →
+      Reached e s (bind-option found (later n))
+  below e s s1 s2 n first second found (l, is, arrives) =
+      let inner : Arrives e s1 (1 + l.steps) l.now l.exit =
+          after-then e s1 s2 1 l.steps l.now l.exit second arrives in
+      let one : 1 + l.steps ≡ suc l.steps = omega in
+      let outer : Arrives e s (n + suc l.steps) l.now l.exit =
+          after-then e s s1 n (suc l.steps) l.now l.exit first
+            (subst (λ k. Arrives e s1 k l.now l.exit) one inner) in
+      (leaf (n + suc l.steps) l.now l.exit, ap (λ z. bind-option z (later n)) is, outer)
+
+  pub either : (e : Env) (s s1 : SState) (n : ℕ) → steps-on n (at-state e s) ≡ at-state e s1 → Valid e s1 →
+      (q : Test) → Tested fn s1 (res-opt (code-at fn s1.pc)) q → (hit miss : Option Leaf) →
+      (Valid e (branched s1 q.1 q.0 true) → Reached e (branched s1 q.1 q.0 true) hit) →
+      (Valid e (branched s1 q.2 q.0 false) → Reached e (branched s1 q.2 q.0 false) miss) →
+      (t : Bool) → truth e q.0 ≡ t →
+      Reached e s (bind-option (elim t [ true ↦ hit | false ↦ miss ]) (later n))
+  either e s s1 n first valid-1 q tested hit miss on-hit on-miss true decided =
+      let br : (steps-on 1 (at-state e s1) ≡ at-state e (branched s1 q.1 q.0 true)) ×
+            Valid e (branched s1 q.1 q.0 true) =
+          branch-step e s1 valid-1 tested.0 q.0 q.1 q.2 (res-some _ _ tested.1) tested.2
+            true decided q.1 refl in
+      below e s s1 (branched s1 q.1 q.0 true) n first br.0 hit (on-hit br.1)
+  either e s s1 n first valid-1 q tested hit miss on-hit on-miss false decided =
+      let br : (steps-on 1 (at-state e s1) ≡ at-state e (branched s1 q.2 q.0 false)) ×
+            Valid e (branched s1 q.2 q.0 false) =
+          branch-step e s1 valid-1 tested.0 q.0 q.1 q.2 (res-some _ _ tested.1) tested.2
+            false decided q.2 refl in
+      below e s s1 (branched s1 q.2 q.0 false) n first br.0 miss (on-miss br.1)
+
+  abbrev mutual
+    pub tree-sound : (e : Env) (s : SState) (t : Tree) → check fn program s t ≡ true → Valid e s →
+        Reached e s (follow fn e s t)
+    tree-sound e s (t-ret n evs claim blocks) h valid-s =
+        let p : (r : Stepped) × (run-sym fn n s evs ≡ some r) ×
+              (check-return fn r.0 claim blocks (res-opt (code-at fn r.0.pc)) ≡ true) =
+            after-run-inv _ _ h in
+        let q : Returns fn p.0.0 claim blocks (res-opt (code-at fn p.0.0.pc)) =
+            return-inv fn p.0.0 claim blocks _ p.2 in
+        let ran : Runs table fn pre post statics stack e dst n s p.0.0 =
+            run-sound table fn pre post statics stack e dst n s valid-s evs p.0 p.1 in
+        let last : (steps-on 1 (at-state e p.0.0) ≡ returned e claim blocks) ×
+              InRange e claim × BlocksOk e blocks =
+            return-step e p.0.0 ran.1 claim blocks q.0 (res-some _ _ q.1) q.2 q.3 q.4 in
+        let one : suc n ≡ n + 1 = omega in
+        (leaf n p.0.0 (x-ret claim blocks),
+         ap (λ z. bind-option z (λ r. some (leaf n r.0 (x-ret claim blocks)))) p.1,
+         (ap (λ m. steps-on m (at-state e s)) one ∙ after-add heap-memory table n 1 (at-state e s) ∙
+            ap (λ z. steps-on 1 z) ran.0 ∙ last.0, last.1, last.2))
+    tree-sound e s (t-cut n evs j sb fevs) h valid-s =
+        let p0 : (ltb 0 n ≡ true) × (after-run (run-sym fn n s evs)
+              (λ s'. check-cut s' sb fevs (nth-segment j program)) ≡ true) = both _ _ h in
+        let p : (r : Stepped) × (run-sym fn n s evs ≡ some r) ×
+              (check-cut r.0 sb fevs (nth-segment j program) ≡ true) = after-run-inv _ _ p0.1 in
+        let q : (seg : Segment) × (nth-segment j program ≡ some seg) × Arrival p.0.0 sb fevs seg =
+            cut-inv p.0.0 sb fevs _ p.2 in
+        let ran : Runs table fn pre post statics stack e dst n s p.0.0 =
+            run-sound table fn pre post statics stack e dst n s valid-s evs p.0 p.1 in
+        let there : (at-state e p.0.0 ≡ at-state (arrived-env e sb p.0.0) q.0.cut) ×
+              Valid (arrived-env e sb p.0.0) q.0.cut =
+            arrive e p.0.0 ran.1 sb fevs q.0 q.2 in
+        let positive : 0 < n = (native.Bool.ltb-eq-true_iff 0 n).0 p0.0 in
+        (leaf n p.0.0 (x-cut j sb),
+         ap (λ z. bind-option z (λ r. some (leaf n r.0 (x-cut j sb)))) p.1,
+         (q.0, q.1, ran.0 ∙ there.0, there.1, positive))
+    tree-sound e s (t-split n evs a b) h valid-s =
+        let p : (r : Stepped) × (run-sym fn n s evs ≡ some r) ×
+              (check-split (test-at fn r.0) (λ f t el.
+                  check-arm fn program (branched r.0 t f true) a &&
+                  check-arm fn program (branched r.0 el f false) b) ≡ true) =
+            after-run-inv _ _ h in
+        let ran : Runs table fn pre post statics stack e dst n s p.0.0 =
+            run-sound table fn pre post statics stack e dst n s valid-s evs p.0 p.1 in
+        let w : (q : Test) × (test-at fn p.0.0 ≡ some q) ×
+              ((check-arm fn program (branched p.0.0 q.1 q.0 true) a &&
+                check-arm fn program (branched p.0.0 q.2 q.0 false) b) ≡ true) =
+            split-inv (test-at fn p.0.0) _ p.2 in
+        let tested : Tested fn p.0.0 (res-opt (code-at fn p.0.0.pc)) w.0 =
+            test-inv fn p.0.0 _ w.0 w.1 in
+        let arms : (check-arm fn program (branched p.0.0 w.0.1 w.0.0 true) a ≡ true) ×
+              (check-arm fn program (branched p.0.0 w.0.2 w.0.0 false) b ≡ true) = both _ _ w.2 in
+        let go : Reached e s (bind-option
+              (elim (truth e w.0.0)
+                [ true ↦ follow-arm fn e (branched p.0.0 w.0.1 w.0.0 true) a
+                | false ↦ follow-arm fn e (branched p.0.0 w.0.2 w.0.0 false) b ])
+              (later n)) =
+            either e s p.0.0 n ran.0 ran.1 w.0 tested
+              (follow-arm fn e (branched p.0.0 w.0.1 w.0.0 true) a)
+              (follow-arm fn e (branched p.0.0 w.0.2 w.0.0 false) b)
+              (λ v. arm-sound e (branched p.0.0 w.0.1 w.0.0 true) a arms.0 v)
+              (λ v. arm-sound e (branched p.0.0 w.0.2 w.0.0 false) b arms.1 v)
+              (truth e w.0.0) refl in
+        let path : follow fn e s (t-split n evs a b) ≡ bind-option
+              (elim (truth e w.0.0)
+                [ true ↦ follow-arm fn e (branched p.0.0 w.0.1 w.0.0 true) a
+                | false ↦ follow-arm fn e (branched p.0.0 w.0.2 w.0.0 false) b ])
+              (later n) =
+            ap (λ z. bind-option z (λ r. bind-option (test-at fn r.0) (λ q. bind-option
+                  (elim (truth e q.0)
+                    [ true ↦ follow-arm fn e (branched r.0 q.1 q.0 true) a
+                    | false ↦ follow-arm fn e (branched r.0 q.2 q.0 false) b ])
+                  (later n)))) p.1 ∙
+            ap (λ z. bind-option z (λ q. bind-option
+                  (elim (truth e q.0)
+                    [ true ↦ follow-arm fn e (branched p.0.0 q.1 q.0 true) a
+                    | false ↦ follow-arm fn e (branched p.0.0 q.2 q.0 false) b ])
+                  (later n))) w.1 in
+        subst (λ found. Reached e s found) (sym path) go
+
+    pub arm-sound : (e : Env) (s : SState) (a : Arm) → check-arm fn program s a ≡ true → Valid e s →
+        Reached e s (follow-arm fn e s a)
+    arm-sound e s (a-live t) h valid-s = tree-sound e s t h valid-s
+    arm-sound e s (a-dead r) h valid-s =
+        elim (refutes-sound e.words s.facts valid-s.facts r h) [ ]
+    arm-sound e s a-missing h valid-s = elim (false≢true h) [ ]
+  -- Replay soundness: every accepted segment is what the machine does.
+  pub replay-sound : accepted fn program ≡ true → (j : ℕ) (seg : Segment) →
+      nth-segment j program ≡ some seg → (e : Env) → Valid e seg.cut →
+      Reached e seg.cut (follow fn e seg.cut seg.tree)
+  replay-sound h j seg found e valid-s =
+      tree-sound e seg.cut seg.tree (segment-checked fn program program j seg h found) valid-s
+
+-- ------------------------------------------------------------------- safety
+
+-- With no caller, an accepted program never faults: from any state satisfying
+-- any of its cutpoints, after any number of steps, the machine is still running
+-- or has returned. Loops are covered; termination is not claimed.
+mod _ (table : Table) (fn : Function) (program : List Segment) (pre post : List Block)
+    (statics : List (ℕ × ℕ)) (dst : ℕ) (checked : accepted fn program ≡ true) where
+  abbrev Fine : Next Ptr Mem → Type 0
+  Fine x = faulted-next x ≡ false
+
+  abbrev here : Env → SState → Next Ptr Mem
+  here e s = at-state table fn program pre post statics [] dst e s
+
+  abbrev go : ℕ → Next Ptr Mem → Next Ptr Mem
+  go n x = after heap-memory table n x
+
+  pub prefix-fine : (k m : ℕ) (x : Next Ptr Mem) → Fine (go (k + m) x) → Fine (go k x)
+  prefix-fine k m x fine = inner (go k x) refl
+    where
+      inner : (y : Next Ptr Mem) → go k x ≡ y → Fine (go k x)
+      inner (running c) at = ap faulted-next at
+      inner (finished v mm) at = ap faulted-next at
+      inner (faulted f) at =
+          let stuck : go (k + m) x ≡ faulted f =
+              after-add heap-memory table k m x ∙ ap (go m) at ∙ stays-faulted heap-memory table m f in
+          elim (false≢true (sym fine ∙ ap faulted-next stuck)) [ ]
+
+  pub stays-finished : (m : ℕ) (v : Value Ptr) (mm : Mem) → go m (finished v mm) ≡ finished v mm
+  stays-finished zero v mm = refl
+  stays-finished (suc m) v mm = refl
+
+  pub order : (a b : ℕ) → (b ≤ a) ⊎ (a < b)
+  order a b = decided (ltb a b) refl
+    where
+      decided : (t : Bool) → ltb a b ≡ t → (b ≤ a) ⊎ (a < b)
+      decided true h = inr ((native.Bool.ltb-eq-true_iff a b).0 h)
+      decided false h = inl ((native.Bool.ltb-eq-false_iff a b).0 h)
+
+  pub finished-fine : (k m : ℕ) (x : Next Ptr Mem) (v : Value Ptr) (mm : Mem) → go k x ≡ finished v mm →
+      Fine (go (k + m) x)
+  finished-fine k m x v mm done-at =
+      ap faulted-next (after-add heap-memory table k m x ∙ ap (go m) done-at ∙
+        stays-finished m v mm)
+
+  -- `fuel` bounds the number of steps still to be accounted for.
+  pub fine-within : (fuel n : ℕ) → n ≤ fuel → (j : ℕ) (seg : Segment) → nth-segment j program ≡ some seg →
+      (e : Env) → Valid e seg.cut → Fine (go n (here e seg.cut))
+  fine-within zero n small j seg found e valid-s =
+      let none-left : n ≡ 0 = omega in
+      subst (λ k. Fine (go k (here e seg.cut))) (sym none-left) refl
+  fine-within (suc fuel) n small j seg found e valid-s =
+      let got : Reached table fn program pre post statics [] dst e seg.cut (follow fn e seg.cut seg.tree) =
+          replay-sound table fn program pre post statics [] dst checked j seg found e valid-s in
+      by-exit (λ m less i t at e2 v2. fine-within fuel m less i t at e2 v2) got.0.steps got.0.now got.0.exit got.2
+    where
+      by-exit : ((m : ℕ) → m ≤ fuel → (i : ℕ) (t : Segment) → nth-segment i program ≡ some t → (e2 : Env) →
+            Valid e2 t.cut → Fine (go m (here e2 t.cut))) → (k : ℕ) (now : SState) (x : Exit) → Arrives table fn program pre post statics [] dst e seg.cut k now x →
+          Fine (go n (here e seg.cut))
+      by-exit again k now (x-ret claim blocks) a =
+          split (order (suc k) n)
+        where
+          split : (n ≤ suc k) ⊎ (suc k < n) → Fine (go n (here e seg.cut))
+          split (inl before) =
+              let whole : n + (suc k - n) ≡ suc k = omega in
+              prefix-fine n (suc k - n) (here e seg.cut)
+                (ap faulted-next (ap (λ z. go z (here e seg.cut)) whole ∙ a.0))
+          split (inr past) =
+              let whole : suc k + (n - suc k) ≡ n = omega in
+              subst (λ z. Fine (go z (here e seg.cut))) whole
+                (finished-fine (suc k) (n - suc k) (here e seg.cut) _ _ a.0)
+      by-exit again k now (x-cut i sb) (target, at, run, valid-there, some-steps) =
+          split (order k n)
+        where
+          split : (n ≤ k) ⊎ (k < n) → Fine (go n (here e seg.cut))
+          split (inl before) =
+              let whole : n + (k - n) ≡ k = omega in
+              prefix-fine n (k - n) (here e seg.cut)
+                (ap faulted-next (ap (λ z. go z (here e seg.cut)) whole ∙ run))
+          split (inr past) =
+              let whole : k + (n - k) ≡ n = omega in
+              let less : n - k ≤ fuel = omega in
+              let rest : Fine (go (n - k) (here (instance-of (length pre) e sb now) target.cut)) =
+                  again (n - k) less i target at (instance-of (length pre) e sb now) valid-there in
+              ap faulted-next (ap (λ z. go z (here e seg.cut)) (sym whole) ∙
+                after-add heap-memory table k (n - k) (here e seg.cut) ∙ ap (go (n - k)) run) ∙ rest
+
+  pub never-faults : (j : ℕ) (seg : Segment) → nth-segment j program ≡ some seg →
+      (e : Env) → Valid e seg.cut → (n : ℕ) → Fine (go n (here e seg.cut))
+  never-faults j seg found e valid-s n =
+      fine-within n n (native.Nat.le_refl n) j seg found e valid-s

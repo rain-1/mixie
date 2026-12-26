@@ -1,0 +1,52 @@
+-- Exact runtime values. A pointer is opaque here: its representation belongs to
+-- the memory model that instantiates the interface in `Memory`.
+from Prim.Native.Nat use ℕ, zero, suc
+from std.Bool use Bool, true, false
+
+-- The integer types of the pinned producer. `i32` is its signed pending
+-- counter, restricted as `lowering/machine.py` restricts it to `[0, 2^31)`.
+pub data IntKind : Type 0 where
+    k-u32 : IntKind
+    k-u64 : IntKind
+    k-usize : IntKind
+    k-i32 : IntKind
+
+-- Exclusive upper bound of the representable words.
+abbrev pub bound : IntKind → ℕ
+bound k-u32 = 4294967296
+bound k-u64 = 18446744073709551616
+bound k-usize = 18446744073709551616
+bound k-i32 = 2147483648
+
+abbrev pub is-unsigned : IntKind → Bool
+is-unsigned k-i32 = false
+is-unsigned _ = true
+
+abbrev pub kind-code : IntKind → ℕ
+kind-code k-u32 = 0
+kind-code k-u64 = 1
+kind-code k-usize = 2
+kind-code k-i32 = 3
+
+mutual
+  pub data Value (P : Type 0) : Type 0 where
+      v-unit : Value P
+      v-bool : Bool → Value P
+      v-int : IntKind → ℕ → Value P
+      v-ptr : P → Value P
+      -- variant tag and fields
+      v-struct : ℕ → Values P → Value P
+      v-array : Values P → Value P
+
+  pub data Values (P : Type 0) : Type 0 where
+      vnil : Values P
+      vcons : Value P → Values P → Values P
+
+mod _ {P : Type 0} where
+  abbrev pub to-values : ℕ → Value P → Values P
+  to-values zero v = vnil
+  to-values (suc n) v = vcons v (to-values n v)
+
+  abbrev pub count-values : Values P → ℕ
+  count-values vnil = 0
+  count-values (vcons x xs) = suc (count-values xs)

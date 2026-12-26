@@ -1,0 +1,590 @@
+-- Slice views: a run of consecutive elements of one allocation, with a length
+-- and a write permission. `take` and `drop` are the two halves of
+-- `split_at`/`split_at_mut`.
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, ltb, leb, ltb-eq-true_iff, ltb-eq-false_iff, leb-eq-true_iff, leb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, true, false, false≢true, ◌&&◌, ◌||◌
+from std.List use [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use some
+from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌
+from MirSem.Value use Value, Values, count-values
+from MirSem.Fault use Res, done, bind
+from MirSem.Memory use step-offset
+from MirSem.Preservation use fail≢done, done-injective
+from Heap.Model use Ptr, pointer-to, Block, Mem, open-block, read, write, release, elements, within, index-or-zero, follow-steps, offset-in, fault, m-bounds, m-split, m-outside, m-dead, m-shared, m-overlap
+from Heap.Separation use eqb-true, eqb-apart, apart
+from Heap.Laws use read-after-write, write-frame, write-needs-permission, release-ends, stale-read
+
+pub record Span : Type 0 where
+    pub alloc : ℕ
+    -- element offset of the first element inside the allocation
+    pub start : ℕ
+    pub len : ℕ
+    pub writable : Bool
+
+abbrev pub span : ℕ → ℕ → ℕ → Bool → Span
+span a s n w = record { alloc = a; start = s; len = n; writable = w }
+
+abbrev pub cell : Span → ℕ → Ptr
+cell s i = pointer-to s.alloc (some (s.start + i)) [] s.writable
+
+abbrev pub shared : Span → Span
+shared s = span s.alloc s.start s.len false
+
+abbrev pub bounded : {A : Type 0} → Bool → Res A → Res A
+bounded true r = r
+bounded false r = fault m-bounds
+
+-- Checked element access: the view's bound first, then the memory.
+abbrev pub get : Mem → Span → ℕ → Res (Value Ptr)
+get h s i = bounded (ltb i s.len) (read h (cell s i))
+
+abbrev pub set : Mem → Span → ℕ → Value Ptr → Res Mem
+set h s i x = bounded (ltb i s.len) (write h (cell s i) x)
+
+-- `n` elements of `s`, starting `from` elements in.
+abbrev pub narrow : Span → ℕ → ℕ → Span
+narrow s from n = span s.alloc (s.start + from) n s.writable
+
+abbrev pub take : Span → ℕ → Span
+take s n = narrow s 0 n
+
+abbrev pub drop : Span → ℕ → Span
+drop s n = narrow s n (s.len - n)
+
+abbrev pub cut : Bool → Span → ℕ → Res (Span × Span)
+cut true s n = done (take s n, drop s n)
+cut false s n = fault m-split
+
+abbrev pub split-at : Span → ℕ → Res (Span × Span)
+split-at s n = cut (leb n s.len) s n
+
+abbrev pub slice-if : Bool → Span → ℕ → ℕ → Res Span
+slice-if true s from to = done (narrow s from (to - from))
+slice-if false s from to = fault m-split
+
+abbrev pub subspan : Span → ℕ → ℕ → Res Span
+subspan s from to = slice-if (leb from to && leb to s.len) s from to
+
+-- No element of one view is an element of the other.
+abbrev pub Separate : Span → Span → Type 0
+Separate s t = (i j : ℕ) → i < s.len → j < t.len → apart (cell s i) (cell t j) ≡ true
+
+abbrev pub disjoint-at : Bool → Span → Span → Bool
+disjoint-at false s t = true
+disjoint-at true s t =
+    (eqb s.len 0 || eqb t.len 0) || (leb (s.start + s.len) t.start || leb (t.start + t.len) s.start)
+
+-- The decision a `&mut` split has to pass.
+abbrev pub disjoint-spans : Span → Span → Bool
+disjoint-spans s t = disjoint-at (eqb s.alloc t.alloc) s t
+
+abbrev pub pair-if : Bool → Span → Span → Res (Span × Span)
+pair-if true s t = done (s, t)
+pair-if false s t = fault m-overlap
+
+abbrev pub writable-pair : Bool → Span → Span → Res (Span × Span)
+writable-pair true s t = pair-if (disjoint-spans s t) s t
+writable-pair false s t = fault m-shared
+
+-- Take two views as mutable at once, as two `&mut` slices: both must permit
+-- writes and they must not share an element.
+abbrev pub both-mutable : Span → Span → Res (Span × Span)
+both-mutable s t = writable-pair (s.writable && t.writable) s t
+
+-- ---------------------------------------------------------------- arithmetic
+
+below : (i n : ℕ) → i < n → ltb i n ≡ true
+below i n h = (ltb-eq-true_iff i n).1 h
+
+not-below : (i n : ℕ) → n ≤ i → ltb i n ≡ false
+not-below i n h = (ltb-eq-false_iff i n).1 h
+
+-- ------------------------------------------------------------------- bounds
+
+pub get-inside : (h : Mem) (s : Span) (i : ℕ) → i < s.len → get h s i ≡ read h (cell s i)
+get-inside h s i l = ap (λ b. bounded b (read h (cell s i))) (below i s.len l)
+
+pub get-outside : (h : Mem) (s : Span) (i : ℕ) → s.len ≤ i → get h s i ≡ fault m-bounds
+get-outside h s i l = ap (λ b. bounded b (read h (cell s i))) (not-below i s.len l)
+
+pub set-outside : (h : Mem) (s : Span) (i : ℕ) (x : Value Ptr) → s.len ≤ i →
+    set h s i x ≡ fault m-bounds
+set-outside h s i x l = ap (λ b. bounded b (write h (cell s i) x)) (not-below i s.len l)
+
+-- A successful write was in bounds.
+pub record Stored (h : Mem) (s : Span) (i : ℕ) (x : Value Ptr) (after : Mem) : Type 0 where
+    pub inside : i < s.len
+    pub wrote : write h (cell s i) x ≡ done after
+
+set-inv-at : (h : Mem) (s : Span) (i : ℕ) (x : Value Ptr) (after : Mem) (b : Bool) →
+    ltb i s.len ≡ b → bounded b (write h (cell s i) x) ≡ done after → Stored h s i x after
+set-inv-at h s i x after true e w =
+    record { inside = (ltb-eq-true_iff i s.len).0 e; wrote = w }
+set-inv-at h s i x after false e w = fail≢done w
+
+pub set-inv : (h : Mem) (s : Span) (i : ℕ) (x : Value Ptr) (after : Mem) → set h s i x ≡ done after →
+    Stored h s i x after
+set-inv h s i x after w = set-inv-at h s i x after (ltb i s.len) refl w
+
+-- --------------------------------------------------------------- separation
+
+pub cells-apart : (s t : Span) (i j : ℕ) → (s.alloc ≡ t.alloc → s.start + i ≢ t.start + j) →
+    apart (cell s i) (cell t j) ≡ true
+cells-apart s t i j ne = by (eqb s.alloc t.alloc) refl
+  where
+    by : (b : Bool) → eqb s.alloc t.alloc ≡ b →
+        Heap.Separation.apart-at b (cell s i) (cell t j) ≡ true
+    by false e = refl
+    by true e =
+        ap (λ c. Heap.Separation.indices-apart c [] [])
+          (eqb-apart (s.start + i) (t.start + j) (ne (eqb-true s.alloc t.alloc e)))
+
+pub separate-sym : (s t : Span) → Separate s t → Separate t s
+separate-sym s t sep j i lj li = by (eqb s.alloc t.alloc) refl (sep i j li lj)
+  where
+    by : (b : Bool) → eqb s.alloc t.alloc ≡ b →
+        Heap.Separation.apart-at b (cell s i) (cell t j) ≡ true → apart (cell t j) (cell s i) ≡ true
+    by false e d =
+        cells-apart t s j i λ same. elim (false≢true
+          (sym e ∙ (eqb-eq-true_iff s.alloc t.alloc).1 (sym same))) [ ]
+    by true e d =
+        cells-apart t s j i λ same equal. elim (false≢true (sym (clash (sym equal)) ∙ d)) [ ]
+      where
+        clash : s.start + i ≡ t.start + j →
+            Heap.Separation.indices-apart (eqb (s.start + i) (t.start + j)) [] [] ≡ false
+        clash q =
+            ap (λ c. Heap.Separation.indices-apart c [] [])
+              ((eqb-eq-true_iff (s.start + i) (t.start + j)).1 q)
+
+-- Views whose element ranges do not meet, whatever their allocations. This
+-- covers adjacent slices.
+pub adjacent-separate : (s t : Span) → s.start + s.len ≤ t.start → Separate s t
+adjacent-separate s t ends i j li lj = cells-apart s t i j λ _ same. absurd omega
+
+pub empty-separate : (s t : Span) → s.len ≡ 0 → Separate s t
+empty-separate s t z i j li lj = absurd omega
+
+pub allocations-separate : (s t : Span) → s.alloc ≢ t.alloc → Separate s t
+allocations-separate s t ne i j li lj = cells-apart s t i j λ same. elim (ne same) [ ]
+
+-- ------------------------------------------------- deciding disjoint views
+
+or-split : (a b : Bool) → (a || b) ≡ true → std.Logic.◌⊎◌ (a ≡ true) (b ≡ true)
+or-split true b h = std.Logic.inl refl
+or-split false b h = std.Logic.inr h
+
+pub disjoint-sound : (s t : Span) → disjoint-spans s t ≡ true → Separate s t
+disjoint-sound s t d = by (eqb s.alloc t.alloc) refl d
+  where
+    ranges : (i j : ℕ) → i < s.len → j < t.len →
+        (leb (s.start + s.len) t.start || leb (t.start + t.len) s.start) ≡ true →
+        s.start + i ≢ t.start + j
+    ranges i j li lj r same =
+        elim (or-split (leb (s.start + s.len) t.start) (leb (t.start + t.len) s.start) r) [
+            std.Logic.inl left ↦
+              let ends : s.start + s.len ≤ t.start =
+                (leb-eq-true_iff (s.start + s.len) t.start).0 left in absurd omega
+          | std.Logic.inr right ↦
+              let ends : t.start + t.len ≤ s.start =
+                (leb-eq-true_iff (t.start + t.len) s.start).0 right in absurd omega ]
+
+    empty : (i j : ℕ) → i < s.len → j < t.len → (eqb s.len 0 || eqb t.len 0) ≡ true →
+        s.start + i ≢ t.start + j
+    empty i j li lj r same =
+        elim (or-split (eqb s.len 0) (eqb t.len 0) r) [
+            std.Logic.inl left ↦
+              let z : s.len ≡ 0 = eqb-true s.len 0 left in absurd omega
+          | std.Logic.inr right ↦
+              let z : t.len ≡ 0 = eqb-true t.len 0 right in absurd omega ]
+
+    by : (b : Bool) → eqb s.alloc t.alloc ≡ b → disjoint-at b s t ≡ true → Separate s t
+    by false e r i j li lj =
+        cells-apart s t i j λ same. elim (false≢true
+          (sym e ∙ (eqb-eq-true_iff s.alloc t.alloc).1 same)) [ ]
+    by true e r i j li lj =
+        cells-apart s t i j λ _ same.
+          elim (or-split (eqb s.len 0 || eqb t.len 0)
+              (leb (s.start + s.len) t.start || leb (t.start + t.len) s.start) r) [
+              std.Logic.inl z ↦ elim (empty i j li lj z same) [ ]
+            | std.Logic.inr apart-ranges ↦ elim (ranges i j li lj apart-ranges same) [ ] ]
+
+-- Two views the decision rejects share an element.
+pub record Overlap (s t : Span) : Type 0 where
+    pub i : ℕ
+    pub j : ℕ
+    pub in-s : i < s.len
+    pub in-t : j < t.len
+    pub same-allocation : s.alloc ≡ t.alloc
+    pub same-element : s.start + i ≡ t.start + j
+
+or-false : (a b : Bool) → (a || b) ≡ false → (a ≡ false) × (b ≡ false)
+or-false true b h = elim (false≢true (sym h)) [ ]
+or-false false b h = (refl, h)
+
+pub overlap-witness : (s t : Span) → disjoint-spans s t ≡ false → Overlap s t
+overlap-witness s t d = by (eqb s.alloc t.alloc) refl d
+  where
+    by : (b : Bool) → eqb s.alloc t.alloc ≡ b → disjoint-at b s t ≡ false → Overlap s t
+    by false e r = elim (false≢true (sym r)) [ ]
+    by true e r = ordered (leb s.start t.start) refl
+      where
+        outer : ((eqb s.len 0 || eqb t.len 0) ≡ false) ×
+            ((leb (s.start + s.len) t.start || leb (t.start + t.len) s.start) ≡ false)
+        outer = or-false _ _ r
+
+        nonzero : (n : ℕ) → eqb n 0 ≡ false → 0 < n
+        nonzero zero z = elim (false≢true (sym z ∙ (eqb-eq-true_iff 0 0).1 refl)) [ ]
+        nonzero (suc n) z = omega
+
+        s-long : 0 < s.len
+        s-long = nonzero s.len (or-false _ _ outer.0).0
+
+        t-long : 0 < t.len
+        t-long = nonzero t.len (or-false _ _ outer.0).1
+
+        s-late : t.start < s.start + s.len
+        s-late = (leb-eq-false_iff (s.start + s.len) t.start).0 (or-false _ _ outer.1).0
+
+        t-late : s.start < t.start + t.len
+        t-late = (leb-eq-false_iff (t.start + t.len) s.start).0 (or-false _ _ outer.1).1
+
+        ordered : (c : Bool) → leb s.start t.start ≡ c → Overlap s t
+        ordered true order =
+            record {
+              i = t.start - s.start;
+              j = 0;
+              in-s =
+                let le : s.start ≤ t.start = (leb-eq-true_iff s.start t.start).0 order in
+                omega (s-long, t-long, s-late, t-late);
+              in-t = omega (t-long);
+              same-allocation = eqb-true s.alloc t.alloc e;
+              same-element =
+                let le : s.start ≤ t.start = (leb-eq-true_iff s.start t.start).0 order in omega }
+        ordered false order =
+            record {
+              i = 0;
+              j = s.start - t.start;
+              in-s = omega (s-long);
+              in-t =
+                let lt : t.start < s.start = (leb-eq-false_iff s.start t.start).0 order in
+                omega (s-long, t-long, s-late, t-late);
+              same-allocation = eqb-true s.alloc t.alloc e;
+              same-element =
+                let lt : t.start < s.start = (leb-eq-false_iff s.start t.start).0 order in omega }
+
+-- ------------------------------------------------------- two mutable views
+
+pub record Exclusive (s t : Span) : Type 0 where
+    pub first-writable : s.writable ≡ true
+    pub second-writable : t.writable ≡ true
+    pub forward : Separate s t
+    pub backward : Separate t s
+
+granted : (s t : Span) (p : Span × Span) (b : Bool) → disjoint-spans s t ≡ b →
+    pair-if b s t ≡ done p → disjoint-spans s t ≡ true
+granted s t p true e c = e
+granted s t p false e c = fail≢done c
+
+exclusive-at : (s t : Span) (p : Span × Span) (b : Bool) → (s.writable && t.writable) ≡ b →
+    writable-pair b s t ≡ done p → Exclusive s t
+exclusive-at s t p true e c =
+    record {
+      first-writable = (split-and s.writable t.writable e).0;
+      second-writable = (split-and s.writable t.writable e).1;
+      forward = sep;
+      backward = separate-sym s t sep }
+  where
+    split-and : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+    split-and true b q = (refl, q)
+    split-and false b q = elim (false≢true q) [ ]
+
+    sep : Separate s t
+    sep = disjoint-sound s t (granted s t p (disjoint-spans s t) refl c)
+exclusive-at s t p false e c = fail≢done c
+
+-- Whatever is granted is writable and separate, so `set-frame` applies.
+pub both-mutable-exclusive : (s t : Span) (p : Span × Span) → both-mutable s t ≡ done p →
+    Exclusive s t
+both-mutable-exclusive s t p c = exclusive-at s t p (s.writable && t.writable) refl c
+
+-- Overlapping mutable views are refused, and they do share an element.
+pub both-mutable-refuses-overlap : (s t : Span) → s.writable ≡ true → t.writable ≡ true →
+    disjoint-spans s t ≡ false → (both-mutable s t ≡ fault m-overlap) × Overlap s t
+both-mutable-refuses-overlap s t ws wt d =
+    (ap (λ b. writable-pair b s t) (ap (λ a. a && t.writable) ws ∙ wt) ∙
+       ap (λ b. pair-if b s t) d,
+     overlap-witness s t d)
+
+-- -------------------------------------------------------------------- writes
+
+pub set-get : (h : Mem) (s : Span) (i : ℕ) (x : Value Ptr) (after : Mem) → set h s i x ≡ done after →
+    get after s i ≡ done x
+set-get h s i x after w =
+    get-inside after s i st.inside ∙ read-after-write h (cell s i) x after st.wrote
+  where
+    st : Stored h s i x after
+    st = set-inv h s i x after w
+
+-- A write through one view changes no separate place.
+pub set-frame-place : (h : Mem) (s : Span) (i : ℕ) (x : Value Ptr) (after : Mem) (q : Ptr) →
+    set h s i x ≡ done after → apart (cell s i) q ≡ true → read after q ≡ read h q
+set-frame-place h s i x after q w sep =
+    write-frame h (cell s i) q x after (set-inv h s i x after w).wrote sep
+
+-- Writing through one view leaves every separate view as it was.
+pub set-frame : (h : Mem) (s t : Span) (i j : ℕ) (x : Value Ptr) (after : Mem) →
+    set h s i x ≡ done after → Separate s t → get after t j ≡ get h t j
+set-frame h s t i j x after w sep = by (ltb j t.len) refl
+  where
+    by : (b : Bool) → ltb j t.len ≡ b →
+        bounded b (read after (cell t j)) ≡ bounded b (read h (cell t j))
+    by false e = refl
+    by true e =
+        set-frame-place h s i x after (cell t j) w
+          (sep i j (set-inv h s i x after w).inside ((ltb-eq-true_iff j t.len).0 e))
+
+pub set-other-index : (h : Mem) (s : Span) (i j : ℕ) (x : Value Ptr) (after : Mem) →
+    set h s i x ≡ done after → i ≢ j → get after s j ≡ get h s j
+set-other-index h s i j x after w ne = by (ltb j s.len) refl
+  where
+    by : (b : Bool) → ltb j s.len ≡ b →
+        bounded b (read after (cell s j)) ≡ bounded b (read h (cell s j))
+    by false e = refl
+    by true e =
+        set-frame-place h s i x after (cell s j) w
+          (cells-apart s s i j λ _ same. elim (ne (omega same)) [ ])
+
+-- Overlapping views alias: a write through one is read through the other. With
+-- `t ≡ s` this is self-aliasing.
+pub alias-sees-write : (h : Mem) (s t : Span) (i j : ℕ) (x : Value Ptr) (after : Mem) →
+    set h s i x ≡ done after → t.alloc ≡ s.alloc → t.start + j ≡ s.start + i → j < t.len →
+    get after t j ≡ done x
+alias-sees-write h s t i j x after w same-alloc same-element inside =
+    get-inside after t j inside ∙
+    ap (λ a. read after (pointer-to a (some (t.start + j)) [] t.writable)) same-alloc ∙
+    ap (λ k. read after (pointer-to s.alloc (some k) [] t.writable)) same-element ∙
+    read-after-write h (cell s i) x after (set-inv h s i x after w).wrote
+
+pub shared-never-writes : (h : Mem) (s : Span) (i : ℕ) (x : Value Ptr) (after : Mem) →
+    set h (shared s) i x ≡ done after → ⊥
+shared-never-writes h s i x after w =
+    elim (false≢true
+      (write-needs-permission h (cell (shared s) i) x after (set-inv h (shared s) i x after w).wrote)) [ ]
+
+-- Releasing the allocation makes every view of it stale.
+pub released-view-is-stale : (h : Mem) (s : Span) (after : Mem) (i : ℕ) →
+    release h s.alloc ≡ done after → i < s.len → get after s i ≡ fault m-dead
+released-view-is-stale h s after i r inside =
+    get-inside after s i inside ∙
+    stale-read after (cell s i) (release-ends h s.alloc after r)
+
+-- Writing through a view leaves every other allocation as it was.
+pub set-keeps-allocations : (h : Mem) (s : Span) (i : ℕ) (x : Value Ptr) (after : Mem) (q : Ptr) →
+    set h s i x ≡ done after → s.alloc ≢ q.alloc → read after q ≡ read h q
+set-keeps-allocations h s i x after q w ne =
+    set-frame-place h s i x after q w
+      (ap (λ b. Heap.Separation.apart-at b (cell s i) q) (eqb-apart s.alloc q.alloc ne))
+
+-- --------------------------------------------------------------------- split
+
+pub record Split (s : Span) (n : ℕ) (left right : Span) : Type 0 where
+    pub fits : n ≤ s.len
+    pub left-is : left ≡ take s n
+    pub right-is : right ≡ drop s n
+
+split-inv-at : (s : Span) (n : ℕ) (left right : Span) (b : Bool) → leb n s.len ≡ b →
+    cut b s n ≡ done (left, right) → Split s n left right
+split-inv-at s n left right true e c =
+    record {
+      fits = (leb-eq-true_iff n s.len).0 e;
+      left-is = sym (ap (λ x. x.0) (done-injective c));
+      right-is = sym (ap (λ x. x.1) (done-injective c)) }
+split-inv-at s n left right false e c = fail≢done c
+
+pub split-inv : (s : Span) (n : ℕ) (left right : Span) → split-at s n ≡ done (left, right) →
+    Split s n left right
+split-inv s n left right c = split-inv-at s n left right (leb n s.len) refl c
+
+pub split-past : (s : Span) (n : ℕ) → s.len < n → split-at s n ≡ fault m-split
+split-past s n l = ap (λ b. cut b s n) ((leb-eq-false_iff n s.len).1 l)
+
+pub split-lengths : (s : Span) (n : ℕ) (left right : Span) → split-at s n ≡ done (left, right) →
+    left.len + right.len ≡ s.len
+split-lengths s n left right c =
+    ap (λ x. x.len + right.len) sp.left-is ∙ ap (λ x. n + x.len) sp.right-is ∙ sum
+  where
+    sp : Split s n left right
+    sp = split-inv s n left right c
+
+    sum : n + (s.len - n) ≡ s.len
+    sum = let f : n ≤ s.len = sp.fits in omega
+
+-- Element `i` of the left half is element `i` of the whole.
+pub split-left-index : (h : Mem) (s : Span) (n i : ℕ) (left right : Span) →
+    split-at s n ≡ done (left, right) → i < n → get h left i ≡ get h s i
+split-left-index h s n i left right c l =
+    ap (λ v. get h v i) sp.left-is ∙
+    get-inside h (take s n) i l ∙
+    ap (λ k. read h (pointer-to s.alloc (some k) [] s.writable)) start ∙
+    sym (get-inside h s i whole)
+  where
+    sp : Split s n left right
+    sp = split-inv s n left right c
+
+    start : (s.start + 0) + i ≡ s.start + i
+    start = omega
+
+    whole : i < s.len
+    whole = let f : n ≤ s.len = sp.fits in omega
+
+-- Element `i` of the right half is element `n + i` of the whole, bounds included.
+pub split-right-index : (h : Mem) (s : Span) (n i : ℕ) (left right : Span) →
+    split-at s n ≡ done (left, right) → get h right i ≡ get h s (n + i)
+split-right-index h s n i left right c =
+    ap (λ v. get h v i) sp.right-is ∙
+    by (ltb i (s.len - n)) refl
+  where
+    sp : Split s n left right
+    sp = split-inv s n left right c
+
+    fits : n ≤ s.len
+    fits = sp.fits
+
+    start : (s.start + n) + i ≡ s.start + (n + i)
+    start = omega
+
+    by : (b : Bool) → ltb i (s.len - n) ≡ b → get h (drop s n) i ≡ get h s (n + i)
+    by true e =
+        get-inside h (drop s n) i inner ∙
+        ap (λ k. read h (pointer-to s.alloc (some k) [] s.writable)) start ∙
+        sym (get-inside h s (n + i) outer)
+      where
+        inner : i < s.len - n
+        inner = (ltb-eq-true_iff i (s.len - n)).0 e
+
+        outer : n + i < s.len
+        outer = omega (inner, fits)
+    by false e =
+        get-outside h (drop s n) i past ∙ sym (get-outside h s (n + i) beyond)
+      where
+        past : s.len - n ≤ i
+        past = (ltb-eq-false_iff i (s.len - n)).0 e
+
+        beyond : s.len ≤ n + i
+        beyond = omega (past, fits)
+
+-- The two halves share no element, so writes through one are invisible to the
+-- other (`set-frame`).
+pub split-separate : (s : Span) (n : ℕ) (left right : Span) → split-at s n ≡ done (left, right) →
+    (Separate left right) × (Separate right left)
+split-separate s n left right c = (one, separate-sym left right one)
+  where
+    sp : Split s n left right
+    sp = split-inv s n left right c
+
+    halves : Separate (take s n) (drop s n)
+    halves = adjacent-separate (take s n) (drop s n) ends
+      where
+        ends : (s.start + 0) + n ≤ s.start + n
+        ends = omega
+
+    one : Separate left right
+    one =
+        std.Path.subst (λ v. Separate v right) (sym sp.left-is)
+          (std.Path.subst (λ v. Separate (take s n) v) (sym sp.right-is) halves)
+
+-- Non-interference of `split_at_mut`: a write through either half changes
+-- nothing that is read through the other.
+pub split-writes-independent : (h : Mem) (s : Span) (n : ℕ) (left right : Span) →
+    split-at s n ≡ done (left, right) → (i j : ℕ) (x : Value Ptr) (after : Mem) →
+    (set h left i x ≡ done after → get after right j ≡ get h right j) ×
+    (set h right i x ≡ done after → get after left j ≡ get h left j)
+split-writes-independent h s n left right c i j x after =
+    (λ w. set-frame h left right i j x after w sep.0, λ w. set-frame h right left i j x after w sep.1)
+  where
+    sep : (Separate left right) × (Separate right left)
+    sep = split-separate s n left right c
+
+pub subspan-index : (h : Mem) (s : Span) (from to i : ℕ) (v : Span) → subspan s from to ≡ done v →
+    i < to - from → get h v i ≡ get h s (from + i)
+subspan-index h s from to i v c l = by (leb from to && leb to s.len) refl c
+  where
+    both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+    both true b q = (refl, q)
+    both false b q = elim (false≢true q) [ ]
+
+    by : (b : Bool) → (leb from to && leb to s.len) ≡ b → slice-if b s from to ≡ done v →
+        get h v i ≡ get h s (from + i)
+    by false e q = fail≢done q
+    by true e q =
+        ap (λ w. get h w i) (sym (done-injective q)) ∙
+        get-inside h (narrow s from (to - from)) i l ∙
+        ap (λ k. read h (pointer-to s.alloc (some k) [] s.writable)) start ∙
+        sym (get-inside h s (from + i) whole)
+      where
+        parts : (leb from to ≡ true) × (leb to s.len ≡ true)
+        parts = both _ _ e
+
+        start : (s.start + from) + i ≡ s.start + (from + i)
+        start = omega
+
+        whole : from + i < s.len
+        whole =
+            let a : from ≤ to = (leb-eq-true_iff from to).0 parts.0 in
+            let b : to ≤ s.len = (leb-eq-true_iff to s.len).0 parts.1 in omega
+
+-- ---------------------------------------------------- the MIR place projection
+
+-- `Element`/`Further` projections compute exactly the view's element pointers,
+-- up to one past the end; further out the address itself is refused.
+pub element-projection : (h : Mem) (p : Ptr) (n : ℕ) (b : Block) (xs : Values Ptr) →
+    open-block h p.alloc ≡ done b → b.value ≡ some (MirSem.Value.v-array xs) → p.fields ≡ [] →
+    index-or-zero p.index + n ≤ count-values xs →
+    follow-steps h [ step-offset n ] p ≡
+      done (pointer-to p.alloc (some (index-or-zero p.index + n)) [] p.writable)
+element-projection h p n b xs opened content plain fits =
+    ap (λ r. bind r (λ q. follow-steps h [] q)) (at-offset ∙ inside)
+  where
+    at-offset : offset-in h p p.index n p.fields ≡
+        within (ltb (index-or-zero p.index + n) (count-values xs + 1)) p (index-or-zero p.index + n)
+    at-offset =
+        ap (offset-in h p p.index n) plain ∙
+        ap (λ r. bind r (λ entry. bind (elements entry.value) λ ys.
+              within (ltb (index-or-zero p.index + n) (count-values ys + 1)) p
+                (index-or-zero p.index + n))) opened ∙
+        ap (λ c. bind (elements c) λ ys.
+              within (ltb (index-or-zero p.index + n) (count-values ys + 1)) p
+                (index-or-zero p.index + n)) content
+
+    inside : within (ltb (index-or-zero p.index + n) (count-values xs + 1)) p (index-or-zero p.index + n)
+        ≡ done (pointer-to p.alloc (some (index-or-zero p.index + n)) [] p.writable)
+    inside =
+        ap (λ c. within c p (index-or-zero p.index + n))
+          (below (index-or-zero p.index + n) (count-values xs + 1) (omega fits))
+
+pub projection-past-end : (h : Mem) (p : Ptr) (n : ℕ) (b : Block) (xs : Values Ptr) →
+    open-block h p.alloc ≡ done b → b.value ≡ some (MirSem.Value.v-array xs) → p.fields ≡ [] →
+    count-values xs < index-or-zero p.index + n →
+    follow-steps h [ step-offset n ] p ≡ fault m-outside
+projection-past-end h p n b xs opened content plain past =
+    ap (λ r. bind r (λ q. follow-steps h [] q)) (at-offset ∙ outside)
+  where
+    at-offset : offset-in h p p.index n p.fields ≡
+        within (ltb (index-or-zero p.index + n) (count-values xs + 1)) p (index-or-zero p.index + n)
+    at-offset =
+        ap (offset-in h p p.index n) plain ∙
+        ap (λ r. bind r (λ entry. bind (elements entry.value) λ ys.
+              within (ltb (index-or-zero p.index + n) (count-values ys + 1)) p
+                (index-or-zero p.index + n))) opened ∙
+        ap (λ c. bind (elements c) λ ys.
+              within (ltb (index-or-zero p.index + n) (count-values ys + 1)) p
+                (index-or-zero p.index + n)) content
+
+    outside : within (ltb (index-or-zero p.index + n) (count-values xs + 1)) p (index-or-zero p.index + n)
+        ≡ fault m-outside
+    outside =
+        ap (λ c. within c p (index-or-zero p.index + n))
+          (not-below (index-or-zero p.index + n) (count-values xs + 1) (omega past))

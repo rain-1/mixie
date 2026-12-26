@@ -1,0 +1,681 @@
+-- Where shared ranged indexing fails. Every fault is raised inside `split_at` and
+-- propagates through the callers: none of them resumes.
+from InstrTable.Table use producer-table
+from InstrTable.Fn.CoreSliceImplRefSliceATSplitAt use fn-core-slice-impl-RefSlice-a-T-split-at
+from InstrTable.Fn.CoreSliceIndexImplSliceIndexATForRangeFromUsizeIndex use fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-index
+from InstrTable.Fn.CoreSliceIndexImplSliceIndexATForRangeToUsizeIndex use fn-core-slice-index-impl-SliceIndex-a-T-for-RangeTo-usize-index
+from InstrTable.Fn.CoreSliceIndexBetween use fn-core-slice-index-between
+from InstrTable.Fn.CoreSliceIndexImplSliceIndexATForRangeUsizeIndex use fn-core-slice-index-impl-SliceIndex-a-T-for-Range-usize-index
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl
+from MirSem.Value use v-ptr, v-array, Values, count-values
+from MirSem.Fault use done, trap, overflow, refuse, memory-fault
+from MirSem.Syntax use copy
+from MirSem.Frame use Frame
+from MirSem.Step use config, running, faulted
+from Heap.Model use Ptr, Mem, Block, block, open-block, find-block, heap-memory, length, extended, m-outside
+from Heap.Laws use find-append-new
+from CoreCalls.Exec use Summary, summary, reaches, seq, call-returns, call-faults, call-alive, pending-after
+from CoreCalls.Prelude use u64, word, Go, alive-after, ptr, usize, slice, pair, range, bound-at, origin, put, unset, extended-open, yes-lt
+from CoreCalls.SplitAt use split-at-start, split-at-entered, split-at-run
+from CoreCalls.SplitFaults use split-at-past-run, split-at-past-pending, split-at-outside-run, split-at-outside-pending
+from CoreCalls.Between use between-start, between-entered
+from CoreCalls.RangeFromIndex use from-index-start
+from CoreCalls.RangeToIndex use to-index-start
+from CoreCalls.RangeIndex use range-index-start
+
+-- `RangeFrom::index`: the bound is past the slice and inside the backing array: a trap.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n x : ℕ)
+    (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (past : n < x) (backed : origin idx + x ≤ count-values xs)
+    (small : x < word) (addressable : (origin idx + x) * 8 < word) where
+  from-index-past-nf : ltb n word ≡ true
+  from-index-past-nf = yes-lt n word omega
+
+  from-index-past-xf : ltb x word ≡ true
+  from-index-past-xf = yes-lt x word omega
+
+  from-index-past-found-empty : find-block (length m.blocks) (m.blocks ++ [ block true false none ]) ≡ done (block true false none)
+  from-index-past-found-empty = find-append-new m.blocks (block true false none)
+
+  abbrev pub from-index-past-at0 : ℕ → Frame Ptr
+  from-index-past-at0 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-index; env = [ u64 ]; pc = 3;
+      slots = put 6 (usize x) (put 5 (slice (ptr a idx w) n) (put 4 (v-ptr (ptr (length m.blocks) none true)) (some (bound-at x) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-index.locals))); dst = dst }
+
+  from-index-past-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 3 (running (config m (from-index-start (ptr a idx w) x n dst) stack))
+        (running (config (extended m) (from-index-past-at0 dst) stack))
+  from-index-past-step0 dst stack = reaches heap-memory producer-table 3 _ _ (rw (from-index-past-nf, from-index-past-xf) refl)
+
+  from-index-past-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 18 (running (config (extended m) (from-index-past-at0 dst) stack))
+        (faulted (trap overflow))
+  from-index-past-step1 dst stack = reaches heap-memory producer-table 18 _ _
+      (call-faults heap-memory producer-table (config (extended m) (from-index-past-at0 dst) stack)
+        7 88727284822158001 [ 0 ] [ copy 5, copy 6 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) n x 7) 17 (trap overflow)
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) n x 7 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. (split-at-past-run (extended m) a idx w n x b xs (extended-open m a b opened) content past backed small addressable 7 s).eq))
+
+  pub from-index-past-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 21 (running (config m (from-index-start (ptr a idx w) x n dst) stack))
+        (faulted (trap overflow))
+  from-index-past-run dst stack = (seq heap-memory producer-table 3 18 (from-index-past-step0 dst stack) (from-index-past-step1 dst stack))
+
+  from-index-past-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 17 (running (config (extended m) (from-index-past-at0 dst) stack)) ≡ true
+  from-index-past-short dst stack =
+      call-alive heap-memory producer-table (config (extended m) (from-index-past-at0 dst) stack)
+        7 88727284822158001 [ 0 ] [ copy 5, copy 6 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) n x 7) 16
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) n x 7 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. split-at-past-pending (extended m) a idx w n x b xs (extended-open m a b opened) content past backed small addressable 7 s)
+
+  pub from-index-past-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 20 (running (config m (from-index-start (ptr a idx w) x n dst) stack)) ≡ true
+  from-index-past-pending dst stack = (pending-after heap-memory producer-table 3 17 (from-index-past-step0 dst stack) (from-index-past-short dst stack))
+
+  pub from-index-past-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (from-index-start (ptr a idx w) x n dst) stack) 20
+        (faulted (trap overflow))
+  from-index-past-summary dst stack =
+      summary heap-memory producer-table (config m (from-index-start (ptr a idx w) x n dst) stack) 20 _
+        (from-index-past-run dst stack).eq (from-index-past-pending dst stack)
+
+-- `RangeFrom::index`: the bound is past the backing array: a refused address.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n x : ℕ)
+    (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (beyond : count-values xs < origin idx + x) (nsmall : n < word)
+    (small : x < word) (addressable : (origin idx + x) * 8 < word) where
+  from-index-outside-nf : ltb n word ≡ true
+  from-index-outside-nf = yes-lt n word omega
+
+  from-index-outside-xf : ltb x word ≡ true
+  from-index-outside-xf = yes-lt x word omega
+
+  from-index-outside-found-empty : find-block (length m.blocks) (m.blocks ++ [ block true false none ]) ≡ done (block true false none)
+  from-index-outside-found-empty = find-append-new m.blocks (block true false none)
+
+  abbrev pub from-index-outside-at0 : ℕ → Frame Ptr
+  from-index-outside-at0 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-index; env = [ u64 ]; pc = 3;
+      slots = put 6 (usize x) (put 5 (slice (ptr a idx w) n) (put 4 (v-ptr (ptr (length m.blocks) none true)) (some (bound-at x) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-RangeFrom-usize-index.locals))); dst = dst }
+
+  from-index-outside-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 3 (running (config m (from-index-start (ptr a idx w) x n dst) stack))
+        (running (config (extended m) (from-index-outside-at0 dst) stack))
+  from-index-outside-step0 dst stack = reaches heap-memory producer-table 3 _ _ (rw (from-index-outside-nf, from-index-outside-xf) refl)
+
+  from-index-outside-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 10 (running (config (extended m) (from-index-outside-at0 dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  from-index-outside-step1 dst stack = reaches heap-memory producer-table 10 _ _
+      (call-faults heap-memory producer-table (config (extended m) (from-index-outside-at0 dst) stack)
+        7 88727284822158001 [ 0 ] [ copy 5, copy 6 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) n x 7) 9 (refuse (memory-fault m-outside))
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) n x 7 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. (split-at-outside-run (extended m) a idx w n x b xs (extended-open m a b opened) content beyond nsmall small addressable 7 s).eq))
+
+  pub from-index-outside-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 13 (running (config m (from-index-start (ptr a idx w) x n dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  from-index-outside-run dst stack = (seq heap-memory producer-table 3 10 (from-index-outside-step0 dst stack) (from-index-outside-step1 dst stack))
+
+  from-index-outside-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 9 (running (config (extended m) (from-index-outside-at0 dst) stack)) ≡ true
+  from-index-outside-short dst stack =
+      call-alive heap-memory producer-table (config (extended m) (from-index-outside-at0 dst) stack)
+        7 88727284822158001 [ 0 ] [ copy 5, copy 6 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) n x 7) 8
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) n x 7 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. split-at-outside-pending (extended m) a idx w n x b xs (extended-open m a b opened) content beyond nsmall small addressable 7 s)
+
+  pub from-index-outside-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 12 (running (config m (from-index-start (ptr a idx w) x n dst) stack)) ≡ true
+  from-index-outside-pending dst stack = (pending-after heap-memory producer-table 3 9 (from-index-outside-step0 dst stack) (from-index-outside-short dst stack))
+
+  pub from-index-outside-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (from-index-start (ptr a idx w) x n dst) stack) 12
+        (faulted (refuse (memory-fault m-outside)))
+  from-index-outside-summary dst stack =
+      summary heap-memory producer-table (config m (from-index-start (ptr a idx w) x n dst) stack) 12 _
+        (from-index-outside-run dst stack).eq (from-index-outside-pending dst stack)
+
+-- `RangeTo::index`: the bound is past the slice and inside the backing array: a trap.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n x : ℕ)
+    (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (past : n < x) (backed : origin idx + x ≤ count-values xs)
+    (small : x < word) (addressable : (origin idx + x) * 8 < word) where
+  to-index-past-nf : ltb n word ≡ true
+  to-index-past-nf = yes-lt n word omega
+
+  to-index-past-xf : ltb x word ≡ true
+  to-index-past-xf = yes-lt x word omega
+
+  to-index-past-found-empty : find-block (length m.blocks) (m.blocks ++ [ block true false none ]) ≡ done (block true false none)
+  to-index-past-found-empty = find-append-new m.blocks (block true false none)
+
+  abbrev pub to-index-past-at0 : ℕ → Frame Ptr
+  to-index-past-at0 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-RangeTo-usize-index; env = [ u64 ]; pc = 3;
+      slots = put 6 (usize x) (put 5 (slice (ptr a idx w) n) (put 4 (v-ptr (ptr (length m.blocks) none true)) (some (bound-at x) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-RangeTo-usize-index.locals))); dst = dst }
+
+  to-index-past-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 3 (running (config m (to-index-start (ptr a idx w) x n dst) stack))
+        (running (config (extended m) (to-index-past-at0 dst) stack))
+  to-index-past-step0 dst stack = reaches heap-memory producer-table 3 _ _ (rw (to-index-past-nf, to-index-past-xf) refl)
+
+  to-index-past-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 18 (running (config (extended m) (to-index-past-at0 dst) stack))
+        (faulted (trap overflow))
+  to-index-past-step1 dst stack = reaches heap-memory producer-table 18 _ _
+      (call-faults heap-memory producer-table (config (extended m) (to-index-past-at0 dst) stack)
+        7 88727284822158001 [ 0 ] [ copy 5, copy 6 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) n x 7) 17 (trap overflow)
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) n x 7 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. (split-at-past-run (extended m) a idx w n x b xs (extended-open m a b opened) content past backed small addressable 7 s).eq))
+
+  pub to-index-past-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 21 (running (config m (to-index-start (ptr a idx w) x n dst) stack))
+        (faulted (trap overflow))
+  to-index-past-run dst stack = (seq heap-memory producer-table 3 18 (to-index-past-step0 dst stack) (to-index-past-step1 dst stack))
+
+  to-index-past-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 17 (running (config (extended m) (to-index-past-at0 dst) stack)) ≡ true
+  to-index-past-short dst stack =
+      call-alive heap-memory producer-table (config (extended m) (to-index-past-at0 dst) stack)
+        7 88727284822158001 [ 0 ] [ copy 5, copy 6 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) n x 7) 16
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) n x 7 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. split-at-past-pending (extended m) a idx w n x b xs (extended-open m a b opened) content past backed small addressable 7 s)
+
+  pub to-index-past-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 20 (running (config m (to-index-start (ptr a idx w) x n dst) stack)) ≡ true
+  to-index-past-pending dst stack = (pending-after heap-memory producer-table 3 17 (to-index-past-step0 dst stack) (to-index-past-short dst stack))
+
+  pub to-index-past-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (to-index-start (ptr a idx w) x n dst) stack) 20
+        (faulted (trap overflow))
+  to-index-past-summary dst stack =
+      summary heap-memory producer-table (config m (to-index-start (ptr a idx w) x n dst) stack) 20 _
+        (to-index-past-run dst stack).eq (to-index-past-pending dst stack)
+
+-- `RangeTo::index`: the bound is past the backing array: a refused address.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n x : ℕ)
+    (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (beyond : count-values xs < origin idx + x) (nsmall : n < word)
+    (small : x < word) (addressable : (origin idx + x) * 8 < word) where
+  to-index-outside-nf : ltb n word ≡ true
+  to-index-outside-nf = yes-lt n word omega
+
+  to-index-outside-xf : ltb x word ≡ true
+  to-index-outside-xf = yes-lt x word omega
+
+  to-index-outside-found-empty : find-block (length m.blocks) (m.blocks ++ [ block true false none ]) ≡ done (block true false none)
+  to-index-outside-found-empty = find-append-new m.blocks (block true false none)
+
+  abbrev pub to-index-outside-at0 : ℕ → Frame Ptr
+  to-index-outside-at0 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-RangeTo-usize-index; env = [ u64 ]; pc = 3;
+      slots = put 6 (usize x) (put 5 (slice (ptr a idx w) n) (put 4 (v-ptr (ptr (length m.blocks) none true)) (some (bound-at x) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-RangeTo-usize-index.locals))); dst = dst }
+
+  to-index-outside-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 3 (running (config m (to-index-start (ptr a idx w) x n dst) stack))
+        (running (config (extended m) (to-index-outside-at0 dst) stack))
+  to-index-outside-step0 dst stack = reaches heap-memory producer-table 3 _ _ (rw (to-index-outside-nf, to-index-outside-xf) refl)
+
+  to-index-outside-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 10 (running (config (extended m) (to-index-outside-at0 dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  to-index-outside-step1 dst stack = reaches heap-memory producer-table 10 _ _
+      (call-faults heap-memory producer-table (config (extended m) (to-index-outside-at0 dst) stack)
+        7 88727284822158001 [ 0 ] [ copy 5, copy 6 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) n x 7) 9 (refuse (memory-fault m-outside))
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) n x 7 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. (split-at-outside-run (extended m) a idx w n x b xs (extended-open m a b opened) content beyond nsmall small addressable 7 s).eq))
+
+  pub to-index-outside-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 13 (running (config m (to-index-start (ptr a idx w) x n dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  to-index-outside-run dst stack = (seq heap-memory producer-table 3 10 (to-index-outside-step0 dst stack) (to-index-outside-step1 dst stack))
+
+  to-index-outside-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 9 (running (config (extended m) (to-index-outside-at0 dst) stack)) ≡ true
+  to-index-outside-short dst stack =
+      call-alive heap-memory producer-table (config (extended m) (to-index-outside-at0 dst) stack)
+        7 88727284822158001 [ 0 ] [ copy 5, copy 6 ] [ u64 ] [ slice (ptr a idx w) n, usize x ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) n x 7) 8
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) n x 7 (yes-lt n word omega) (yes-lt x word omega))
+        (λ s. split-at-outside-pending (extended m) a idx w n x b xs (extended-open m a b opened) content beyond nsmall small addressable 7 s)
+
+  pub to-index-outside-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 12 (running (config m (to-index-start (ptr a idx w) x n dst) stack)) ≡ true
+  to-index-outside-pending dst stack = (pending-after heap-memory producer-table 3 9 (to-index-outside-step0 dst stack) (to-index-outside-short dst stack))
+
+  pub to-index-outside-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (to-index-start (ptr a idx w) x n dst) stack) 12
+        (faulted (refuse (memory-fault m-outside)))
+  to-index-outside-summary dst stack =
+      summary heap-memory producer-table (config m (to-index-start (ptr a idx w) x n dst) stack) 12 _
+        (to-index-outside-run dst stack).eq (to-index-outside-pending dst stack)
+
+-- `between`: the end — the bound is past the slice and inside the backing array: a trap.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n lo hi : ℕ)
+    (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (past : n < hi) (backed : origin idx + hi ≤ count-values xs)
+    (small : hi < word) (addressable : (origin idx + hi) * 8 < word) (lsmall : lo < word) where
+  between-past-nf : ltb n word ≡ true
+  between-past-nf = yes-lt n word omega
+
+  between-past-lof : ltb lo word ≡ true
+  between-past-lof = yes-lt lo word omega
+
+  between-past-hif : ltb hi word ≡ true
+  between-past-hif = yes-lt hi word omega
+
+  between-past-found-empty : find-block (length m.blocks) (m.blocks ++ [ block true false none ]) ≡ done (block true false none)
+  between-past-found-empty = find-append-new m.blocks (block true false none)
+
+  abbrev pub between-past-at0 : ℕ → Frame Ptr
+  between-past-at0 dst = record { fn = fn-core-slice-index-between; env = [ u64 ]; pc = 1;
+      slots = put 5 (v-ptr (ptr (length m.blocks) none true)) (some (slice (ptr a idx w) n) ∷ some (usize lo) ∷ some (usize hi) ∷ unset fn-core-slice-index-between.locals); dst = dst }
+
+  between-past-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 1 (running (config m (between-start (ptr a idx w) n lo hi dst) stack))
+        (running (config (extended m) (between-past-at0 dst) stack))
+  between-past-step0 dst stack = reaches heap-memory producer-table 1 _ _ (refl)
+
+  between-past-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 18 (running (config (extended m) (between-past-at0 dst) stack))
+        (faulted (trap overflow))
+  between-past-step1 dst stack = reaches heap-memory producer-table 18 _ _
+      (call-faults heap-memory producer-table (config (extended m) (between-past-at0 dst) stack)
+        7 88727284822158001 [ 0 ] [ copy 0, copy 2 ] [ u64 ] [ slice (ptr a idx w) n, usize hi ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) n hi 7) 17 (trap overflow)
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) n hi 7 (yes-lt n word omega) (yes-lt hi word omega))
+        (λ s. (split-at-past-run (extended m) a idx w n hi b xs (extended-open m a b opened) content past backed small addressable 7 s).eq))
+
+  pub between-past-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 19 (running (config m (between-start (ptr a idx w) n lo hi dst) stack))
+        (faulted (trap overflow))
+  between-past-run dst stack = (seq heap-memory producer-table 1 18 (between-past-step0 dst stack) (between-past-step1 dst stack))
+
+  between-past-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 17 (running (config (extended m) (between-past-at0 dst) stack)) ≡ true
+  between-past-short dst stack =
+      call-alive heap-memory producer-table (config (extended m) (between-past-at0 dst) stack)
+        7 88727284822158001 [ 0 ] [ copy 0, copy 2 ] [ u64 ] [ slice (ptr a idx w) n, usize hi ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) n hi 7) 16
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) n hi 7 (yes-lt n word omega) (yes-lt hi word omega))
+        (λ s. split-at-past-pending (extended m) a idx w n hi b xs (extended-open m a b opened) content past backed small addressable 7 s)
+
+  pub between-past-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 18 (running (config m (between-start (ptr a idx w) n lo hi dst) stack)) ≡ true
+  between-past-pending dst stack = (pending-after heap-memory producer-table 1 17 (between-past-step0 dst stack) (between-past-short dst stack))
+
+  pub between-past-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (between-start (ptr a idx w) n lo hi dst) stack) 18
+        (faulted (trap overflow))
+  between-past-summary dst stack =
+      summary heap-memory producer-table (config m (between-start (ptr a idx w) n lo hi dst) stack) 18 _
+        (between-past-run dst stack).eq (between-past-pending dst stack)
+
+-- `between`: the end — the bound is past the backing array: a refused address.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n lo hi : ℕ)
+    (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (beyond : count-values xs < origin idx + hi) (nsmall : n < word)
+    (small : hi < word) (addressable : (origin idx + hi) * 8 < word) (lsmall : lo < word) where
+  between-outside-nf : ltb n word ≡ true
+  between-outside-nf = yes-lt n word omega
+
+  between-outside-lof : ltb lo word ≡ true
+  between-outside-lof = yes-lt lo word omega
+
+  between-outside-hif : ltb hi word ≡ true
+  between-outside-hif = yes-lt hi word omega
+
+  between-outside-found-empty : find-block (length m.blocks) (m.blocks ++ [ block true false none ]) ≡ done (block true false none)
+  between-outside-found-empty = find-append-new m.blocks (block true false none)
+
+  abbrev pub between-outside-at0 : ℕ → Frame Ptr
+  between-outside-at0 dst = record { fn = fn-core-slice-index-between; env = [ u64 ]; pc = 1;
+      slots = put 5 (v-ptr (ptr (length m.blocks) none true)) (some (slice (ptr a idx w) n) ∷ some (usize lo) ∷ some (usize hi) ∷ unset fn-core-slice-index-between.locals); dst = dst }
+
+  between-outside-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 1 (running (config m (between-start (ptr a idx w) n lo hi dst) stack))
+        (running (config (extended m) (between-outside-at0 dst) stack))
+  between-outside-step0 dst stack = reaches heap-memory producer-table 1 _ _ (refl)
+
+  between-outside-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 10 (running (config (extended m) (between-outside-at0 dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  between-outside-step1 dst stack = reaches heap-memory producer-table 10 _ _
+      (call-faults heap-memory producer-table (config (extended m) (between-outside-at0 dst) stack)
+        7 88727284822158001 [ 0 ] [ copy 0, copy 2 ] [ u64 ] [ slice (ptr a idx w) n, usize hi ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) n hi 7) 9 (refuse (memory-fault m-outside))
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) n hi 7 (yes-lt n word omega) (yes-lt hi word omega))
+        (λ s. (split-at-outside-run (extended m) a idx w n hi b xs (extended-open m a b opened) content beyond nsmall small addressable 7 s).eq))
+
+  pub between-outside-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 11 (running (config m (between-start (ptr a idx w) n lo hi dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  between-outside-run dst stack = (seq heap-memory producer-table 1 10 (between-outside-step0 dst stack) (between-outside-step1 dst stack))
+
+  between-outside-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 9 (running (config (extended m) (between-outside-at0 dst) stack)) ≡ true
+  between-outside-short dst stack =
+      call-alive heap-memory producer-table (config (extended m) (between-outside-at0 dst) stack)
+        7 88727284822158001 [ 0 ] [ copy 0, copy 2 ] [ u64 ] [ slice (ptr a idx w) n, usize hi ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) n hi 7) 8
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) n hi 7 (yes-lt n word omega) (yes-lt hi word omega))
+        (λ s. split-at-outside-pending (extended m) a idx w n hi b xs (extended-open m a b opened) content beyond nsmall small addressable 7 s)
+
+  pub between-outside-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 10 (running (config m (between-start (ptr a idx w) n lo hi dst) stack)) ≡ true
+  between-outside-pending dst stack = (pending-after heap-memory producer-table 1 9 (between-outside-step0 dst stack) (between-outside-short dst stack))
+
+  pub between-outside-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (between-start (ptr a idx w) n lo hi dst) stack) 10
+        (faulted (refuse (memory-fault m-outside)))
+  between-outside-summary dst stack =
+      summary heap-memory producer-table (config m (between-start (ptr a idx w) n lo hi dst) stack) 10 _
+        (between-outside-run dst stack).eq (between-outside-pending dst stack)
+
+-- `between`: the start is past the end: the second split traps.
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n lo hi : ℕ)
+    (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (reversed : hi < lo) (within : hi ≤ n) (backed : origin idx + n ≤ count-values xs)
+    (lobacked : origin idx + lo ≤ count-values xs) (small : lo < word)
+    (addressable : (origin idx + n) * 8 < word) (loaddressable : (origin idx + lo) * 8 < word) where
+  between-reversed-nf : ltb n word ≡ true
+  between-reversed-nf = yes-lt n word omega
+
+  between-reversed-lof : ltb lo word ≡ true
+  between-reversed-lof = yes-lt lo word omega
+
+  between-reversed-hif : ltb hi word ≡ true
+  between-reversed-hif = yes-lt hi word omega
+
+  between-reversed-found-empty : find-block (length m.blocks) (m.blocks ++ [ block true false none ]) ≡ done (block true false none)
+  between-reversed-found-empty = find-append-new m.blocks (block true false none)
+
+  between-reversed-rhi : ltb (n - hi) word ≡ true
+  between-reversed-rhi = yes-lt (n - hi) word omega
+
+  between-reversed-mid : ltb (hi - lo) word ≡ true
+  between-reversed-mid = yes-lt (hi - lo) word omega
+
+  abbrev pub between-reversed-at0 : ℕ → Frame Ptr
+  between-reversed-at0 dst = record { fn = fn-core-slice-index-between; env = [ u64 ]; pc = 1;
+      slots = put 5 (v-ptr (ptr (length m.blocks) none true)) (some (slice (ptr a idx w) n) ∷ some (usize lo) ∷ some (usize hi) ∷ unset fn-core-slice-index-between.locals); dst = dst }
+
+  abbrev pub between-reversed-at1 : ℕ → Frame Ptr
+  between-reversed-at1 dst = record { fn = fn-core-slice-index-between; env = [ u64 ]; pc = 2;
+      slots = put 7 (pair (slice (ptr a idx w) hi) (slice (ptr a (some (origin idx + hi)) w) (n - hi))) (put 5 (v-ptr (ptr (length m.blocks) none true)) (some (slice (ptr a idx w) n) ∷ some (usize lo) ∷ some (usize hi) ∷ unset fn-core-slice-index-between.locals)); dst = dst }
+
+  abbrev pub between-reversed-at2 : ℕ → Frame Ptr
+  between-reversed-at2 dst = record { fn = fn-core-slice-index-between; env = [ u64 ]; pc = 3;
+      slots = put 6 (slice (ptr a idx w) hi) (put 7 (pair (slice (ptr a idx w) hi) (slice (ptr a (some (origin idx + hi)) w) (n - hi))) (put 5 (v-ptr (ptr (length m.blocks) none true)) (some (slice (ptr a idx w) n) ∷ some (usize lo) ∷ some (usize hi) ∷ unset fn-core-slice-index-between.locals))); dst = dst }
+
+  between-reversed-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 1 (running (config m (between-start (ptr a idx w) n lo hi dst) stack))
+        (running (config (extended m) (between-reversed-at0 dst) stack))
+  between-reversed-step0 dst stack = reaches heap-memory producer-table 1 _ _ (refl)
+
+  between-reversed-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 24 (running (config (extended m) (between-reversed-at0 dst) stack))
+        (running (config (extended m) (between-reversed-at1 dst) stack))
+  between-reversed-step1 dst stack = reaches heap-memory producer-table 24 _ _
+      (call-returns heap-memory producer-table (config (extended m) (between-reversed-at0 dst) stack)
+        7 88727284822158001 [ 0 ] [ copy 0, copy 2 ] [ u64 ] [ slice (ptr a idx w) n, usize hi ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) n hi 7) 22 (extended m) (pair (slice (ptr a idx w) hi) (slice (ptr a (some (origin idx + hi)) w) (n - hi))) _
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) n hi 7 (yes-lt n word omega) (yes-lt hi word omega))
+        (λ s. (split-at-run (extended m) a idx w n hi b xs (extended-open m a b opened) content backed addressable within 7 s).eq)
+        (rw (between-reversed-hif, between-reversed-rhi) refl))
+
+  between-reversed-step2 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 1 (running (config (extended m) (between-reversed-at1 dst) stack))
+        (running (config (extended m) (between-reversed-at2 dst) stack))
+  between-reversed-step2 dst stack = reaches heap-memory producer-table 1 _ _ (rw (between-reversed-hif) refl)
+
+  between-reversed-step3 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 18 (running (config (extended m) (between-reversed-at2 dst) stack))
+        (faulted (trap overflow))
+  between-reversed-step3 dst stack = reaches heap-memory producer-table 18 _ _
+      (call-faults heap-memory producer-table (config (extended m) (between-reversed-at2 dst) stack)
+        8 88727284822158001 [ 0 ] [ copy 6, copy 1 ] [ u64 ] [ slice (ptr a idx w) hi, usize lo ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) hi lo 8) 17 (trap overflow)
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) hi lo 8 (yes-lt hi word omega) (yes-lt lo word omega))
+        (λ s. (split-at-past-run (extended m) a idx w hi lo b xs (extended-open m a b opened) content reversed lobacked small loaddressable 8 s).eq))
+
+  pub between-reversed-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 44 (running (config m (between-start (ptr a idx w) n lo hi dst) stack))
+        (faulted (trap overflow))
+  between-reversed-run dst stack = (seq heap-memory producer-table 1 43 (between-reversed-step0 dst stack) (seq heap-memory producer-table 24 19 (between-reversed-step1 dst stack) (seq heap-memory producer-table 1 18 (between-reversed-step2 dst stack) (between-reversed-step3 dst stack))))
+
+  between-reversed-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 17 (running (config (extended m) (between-reversed-at2 dst) stack)) ≡ true
+  between-reversed-short dst stack =
+      call-alive heap-memory producer-table (config (extended m) (between-reversed-at2 dst) stack)
+        8 88727284822158001 [ 0 ] [ copy 6, copy 1 ] [ u64 ] [ slice (ptr a idx w) hi, usize lo ]
+        fn-core-slice-impl-RefSlice-a-T-split-at (split-at-start (ptr a idx w) hi lo 8) 16
+        refl refl (refl) refl
+        (split-at-entered (ptr a idx w) hi lo 8 (yes-lt hi word omega) (yes-lt lo word omega))
+        (λ s. split-at-past-pending (extended m) a idx w hi lo b xs (extended-open m a b opened) content reversed lobacked small loaddressable 8 s)
+
+  pub between-reversed-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 43 (running (config m (between-start (ptr a idx w) n lo hi dst) stack)) ≡ true
+  between-reversed-pending dst stack = (pending-after heap-memory producer-table 1 42 (between-reversed-step0 dst stack) (pending-after heap-memory producer-table 24 18 (between-reversed-step1 dst stack) (pending-after heap-memory producer-table 1 17 (between-reversed-step2 dst stack) (between-reversed-short dst stack))))
+
+  pub between-reversed-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (between-start (ptr a idx w) n lo hi dst) stack) 43
+        (faulted (trap overflow))
+  between-reversed-summary dst stack =
+      summary heap-memory producer-table (config m (between-start (ptr a idx w) n lo hi dst) stack) 43 _
+        (between-reversed-run dst stack).eq (between-reversed-pending dst stack)
+
+-- `Range::index` faults exactly where `between` does (past).
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n lo hi : ℕ)
+    (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (past : n < hi) (backed : origin idx + hi ≤ count-values xs)
+    (small : hi < word) (addressable : (origin idx + hi) * 8 < word) (lsmall : lo < word) where
+  range-index-past-nf : ltb n word ≡ true
+  range-index-past-nf = yes-lt n word omega
+
+  range-index-past-lof : ltb lo word ≡ true
+  range-index-past-lof = yes-lt lo word omega
+
+  range-index-past-hif : ltb hi word ≡ true
+  range-index-past-hif = yes-lt hi word omega
+
+  abbrev pub range-index-past-at0 : ℕ → Frame Ptr
+  range-index-past-at0 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-Range-usize-index; env = [ u64 ]; pc = 5;
+      slots = put 7 (usize hi) (put 6 (usize lo) (put 5 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr a idx w)) (put 10 (usize n) (some (range lo hi) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-Range-usize-index.locals))))); dst = dst }
+
+  range-index-past-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 5 (running (config m (range-index-start (ptr a idx w) lo hi n dst) stack))
+        (running (config m (range-index-past-at0 dst) stack))
+  range-index-past-step0 dst stack = reaches heap-memory producer-table 5 _ _ (rw (range-index-past-nf, range-index-past-nf, range-index-past-lof, range-index-past-hif) refl)
+
+  range-index-past-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 20 (running (config m (range-index-past-at0 dst) stack))
+        (faulted (trap overflow))
+  range-index-past-step1 dst stack = reaches heap-memory producer-table 20 _ _
+      (call-faults heap-memory producer-table (config m (range-index-past-at0 dst) stack)
+        4 12707034111367852832 [ 0 ] [ copy 5, copy 6, copy 7 ] [ u64 ] [ slice (ptr a idx w) n, usize lo, usize hi ]
+        fn-core-slice-index-between (between-start (ptr a idx w) n lo hi 4) 19 (trap overflow)
+        refl refl (refl) refl
+        (between-entered (ptr a idx w) n lo hi 4 (yes-lt n word omega) (yes-lt lo word omega) (yes-lt hi word omega))
+        (λ s. (between-past-run m a idx w n lo hi b xs opened content past backed small addressable lsmall 4 s).eq))
+
+  pub range-index-past-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 25 (running (config m (range-index-start (ptr a idx w) lo hi n dst) stack))
+        (faulted (trap overflow))
+  range-index-past-run dst stack = (seq heap-memory producer-table 5 20 (range-index-past-step0 dst stack) (range-index-past-step1 dst stack))
+
+  range-index-past-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 19 (running (config m (range-index-past-at0 dst) stack)) ≡ true
+  range-index-past-short dst stack =
+      call-alive heap-memory producer-table (config m (range-index-past-at0 dst) stack)
+        4 12707034111367852832 [ 0 ] [ copy 5, copy 6, copy 7 ] [ u64 ] [ slice (ptr a idx w) n, usize lo, usize hi ]
+        fn-core-slice-index-between (between-start (ptr a idx w) n lo hi 4) 18
+        refl refl (refl) refl
+        (between-entered (ptr a idx w) n lo hi 4 (yes-lt n word omega) (yes-lt lo word omega) (yes-lt hi word omega))
+        (λ s. between-past-pending m a idx w n lo hi b xs opened content past backed small addressable lsmall 4 s)
+
+  pub range-index-past-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 24 (running (config m (range-index-start (ptr a idx w) lo hi n dst) stack)) ≡ true
+  range-index-past-pending dst stack = (pending-after heap-memory producer-table 5 19 (range-index-past-step0 dst stack) (range-index-past-short dst stack))
+
+  pub range-index-past-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (range-index-start (ptr a idx w) lo hi n dst) stack) 24
+        (faulted (trap overflow))
+  range-index-past-summary dst stack =
+      summary heap-memory producer-table (config m (range-index-start (ptr a idx w) lo hi n dst) stack) 24 _
+        (range-index-past-run dst stack).eq (range-index-past-pending dst stack)
+
+-- `Range::index` faults exactly where `between` does (outside).
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n lo hi : ℕ)
+    (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (beyond : count-values xs < origin idx + hi) (nsmall : n < word)
+    (small : hi < word) (addressable : (origin idx + hi) * 8 < word) (lsmall : lo < word) where
+  range-index-outside-nf : ltb n word ≡ true
+  range-index-outside-nf = yes-lt n word omega
+
+  range-index-outside-lof : ltb lo word ≡ true
+  range-index-outside-lof = yes-lt lo word omega
+
+  range-index-outside-hif : ltb hi word ≡ true
+  range-index-outside-hif = yes-lt hi word omega
+
+  abbrev pub range-index-outside-at0 : ℕ → Frame Ptr
+  range-index-outside-at0 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-Range-usize-index; env = [ u64 ]; pc = 5;
+      slots = put 7 (usize hi) (put 6 (usize lo) (put 5 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr a idx w)) (put 10 (usize n) (some (range lo hi) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-Range-usize-index.locals))))); dst = dst }
+
+  range-index-outside-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 5 (running (config m (range-index-start (ptr a idx w) lo hi n dst) stack))
+        (running (config m (range-index-outside-at0 dst) stack))
+  range-index-outside-step0 dst stack = reaches heap-memory producer-table 5 _ _ (rw (range-index-outside-nf, range-index-outside-nf, range-index-outside-lof, range-index-outside-hif) refl)
+
+  range-index-outside-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 12 (running (config m (range-index-outside-at0 dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  range-index-outside-step1 dst stack = reaches heap-memory producer-table 12 _ _
+      (call-faults heap-memory producer-table (config m (range-index-outside-at0 dst) stack)
+        4 12707034111367852832 [ 0 ] [ copy 5, copy 6, copy 7 ] [ u64 ] [ slice (ptr a idx w) n, usize lo, usize hi ]
+        fn-core-slice-index-between (between-start (ptr a idx w) n lo hi 4) 11 (refuse (memory-fault m-outside))
+        refl refl (refl) refl
+        (between-entered (ptr a idx w) n lo hi 4 (yes-lt n word omega) (yes-lt lo word omega) (yes-lt hi word omega))
+        (λ s. (between-outside-run m a idx w n lo hi b xs opened content beyond nsmall small addressable lsmall 4 s).eq))
+
+  pub range-index-outside-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 17 (running (config m (range-index-start (ptr a idx w) lo hi n dst) stack))
+        (faulted (refuse (memory-fault m-outside)))
+  range-index-outside-run dst stack = (seq heap-memory producer-table 5 12 (range-index-outside-step0 dst stack) (range-index-outside-step1 dst stack))
+
+  range-index-outside-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 11 (running (config m (range-index-outside-at0 dst) stack)) ≡ true
+  range-index-outside-short dst stack =
+      call-alive heap-memory producer-table (config m (range-index-outside-at0 dst) stack)
+        4 12707034111367852832 [ 0 ] [ copy 5, copy 6, copy 7 ] [ u64 ] [ slice (ptr a idx w) n, usize lo, usize hi ]
+        fn-core-slice-index-between (between-start (ptr a idx w) n lo hi 4) 10
+        refl refl (refl) refl
+        (between-entered (ptr a idx w) n lo hi 4 (yes-lt n word omega) (yes-lt lo word omega) (yes-lt hi word omega))
+        (λ s. between-outside-pending m a idx w n lo hi b xs opened content beyond nsmall small addressable lsmall 4 s)
+
+  pub range-index-outside-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 16 (running (config m (range-index-start (ptr a idx w) lo hi n dst) stack)) ≡ true
+  range-index-outside-pending dst stack = (pending-after heap-memory producer-table 5 11 (range-index-outside-step0 dst stack) (range-index-outside-short dst stack))
+
+  pub range-index-outside-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (range-index-start (ptr a idx w) lo hi n dst) stack) 16
+        (faulted (refuse (memory-fault m-outside)))
+  range-index-outside-summary dst stack =
+      summary heap-memory producer-table (config m (range-index-start (ptr a idx w) lo hi n dst) stack) 16 _
+        (range-index-outside-run dst stack).eq (range-index-outside-pending dst stack)
+
+-- `Range::index` faults exactly where `between` does (reversed).
+mod _ (m : Mem) (a : ℕ) (idx : Option ℕ) (w : Bool) (n lo hi : ℕ)
+    (b : Block) (xs : Values Ptr)
+    (opened : open-block m a ≡ done b) (content : b.value ≡ some (v-array xs))
+    (reversed : hi < lo) (within : hi ≤ n) (backed : origin idx + n ≤ count-values xs)
+    (lobacked : origin idx + lo ≤ count-values xs) (small : lo < word)
+    (addressable : (origin idx + n) * 8 < word) (loaddressable : (origin idx + lo) * 8 < word) where
+  range-index-reversed-nf : ltb n word ≡ true
+  range-index-reversed-nf = yes-lt n word omega
+
+  range-index-reversed-lof : ltb lo word ≡ true
+  range-index-reversed-lof = yes-lt lo word omega
+
+  range-index-reversed-hif : ltb hi word ≡ true
+  range-index-reversed-hif = yes-lt hi word omega
+
+  abbrev pub range-index-reversed-at0 : ℕ → Frame Ptr
+  range-index-reversed-at0 dst = record { fn = fn-core-slice-index-impl-SliceIndex-a-T-for-Range-usize-index; env = [ u64 ]; pc = 5;
+      slots = put 7 (usize hi) (put 6 (usize lo) (put 5 (slice (ptr a idx w) n) (put 8 (v-ptr (ptr a idx w)) (put 10 (usize n) (some (range lo hi) ∷ some (slice (ptr a idx w) n) ∷ unset fn-core-slice-index-impl-SliceIndex-a-T-for-Range-usize-index.locals))))); dst = dst }
+
+  range-index-reversed-step0 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 5 (running (config m (range-index-start (ptr a idx w) lo hi n dst) stack))
+        (running (config m (range-index-reversed-at0 dst) stack))
+  range-index-reversed-step0 dst stack = reaches heap-memory producer-table 5 _ _ (rw (range-index-reversed-nf, range-index-reversed-nf, range-index-reversed-lof, range-index-reversed-hif) refl)
+
+  range-index-reversed-step1 : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 45 (running (config m (range-index-reversed-at0 dst) stack))
+        (faulted (trap overflow))
+  range-index-reversed-step1 dst stack = reaches heap-memory producer-table 45 _ _
+      (call-faults heap-memory producer-table (config m (range-index-reversed-at0 dst) stack)
+        4 12707034111367852832 [ 0 ] [ copy 5, copy 6, copy 7 ] [ u64 ] [ slice (ptr a idx w) n, usize lo, usize hi ]
+        fn-core-slice-index-between (between-start (ptr a idx w) n lo hi 4) 44 (trap overflow)
+        refl refl (refl) refl
+        (between-entered (ptr a idx w) n lo hi 4 (yes-lt n word omega) (yes-lt lo word omega) (yes-lt hi word omega))
+        (λ s. (between-reversed-run m a idx w n lo hi b xs opened content reversed within backed lobacked small addressable loaddressable 4 s).eq))
+
+  pub range-index-reversed-run : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Go 50 (running (config m (range-index-start (ptr a idx w) lo hi n dst) stack))
+        (faulted (trap overflow))
+  range-index-reversed-run dst stack = (seq heap-memory producer-table 5 45 (range-index-reversed-step0 dst stack) (range-index-reversed-step1 dst stack))
+
+  range-index-reversed-short : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 44 (running (config m (range-index-reversed-at0 dst) stack)) ≡ true
+  range-index-reversed-short dst stack =
+      call-alive heap-memory producer-table (config m (range-index-reversed-at0 dst) stack)
+        4 12707034111367852832 [ 0 ] [ copy 5, copy 6, copy 7 ] [ u64 ] [ slice (ptr a idx w) n, usize lo, usize hi ]
+        fn-core-slice-index-between (between-start (ptr a idx w) n lo hi 4) 43
+        refl refl (refl) refl
+        (between-entered (ptr a idx w) n lo hi 4 (yes-lt n word omega) (yes-lt lo word omega) (yes-lt hi word omega))
+        (λ s. between-reversed-pending m a idx w n lo hi b xs opened content reversed within backed lobacked small addressable loaddressable 4 s)
+
+  pub range-index-reversed-pending : (dst : ℕ) (stack : List (Frame Ptr)) →
+      alive-after 49 (running (config m (range-index-start (ptr a idx w) lo hi n dst) stack)) ≡ true
+  range-index-reversed-pending dst stack = (pending-after heap-memory producer-table 5 44 (range-index-reversed-step0 dst stack) (range-index-reversed-short dst stack))
+
+  pub range-index-reversed-summary : (dst : ℕ) (stack : List (Frame Ptr)) →
+      Summary heap-memory producer-table (config m (range-index-start (ptr a idx w) lo hi n dst) stack) 49
+        (faulted (trap overflow))
+  range-index-reversed-summary dst stack =
+      summary heap-memory producer-table (config m (range-index-start (ptr a idx w) lo hi n dst) stack) 49 _
+        (range-index-reversed-run dst stack).eq (range-index-reversed-pending dst stack)

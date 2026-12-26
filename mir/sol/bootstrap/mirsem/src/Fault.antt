@@ -1,0 +1,48 @@
+-- Why execution stopped without returning. A `Trap` is a failure the program
+-- itself causes at run time. `Why` marks operations outside this fragment, so
+-- nothing is claimed about them. Budget exhaustion is separate, in `Run`.
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, true, false
+
+pub data Trap : Type 0 where
+    overflow : Trap
+    divide-by-zero : Trap
+
+pub data Why : Type 0 where
+    unknown-operation : Why
+    uninitialized-local : Why
+    bad-local : Why
+    bad-pc : Why
+    unknown-function : Why
+    arity-mismatch : Why
+    ill-typed : Why
+    unresolved-type : Why
+    signed-range : Why
+    lossy-cast : Why
+    bad-constant : Why
+    unknown-layout : Why
+    inactive-variant : Why
+    -- reason code chosen by the memory model
+    memory-fault : ℕ → Why
+
+pub data Fault : Type 0 where
+    trap : Trap → Fault
+    refuse : Why → Fault
+
+pub data Res (A : Type 0) : Type 0 where
+    done : A → Res A
+    fail : Fault → Res A
+
+abbrev pub bind : {A B : Type 0} → Res A → (A → Res B) → Res B
+bind (done a) f = f a
+bind (fail e) f = fail e
+
+abbrev pub refused : {A : Type 0} → Why → Res A
+refused w = fail (refuse w)
+
+abbrev pub trapped-with : {A : Type 0} → Trap → Res A
+trapped-with t = fail (trap t)
+
+abbrev pub guard : {A : Type 0} → Bool → Why → A → Res A
+guard true w a = done a
+guard false w a = refused w

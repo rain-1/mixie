@@ -1,0 +1,47 @@
+-- For tests only: states of the memory of record written and observed in the
+-- shape of `Machine`'s cells, so the differential can compare them.
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from MirSem.Value use Value, v-unit, v-bool, v-int, v-ptr, v-struct, v-array, Values, vnil, vcons
+from MirSem.Reference use Shape, Shapes, word, product, tuple, pointer, snil, scons, Seen, saw-return, saw-trap, saw-refusal, saw-exhaustion
+from MirSem.Run use Outcome, returned, trapped, unsupported, exhausted
+from Heap.Model use Ptr, pointer-to, Block, block, Mem, memory-of
+
+abbrev pub ptr : ℕ → Option ℕ → List (ℕ × ℕ) → Ptr
+ptr a i f = pointer-to a i f true
+
+abbrev pub cell : Bool → Option (Value Ptr) → Block
+cell readonly v = block true readonly v
+
+abbrev pub heap : List Block → List (ℕ × ℕ) → Mem
+heap blocks statics = memory-of blocks statics
+
+abbrev mutual
+  pub shape : Value Ptr → Shape
+  shape v-unit = word 0
+  shape (v-bool true) = word 1
+  shape (v-bool false) = word 0
+  shape (v-int k n) = word n
+  shape (v-ptr p) = pointer p.alloc p.index p.fields
+  shape (v-struct tag fields) = product tag (shapes fields)
+  shape (v-array items) = tuple (shapes items)
+
+  pub shapes : Values Ptr → Shapes
+  shapes vnil = snil
+  shapes (vcons x xs) = scons (shape x) (shapes xs)
+
+abbrev pub shape-slot : Option (Value Ptr) → Option Shape
+shape-slot none = none
+shape-slot (some v) = some (shape v)
+
+abbrev pub contents : List Block → List (Option Shape)
+contents [] = []
+contents (b ∷ bs) = shape-slot b.value ∷ contents bs
+
+abbrev pub observe : Outcome Ptr Mem → Seen
+observe (returned v h) = saw-return (shape v) (contents h.blocks)
+observe (trapped t) = saw-trap t
+observe (unsupported w) = saw-refusal w
+observe exhausted = saw-exhaustion

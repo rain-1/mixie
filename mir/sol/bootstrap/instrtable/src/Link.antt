@@ -1,0 +1,241 @@
+-- Item references, symbol identities and reachability, following
+-- `link` in ../linked/importer.py.
+from InstrTable.Bytes use shape, fuel, duplicate-id, duplicate-name, symbol-id, missing-item, item-kind, arity, unreachable-item, Result, ok, error, bind, guard, length, bytes-eq
+from InstrTable.Schema use Wire, w-u32, w-u64, w-u128, w-bool, w-i64, w-list, w-single, w-option, w-enum, w-struct, Kind, k-function-ref, k-statement, k-term, k-rvalue, k-method, variants, struct-fields, t-statement-call, t-term-named, t-term-impl, t-rvalue-static-pointer
+from InstrTable.Wire use Node, num, con, seq, absent, present, at, Nodes, nnil, ncons, lookup-variant, count-nodes
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌/◌, ◌%◌, bit_xor
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+
+pub data Ref : Type 0 where
+    -- a direct function reference: id, number of generic arguments
+    ref-fn : ℕ → ℕ → Ref
+    -- a call statement: id, number of operands
+    ref-call : ℕ → ℕ → Ref
+    ref-method : ℕ → Ref
+    ref-named : ℕ → Ref
+    ref-impl : ℕ → Ref
+    ref-static : ℕ → Ref
+
+abbrev pub ref-target : Ref → ℕ
+ref-target (ref-fn id n) = id
+ref-target (ref-call id n) = id
+ref-target (ref-method id) = id
+ref-target (ref-named id) = id
+ref-target (ref-impl id) = id
+ref-target (ref-static id) = id
+
+-- The references that one decoded value makes by itself.
+
+abbrev pub head-num : (ℕ → Ref) → Nodes → List Ref
+head-num f (ncons (num id) rest) = [ f id ]
+head-num f _ = []
+
+abbrev pub function-ref : Nodes → List Ref
+function-ref (ncons (num id) (ncons (seq generics) nnil)) = [ ref-fn id (count-nodes generics) ]
+function-ref _ = []
+
+abbrev pub call-ref : Nodes → List Ref
+call-ref (ncons dst (ncons (con tag (ncons (num id) g)) (ncons (seq args) nnil))) =
+    [ ref-call id (count-nodes args) ]
+call-ref _ = []
+
+abbrev pub enum-ref : Kind → ℕ → Nodes → List Ref
+enum-ref k-function-ref tag fields = function-ref fields
+enum-ref k-statement tag fields =
+    elim (eqb tag t-statement-call) [ true ↦ call-ref fields | false ↦ [] ]
+enum-ref k-term tag fields =
+    elim (eqb tag t-term-named) [
+        true ↦ head-num ref-named fields
+      | false ↦ elim (eqb tag t-term-impl) [ true ↦ head-num ref-impl fields | false ↦ [] ] ]
+enum-ref k-rvalue tag fields =
+    elim (eqb tag t-rvalue-static-pointer) [ true ↦ head-num ref-static fields | false ↦ [] ]
+enum-ref _ tag fields = []
+
+abbrev pub struct-ref : Kind → Nodes → List Ref
+struct-ref k-method fields = head-num ref-method fields
+struct-ref _ fields = []
+
+abbrev pub walk-each : (Node → Result (List Ref)) → Nodes → Result (List Ref)
+walk-each one nnil = ok []
+walk-each one (ncons x xs) = bind (one x) λ a. bind (walk-each one xs) λ b. ok (a ++ b)
+
+abbrev pub walk-fields : (Wire → Node → Result (List Ref)) → List Wire → Nodes → Result (List Ref)
+walk-fields one [] nnil = ok []
+walk-fields one [] (ncons x xs) = error shape
+walk-fields one (w ∷ ws) nnil = error shape
+walk-fields one (w ∷ ws) (ncons x xs) =
+    bind (one w x) λ a. bind (walk-fields one ws xs) λ b. ok (a ++ b)
+
+abbrev pub walk-list : (Node → Result (List Ref)) → Node → Result (List Ref)
+walk-list one (seq ns) = walk-each one ns
+walk-list one _ = error shape
+
+abbrev pub walk-option : (Node → Result (List Ref)) → Node → Result (List Ref)
+walk-option one absent = ok []
+walk-option one (present x) = one x
+walk-option one _ = error shape
+
+abbrev pub walk-variant : (Wire → Node → Result (List Ref)) → Kind → ℕ → Nodes → Option (List Wire) → Result (List Ref)
+walk-variant one k tag xs none = error shape
+walk-variant one k tag xs (some ws) =
+    bind (walk-fields one ws xs) λ inner. ok (enum-ref k tag xs ++ inner)
+
+abbrev pub walk-enum : (Wire → Node → Result (List Ref)) → Kind → Node → Result (List Ref)
+walk-enum one k (at o (con tag xs)) = walk-variant one k tag xs (lookup-variant tag (variants k))
+walk-enum one k (con tag xs) = walk-variant one k tag xs (lookup-variant tag (variants k))
+walk-enum one k _ = error shape
+
+abbrev pub walk-struct : (Wire → Node → Result (List Ref)) → Kind → Node → Result (List Ref)
+walk-struct one k (con tag xs) =
+    bind (walk-fields one (struct-fields k) xs) λ inner. ok (struct-ref k xs ++ inner)
+walk-struct one k _ = error shape
+
+abbrev pub walk : ℕ → Wire → Node → Result (List Ref)
+walk zero w x = error fuel
+walk (suc n) w-u32 x = ok []
+walk (suc n) w-u64 x = ok []
+walk (suc n) w-u128 x = ok []
+walk (suc n) w-bool x = ok []
+walk (suc n) w-i64 x = ok []
+walk (suc n) (w-list t) x = walk-list (walk n t) x
+walk (suc n) (w-single t) x = walk-list (walk n t) x
+walk (suc n) (w-option t) x = walk-option (walk n t) x
+walk (suc n) (w-enum k) x = walk-enum (walk n) k x
+walk (suc n) (w-struct k) x = walk-struct (walk n) k x
+
+pub data Sort : Type 0 where
+    is-function : Sort
+    is-type : Sort
+    is-impl : Sort
+    is-static : Sort
+
+-- What linking needs to know about an item.
+pub record Symbol : Type 0 where
+    pub id : ℕ
+    pub name : List ℕ
+    pub sort : Sort
+    pub generics : ℕ
+    pub inputs : ℕ
+    pub refs : List Ref
+
+abbrev pub member : ℕ → List ℕ → Bool
+member x [] = false
+member x (y ∷ ys) = eqb x y || member x ys
+
+abbrev pub member-name : List ℕ → List (List ℕ) → Bool
+member-name x [] = false
+member-name x (y ∷ ys) = bytes-eq x y || member-name x ys
+
+abbrev pub unique : List ℕ → Bool
+unique [] = true
+unique (x ∷ xs) = elim (member x xs) [ true ↦ false | false ↦ unique xs ]
+
+abbrev pub unique-names : List (List ℕ) → Bool
+unique-names [] = true
+unique-names (x ∷ xs) = elim (member-name x xs) [ true ↦ false | false ↦ unique-names xs ]
+
+abbrev pub ids : List Symbol → List ℕ
+ids [] = []
+ids (x ∷ xs) = x.id ∷ ids xs
+
+abbrev pub names : List Symbol → List (List ℕ)
+names [] = []
+names (x ∷ xs) = x.name ∷ names xs
+
+-- Rattle's ItemId: FNV-1a over the `::` components, each followed by 0xff.
+abbrev pub fnv : ℕ → ℕ → ℕ
+fnv h b = (bit_xor h b * 1099511628211) % 18446744073709551616
+
+-- `colon` records a ':' that has been read and not yet hashed.
+abbrev pub hash-path : Bool → ℕ → List ℕ → ℕ
+hash-path false h [] = fnv h 255
+hash-path true h [] = fnv (fnv h 58) 255
+hash-path false h (x ∷ rest) =
+    elim (eqb x 58) [ true ↦ hash-path true h rest | false ↦ hash-path false (fnv h x) rest ]
+hash-path true h (x ∷ rest) =
+    elim (eqb x 58) [
+        true ↦ hash-path false (fnv h 255) rest
+      | false ↦ hash-path false (fnv (fnv h 58) x) rest ]
+
+abbrev pub hex-digit : ℕ → ℕ
+hex-digit v = elim (ltb v 10) [ true ↦ 48 + v | false ↦ 87 + v ]
+
+abbrev pub hex : ℕ → ℕ → List ℕ → List ℕ
+hex zero v acc = acc
+hex (suc n) v acc = hex n (v / 16) (hex-digit (v % 16) ∷ acc)
+
+-- Compiler-generated items are named by their id instead.
+abbrev pub named-by : ℕ → List ℕ → Bool
+named-by id name =
+    eqb (hash-path false 14695981039346656037 name) id
+    || bytes-eq name ([ 103, 101, 110, 101, 114, 97, 116, 101, 100, 95 ] ++ hex 16 id [])
+
+abbrev pub symbols-named : List Symbol → Bool
+symbols-named [] = true
+symbols-named (x ∷ xs) = named-by x.id x.name && symbols-named xs
+
+abbrev pub find : ℕ → List Symbol → Option Symbol
+find id [] = none
+find id (x ∷ xs) = elim (eqb x.id id) [ true ↦ some x | false ↦ find id xs ]
+
+abbrev pub is-sort : Sort → Sort → Bool
+is-sort is-function is-function = true
+is-sort is-type is-type = true
+is-sort is-impl is-impl = true
+is-sort is-static is-static = true
+is-sort _ _ = false
+
+abbrev pub require : Sort → ℕ → List Symbol → (Symbol → Bool) → Result ℕ
+require sort id table fits =
+    elim (find id table) [
+        none ↦ error missing-item
+      | some x ↦ guard (is-sort sort x.sort) item-kind (guard (fits x) arity (ok id)) ]
+
+abbrev pub check-ref : List Symbol → Ref → Result ℕ
+check-ref table (ref-fn id n) = require is-function id table (λ x. eqb x.generics n)
+check-ref table (ref-call id n) = require is-function id table (λ x. eqb x.inputs n)
+check-ref table (ref-method id) = require is-function id table (λ x. true)
+check-ref table (ref-named id) = require is-type id table (λ x. true)
+check-ref table (ref-impl id) = require is-impl id table (λ x. true)
+check-ref table (ref-static id) = require is-static id table (λ x. true)
+
+abbrev pub check-refs : List Symbol → List Ref → Result ℕ
+check-refs table [] = ok 0
+check-refs table (x ∷ xs) = bind (check-ref table x) λ _. check-refs table xs
+
+abbrev pub check-all-refs : List Symbol → List Symbol → Result ℕ
+check-all-refs table [] = ok 0
+check-all-refs table (x ∷ xs) = bind (check-refs table x.refs) λ _. check-all-refs table xs
+
+abbrev pub add-targets : List Ref → List ℕ → List ℕ
+add-targets [] seen = seen
+add-targets (x ∷ xs) seen =
+    let t = ref-target x in
+    add-targets xs (elim (member t seen) [ true ↦ seen | false ↦ t ∷ seen ])
+
+-- One pass over the items, extending `seen` from each item already in it.
+abbrev pub expand : List Symbol → List ℕ → List ℕ
+expand [] seen = seen
+expand (x ∷ xs) seen =
+    expand xs (elim (member x.id seen) [ true ↦ add-targets x.refs seen | false ↦ seen ])
+
+abbrev pub reach : ℕ → List Symbol → List ℕ → List ℕ
+reach zero table seen = seen
+reach (suc n) table seen = reach n table (expand table seen)
+
+abbrev pub all-in : List ℕ → List ℕ → Bool
+all-in [] seen = true
+all-in (x ∷ xs) seen = member x seen && all-in xs seen
+
+-- Identity, reference and reachability checks. `entry` is a function id.
+abbrev pub check-link : ℕ → List Symbol → Result ℕ
+check-link entry table =
+    guard (unique (ids table)) duplicate-id
+        (guard (unique-names (names table)) duplicate-name
+            (guard (symbols-named table) symbol-id
+                (bind (check-all-refs table table) λ _.
+                    guard (all-in (ids table) (reach (length (ids table)) table [ entry ]))
+                        unreachable-item (ok entry))))

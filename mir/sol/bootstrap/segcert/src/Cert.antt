@@ -1,0 +1,297 @@
+-- The certificate format and its checker.
+--
+-- A program is a list of segments. Segment `j` is a cutpoint (a symbolic state:
+-- program counter, slots, memory blocks and facts) together with a tree that
+-- says what execution does from there: straight runs with their evidence, a
+-- split at every branch, and at each leaf either a return or the arrival at a
+-- cutpoint. Each arm of a split is another tree or a checked contradiction.
+-- The checker runs the instructions itself; the certificate only supplies
+-- evidence and claims, and a claim that differs from the run is refused.
+from std.Path use ◌≡◌
+from SegCert.Linear use both
+from InstrTable.Types use Function, node-eq, nodes-eq
+from InstrTable.Lower use Instr, Op, assign, store, allocate, call, branch, goto, return-op
+from Prim.Native.Nat use ℕ, zero, suc
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from MirSem.Value use IntKind, kind-code
+from MirSem.Syntax use i-branch, i-return, Inst
+from SegCert.Linear use Term, t-var, t-lit, t-add, t-sub, t-mul, t-sel, s-nil, teq, seq
+from SegCert.Facts use Fact, fle, fne, Ev, check-le, Refute, refutes
+from SegCert.State use Formula, f-lit, f-var, f-lt, f-eq, f-ne, SVal, v-flag, v-word, v-ref, v-slice, SSlot, sl-none, sl-val, sl-any, SBlock, b-cell, b-array, SState, state
+from SegCert.Step use operand-sym, holds-sym, scope-of, code-at, res-opt, Stepped, run-sym
+
+-- ------------------------------------------------------------- substitution
+
+-- Terms for the variables of the target cutpoint, over the current ones.
+pub record Subst : Type 0 where
+    pub vars : List Term
+    pub bools : List Formula
+
+abbrev pub nth-term : ℕ → List Term → Term
+nth-term i [] = t-lit 0
+nth-term zero (x ∷ xs) = x
+nth-term (suc i) (x ∷ xs) = nth-term i xs
+
+abbrev pub nth-formula : ℕ → List Formula → Formula
+nth-formula i [] = f-lit false
+nth-formula zero (x ∷ xs) = x
+nth-formula (suc i) (x ∷ xs) = nth-formula i xs
+
+-- Array elements may not appear in a cutpoint that is re-entered.
+abbrev pub self-free : Term → Bool
+self-free (t-var i) = true
+self-free (t-lit n) = true
+self-free (t-add a b) = self-free a && self-free b
+self-free (t-sub a b) = self-free a && self-free b
+self-free (t-mul a b) = self-free a && self-free b
+self-free (t-sel a s i) = false
+
+abbrev pub sub-term : Subst → Term → Term
+sub-term s (t-var i) = nth-term i s.vars
+sub-term s (t-lit n) = t-lit n
+sub-term s (t-add a b) = t-add (sub-term s a) (sub-term s b)
+sub-term s (t-sub a b) = t-sub (sub-term s a) (sub-term s b)
+sub-term s (t-mul a b) = t-mul (sub-term s a) (sub-term s b)
+sub-term s (t-sel a st i) = t-lit 0
+
+abbrev pub formula-free : Formula → Bool
+formula-free (f-lit b) = true
+formula-free (f-var i) = true
+formula-free (f-lt a b) = self-free a && self-free b
+formula-free (f-eq a b) = self-free a && self-free b
+formula-free (f-ne a b) = self-free a && self-free b
+
+abbrev pub sub-formula : Subst → Formula → Formula
+sub-formula s (f-lit b) = f-lit b
+sub-formula s (f-var i) = nth-formula i s.bools
+sub-formula s (f-lt a b) = f-lt (sub-term s a) (sub-term s b)
+sub-formula s (f-eq a b) = f-eq (sub-term s a) (sub-term s b)
+sub-formula s (f-ne a b) = f-ne (sub-term s a) (sub-term s b)
+
+abbrev pub val-free : SVal → Bool
+val-free (v-flag f) = formula-free f
+val-free (v-word k t) = self-free t
+val-free (v-ref i none w) = true
+val-free (v-ref i (some t) w) = self-free t
+val-free (v-slice i o n w) = self-free o && self-free n
+
+abbrev pub sub-val : Subst → SVal → SVal
+sub-val s (v-flag f) = v-flag (sub-formula s f)
+sub-val s (v-word k t) = v-word k (sub-term s t)
+sub-val s (v-ref i none w) = v-ref i none w
+sub-val s (v-ref i (some t) w) = v-ref i (some (sub-term s t)) w
+sub-val s (v-slice i o n w) = v-slice i (sub-term s o) (sub-term s n) w
+
+-- ------------------------------------------------------------------ equality
+
+abbrev pub bool-eq : Bool → Bool → Bool
+bool-eq true true = true
+bool-eq false false = true
+bool-eq _ _ = false
+
+abbrev pub kind-eq : IntKind → IntKind → Bool
+kind-eq a b = eqb (kind-code a) (kind-code b)
+
+abbrev pub formula-eq : Formula → Formula → Bool
+formula-eq (f-lit a) (f-lit b) = bool-eq a b
+formula-eq (f-var i) (f-var j) = eqb i j
+formula-eq (f-lt a b) (f-lt c d) = teq a c && teq b d
+formula-eq (f-eq a b) (f-eq c d) = teq a c && teq b d
+formula-eq (f-ne a b) (f-ne c d) = teq a c && teq b d
+formula-eq _ _ = false
+
+abbrev pub offset-eq : Option Term → Option Term → Bool
+offset-eq none none = true
+offset-eq (some a) (some b) = teq a b
+offset-eq _ _ = false
+
+abbrev pub val-eq : SVal → SVal → Bool
+val-eq (v-flag f) (v-flag g) = formula-eq f g
+val-eq (v-word k a) (v-word j b) = kind-eq k j && teq a b
+val-eq (v-ref i a w) (v-ref j b x) = eqb i j && (offset-eq a b && bool-eq w x)
+val-eq (v-slice i o n w) (v-slice j p m x) = eqb i j && (teq o p && (teq n m && bool-eq w x))
+val-eq _ _ = false
+
+abbrev pub block-eq : SBlock → SBlock → Bool
+block-eq (b-cell k a) (b-cell j b) = kind-eq k j && teq a b
+block-eq (b-array i n s) (b-array j m r) = eqb i j && (teq n m && seq s r)
+block-eq _ _ = false
+
+abbrev pub blocks-eq : List SBlock → List SBlock → Bool
+blocks-eq [] [] = true
+blocks-eq (x ∷ xs) (y ∷ ys) = block-eq x y && blocks-eq xs ys
+blocks-eq _ _ = false
+
+-- --------------------------------------------- arriving at a cutpoint
+
+-- The current state is the instance `s` of the cutpoint: slot by slot ...
+abbrev pub match-slot : Subst → ℕ → SSlot → SSlot → Bool
+match-slot s pos (sl-any j) d = eqb j pos
+match-slot s pos sl-none sl-none = true
+match-slot s pos (sl-val c) (sl-val d) = val-free c && val-eq (sub-val s c) d
+match-slot s pos _ _ = false
+
+abbrev pub match-slots : Subst → ℕ → List SSlot → List SSlot → Bool
+match-slots s pos [] [] = true
+match-slots s pos (c ∷ cs) (d ∷ ds) = match-slot s pos c d && match-slots s (suc pos) cs ds
+match-slots s pos _ _ = false
+
+-- ... block by block (the cutpoint names block `i`'s array `i`, without stores) ...
+abbrev pub match-block : Subst → ℕ → SBlock → SBlock → Bool
+match-block s pos (b-cell k c) (b-cell j d) = kind-eq k j && (self-free c && teq (sub-term s c) d)
+match-block s pos (b-array a n s-nil) (b-array b m r) =
+    eqb a pos && (self-free n && teq (sub-term s n) m)
+match-block s pos _ _ = false
+
+abbrev pub match-blocks : Subst → ℕ → List SBlock → List SBlock → Bool
+match-blocks s pos [] [] = true
+match-blocks s pos (c ∷ cs) (d ∷ ds) = match-block s pos c d && match-blocks s (suc pos) cs ds
+match-blocks s pos _ _ = false
+
+-- ... and the cutpoint's facts follow from the current ones.
+abbrev pub match-facts : Subst → List Fact → List Fact → List Ev → Bool
+match-facts s have [] [] = true
+match-facts s have (fle a b ∷ want) (ev ∷ evs) =
+    self-free a && (self-free b &&
+      (check-le have (sub-term s a) (sub-term s b) ev && match-facts s have want evs))
+match-facts s have _ _ = false
+
+-- ------------------------------------------------------------------- the tree
+
+mutual
+  pub data Tree : Type 0 where
+      -- steps, evidence; then `return` of this value with this memory
+      t-ret : ℕ → List Ev → SVal → List SBlock → Tree
+      -- steps, evidence; then at this cutpoint, as this instance, with these proofs
+      t-cut : ℕ → List Ev → ℕ → Subst → List Ev → Tree
+      -- steps, evidence; then a branch: the arm when true, the arm when false
+      t-split : ℕ → List Ev → Arm → Arm → Tree
+
+  pub data Arm : Type 0 where
+      a-live : Tree → Arm
+      -- the facts of this arm are contradictory
+      a-dead : Refute → Arm
+      -- not covered: always refused
+      a-missing : Arm
+
+pub record Segment : Type 0 where
+    pub cut : SState
+    pub tree : Tree
+
+abbrev pub nth-segment : ℕ → List Segment → Option Segment
+nth-segment i [] = none
+nth-segment zero (x ∷ xs) = some x
+nth-segment (suc i) (x ∷ xs) = nth-segment i xs
+
+-- What taking a branch one way adds to the facts.
+abbrev pub taken-facts : Formula → Bool → List Fact
+taken-facts (f-lit b) t = elim (bool-eq b t) [ true ↦ [] | false ↦ [ fle (t-lit 1) (t-lit 0) ] ]
+taken-facts (f-var i) t = []
+taken-facts (f-lt a b) true = [ fle (t-add a (t-lit 1)) b ]
+taken-facts (f-lt a b) false = [ fle b a ]
+taken-facts (f-eq a b) true = [ fle a b, fle b a ]
+taken-facts (f-eq a b) false = [ fne a b ]
+taken-facts (f-ne a b) true = [ fne a b ]
+taken-facts (f-ne a b) false = [ fle a b, fle b a ]
+
+abbrev pub branched : SState → ℕ → Formula → Bool → SState
+branched s target f t = state target s.slots s.blocks (s.facts ++ taken-facts f t)
+
+-- ---------------------------------------------------------------- the checker
+
+-- A straight run must use up exactly its evidence.
+abbrev pub after-run : Option Stepped → (SState → Bool) → Bool
+after-run none k = false
+after-run (some r) k = elim r.1 [ [] ↦ k r.0 | x ∷ xs ↦ false ]
+
+abbrev pub check-value : Function → SVal → Option SVal → Bool
+check-value fn claim (some v) = val-eq v claim && holds-sym (scope-of fn) fn.ret v
+check-value fn claim none = false
+
+abbrev pub check-return : Function → SState → SVal → List SBlock → Option Inst → Bool
+check-return fn s claim blocks (some (i-return x)) =
+    check-value fn claim (operand-sym (scope-of fn) s.slots x) && blocks-eq s.blocks blocks
+check-return fn s claim blocks _ = false
+
+abbrev pub check-cut : SState → Subst → List Ev → Option Segment → Bool
+check-cut s sb evs none = false
+check-cut s sb evs (some seg) =
+    eqb s.pc seg.cut.pc &&
+      (match-slots sb 0 seg.cut.slots s.slots &&
+        (match-blocks sb 0 seg.cut.blocks s.blocks && match-facts sb s.facts seg.cut.facts evs))
+
+-- The condition a branch tests, with its two targets.
+abbrev pub Test : Type 0
+Test = Formula × ℕ × ℕ
+
+abbrev pub flag-of : ℕ → ℕ → Option SVal → Option Test
+flag-of t e (some (v-flag f)) = some (f, t, e)
+flag-of t e _ = none
+
+abbrev pub branch-of : Function → SState → Option Inst → Option Test
+branch-of fn s (some (i-branch x t e)) = flag-of t e (operand-sym (scope-of fn) s.slots x)
+branch-of fn s _ = none
+
+abbrev pub test-at : Function → SState → Option Test
+test-at fn s = branch-of fn s (res-opt (code-at fn s.pc))
+
+abbrev pub check-split : Option Test → (Formula → ℕ → ℕ → Bool) → Bool
+check-split none k = false
+check-split (some t) k = k t.0 t.1 t.2
+
+mod _ (fn : Function) (program : List Segment) where
+  abbrev mutual
+    pub check : SState → Tree → Bool
+    check s (t-ret n evs claim blocks) =
+        after-run (run-sym fn n s evs)
+          (λ s'. check-return fn s' claim blocks (res-opt (code-at fn s'.pc)))
+    check s (t-cut n evs j sb fevs) =
+        ltb 0 n && after-run (run-sym fn n s evs)
+          (λ s'. check-cut s' sb fevs (nth-segment j program))
+    check s (t-split n evs a b) =
+        after-run (run-sym fn n s evs)
+          (λ s'. check-split (test-at fn s') (λ f t e.
+            check-arm (branched s' t f true) a && check-arm (branched s' e f false) b))
+
+    pub check-arm : SState → Arm → Bool
+    check-arm s (a-live t) = check s t
+    check-arm s (a-dead r) = refutes s.facts r
+    check-arm s a-missing = false
+
+  abbrev pub check-segments : List Segment → Bool
+  check-segments [] = true
+  check-segments (x ∷ xs) = check x.cut x.tree && check-segments xs
+
+-- Every segment of the program is accepted.
+abbrev pub accepted : Function → List Segment → Bool
+accepted fn program = check-segments fn program program
+
+-- ------------------------------------------------------------------ the code
+
+-- The certificate states the code it is about; anything else is refused.
+abbrev pub op-eq : Op → Op → Bool
+op-eq (assign d x) (assign d' y) = eqb d d' && node-eq x y
+op-eq (store p x) (store q y) = node-eq p q && node-eq x y
+op-eq (allocate d x) (allocate d' y) = eqb d d' && node-eq x y
+op-eq (call d f g a) (call d' f' g' a') = eqb d d' && (eqb f f' && (nodes-eq g g' && nodes-eq a a'))
+op-eq (branch x t e) (branch y t' e') = node-eq x y && (eqb t t' && eqb e e')
+op-eq (goto t) (goto t') = eqb t t'
+op-eq (return-op x) (return-op y) = node-eq x y
+op-eq _ _ = false
+
+abbrev pub code-eq : List Instr → List Instr → Bool
+code-eq [] [] = true
+code-eq (x ∷ xs) (y ∷ ys) = op-eq x.op y.op && code-eq xs ys
+code-eq _ _ = false
+
+abbrev pub certified : List Instr → Function → List Segment → Bool
+certified code fn program = code-eq code fn.code && accepted fn program
+
+pub certified-accepted : (code : List Instr) (fn : Function) (program : List Segment) →
+    certified code fn program ≡ true → accepted fn program ≡ true
+certified-accepted code fn program h =
+    let p : (code-eq code fn.code ≡ true) × (accepted fn program ≡ true) = both _ _ h in
+    p.1

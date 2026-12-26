@@ -1,0 +1,96 @@
+-- What returning into a caller changes in its frame: the destination local
+-- holds the result and every other local is untouched. The function, generic
+-- arguments, destination and the stack below are preserved by construction of
+-- `call-returns`, whose result state names them.
+from InstrTable.Wire use Nodes, nnil, ncons
+from InstrTable.Unit use Item
+from InstrTable.Types use Scope
+from Prim.Native.Nat use ℕ, zero, suc
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌
+from MirSem.Value use Value
+from MirSem.Fault use done
+from MirSem.Preservation use Bound, bind-done, fail≢done, done-injective
+from MirSem.Frame use typed-write, write-slot, read-slot, count-list, holds
+
+mod _ {P : Type 0} (declarations : List Item) (sc : Scope) where
+  typed-written : (fits : Bool) (v : Value P) (xs ys : List (Option (Value P))) →
+      typed-write declarations sc fits v xs ≡ done ys → some v ∷ xs ≡ ys
+  typed-written true v xs ys h = done-injective h
+  typed-written false v xs ys h = fail≢done h
+
+  -- The destination holds the value written.
+  pub written-value : (ts : Nodes) (i : ℕ) (v : Value P) (xs ys : List (Option (Value P))) →
+      write-slot declarations sc ts i v xs ≡ done ys → read-slot declarations sc i ys ≡ done v
+  written-value nnil i v xs ys h = fail≢done h
+  written-value (ncons t ts) zero v [] ys h = fail≢done h
+  written-value (ncons t ts) (suc i) v [] ys h = fail≢done h
+  written-value (ncons t ts) zero v (x ∷ xs) ys h =
+      ap (read-slot declarations sc 0) (sym (typed-written (holds declarations sc t v) v xs ys h))
+  written-value (ncons t ts) (suc i) v (x ∷ xs) ys h =
+      ap (read-slot declarations sc (suc i)) (sym (done-injective bound.second)) ∙
+      written-value ts i v xs bound.value bound.first
+    where
+      bound : Bound (write-slot declarations sc ts i v xs) (λ zs. done (x ∷ zs)) ys
+      bound = bind-done (write-slot declarations sc ts i v xs) (λ zs. done (x ∷ zs)) ys h
+
+  head-read : (x : Option (Value P)) (a b : List (Option (Value P))) →
+      read-slot declarations sc 0 (x ∷ a) ≡ read-slot declarations sc 0 (x ∷ b)
+  head-read none a b = refl
+  head-read (some u) a b = refl
+
+  -- Every other local reads as before.
+  pub written-other : (ts : Nodes) (i j : ℕ) (v : Value P) (xs ys : List (Option (Value P))) →
+      write-slot declarations sc ts i v xs ≡ done ys → i ≢ j →
+      read-slot declarations sc j ys ≡ read-slot declarations sc j xs
+  written-other nnil i j v xs ys h apart = fail≢done h
+  written-other (ncons t ts) zero j v [] ys h apart = fail≢done h
+  written-other (ncons t ts) (suc i) j v [] ys h apart = fail≢done h
+  written-other (ncons t ts) zero zero v (x ∷ xs) ys h apart = elim (apart refl) [ ]
+  written-other (ncons t ts) zero (suc j) v (x ∷ xs) ys h apart =
+      ap (read-slot declarations sc (suc j)) (sym (typed-written (holds declarations sc t v) v xs ys h))
+  written-other (ncons t ts) (suc i) zero v (x ∷ xs) ys h apart =
+      ap (read-slot declarations sc 0) (sym (done-injective bound.second)) ∙ head-read x bound.value xs
+    where
+      bound : Bound (write-slot declarations sc ts i v xs) (λ zs. done (x ∷ zs)) ys
+      bound = bind-done (write-slot declarations sc ts i v xs) (λ zs. done (x ∷ zs)) ys h
+  written-other (ncons t ts) (suc i) (suc j) v (x ∷ xs) ys h apart =
+      ap (read-slot declarations sc (suc j)) (sym (done-injective bound.second)) ∙
+      written-other ts i j v xs bound.value bound.first (λ e. apart (ap suc e))
+    where
+      bound : Bound (write-slot declarations sc ts i v xs) (λ zs. done (x ∷ zs)) ys
+      bound = bind-done (write-slot declarations sc ts i v xs) (λ zs. done (x ∷ zs)) ys h
+
+  -- No local appears or disappears.
+  pub written-arity : (ts : Nodes) (i : ℕ) (v : Value P) (xs ys : List (Option (Value P))) →
+      write-slot declarations sc ts i v xs ≡ done ys → count-list ys ≡ count-list xs
+  written-arity nnil i v xs ys h = fail≢done h
+  written-arity (ncons t ts) zero v [] ys h = fail≢done h
+  written-arity (ncons t ts) (suc i) v [] ys h = fail≢done h
+  written-arity (ncons t ts) zero v (x ∷ xs) ys h =
+      ap count-list (sym (typed-written (holds declarations sc t v) v xs ys h))
+  written-arity (ncons t ts) (suc i) v (x ∷ xs) ys h =
+      ap count-list (sym (done-injective bound.second)) ∙
+      ap suc (written-arity ts i v xs bound.value bound.first)
+    where
+      bound : Bound (write-slot declarations sc ts i v xs) (λ zs. done (x ∷ zs)) ys
+      bound = bind-done (write-slot declarations sc ts i v xs) (λ zs. done (x ∷ zs)) ys h
+
+-- A caller after a call, compared with the caller that made it.
+pub record CallerKept {P : Type 0} (declarations : List Item) (sc : Scope) (dst : ℕ) (v : Value P)
+    (before after' : List (Option (Value P))) : Type 0 where
+    pub result : read-slot declarations sc dst after' ≡ done v
+    pub others : (j : ℕ) → dst ≢ j → read-slot declarations sc j after' ≡ read-slot declarations sc j before
+    pub arity : count-list after' ≡ count-list before
+
+pub caller-kept : {P : Type 0} (declarations : List Item) (sc : Scope) (ts : Nodes) (dst : ℕ) (v : Value P)
+    (before after' : List (Option (Value P))) →
+    write-slot declarations sc ts dst v before ≡ done after' →
+    CallerKept declarations sc dst v before after'
+caller-kept declarations sc ts dst v before after' h = record
+  { result = written-value declarations sc ts dst v before after' h
+  ; others = λ j apart. written-other declarations sc ts dst j v before after' h apart
+  ; arity = written-arity declarations sc ts dst v before after' h }

@@ -1,0 +1,215 @@
+-- When two places cannot interfere, and what that means for the values inside
+-- one allocation. A place is an element offset and a field path.
+from Prim.Native.Nat use ℕ, zero, suc
+from native.Bool use eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from native.Decide use ℕ_discrete
+from std.Bool use Bool, true, false, ◌&&◌, false≢true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌
+from MirSem.Value use Value, v-unit, v-bool, v-int, v-ptr, v-struct, v-array, Values, vnil, vcons, count-values
+from MirSem.Fault use done, bind
+from MirSem.Preservation use Bound, bind-done, fail≢done, done-injective
+from Heap.Model use Ptr, item, set-item, member, member-of, follow, rewrite-path, replace-member, replace-of
+
+pub eqb-refl : (n : ℕ) → eqb n n ≡ true
+eqb-refl n = (eqb-eq-true_iff n n).1 refl
+
+pub eqb-true : (m n : ℕ) → eqb m n ≡ true → m ≡ n
+eqb-true m n h = (eqb-eq-true_iff m n).0 h
+
+pub eqb-false : (m n : ℕ) → eqb m n ≡ false → m ≢ n
+eqb-false m n h = (eqb-eq-false_iff m n).0 h
+
+pub eqb-apart : (m n : ℕ) → m ≢ n → eqb m n ≡ false
+eqb-apart m n h = (eqb-eq-false_iff m n).1 h
+
+pub suc-apart : (m n : ℕ) → suc m ≢ suc n → m ≢ n
+suc-apart m n h same = h (ap suc same)
+
+-- ------------------------------------------------------------- array items
+
+pub item-set-same : (i : ℕ) (v w : Value Ptr) (xs : Values Ptr) → item i xs ≡ done w →
+    item i (set-item i v xs) ≡ done v
+item-set-same i v w vnil h = fail≢done h
+item-set-same zero v w (vcons x xs) h = refl
+item-set-same (suc i) v w (vcons x xs) h = item-set-same i v w xs h
+
+pub item-set-other : (i j : ℕ) (v : Value Ptr) (xs : Values Ptr) → i ≢ j →
+    item j (set-item i v xs) ≡ item j xs
+item-set-other i j v vnil h = refl
+item-set-other zero zero v (vcons x xs) h = elim (h refl) [ ]
+item-set-other zero (suc j) v (vcons x xs) h = refl
+item-set-other (suc i) zero v (vcons x xs) h = refl
+item-set-other (suc i) (suc j) v (vcons x xs) h = item-set-other i j v xs (suc-apart i j h)
+
+pub count-set : (i : ℕ) (v : Value Ptr) (xs : Values Ptr) →
+    count-values (set-item i v xs) ≡ count-values xs
+count-set i v vnil = refl
+count-set zero v (vcons x xs) = refl
+count-set (suc i) v (vcons x xs) = ap suc (count-set i v xs)
+
+-- ------------------------------------------------------------- field paths
+
+abbrev pub same-step : ℕ × ℕ → ℕ × ℕ → Bool
+same-step x y = eqb x.0 y.0 && eqb x.1 y.1
+
+abbrev pub differ-or : Bool → Bool → Bool
+differ-or false later = true
+differ-or true later = later
+
+-- Two paths diverge when they differ at some position both of them have.
+abbrev pub diverge : List (ℕ × ℕ) → List (ℕ × ℕ) → Bool
+diverge [] g = false
+diverge (x ∷ xs) g = elim g [ [] ↦ false | y ∷ ys ↦ differ-or (same-step x y) (diverge xs ys) ]
+
+-- A successful member read, taken apart.
+pub record Member (old inner : Value Ptr) (tag i : ℕ) : Type 0 where
+    pub fields : Values Ptr
+    pub shape : old ≡ v-struct tag fields
+    pub got : item i fields ≡ done inner
+
+member-inv-of : (b : Bool) (actual tag i : ℕ) (fields : Values Ptr) (inner : Value Ptr) →
+    eqb actual tag ≡ b → member-of b i fields ≡ done inner → Member (v-struct actual fields) inner tag i
+member-inv-of true actual tag i fields inner e h =
+    record {
+      fields = fields;
+      shape = ap (λ t. v-struct t fields) (eqb-true actual tag e);
+      got = h }
+member-inv-of false actual tag i fields inner e h = fail≢done h
+
+pub member-inv : (tag i : ℕ) (old inner : Value Ptr) → member tag i old ≡ done inner →
+    Member old inner tag i
+member-inv tag i v-unit inner h = fail≢done h
+member-inv tag i (v-bool b) inner h = fail≢done h
+member-inv tag i (v-int k n) inner h = fail≢done h
+member-inv tag i (v-ptr p) inner h = fail≢done h
+member-inv tag i (v-array xs) inner h = fail≢done h
+member-inv tag i (v-struct actual fields) inner h =
+    member-inv-of (eqb actual tag) actual tag i fields inner refl h
+
+pub member-hit : (tag i : ℕ) (fields : Values Ptr) →
+    member tag i (v-struct tag fields) ≡ item i fields
+member-hit tag i fields = ap (λ b. member-of b i fields) (eqb-refl tag)
+
+pub replace-hit : (tag i : ℕ) (new : Value Ptr) (fields : Values Ptr) →
+    replace-member tag i new (v-struct tag fields) ≡ done (v-struct tag (set-item i new fields))
+replace-hit tag i new fields = ap (λ b. replace-of b tag i new fields) (eqb-refl tag)
+
+-- A successful field rewrite, taken apart.
+pub record Rewritten (p : ℕ × ℕ) (rest : List (ℕ × ℕ)) (new old result : Value Ptr) : Type 0 where
+    pub inner : Value Ptr
+    pub updated : Value Ptr
+    pub fields : Values Ptr
+    pub shape : old ≡ v-struct p.0 fields
+    pub got : item p.1 fields ≡ done inner
+    pub below : rewrite-path rest new inner ≡ done updated
+    pub result-shape : result ≡ v-struct p.0 (set-item p.1 updated fields)
+
+pub rewrite-inv : (p : ℕ × ℕ) (rest : List (ℕ × ℕ)) (new old result : Value Ptr) →
+    rewrite-path (p ∷ rest) new old ≡ done result → Rewritten p rest new old result
+rewrite-inv p rest new old result h =
+    record {
+      inner = first.value;
+      updated = second.value;
+      fields = found.fields;
+      shape = found.shape;
+      got = found.got;
+      below = second.first;
+      result-shape =
+        sym (done-injective
+          (sym (replace-hit p.0 p.1 second.value found.fields) ∙
+           ap (replace-member p.0 p.1 second.value) (sym found.shape) ∙ second.second)) }
+  where
+    first : Bound (member p.0 p.1 old)
+        (λ inner. bind (rewrite-path rest new inner) λ updated. replace-member p.0 p.1 updated old) result
+    first = bind-done _ _ result h
+
+    second : Bound (rewrite-path rest new first.value)
+        (λ updated. replace-member p.0 p.1 updated old) result
+    second = bind-done _ _ result first.second
+
+    found : Member old first.value p.0 p.1
+    found = member-inv p.0 p.1 old first.value first.first
+
+-- Reading the rewritten path gives the value written.
+pub follow-rewrite : (f : List (ℕ × ℕ)) (new old result : Value Ptr) →
+    rewrite-path f new old ≡ done result → follow f result ≡ done new
+follow-rewrite [] new old result h = ap done (sym (done-injective h))
+follow-rewrite (p ∷ rest) new old result h =
+    ap (follow (p ∷ rest)) parts.result-shape ∙
+    ap (λ r. bind r (follow rest))
+      (member-hit p.0 p.1 (set-item p.1 parts.updated parts.fields) ∙
+       item-set-same p.1 parts.updated parts.inner parts.fields parts.got) ∙
+    follow-rewrite rest new parts.inner parts.updated parts.below
+  where
+    parts : Rewritten p rest new old result
+    parts = rewrite-inv p rest new old result h
+
+-- Rewriting one path leaves every diverging path as it was, faults included.
+pub follow-other : (f g : List (ℕ × ℕ)) (new old result : Value Ptr) → diverge f g ≡ true →
+    rewrite-path f new old ≡ done result → follow g result ≡ follow g old
+follow-other [] g new old result d h = elim (false≢true d) [ ]
+follow-other (p ∷ rest) [] new old result d h = elim (false≢true d) [ ]
+follow-other (p ∷ rest) (q ∷ others) new old result d h =
+    ap (follow (q ∷ others)) parts.result-shape ∙
+    by-tag (λ e. follow-other rest others new parts.inner parts.updated e parts.below) (eqb p.0 q.0) refl ∙
+    ap (follow (q ∷ others)) (sym parts.shape)
+  where
+    parts : Rewritten p rest new old result
+    parts = rewrite-inv p rest new old result h
+
+    changed : Values Ptr
+    changed = set-item p.1 parts.updated parts.fields
+
+    by-item : (diverge rest others ≡ true →
+          follow others parts.updated ≡ follow others parts.inner) → p.0 ≡ q.0 →
+        bind (item q.1 changed) (follow others) ≡ bind (item q.1 parts.fields) (follow others)
+    by-item below tags = elim (ℕ_discrete p.1 q.1) [
+        no apart ↦ ap (λ r. bind r (follow others))
+            (item-set-other p.1 q.1 parts.updated parts.fields apart)
+      | yes same ↦
+          ap (λ r. bind r (follow others))
+            (ap (λ j. item j changed) (sym same) ∙
+             item-set-same p.1 parts.updated parts.inner parts.fields parts.got) ∙
+          below
+            (ap (λ b. differ-or b (diverge rest others))
+               (sym (ap (λ t. eqb p.0 t && eqb p.1 q.1) (sym tags) ∙
+                     ap (λ j. eqb p.0 p.0 && eqb p.1 j) (sym same) ∙
+                     ap (λ b. b && eqb p.1 p.1) (eqb-refl p.0) ∙ eqb-refl p.1)) ∙ d) ∙
+          ap (λ r. bind r (follow others))
+            (sym parts.got ∙ ap (λ j. item j parts.fields) same) ]
+
+    by-tag : (diverge rest others ≡ true →
+          follow others parts.updated ≡ follow others parts.inner) → (b : Bool) → eqb p.0 q.0 ≡ b →
+        follow (q ∷ others) (v-struct p.0 changed) ≡ follow (q ∷ others) (v-struct p.0 parts.fields)
+    by-tag below true e =
+        ap (λ c. bind (member-of c q.1 changed) (follow others)) e ∙
+        by-item below (eqb-true p.0 q.0 e) ∙
+        sym (ap (λ c. bind (member-of c q.1 parts.fields) (follow others)) e)
+    by-tag below false e =
+        ap (λ c. bind (member-of c q.1 changed) (follow others)) e ∙
+        sym (ap (λ c. bind (member-of c q.1 parts.fields) (follow others)) e)
+
+-- ------------------------------------------------------------------ places
+
+abbrev pub indices-apart : Bool → List (ℕ × ℕ) → List (ℕ × ℕ) → Bool
+indices-apart false f g = true
+indices-apart true f g = diverge f g
+
+-- A whole object and one of its elements are never counted as separate.
+abbrev pub places-apart : Option ℕ → Option ℕ → List (ℕ × ℕ) → List (ℕ × ℕ) → Bool
+places-apart none none f g = diverge f g
+places-apart (some i) (some j) f g = indices-apart (eqb i j) f g
+places-apart none (some j) f g = false
+places-apart (some i) none f g = false
+
+abbrev pub apart-at : Bool → Ptr → Ptr → Bool
+apart-at false p q = true
+apart-at true p q = places-apart p.index q.index p.fields q.fields
+
+-- Separate places: different allocations, different elements, or diverging
+-- field paths. Permissions play no part.
+abbrev pub apart : Ptr → Ptr → Bool
+apart p q = apart-at (eqb p.alloc q.alloc) p q
