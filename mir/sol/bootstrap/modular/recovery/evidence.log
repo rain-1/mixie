@@ -1,0 +1,7 @@
+PASS original: fourteen public claims checked by both stock kernels
+PASS interrupted-stock: fourteen public claims checked by both stock kernels
+PASS recovered: fourteen public claims checked by both stock kernels
+PASS new: changed proof rejected without stock fallback
+PASS proved: changed proof rejected without stock fallback
+PASS corrupt-stock: fourteen public claims checked by both stock kernels
+PASS drift-stock: fourteen public claims checked by both stock kernels
