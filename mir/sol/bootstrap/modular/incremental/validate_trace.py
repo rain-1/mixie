@@ -2,9 +2,10 @@
 import hashlib
 import json
 
-from modular.incremental.verify import (
-    EVENTS, MODES, PHASES, PROJECTS, digest, scale, schedule, toolchain,
-)
+if __package__:
+    from .verify import EVENTS, MODES, PHASES, PROJECTS, digest, scale, schedule, toolchain
+else:
+    from verify import EVENTS, MODES, PHASES, PROJECTS, digest, scale, schedule, toolchain
 from modular.incremental.bench import ROUNDS
 
 
