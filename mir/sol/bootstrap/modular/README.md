@@ -105,3 +105,11 @@ A [cold end-to-end check](joint/README.md#from-rattle-source-through-both-kernel
 saved **27.37% CPU** on the same pair including Rattle compilation and AnTT
 elaboration. Run `make -C mir verify-modular-pair` with the pinned tools to
 check all 14 claims together. Both stock kernels remain mandatory.
+
+## Ten-project verification
+
+The [larger stock run](scale/README.md) verified 177 unique modules and
+24 named claims, saving 60.86% CPU compared with ten separate cold
+checks. Run `make -C mir verify-antt-scale` for the pinned suite. Adding
+specialization cost 4.28% over the five-event sequence and did not pass
+the independent test.

@@ -1,0 +1,72 @@
+{
+  "arms": {
+    "0-residual": {
+      "source_sha256": "573569fcfc61c74fae83f876490909435f48c702e91f447e58c2bdeec70477ff",
+      "report_sha256": "c69f54f797b347c8f2cb50b36bc5e64744e9628e8dcb470a45dc6c254391321f",
+      "audited_claims": 20
+    },
+    "0-stock-a": {
+      "source_sha256": "344ef25e4c4a15cc2286c56b2ca8c322da0dd988078c4f1949a338652d66cc42",
+      "report_sha256": "1713b938f4ad95b205719b276d5aaf03309d9e0cebdfe4121811ee1338e09f3e",
+      "audited_claims": 19
+    },
+    "0-stock-b": {
+      "source_sha256": "344ef25e4c4a15cc2286c56b2ca8c322da0dd988078c4f1949a338652d66cc42",
+      "report_sha256": "1713b938f4ad95b205719b276d5aaf03309d9e0cebdfe4121811ee1338e09f3e",
+      "audited_claims": 19
+    },
+    "1-residual": {
+      "source_sha256": "573569fcfc61c74fae83f876490909435f48c702e91f447e58c2bdeec70477ff",
+      "report_sha256": "c69f54f797b347c8f2cb50b36bc5e64744e9628e8dcb470a45dc6c254391321f",
+      "audited_claims": 20
+    },
+    "1-stock-a": {
+      "source_sha256": "344ef25e4c4a15cc2286c56b2ca8c322da0dd988078c4f1949a338652d66cc42",
+      "report_sha256": "1713b938f4ad95b205719b276d5aaf03309d9e0cebdfe4121811ee1338e09f3e",
+      "audited_claims": 19
+    },
+    "1-stock-b": {
+      "source_sha256": "344ef25e4c4a15cc2286c56b2ca8c322da0dd988078c4f1949a338652d66cc42",
+      "report_sha256": "1713b938f4ad95b205719b276d5aaf03309d9e0cebdfe4121811ee1338e09f3e",
+      "audited_claims": 19
+    },
+    "2-residual": {
+      "source_sha256": "573569fcfc61c74fae83f876490909435f48c702e91f447e58c2bdeec70477ff",
+      "report_sha256": "c69f54f797b347c8f2cb50b36bc5e64744e9628e8dcb470a45dc6c254391321f",
+      "audited_claims": 20
+    },
+    "2-stock-a": {
+      "source_sha256": "344ef25e4c4a15cc2286c56b2ca8c322da0dd988078c4f1949a338652d66cc42",
+      "report_sha256": "1713b938f4ad95b205719b276d5aaf03309d9e0cebdfe4121811ee1338e09f3e",
+      "audited_claims": 19
+    },
+    "2-stock-b": {
+      "source_sha256": "344ef25e4c4a15cc2286c56b2ca8c322da0dd988078c4f1949a338652d66cc42",
+      "report_sha256": "1713b938f4ad95b205719b276d5aaf03309d9e0cebdfe4121811ee1338e09f3e",
+      "audited_claims": 19
+    }
+  },
+  "original_statements": [
+    "FrogSpec.Checks.sample-cost",
+    "FrogSpec.Checks.sample-energy",
+    "FrogSpec.Checks.tied-routes",
+    "FrogSpec.Checks.wrong-recurrence-refuted",
+    "FrogSpec.Checks.wrong-sample",
+    "FrogSpec.Energy.lower-bound",
+    "FrogSpec.Energy.optimal",
+    "FrogSpec.Energy.scheme-gap",
+    "FrogSpec.Energy.witness",
+    "SolBootstrapLawFive.advance",
+    "SolBootstrapLawFive.lift-row",
+    "SolBootstrapLawFive.normalize",
+    "SolBootstrapLawFive.preserve",
+    "SolBootstrapLawFive.producer-law",
+    "SolBootstrapLawFive.simulation",
+    "SolBootstrapLawFive.specialization",
+    "SolBootstrapLawFive.successful-specialization",
+    "SolBootstrapLawFive.trace-entry",
+    "SolBootstrapLawFive.trace-stable"
+  ],
+  "original_statements_sha256": "45910ee74eb93cf4aaaaadb2128ec9cac4ff5cfc3dbf7737dd1b289c4f4cdd0c",
+  "residual_law": "\"SolBootstrapLawFive.residual-eval-law\" : (arena : \"SolBootstrapLawFive.Memory\") → (rd : \"Prim.Native.Nat.ℕ\") → (len : \"Prim.Native.Nat.ℕ\") → (wr : \"Prim.Native.Nat.ℕ\") → (\"cap\" : \"Prim.Native.Nat.ℕ\") → (args : \"std.List.Defs.List\" {0} \"Prim.Native.Nat.ℕ\") → (op : \"SolBootstrapLawFive.Op\") → (k : \"SolBootstrapLawFive.Machine\") → (pc : \"Prim.Native.Nat.ℕ\") → (r : \"SolBootstrapLawFive.Memory\") → (n : \"Prim.Native.Nat.ℕ\") → (buf : \"SolBootstrapLawFive.Pending\") → \"std.Path.◌≡◌\" {0} \"SolBootstrapLawFive.Outcome\" (\"SolBootstrapLawFive.eval\" arena rd len wr \"cap\" args op k pc r n buf) (\"SolBootstrapLawFive.execute\" arena rd len wr \"cap\" args op k pc r n buf)"
+}

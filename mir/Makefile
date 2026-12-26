@@ -593,3 +593,28 @@ verify-modular-pair:
 		run=$$(mktemp -d "$(MODULAR_WORK)/cold.XXXXXXXX"); \
 		echo "Fresh pair under $$run"; \
 		python3 -B $(MODULAR)/joint/cold.py "$$run/pair"
+
+# RIV-224 and RIV-217. These commands do not change the default verifier.
+SCALE := $(MODULAR)/scale
+SCALE_WORK ?= $(abspath ../out/antt-scale)
+.PHONY: verify-antt-scale check-scale-results test-antt-scale bench-antt-scale
+
+verify-antt-scale:
+	@set -e; mkdir -p "$(SCALE_WORK)"; \
+		run=$$(mktemp -d "$(SCALE_WORK)/stock.XXXXXXXX"); \
+		echo "Joint proof reports under $$run/check/cold"; \
+		python3 -B $(SCALE)/workload.py "$$run/check" a cold
+
+check-scale-results:
+	cd $(SCALE) && python3 -B -m unittest -v test_roots test_deep test_guard test_costs test_evidence test_scale
+	python3 -B $(SCALE)/verify_scale.py
+
+test-antt-scale: check-scale-results
+	cd $(SCALE) && python3 -B -m unittest -v test_stage
+	$(MAKE) verify-antt-scale
+
+bench-antt-scale:
+	@set -e; mkdir -p "$(SCALE_WORK)"; \
+		run=$$(mktemp -d "$(SCALE_WORK)/bench.XXXXXXXX"); \
+		echo "Scale observations under $$run/results"; \
+		python3 -B $(SCALE)/bench.py "$$run/results"

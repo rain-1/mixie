@@ -1,0 +1,47 @@
+{
+  "claims": {
+    "mirsem": [
+      "MirSem.Determinism.no-fuel-exhausts",
+      "MirSem.Preservation.start-typed"
+    ],
+    "heap": [
+      "Heap.Copy.copy-correct",
+      "Heap.Separation.follow-other"
+    ],
+    "corecalls": [
+      "CoreCalls.Append.append-entered",
+      "CoreCalls.Charge.charge-entered"
+    ],
+    "segcert": [
+      "SegCert.Cert.certified-accepted",
+      "SegCert.Sim.binary-sound"
+    ]
+  },
+  "instrtable_source": "af4308bb1baf931129243ee0d73b7c4a18e100a9b9aa4784651e544901094ac8",
+  "roots": {
+    "mirsem": {
+      "source": "58f2cf90413386fea8a458a3c347990de79eb61ebd2ccc903da40eb9d80f787d",
+      "modules": 108,
+      "objects": "744d69637585a1c59db7ead868aab2f3ee3051d4887540987bd0ed412c06f3ee",
+      "statements": "3ff33ba3d3de7b989c4cc4b1eddd3bc9fabde3018daf3820d4d934ad084ef3ef"
+    },
+    "heap": {
+      "source": "756958e9fcb5bd6e2b198d79c71a43c61318dd4e8640a8c37698452a28382d51",
+      "modules": 77,
+      "objects": "cac3c1bf120e8e878b80747710ab3139eb0cb87d02d08f45624c7c8959abcc26",
+      "statements": "c3e58f3c18c40ef0a4e08780f287fb97bb0309fb4245a9e19664eec78af38cdb"
+    },
+    "corecalls": {
+      "source": "6d7b494b23f4c6a5baffc2bdc3d596a2d05795709122b7d630561e6eeb7fc18d",
+      "modules": 138,
+      "objects": "e00f45f8f0be5306261585d11cbff82f8084f5faaed35459206529081ca98b3d",
+      "statements": "6514ffc5ddad2f08c88d68e6914d3ca4ca832a7ff2fff55b6648ec2eda618f0d"
+    },
+    "segcert": {
+      "source": "23790130e2536a1ca27882673dfb23075aac96a9e44a73bc500a495868b98da3",
+      "modules": 127,
+      "objects": "96a03526a78374549c61adfb0dfe9f4d1362816dba668b963e7c5983c2e8adcf",
+      "statements": "81d9031ff7c77133d42ef72e7c2ba179e390b13f2c9791754f05ccef0f33c56c"
+    }
+  }
+}
