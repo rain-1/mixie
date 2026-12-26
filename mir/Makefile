@@ -572,3 +572,12 @@ trace-modular-antt:
 	python3 -B $(MODULAR)/trace.py "$(MODULAR_WORK)/build" "$(MODULAR_WORK)/trace.jsonl"
 	python3 -B $(MODULAR)/validate.py "$(MODULAR_WORK)/trace.jsonl"
 	python3 -B $(MODULAR)/report.py "$(MODULAR_WORK)/trace.jsonl" > "$(MODULAR_WORK)/summary.json"
+
+# RIV-218/219. Requires pinned Rattle and AnTT tools. Use fresh scratch paths.
+.PHONY: test-modular-coverage
+test-modular-coverage:
+	python3 -B $(MODULAR)/coverage/diagnose.py "$(MODULAR_WORK)/diagnose"
+	cmp $(MODULAR)/coverage/diagnosis.json "$(MODULAR_WORK)/diagnose/diagnosis.json"
+	python3 -B $(MODULAR)/coverage/expand.py "$(MODULAR_WORK)/expand"
+	cmp $(MODULAR)/coverage/expanded.json "$(MODULAR_WORK)/expand/expanded.json"
+	python3 -B sol/bootstrap/instrtable/schema_gen.py --check

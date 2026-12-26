@@ -1,0 +1,30 @@
+{
+  "diagnosis": "483ff9dc91eee5ff909d8d2b0f1e406897ed9f671b712e1ea19d1ce825eac38c",
+  "generated": {
+    "Offsets": "462d7f80fa50caa52e0e18edd8156b0ea1b1f78b63fa53e621edc719eb1f3b13",
+    "Take": "4919faea43b3caccff87e7ee05f8626a1a81f0d8a3307754f77457bcdf02faf1"
+  },
+  "reference": {
+    "schema": "29cd9d8757bdd0f68c43a070b0cd7b709ec4918ee358ed3119058d6a3cd99dfd",
+    "modules": 43,
+    "statements": "ecf1ebb545f5a3bd5d29e405f2cbff0ecb5bf535559af2af88fb6b2bab98be85",
+    "laws": []
+  },
+  "staged": {
+    "schema": "29cd9d8757bdd0f68c43a070b0cd7b709ec4918ee358ed3119058d6a3cd99dfd",
+    "modules": 45,
+    "statements": "ecf1ebb545f5a3bd5d29e405f2cbff0ecb5bf535559af2af88fb6b2bab98be85",
+    "laws": [
+      "InstrTable.FastTake.batch-law",
+      "InstrTable.FastTake.region-law",
+      "InstrTable.FastOffsets.walk-law",
+      "InstrTable.FastOffsets.full-blocks-law"
+    ]
+  },
+  "open_laws": [
+    "Codec.decode-law",
+    "Codec.encode-law"
+  ],
+  "false_result": "TypeMismatch at check-inventory",
+  "missing_tag": "TypeMismatch at check-frog"
+}
