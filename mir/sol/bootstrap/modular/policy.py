@@ -38,7 +38,9 @@ def _review():
         if any(_digest((BOOTSTRAP / "reuse" / name).read_bytes()) != pin
                for name, pin in CONTROL_PINS.items()):
             return {}
-        return json.loads((RESULTS / "manifest.json").read_text())["receipts"]["generated"]
+        # The archive records the generator hashes used for the historical run.
+        # The live receipts are re-established by probes/review.py.
+        return json.loads((BOOTSTRAP / "modular/probes/review.json").read_text())
     except (OSError, ValueError, KeyError, TypeError):
         return {}
 

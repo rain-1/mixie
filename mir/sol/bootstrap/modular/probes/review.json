@@ -1,0 +1,77 @@
+{
+  "Offsets": {
+    "claims": [
+      "InstrTable.FastOffsets.walk-law",
+      "InstrTable.FastOffsets.full-blocks-law"
+    ],
+    "identity": {
+      "env": {
+        "derive": {
+          "offsets.py": "9eb03a77295429a46057d3bb0ca2a9d1d82a0636a18753015b36b08973baec58",
+          "parser_batch.py": "a9b63cd8a1d2d284c6aa031f65ba2be6eb009f0c134251a571973e61208073a0",
+          "prepare_clients.py": "8fd87cc036e6a690f71cb15a89329ac35307c3b82dd0bc83ce86cbc04f040392"
+        },
+        "generator": {
+          "Take.antt.in": "288a07dc6d3f477800520c480b70e214338a756bb11512bdb5920c91c88703ff",
+          "block.py": "047547665194914c7521f90ffe2ddf5bc20cf2f56cc7c41768e8341de7c2c093",
+          "definitions.py": "f04e1dcbb510d3a7de75616d00b419ec878bf9d5251aafb78ccad337dd2609f4",
+          "lanes.py": "c617fd03c1e68ceabe0cf491434bb4a10867fa73176a4ab1ac6385807d22b429",
+          "store.py": "0f9efb21cbbdd9327a9a15d8130b4efbc87b229033ae352cb21cc1048a501827"
+        },
+        "library": "5983420daaa059ac0e43aa9608e891633618595265edd44de885ddf87c8b4bc2",
+        "native": [
+          "nat"
+        ],
+        "tools": {
+          "antt": "be9ada23bb0a9af483c06be207f536ea835bbaa9b09f9311433f66bed7923874",
+          "antt-core": "e1fddd9ab23163e8a35fa482f68299d50a880d64c9c90d61f548045730f10f31"
+        }
+      },
+      "kind": "Offsets",
+      "parents": {
+        "Bytes": "6ed9f4033d6beb6f44d636e6d275af333780b43a5f38acc7348e368b61ed6047",
+        "Checksum": "50665e21f43d2224bd58adf242753fed6bbfb5fc16e5fe9ea9bd7ade282f6c13"
+      },
+      "width": 32
+    },
+    "object": "a139b01444e5dd810c1115025571407aac5be19bae45b64925eb73a97b9c67e9",
+    "source": "462d7f80fa50caa52e0e18edd8156b0ea1b1f78b63fa53e621edc719eb1f3b13"
+  },
+  "Take": {
+    "claims": [
+      "InstrTable.FastTake.batch-law",
+      "InstrTable.FastTake.region-law"
+    ],
+    "identity": {
+      "env": {
+        "derive": {
+          "offsets.py": "9eb03a77295429a46057d3bb0ca2a9d1d82a0636a18753015b36b08973baec58",
+          "parser_batch.py": "a9b63cd8a1d2d284c6aa031f65ba2be6eb009f0c134251a571973e61208073a0",
+          "prepare_clients.py": "8fd87cc036e6a690f71cb15a89329ac35307c3b82dd0bc83ce86cbc04f040392"
+        },
+        "generator": {
+          "Take.antt.in": "288a07dc6d3f477800520c480b70e214338a756bb11512bdb5920c91c88703ff",
+          "block.py": "047547665194914c7521f90ffe2ddf5bc20cf2f56cc7c41768e8341de7c2c093",
+          "definitions.py": "f04e1dcbb510d3a7de75616d00b419ec878bf9d5251aafb78ccad337dd2609f4",
+          "lanes.py": "c617fd03c1e68ceabe0cf491434bb4a10867fa73176a4ab1ac6385807d22b429",
+          "store.py": "0f9efb21cbbdd9327a9a15d8130b4efbc87b229033ae352cb21cc1048a501827"
+        },
+        "library": "5983420daaa059ac0e43aa9608e891633618595265edd44de885ddf87c8b4bc2",
+        "native": [
+          "nat"
+        ],
+        "tools": {
+          "antt": "be9ada23bb0a9af483c06be207f536ea835bbaa9b09f9311433f66bed7923874",
+          "antt-core": "e1fddd9ab23163e8a35fa482f68299d50a880d64c9c90d61f548045730f10f31"
+        }
+      },
+      "kind": "Take",
+      "parents": {
+        "Bytes": "6ed9f4033d6beb6f44d636e6d275af333780b43a5f38acc7348e368b61ed6047"
+      },
+      "width": 8
+    },
+    "object": "4ea3fa4932a4a040e8c79af532dac56f1fd81e57f4f727e057c9cddd3e06625f",
+    "source": "4919faea43b3caccff87e7ee05f8626a1a81f0d8a3307754f77457bcdf02faf1"
+  }
+}

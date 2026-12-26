@@ -40,3 +40,12 @@ Repeat the six Producer7 triplets under the existing replication protocol
 as a separate test of non-codec sharing. This is a different optimization
 and cannot by itself establish generality of the Take and Offsets rewrite.
 Keep ordinary definitions as the default in the absence of both signals.
+
+## Confirmation after the input review
+
+The first 80 cells used commit 7339c12. Mutation tests revealed missing
+checks for overlapping clauses and shadowed names outside the reviewed
+workload. Repeat the same four rounds after strengthening input checks.
+Keep both raw traces and report both comparisons separately. Use the
+second complete run for the shipping code. No change to arms, input
+programs, comparison method, duration or acceptance criteria.

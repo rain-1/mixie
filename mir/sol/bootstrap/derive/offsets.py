@@ -15,8 +15,15 @@ def body(source, name, args):
     return " ".join(match[1].split())
 
 
+def clauses(source, name, count):
+    """The direct reducer has no pattern-match compiler for extra cases."""
+    found = re.findall(rf"^{re.escape(name)}[ \t]+", source, re.M)
+    require(len(found) == count, f"unexpected number of clauses for {name}")
+
+
 def direct_reads(table, reads, names):
     bytes_source = (table / "src/Bytes.antt").read_text()
+    clauses(bytes_source, "value-le", 2)
     cons = re.fullmatch(r"b \+ (\d{1,3}) \* value-le bs",
                         body(bytes_source, "value-le", r"\(b ∷ bs\)"))
     require(body(bytes_source, "value-le", r"\[\]") == "0"
@@ -71,6 +78,12 @@ def generate(probe: Path, table: Path, *, direct: bool = False) -> str:
     )
     require(recur, "unsupported recursive lanes equation")
     _, state, data, block, drop, stride_text = recur.groups()
+    if direct:
+        require(len(set(recur.groups()[:3])) == 3, "aliased lane arguments")
+        clauses(source, "lanes", 2)
+        clauses(source, "checksum", 1)
+        clauses(source, block, 1)
+        clauses(source, drop, 3)
     stride = int(stride_text)
     require(1 <= stride <= 64, "stride outside the specialization bound")
     require(body(source, "lanes", f"zero {state} {data}") == f"{block} {state} {data}",
@@ -104,6 +117,8 @@ def generate(probe: Path, table: Path, *, direct: bool = False) -> str:
         take, width_text, spacing_text = match.groups()
         width, spacing = int(width_text), int(spacing_text)
         if direct:
+            clauses(source, word, 1)
+            clauses(source, take, 3)
             require(
                 body(source, take, "zero xs") == "[]"
                 and body(source, take, r"\(suc n\) \[\]") == "[]"
@@ -121,6 +136,9 @@ def generate(probe: Path, table: Path, *, direct: bool = False) -> str:
     )
     require(wrapper and int(wrapper[5]) == stride, "unsupported checksum wrapper")
     length, stream, width, finish, _, seed = wrapper.groups()
+    if direct:
+        require(length != stream and re.search(rf"^checksum {stream} =", source, re.M),
+                "checksum input or length shadowed")
     seed_fields = set(re.findall(rf"= ({NAME})(?=\s*[;}}])", seed))
 
     names, pattern = prefix(stride, True)

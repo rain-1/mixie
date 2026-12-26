@@ -13,7 +13,7 @@ from std.Path use ◌≡◌, refl, ap, ◌∙◌
 TAKE_SHAPE = rf"""
 take zero (?P<p>{IDENT}) (?P<xs>{IDENT}) =
 ok \(record \{{ value = \[\]; pos = (?P=p); rest = (?P=xs) \}}\)
-take \(suc (?P<n1>{IDENT})\) {IDENT} \[\] = error (?P<err>{IDENT})
+take \(suc (?P<n1>{IDENT})\) (?P<unused>{IDENT}) \[\] = error (?P<err>{IDENT})
 take \(suc (?P<n>{IDENT})\) (?P<cursor>{IDENT}) \((?P<byte>{IDENT}) ∷ (?P<tail>{IDENT})\) =
 bind \(take (?P=n) (?P<advance>\([^()]+\)) (?P=tail)\) λ (?P<r>{IDENT})\.
 ok \(record \{{ value = (?P=byte) ∷ (?P=r)\.value; pos = (?P=r)\.pos; rest = (?P=r)\.rest \}}\)
@@ -46,9 +46,18 @@ def recognize(table: Path, *, direct=False):
     errors = re.findall(rf"\berror\s+({IDENT})", consumer)
     failure = take["err"]
     if direct:
+        for clause, groups in ((take, ("p", "xs")), (take, ("n1", "unused")),
+                               (take, ("n", "cursor", "byte", "tail", "r")),
+                               (region, ("n", "m", "p", "xs", "part"))):
+            require(len({clause[key] for key in groups}) == len(groups), "aliased parser binders")
+        require(len(re.findall(r"^region[ \t]+", source, re.M)) == 1, "extra region clause")
+        require(equations(source, "bind") == "bind (error e) f = error e bind (ok a) f = f a",
+                "unsupported result bind equations")
         declaration = re.search(r"^pub data Err : Type 0 where\n((?: +[^\n]*\n)+)", source, re.M)
-        require(declaration and re.search(rf"^ +{re.escape(failure)} *: *Err *$", declaration[1], re.M),
-                "take failure must be a nullary Err constructor")
+        require(declaration, "missing parser error type")
+        for constructor in {failure, *errors}:
+            require(re.search(rf"^ +{re.escape(constructor)} *: *Err *$", declaration[1], re.M),
+                    "take failure must be a nullary Err constructor")
     return failure, region, consumer, errors, step[1] if step else None
 
 
