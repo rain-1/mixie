@@ -20,13 +20,15 @@ def read(
     prefixes = {f'"{name}"': name for name in names}
     signatures: dict[str, str] = {}
     summaries, kernels, totals = [], [], []
-    axiom_rows = 0
+    audited = set()
+    previous = None
     report = log.read_text()
     for line in report.splitlines():
+        current = None
         if line.startswith('"'):
             label, separator, _ = line.partition(" : ")
             if separator and label in prefixes:
-                name = prefixes[label]
+                current = name = prefixes[label]
                 require(signatures.setdefault(name, line) == line,
                         f"missing or ambiguous statement {name}")
             elif match := _SUMMARY.match(line):
@@ -39,10 +41,12 @@ def read(
                 totals.append(int(match[1]))
         elif line.startswith("-- it rests on "):
             require(line.endswith("; axioms: none"), f"incomplete stock audit: {log}")
-            axiom_rows += 1
+            require(previous is not None and previous not in audited, "unbound axiom report")
+            audited.add(previous)
+        previous = current
     require(summaries == [str(modules)] * 2 and kernels == ["new", "proved"] and
-            len(totals) == 1 and report.rstrip().endswith("passed"), "incomplete scale replay")
-    require(axiom_rows == len(names), f"incomplete stock audit: {log}")
+            len(totals) == 1 and totals[0] > 0 and report.rstrip().endswith("\npassed"), "incomplete scale replay")
+    require(audited == set(names) and len(audited) == len(names), f"incomplete stock audit: {log}")
     for name in names:
         require(name in signatures, f"missing or ambiguous statement {name}")
     return ({name: signatures[name] for name in claims},

@@ -103,7 +103,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("work", type=Path, help="new directory for this invocation")
     cli.add_argument("store", type=Path, help="private state directory shared across edits")
-    cli.add_argument("mode", choices=MODES)
+    cli.add_argument("mode", choices=(*MODES, "reader"))
     cli.add_argument("event", choices=EVENTS)
     args = cli.parse_args()
     print(json.dumps(execute(args.work.resolve(), args.store.resolve(), args.mode, args.event)))

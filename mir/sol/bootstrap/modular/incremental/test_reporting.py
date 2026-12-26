@@ -16,8 +16,8 @@ kernel: proved
 checked: 23 items
 "A" : Type 0
 "A" : Type 0
-"L" : Type 0
 -- it rests on one item; axioms: none
+"L" : Type 0
 -- it rests on one item; axioms: none
 passed
 """
@@ -47,6 +47,9 @@ class ReportingTests(unittest.TestCase):
             ("; axioms: none", "; axioms: an_axiom"),
             ("-- it rests on one item; axioms: none\n", ""),
             ("passed", "failed"),
+            ("passed", "not passed"),
+            ("checked: 23 items", "checked: 0 items"),
+            ('"L" : Type 0', '"L" : Type 0\n"A" : Type 0'),
         ]:
             with self.subTest(old=old, new=new), self.assertRaises(ValueError):
                 self.read_report(REPORT.replace(old, new, 1))
