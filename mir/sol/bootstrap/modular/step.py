@@ -67,7 +67,7 @@ def seed(source, target):
                 shutil.copyfile(obj, target / obj.name)
 
 
-def generate(root, table, cache, shared, ids, sources):
+def generate(root, table, cache, shared, ids, sources, *, direct=False):
     sizes = {k: (DERIVE / f"results/Fast{k}.antt").stat().st_size for k in SIZES}
     kinds = choose(sizes, 5_000)
     require(set(kinds) == set(SIZES), "full pair outside the experiment budget")
@@ -79,11 +79,13 @@ def generate(root, table, cache, shared, ids, sources):
             hits.append(name)
         else:
             probe = root / ("probe-" + name)
-            if shared:
+            if shared and not direct:
                 seed(cache, probe / "cache")
-            data = (parser(probe, table, 8) if name == "Take" else offsets(probe, table)).encode()
+            source = (parser(probe, table, 8, direct=direct) if name == "Take"
+                      else offsets(probe, table, direct=direct))
+            data = source.encode()
             require(hashlib.sha256(data).hexdigest() == expected, "different generated source")
-            if shared:
+            if shared and not direct:
                 seed(probe / "cache", cache)
             artifacts.publish(sources, ids[name], expected, data)
         (table / f"src/Fast{name}.antt").write_bytes(data)

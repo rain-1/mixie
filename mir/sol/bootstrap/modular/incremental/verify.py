@@ -53,10 +53,10 @@ def proof(cache, log, files, staged, single_pass, times):
 
 
 def execute(work, store, mode, event):
-    require(mode in (*MODES, "reader") and event in EVENTS, "unknown arm or edit")
+    require(mode in (*MODES, "reader", "direct") and event in EVENTS, "unknown arm or edit")
     times = dict.fromkeys(PHASES, 0)
-    incremental = mode in ("inc", "ii", "fast")
-    staged = mode in ("staged", "fast")
+    incremental = mode in ("inc", "ii", "fast", "direct")
+    staged = mode in ("staged", "fast", "direct")
     work.mkdir(parents=True)
     with charge(times, "identity"):
         manifest = json.loads((scale.HERE / "pins.json").read_text())
@@ -66,10 +66,11 @@ def execute(work, store, mode, event):
         identity = toolchain.verify(MOUNTS) if incremental else None
         # The incremental source key reuses the already validated library and tool identity.
         env = None
-        if mode == "fast":
+        if staged and incremental:
             generation = {d + "/" + p.name: digest(p) for d in ("derive", "reuse")
-                          for p in (HERE.parents[1] / d).iterdir() if p.suffix in (".py", ".in")}
-            env = dict(toolchain=identity, generators=generation, driver=digest(HERE.parent / "step.py"))
+                          for p in (HERE.parents[1] / d).iterdir() if p.suffix in (".py", ".in") and not p.name.startswith("test_")}
+            env = dict(toolchain=identity, generators=generation, driver=digest(HERE.parent / "step.py"),
+                       stage=digest(scale.HERE / "stage.py"))
         state = store / identity if incremental else store
     cache = work / "cache" if incremental else state / "cache"
     restored, checked = [], list(PROJECTS)
@@ -78,7 +79,8 @@ def execute(work, store, mode, event):
             restored = cas.restore(state / "objects", cache, files)
             checked = schedule.plan(files, restored)
     with charge(times, "prepare"):
-        table, hits = stage.prepare(work, cache, state / "sources", event, staged, environment=env)
+        table, hits = stage.prepare(work, cache, state / "sources", event, staged,
+                                    environment=env, direct=mode == "direct")
     with charge(times, "projects"):
         projects = roots.prepare(work / "clients")
         projects["instrtable"] = table
@@ -103,7 +105,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("work", type=Path, help="new directory for this invocation")
     cli.add_argument("store", type=Path, help="private state directory shared across edits")
-    cli.add_argument("mode", choices=(*MODES, "reader"))
+    cli.add_argument("mode", choices=(*MODES, "reader", "direct"))
     cli.add_argument("event", choices=EVENTS)
     args = cli.parse_args()
     print(json.dumps(execute(args.work.resolve(), args.store.resolve(), args.mode, args.event)))
