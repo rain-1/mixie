@@ -100,3 +100,8 @@ saved 30–35% replay CPU on this pair. Their 36 common modules are checked
 once per invocation. Both clients are already elaborated in this comparison.
 [Definition read counts](lookup/README.md) explain why we stopped targeting
 the Producer7 sum.
+
+A [cold end-to-end check](joint/README.md#from-rattle-source-through-both-kernels)
+saved **27.37% CPU** on the same pair including Rattle compilation and AnTT
+elaboration. Run `make -C mir verify-modular-pair` with the pinned tools to
+check all 14 claims together. Both stock kernels remain mandatory.

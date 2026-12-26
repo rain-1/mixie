@@ -1,0 +1,108 @@
+{
+  "cpu": 1,
+  "pins": {
+    "COLD.md": "8f03c822a8e2b29ff9658c22e12272598d2c7a3070fe07d09e9ff80453d7da72",
+    "results.json": "076b69e23fc2cfd6109917a5ffa0811364f9b7485cf8a15ac85fd27d32d9e9cb",
+    "cold.py": "b00d0c254d5a058411602959f416271dff2bf17fe45f71abb4f7806171d4fdbb"
+  },
+  "rows": [
+    {
+      "order": [
+        "a",
+        "aa",
+        "joint"
+      ],
+      "a": {
+        "mode": "separate",
+        "cpu_ns": 8545046000,
+        "wall_ns": 8595807983,
+        "rss_kib": 184912
+      },
+      "aa": {
+        "mode": "separate",
+        "cpu_ns": 8569554000,
+        "wall_ns": 8613584522,
+        "rss_kib": 184444
+      },
+      "joint": {
+        "mode": "joint",
+        "cpu_ns": 6214851000,
+        "wall_ns": 6247297354,
+        "rss_kib": 184304
+      }
+    },
+    {
+      "order": [
+        "aa",
+        "joint",
+        "a"
+      ],
+      "aa": {
+        "mode": "separate",
+        "cpu_ns": 8550734000,
+        "wall_ns": 8593165098,
+        "rss_kib": 187876
+      },
+      "joint": {
+        "mode": "joint",
+        "cpu_ns": 6243022000,
+        "wall_ns": 6275415399,
+        "rss_kib": 186752
+      },
+      "a": {
+        "mode": "separate",
+        "cpu_ns": 8585021000,
+        "wall_ns": 8629144112,
+        "rss_kib": 180240
+      }
+    },
+    {
+      "order": [
+        "joint",
+        "a",
+        "aa"
+      ],
+      "joint": {
+        "mode": "joint",
+        "cpu_ns": 6203820000,
+        "wall_ns": 6235322335,
+        "rss_kib": 185992
+      },
+      "a": {
+        "mode": "separate",
+        "cpu_ns": 8589609000,
+        "wall_ns": 8632267476,
+        "rss_kib": 188176
+      },
+      "aa": {
+        "mode": "separate",
+        "cpu_ns": 8588168000,
+        "wall_ns": 8635823584,
+        "rss_kib": 184212
+      }
+    }
+  ],
+  "results": {
+    "cpu_ns": {
+      "separate": 8567877500.0,
+      "joint": 6214851000,
+      "paired_ratio": 0.7262630736330384,
+      "aa_gap": 0.002863987472684141,
+      "wins": 3
+    },
+    "wall_ns": {
+      "separate": 8611154605.0,
+      "joint": 6247297354,
+      "paired_ratio": 0.7260334555313229,
+      "aa_gap": 0.002065911274303869,
+      "wins": 3
+    },
+    "rss_kib": {
+      "separate": 184678.0,
+      "joint": 185992,
+      "paired_ratio": 0.9989151100465107,
+      "aa_gap": 0.02128962265164291,
+      "wins": 2
+    }
+  }
+}
