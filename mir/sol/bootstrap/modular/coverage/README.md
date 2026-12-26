@@ -58,3 +58,27 @@ The two scratch codecs agree on a wider input domain than the original
 fixture. The extension **changes** the original decoder's answer on three
 units. The staged equivalence is relative to the expanded reference.
 Neither the pinned fixture nor the eligibility rules have been updated.
+
+## Cost of replay
+
+The [six-round protocol](PROTOCOL.md) was committed before timing. Each
+round uses two independent expanded reference builds. The [36 raw
+observations](paired.json) include one staged run per kernel per round.
+Percentages are medians of within-round changes against the control mean.
+
+| Kernel | CPU change | CPU A/A gap | Staged wins | Wall change | Peak RSS change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| new | −1.18% | 0.93% | 5/6 | −1.20% | −1.50% |
+| proved | −0.73% | 0.66% | 6/6 | −0.72% | +10.63% |
+
+The saving was about 3 ms in each case and close to control variation.
+Proved used more memory in every round. These small replay differences
+do not establish a net gain for development. Keep the existing default.
+This expanded batch is still in the codec family.
+
+```sh
+# From the repository root, recompute the report and run corruption tests.
+make -C mir check-modular-results
+# For new timings, use CPU 1 on kbld.uk with the pinned tools.
+taskset -c 1 python3 -B mir/sol/bootstrap/modular/coverage/paired.py "$PWD/out/four"
+```

@@ -560,6 +560,7 @@ MODULAR := sol/bootstrap/modular
 MODULAR_WORK ?= $(abspath ../out/antt-modular)
 .PHONY: check-modular-results test-modular-antt trace-modular-antt
 check-modular-results:
+	cd $(MODULAR)/coverage && python3 -B -m unittest -v test_paired
 	python3 -B $(MODULAR)/archive.py
 	python3 -B $(MODULAR)/replication/summarize.py $(MODULAR)/replication/samples.jsonl
 	cd $(MODULAR) && python3 -B -m unittest -v test_artifacts test_planner test_report test_validate
