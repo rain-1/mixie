@@ -2,21 +2,21 @@
 import hashlib
 import json
 
-from bench import ROUNDS
 from verify import EVENTS, MODES, PHASES, PROJECTS, digest, scale, schedule, toolchain
+from modular.incremental.bench import ROUNDS
 
 
 def _matches(actual, expected):
     return type(actual) is type(expected) and actual == expected
 
 
-def validate(rows) -> None:
-    """Raise ValueError if any of the 90 ordered trace rows is invalid."""
+def validate(rows, modes=MODES, cores=tuple(range(len(MODES)))) -> None:
+    """Raise ValueError if any of the ordered trace rows is invalid."""
     try:
         rows = list(rows)
     except TypeError as error:
         raise ValueError("expected an iterable of trace rows") from error
-    total = ROUNDS * len(MODES) * len(EVENTS)
+    total = ROUNDS * len(modes) * len(EVENTS)
     if len(rows) != total:
         raise ValueError(f"expected {total} rows, got {len(rows)}")
 
@@ -30,7 +30,7 @@ def validate(rows) -> None:
 
     records = iter(rows)
     for index in range(ROUNDS):
-        for slot, mode in enumerate(MODES):
+        for slot, mode in enumerate(modes):
             staged = mode in ("staged", "fast")
             incremental = mode in ("inc", "ii", "fast")
             previous = set()
@@ -43,7 +43,7 @@ def validate(rows) -> None:
                 files = pins["files"]["joint"]
                 hits = [name for name, value in files.items() if value in previous]
                 expected = dict(
-                    round=index, cpu=(slot + index) % len(MODES), mode=mode, event=event,
+                    round=index, cpu=cores[(slot + index) % len(cores)], mode=mode, event=event,
                     identity=identity if incremental else None, kernels=["new", "proved"],
                     hits=scale.HITS[event] if staged else [],
                     roots=schedule.plan(files, hits) if incremental else list(PROJECTS),

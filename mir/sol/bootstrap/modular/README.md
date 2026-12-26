@@ -113,3 +113,12 @@ The [larger stock run](scale/README.md) verified 177 unique modules and
 checks. Run `make -C mir verify-antt-scale` for the pinned suite. Adding
 specialization cost 4.28% over the five-event sequence and did not pass
 the independent test.
+
+## Persistent checks across edits
+
+Run `make -C mir verify-antt-incremental` to reuse verified AnTT objects
+while checking all 24 named statements with both stock kernels each time.
+On the five-event sequence the [incremental path](incremental/README.md)
+saved 10.61% CPU. A separate three-arm run attributed most of the improvement
+to faster report processing. Specialization still cost 3.67% more CPU than
+the matched persistent controls.

@@ -21,3 +21,13 @@ The harness then replaces the proof with the local premise `inside` while
 keeping the theorem statement intact. The verifier must reject it with a
 type error in `load-address` even with the populated store. The scratch
 directory retains both joint audits and the compiler diagnostic.
+
+The second test adds a theorem in MirSem. Run it from the same directory
+with a new scratch path.
+
+```sh
+python3 -B modular/incremental/edit_case/transitive.py /path/to/stock-store /path/to/new-scratch
+```
+
+It requires rebuilding MirSem and its three consumers, a larger checked item
+count, clean-equivalent proof and object hashes, and no new persistent blobs.

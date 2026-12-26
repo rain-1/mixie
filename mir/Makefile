@@ -618,3 +618,36 @@ bench-antt-scale:
 		run=$$(mktemp -d "$(SCALE_WORK)/bench.XXXXXXXX"); \
 		echo "Scale observations under $$run/results"; \
 		python3 -B $(SCALE)/bench.py "$$run/results"
+
+# RIV-233. Only checked objects survive between invocations. Always replay both kernels.
+INCREMENTAL := $(MODULAR)/incremental
+INCREMENTAL_STORE ?= $(abspath ../out/antt-incremental)
+INCREMENTAL_SOURCES ?= $(abspath sol/bootstrap)
+.PHONY: verify-antt-incremental check-incremental-results test-antt-incremental bench-antt-incremental
+
+verify-antt-incremental:
+	python3 -B $(INCREMENTAL)/live.py --sources "$(INCREMENTAL_SOURCES)" --store "$(INCREMENTAL_STORE)"
+
+INCREMENTAL_TESTS := $(filter-out $(INCREMENTAL)/test_refusal.py,$(wildcard $(INCREMENTAL)/test_*.py))
+check-incremental-results:
+	cd sol/bootstrap && PYTHONPATH=modular/incremental:modular/scale:reuse \
+		python3 -B -m unittest -v $(addprefix modular.incremental.,$(basename $(notdir $(INCREMENTAL_TESTS))))
+	python3 -B $(INCREMENTAL)/check_results.py
+
+test-antt-incremental: check-incremental-results
+	@set -e; run=$$(mktemp -d); \
+		echo "Incremental joint reports under $$run"; \
+		python3 -B $(INCREMENTAL)/live.py --store "$$run/state" --work "$$run/cold"; \
+		python3 -B $(INCREMENTAL)/live.py --store "$$run/state" --work "$$run/restart"; \
+		(cd $(INCREMENTAL) && OANTT_RACE_FIXTURES="$$run/cold/cache" OANTT_REFUSAL_STORE="$$run/state" \
+		PYTHONPATH=../.. python3 -B -m unittest -v test_race test_refusal); \
+		python3 -B $(INCREMENTAL)/edit_case/check.py $(INCREMENTAL)/live.py "$$run/state" "$$run/edit"; \
+		python3 -B $(INCREMENTAL)/edit_case/transitive.py "$$run/state" "$$run/transitive"; \
+		python3 -B $(INCREMENTAL)/damage/check.py $(INCREMENTAL)/verify.py "$$run/damage" --seed "$$run/state"; \
+		python3 -B $(INCREMENTAL)/rollback/exercise.py $(INCREMENTAL)/verify.py "$$run/rollback" --seed "$$run/state"
+
+bench-antt-incremental:
+	@set -e; run=$$(mktemp -d); \
+		echo "Incremental observations under $$run/results"; \
+		python3 -B $(INCREMENTAL)/bench.py "$$run/results"; \
+		python3 -B $(INCREMENTAL)/check_results.py "$$run/results/trace.jsonl" > "$$run/results/summary.json"
