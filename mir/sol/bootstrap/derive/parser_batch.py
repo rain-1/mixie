@@ -61,9 +61,10 @@ def recognize(table: Path, *, direct=False):
     return failure, region, consumer, errors, step[1] if step else None
 
 
-def generate(probe: Path, table: Path, width: int, *, direct=False) -> str:
+def generate(probe: Path, table: Path, width: int, *, direct=False, reducer=None) -> str:
     """Generate the parser and laws, optionally deriving the cursor from Take."""
     require(type(width) is int and 2 <= width <= 16, "parser batch width must be 2–16")
+    require(reducer is None or direct, "custom reducer needs direct recognition")
     failure, region, consumer, errors, step = recognize(table, direct=direct)
     imports = IMPORTS + ("from InstrTable.Bytes use Parser, Result, Parsed, ok, error, "
                          "bind, take, region, " + ", ".join(sorted(set([failure, *errors]))) + "\n")
@@ -74,7 +75,10 @@ def generate(probe: Path, table: Path, width: int, *, direct=False) -> str:
     if direct:
         # The zero clause preserves the cursor. Each consumed byte applies
         # the same advance once, with left-associated sums in AnTT's printer.
-        if step is None:
+        if reducer is not None:
+            require(step is not None, "custom cursor reducer needs a literal step")
+            cursor = reducer.cursor(width, int(step))
+        elif step is None:
             cursor = "(" + "suc (" * (width - 1) + "suc p" + ")" * width
         else:
             cursor = "(" + "p" + f" + {step}" * width + ")"

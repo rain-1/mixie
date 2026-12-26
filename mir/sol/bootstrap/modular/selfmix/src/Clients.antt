@@ -1,0 +1,35 @@
+-- Two interpreters in the same language as mix. Width, position and
+-- radix are static. The cursor or list of actual bytes stays dynamic.
+from Prim.Native.Nat use ℕ
+from SelfMix.Machine use Tree, cell, st, dyn, pred, inc, add, mul, index, num, pack,
+    test, is, up, app, emit, known, q, down, fst, snd
+
+abbrev minus-one : Tree → Tree
+minus-one a = app pred a (q (num 0))
+
+abbrev pub cursor : Tree
+cursor = test (is (fst st) (num 0)) dyn
+    (emit add (down (app pack (minus-one (fst st)) (snd st))) (up (snd st)))
+
+abbrev pub steps : ℕ → ℕ → Tree
+steps n step = cell (num n) (num step)
+
+abbrev count : Tree
+count = fst (snd st)
+
+abbrev radix : Tree
+radix = snd (snd st)
+
+abbrev next : Tree
+next = app pack (app inc (fst st) (q (num 0))) (app pack (minus-one count) radix)
+
+-- Unfold value-le on a window. With one byte left the recursive
+-- contribution is known to be zero, so specialize the product away.
+abbrev pub reader : Tree
+reader = test (is count (num 0)) (known (num 0))
+    (emit add (emit index (up (fst st)) dyn)
+        (test (is count (num 1)) (known (num 0))
+            (emit mul (up radix) (down next))))
+
+abbrev pub window : ℕ → ℕ → ℕ → Tree
+window start width base = cell (num start) (cell (num width) (num base))

@@ -1,0 +1,42 @@
+-- A new client compiled from just the exported image and the machine.
+-- Both static coefficients and the runtime argument are arbitrary.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌
+from std.Path use ◌≡◌, refl
+from SelfMix.Machine use Tree, cell, st, dyn, fst, snd, num, up, emit, mul, add,
+    execute, run, app, q, defer, same, pred, loop, test, is, known
+from SelfMix.Generator use image
+
+abbrev pub affine : Tree
+affine = emit add (emit mul (up (fst st)) dyn) (up (snd st))
+
+abbrev pub compiler : Tree
+compiler = run image affine
+
+abbrev pub compile : ℕ → ℕ → Tree
+compile a b = run compiler (cell (num a) (num b))
+
+pub shape : (a b : ℕ) → compile a b ≡ app add (app mul (q (num a)) dyn) (q (num b))
+shape a b = refl
+
+pub correct : (a b x : ℕ) → run (compile a b) (num x) ≡ num (a * x + b)
+correct a b x = refl
+
+pub preserves : (a b : ℕ) (x : Tree) →
+    run (compile a b) x ≡ execute affine (cell (num a) (num b)) x
+preserves a b x = refl
+
+-- The iteration count stays dynamic. Both branches and the recursive
+-- back edge must survive, even when the static increment is known.
+abbrev pub repeat : Tree
+repeat = cell defer (cell (emit same dyn (known (num 0)))
+    (cell (known (num 0)) (emit add (up st) (cell loop (emit pred dyn (known (num 0)))))))
+
+abbrev pub repeated : ℕ → Tree
+repeated a = run (run image repeat) (num a)
+
+pub recursive-code : (a : ℕ) → repeated a ≡
+    test (is dyn (num 0)) (q (num 0)) (app add (q (num a)) (cell loop (app pred dyn (q (num 0)))))
+recursive-code a = refl
+
+pub six-times : run (repeated 7) (num 6) ≡ num 42
+six-times = refl

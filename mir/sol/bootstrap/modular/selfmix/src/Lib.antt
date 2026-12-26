@@ -1,0 +1,45 @@
+pub mod Machine
+pub mod Mix
+pub mod Clients
+
+from SelfMix.Machine use Tree, run, go, bad, num
+from SelfMix.Mix use specialize, mix, generator
+from SelfMix.Clients use cursor, steps, reader, window
+from std.Path use ◌≡◌, refl, ap
+
+abbrev pub cursor-compiler : Tree
+cursor-compiler = run generator cursor
+
+abbrev pub reader-compiler : Tree
+reader-compiler = run generator reader
+
+abbrev pub advance : Tree
+advance = run cursor-compiler (steps 8 1)
+
+abbrev pub read-eight : Tree
+read-eight = run reader-compiler (window 0 8 256)
+
+pub self : run generator mix ≡ generator
+self = refl
+
+pub compile-cursor : specialize mix cursor ≡ cursor-compiler
+compile-cursor = refl
+
+pub compile-reader : specialize mix reader ≡ reader-compiler
+compile-reader = refl
+
+pub specialize-cursor : specialize cursor (steps 8 1) ≡ advance
+specialize-cursor = refl
+
+pub specialize-reader : specialize reader (window 0 8 256) ≡ read-eight
+specialize-reader = refl
+
+-- The self-produced generator can replace the original on any input.
+pub regenerate : (i : Tree) → run (run generator mix) i ≡ run generator i
+regenerate i = ap (λ g. run g i) self
+
+pub example : run advance (num 34) ≡ num 42
+example = refl
+
+pub exhausted : go 0 mix mix mix mix mix ≡ bad
+exhausted = refl
