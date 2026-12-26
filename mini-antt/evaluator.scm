@@ -20,4 +20,9 @@
   [(eq? (car s) 'nil) (later list (lift 'nil) (walk (cadr s)))]
   [(eq? (car s) 'push) (later list (lift 'push) (walk (cadr s)) (walk (caddr s)))]
   [(eq? (car s) 'head) (later vector-head (walk (cadr s)))]
+  [(eq? (car s) 'List) (later list (lift 'List) (walk (cadr s)))]
+  [(eq? (car s) 'empty) (later list (lift 'empty) (walk (cadr s)))]
+  [(eq? (car s) 'cons) (later list (lift 'cons) (walk (cadr s)) (walk (caddr s)))]
+  [(eq? (car s) 'fold)
+   (later list-fold (walk (cadr s)) (walk (caddr s)) (walk (cadr (cddr s))))]
   [else (later error (lift 'mini) (lift '"unknown term") (lift s))])

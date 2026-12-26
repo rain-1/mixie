@@ -21,6 +21,11 @@
        [(app) (format "(~a ~a)" (go (cadr t)) (go (caddr t)))]
        [(rec) (call "foldN")]
        [(nil) (call "empty")]
+       ;; ListLaws.antt supplies the small-universe list operations.
+       [(List) (call "List")]
+       [(empty) (call "emptyL")]
+       [(cons) (format "(~a ∷ ~a)" (go (cadr t)) (go (caddr t)))]
+       [(fold) (call "foldL")]
        [(suc Vec push head) (call (symbol->string (car t)))]
        [else (error 'antt "unknown term" t)])]))
 

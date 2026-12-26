@@ -1,0 +1,19 @@
+-- A nondependent right fold in the small universe, matching Mini-AnTT.
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, ◌≡◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌
+
+abbrev emptyL : (A : Type 0) → List A
+emptyL A = []
+
+abbrev foldL : {A B : Type 0} → B → (A → B → B) → List A → B
+foldL z step [] = z
+foldL z step (x ∷ xs) = step x (foldL z step xs)
+
+-- The map being eliminated must have exactly this constructor step.
+pub fold-map : {A B C : Type 0} (f : A → B) (g : B → C → C)
+    (z : C) (xs : List A) →
+    foldL z g (foldL (emptyL B) (λ x ys. f x ∷ ys) xs) ≡
+    foldL z (λ x a. g (f x) a) xs
+fold-map f g z [] = refl
+fold-map f g z (x ∷ xs) = ap (g (f x)) (fold-map f g z xs)

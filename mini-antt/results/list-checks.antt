@@ -1,0 +1,63 @@
+from InstrTable.Bytes use value-le
+-- A nondependent right fold in the small universe, matching Mini-AnTT.
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, ◌≡◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌
+
+abbrev emptyL : (A : Type 0) → List A
+emptyL A = []
+
+abbrev foldL : {A B : Type 0} → B → (A → B → B) → List A → B
+foldL z step [] = z
+foldL z step (x ∷ xs) = step x (foldL z step xs)
+
+-- The map being eliminated must have exactly this constructor step.
+pub fold-map : {A B C : Type 0} (f : A → B) (g : B → C → C)
+    (z : C) (xs : List A) →
+    foldL z g (foldL (emptyL B) (λ x ys. f x ∷ ys) xs) ≡
+    foldL z (λ x a. g (f x) a) xs
+fold-map f g z [] = refl
+fold-map f g z (x ∷ xs) = ap (g (f x)) (fold-map f g z xs)
+
+abbrev before : List ℕ → ℕ
+before = (λ (v0 : (List ℕ)). (foldL 4 (λ (v1 : ℕ). (λ (v2 : ℕ). (v1 + (10 * v2)))) (foldL (emptyL ℕ) (λ (v1 : ℕ). (λ (v2 : (List ℕ)). (((λ (v3 : ℕ). (v3 + 7)) v1) ∷ v2))) v0)))
+
+abbrev after : List ℕ → ℕ
+after = (λ (v0 : (List ℕ)). (foldL 4 (λ (v1 : ℕ). (λ (v2 : ℕ). (((λ (v3 : ℕ). (λ (v4 : ℕ). (v3 + (10 * v4)))) ((λ (v3 : ℕ). (v3 + 7)) v1)) v2))) v0))
+
+pub same : (xs : List ℕ) → before xs ≡ after xs
+same xs = fold-map (λ v. v + 7) (λ x a. x + 10 * a) 4 xs
+
+abbrev decoded : List ℕ → ℕ
+decoded = (λ (v0 : (List ℕ)). (foldL 0 (λ (v1 : ℕ). (λ (v2 : ℕ). (v1 + (256 * v2)))) v0))
+
+pub decoded-agrees : (xs : List ℕ) → decoded xs ≡ value-le xs
+decoded-agrees [] = refl
+decoded-agrees (b ∷ bs) = ap (λ a. b + 256 * a) (decoded-agrees bs)
+
+pub answer-empty : value-le ([]) ≡ 0
+answer-empty = refl
+
+pub answer-zero : value-le (0 ∷ []) ≡ 0
+answer-zero = refl
+
+pub answer-low-first : value-le (1 ∷ 2 ∷ []) ≡ 513
+answer-low-first = refl
+
+pub answer-high-first : value-le (2 ∷ 1 ∷ []) ≡ 258
+answer-high-first = refl
+
+pub answer-leading-zero : value-le (42 ∷ 0 ∷ 0 ∷ []) ≡ 42
+answer-leading-zero = refl
+
+pub answer-low-zero : value-le (0 ∷ 42 ∷ []) ≡ 10752
+answer-low-zero = refl
+
+pub answer-high-byte : value-le (255 ∷ []) ≡ 255
+answer-high-byte = refl
+
+pub answer-multibyte : value-le (239 ∷ 205 ∷ 171 ∷ 137 ∷ 103 ∷ 69 ∷ 35 ∷ 1 ∷ []) ≡ 81985529216486895
+answer-multibyte = refl
+
+pub answer-big : value-le (255 ∷ 17 ∷ 200 ∷ 101 ∷ 99 ∷ 8 ∷ 247 ∷ 232 ∷ 11 ∷ 23 ∷ 254 ∷ 128 ∷ 255 ∷ 0 ∷ 2 ∷ 240 ∷ []) ≡ 319025123825199577539021312592490009087
+answer-big = refl

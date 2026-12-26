@@ -1,1 +1,1 @@
-pub from MiniProgram use walk, indexed
+pub from MiniProgram use walk, indexed, shadow

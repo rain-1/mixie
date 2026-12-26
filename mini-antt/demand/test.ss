@@ -1,0 +1,56 @@
+(load "mini-antt/compiler.ss")
+(load "mini-antt/demand/pass.ss")
+
+(define (fixed bound field)
+  `(lam n Nat
+     (head (rec (lam i Nat (Vec Nat 1))
+                 (push 7 (nil Nat))
+                 (lam i Nat (lam a (Vec Nat 1) (push ,field (nil Nat))))
+                 ,bound))))
+
+(define (count-form name term)
+  (if (pair? term)
+      (+ (if (eq? (car term) name) 1 0)
+         (count-form name (car term))
+         (count-form name (cdr term)))
+      0))
+
+(define (compare source reason expected)
+  (let* ([checked (checked-unary source)]
+         [plain (lower (compile-core checked))])
+    (let-values ([(emitted reasons) (compile-nat-projected source)])
+      (assert (memq reason reasons))
+      (assert (positive? (count-form 'next plain)))
+      (if (eq? reason 'projected)
+          (assert (zero? (count-form 'next emitted)))
+          (assert (equal? plain emitted)))
+      (let ([reference (eval plain)] [optimized (eval emitted)])
+        (for-each (lambda (n)
+                    (assert (= (expected n) (run-nat reference n)
+                               (run-nat optimized n))))
+                  '(0 1 2 17 200))))))
+
+(compare (fixed 4 '(+ n i)) 'projected (lambda (n) (+ 3 n)))
+(compare (fixed '(+ n 2) '(+ n i)) 'projected (lambda (n) (+ 1 n n)))
+(compare (fixed '(+ 3 n) '(+ n i)) 'projected (lambda (n) (+ 2 n n)))
+(compare (fixed '(+ n 1) '(app (lam a Nat (+ a (+ n i))) 5))
+         'projected (lambda (n) (+ 5 n n)))
+(compare (fixed '(+ n 1) '(app (lam x Nat (+ x (head a))) 1))
+         'accumulator-dependency (lambda (n) (+ 8 n)))
+(compare (fixed '(+ n 1) '(app (lam a Nat (head (push a (nil Nat)))) 8))
+         'projected (lambda (n) 8))
+(compare (fixed 0 'i) 'unproved-positive-bound (lambda (n) 7))
+(compare (fixed 'n 'i) 'unproved-positive-bound (lambda (n) (if (zero? n) 7 (- n 1))))
+(compare '(lam n Nat
+            (head (rec (lam i Nat (Vec Nat i)) (nil Nat)
+                       (lam i Nat (lam a (Vec Nat i) (push (+ n i) a)))
+                       (suc n))))
+         'projected (lambda (n) (* 2 n)))
+
+;; A positive bound need not reduce definitionally in an open type.
+(define indexed-type
+  `(lam n Nat (lam xs (Vec Nat ,(cadddr (fixed '(+ n 1) 'i))) xs)))
+(let-values ([(term reasons) (project-vector-heads indexed-type)])
+  (assert (equal? term (resolve indexed-type '())))
+  (assert (equal? reasons '(type-recheck-failed))))
+(display "PASS checked vector head projection\n")

@@ -36,8 +36,9 @@
         (list (car e) (go (caddr e)) (resolve (cadddr e) (cons (cadr e) ctx)))]
        [else
         (unless (= (length e) (case (car e)
-                                [(suc nil head) 2]
-                                [(+ * % app Vec push) 3]
+                                [(suc nil head List empty) 2]
+                                [(+ * % app Vec push cons) 3]
+                                [(fold) 4]
                                 [(rec) 5]
                                 [else (bad)]))
           (bad))
@@ -77,6 +78,19 @@
           ((caddr f) (value (caddr t))))]
        [(suc) (check (cadr t) 'Nat) 'Nat]
        [(+ * %) (check (cadr t) 'Nat) (check (caddr t) 'Nat) 'Nat]
+       [(List) (list 'U (universe (cadr t)))]
+       [(empty) (universe (cadr t)) (list 'List (value (cadr t)))]
+       [(cons)
+        (let ([xs (expect-tag (go (caddr t)) 'List)])
+          (check (cadr t) (cadr xs))
+          xs)]
+       [(fold)
+        (let* ([element (cadr (expect-tag (go (cadddr t)) 'List))]
+               [result (go (cadr t))])
+          (check (caddr t)
+                 (list 'pi element
+                       (lambda (_) (list 'pi result (lambda (_) result)))))
+          result)]
        [(Vec)
         (let ([level (universe (cadr t))])
           (check (caddr t) 'Nat)
@@ -112,3 +126,21 @@
 (define (normalize e)
   (let-values ([(t type) (elaborate e)])
     (normal (evaluate t '()) 0)))
+
+;; The two optional rewrites work on checked, nameless syntax. A binder
+;; scopes over the body only. Depth counts intervening binders, which also
+;; matter when a term appears in an annotation or a dependent index.
+(define (map-core-children term depth visit)
+  (cond [(not (pair? term)) term]
+        [(memq (car term) '(var U)) term]
+        [(memq (car term) '(lam pi))
+         (list (car term) (visit (cadr term) depth)
+               (visit (caddr term) (+ depth 1)))]
+        [else (cons (car term) (map (lambda (x) (visit x depth)) (cdr term)))]))
+
+;; A rewrite may preserve values but invalidate a definitional equality.
+;; Refuse a changed type, and surface unexpected errors in the pass.
+(define (preserves-core-type? candidate type)
+  (guard (condition [(and (who-condition? condition)
+                          (eq? (condition-who condition) 'infer)) #f])
+    (equal? (normal (infer candidate '() '()) 0) type)))
